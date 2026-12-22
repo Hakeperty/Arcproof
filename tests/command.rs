@@ -156,6 +156,9 @@ mod builds {
         assert_eq!(fs::read_to_string(dir.join("notes")).unwrap(), notes);
         fs::copy("/bin/true", dir.join("other")).unwrap();
         assert_eq!(build("other"), 4);
+        // The compiler has the mark in it too, but did not make itself.
+        fs::copy(env!("CARGO_BIN_EXE_arcproof"), dir.join("compiler")).unwrap();
+        assert_eq!(build("compiler"), 4);
 
         // A link is not followed and not replaced, whatever it points to.
         symlink(dir.join("own"), dir.join("link")).unwrap();

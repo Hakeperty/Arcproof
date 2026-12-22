@@ -88,7 +88,7 @@ fn folder() -> Result<PathBuf, String> {
 fn ours(out: &Path) -> Result<(), String> {
     let Ok(there) = fs::symlink_metadata(out) else { return Ok(()) };
     let mark = x86::MARK.as_bytes();
-    if there.is_file() && fs::read(out).is_ok_and(|b| b.starts_with(b"\x7fELF") && b.windows(mark.len()).any(|w| w == mark)) {
+    if there.is_file() && fs::read(out).is_ok_and(|b| b.starts_with(b"\x7fELF") && b.ends_with(mark)) {
         return Ok(());
     }
     Err(format!("{} is already there and was not made by ArcProof, so it is not replaced", out.display()))

@@ -10,7 +10,8 @@
 use crate::ast::*;
 use std::collections::HashMap;
 
-/// Is in every program that is built, so that `-o` can tell its own files from others.
+/// The last bytes of every program that is built, so that `-o` can tell its own files from others. The compiler has this text
+/// somewhere in it too, so only the end counts.
 pub const MARK: &str = "made by the ArcProof compiler";
 
 /// What a program ends with when something it printed could not be written.
