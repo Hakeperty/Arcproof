@@ -26,7 +26,7 @@ take over.
 - [~] Structs, enums, `match`
 - [~] Operations on bits
 - [~] 128-bit numbers
-- [~] A limit that counts work instead of seconds
+- [x] A limit that counts work instead of seconds
 - [~] The optimiser, so that a prover in ArcProof is fast enough
 - [ ] Arrays of structs, and structs with arrays in them, or another way to return more than one array
 - [ ] Reading a file into an array, and writing an array to a file. What comes from outside can be any value, and is never seen as

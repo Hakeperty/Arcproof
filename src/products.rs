@@ -7,9 +7,9 @@
 use crate::bigint::Int;
 use crate::kernel;
 use crate::logic::{eq, implies, le, Condition, Formula, Kind, Lin, Var};
-use crate::prove::{prove, Answer};
+use crate::prove::{prove, Answer, Effort};
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::cell::Cell;
 
 /// `value` is x * y. It is a sum of variables that each stand for a product of single variables, so that x * (y + z) and
 /// x * y + x * z are the same sum.
@@ -228,9 +228,21 @@ fn each_value(condition: &Condition, products: &[Product], ask: &dyn Fn(&Conditi
 }
 
 /// Prove a condition, or find real values that break it.
-pub fn settle(condition: &Condition, products: &[Product], time: Duration) -> Settled {
-    let start = Instant::now();
-    let ask = |c: &Condition| match prove(c, time.saturating_sub(start.elapsed())) {
+pub fn settle(condition: &Condition, products: &[Product], effort: &mut Effort) -> Settled {
+    let left = Cell::new(*effort);
+    let out = settle_within(condition, products, &left);
+    *effort = left.get();
+    out
+}
+
+fn settle_within(condition: &Condition, products: &[Product], left: &Cell<Effort>) -> Settled {
+    let answer = |c: &Condition| {
+        let mut e = left.get();
+        let a = prove(c, &mut e);
+        left.set(e);
+        a
+    };
+    let ask = |c: &Condition| match answer(c) {
         Answer::Proven(proof) => kernel::check(c, &proof).map_or_else(|e| Settled::Refused(e.to_string()), |_| Settled::Proven),
         Answer::Wrong(m) if condition.refuted_by(&m) => Settled::Wrong(m),
         Answer::Wrong(_) => Settled::Refused("the values do not fit".into()),

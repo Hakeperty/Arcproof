@@ -200,7 +200,7 @@ And so:
 
 ### Invariants that are offered
 
-When a proof fails in or after a loop, the compiler looks for up to 3 seconds for invariants that are missing. If it finds
+When a proof fails in or after a loop, the compiler looks for a limited time for invariants that are missing. If it finds
 enough to prove the whole function, it shows them as lines to put in the source. It never uses one by itself: the text in the
 file is what is proven, and whether a program is accepted does not depend on this search. `suggest.rs` is not trusted.
 
@@ -215,8 +215,10 @@ product: for any fixed c and d, (x - c) * (y - d) is at least 0 when x and y are
 they are not. When a proof fails at values where the product is wrong, it adds these facts for exactly those values and looks
 again, up to 24 times. So the answer is a proof, an example that really fails, or "could not settle this" (AP0392).
 
-Finding an answer can take long. After 10 seconds for one condition, or a minute for the whole program, the compiler gives up and
-says so (AP0390). Whatever is not settled counts as not proven.
+Finding an answer can take long, so there is a limit. It counts the steps of the search, not seconds: a slow or busy computer
+gives the same answer as a fast one. One condition may take 1500 million units of work, about 10 seconds, and a whole program six
+times that. Only when that takes more than 2 minutes for a condition, or 10 for the program, does the clock end it. At the limit
+the compiler gives up and says so (AP0390). Whatever is not settled counts as not proven.
 
 ## Errors
 
@@ -252,7 +254,7 @@ says so (AP0390). Whatever is not settled counts as not proven.
 | AP0308 | `decreases` may be below 0 while the loop still runs |
 | AP0309 | A pass of the loop may not make `decreases` smaller |
 | AP0310 | An `invariant` may be false when the loop starts |
-| AP0390 | Gave up at the time limit |
+| AP0390 | Gave up at the limit |
 | AP0391 | The checker refused the prover's proof: a mistake in ArcProof, please report it |
 | AP0392 | No proof and no example found for a product of variables |
 

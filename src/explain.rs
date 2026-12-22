@@ -84,7 +84,7 @@ pub const PAGES: &[Page] = &[
 
 pub const OTHER: &[(&str, &str)] = &[
     ("AP0002", "The file is larger than 1 MB, or has more than 100 parts inside each other. Give parts a name with `let`, or make more functions."),
-    ("AP0390", "The proof took longer than the time limit, so nothing is known. Split the function, and give each part a contract: a caller only looks at the contract, which makes every proof small."),
+    ("AP0390", "The proof took more work than the limit allows, so nothing is known. Split the function, and give each part a contract: a caller only looks at the contract, which makes every proof small."),
     ("AP0392", "This multiplies or divides two variables, and neither a proof nor a real example was found. Tighter limits in `requires` often help, and so does an `if` that treats a hard case apart."),
     ("AP0391", "The checker refused what the prover found. That is a mistake in ArcProof, not in your program. Please report it with the file."),
 ];

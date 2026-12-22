@@ -18,14 +18,20 @@ pub mod x86;
 
 use ast::{problem, Function, Pos, Problem};
 use products::{settle, Settled};
+use prove::Effort;
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const ONE: Duration = Duration::from_secs(10);
-const ALL: Duration = Duration::from_secs(60);
+/// What one condition may take, and a whole program. The time is far more than that work takes on a normal computer.
+const ONE: (u64, Duration) = (1_500_000_000, Duration::from_secs(120));
+const ALL: (u64, Duration) = (6 * ONE.0, Duration::from_secs(600));
 /// To look for invariants that would help. Only a message depends on it, never whether a program is proven.
-const LOOK: Duration = Duration::from_secs(3);
+const LOOK: (u64, Duration) = (ONE.0 / 5, Duration::from_secs(60));
+
+fn effort((work, time): (u64, Duration)) -> Effort {
+    Effort::new(work, time)
+}
 
 /// The compiler follows the shape of the program and of the proof, so deep ones need a deep stack. See prove::DEEPEST.
 fn deep<T: Send>(f: impl FnOnce() -> T + Send) -> T {
@@ -64,10 +70,10 @@ pub enum Promise {
 pub fn promises(program: &[Function]) -> Vec<(String, Promise)> {
     deep(|| {
         let functions: HashMap<&str, &Function> = program.iter().map(|f| (f.name.as_str(), f)).collect();
-        let start = Instant::now();
+        let mut left = effort(ONE);
         program.iter().filter_map(|f| {
             let q = vcgen::only_answer(f, &functions)?;
-            let promise = match settle(&q.condition, &q.products, (ONE / 5).min(ONE.saturating_sub(start.elapsed()))) {
+            let promise = match left.part(effort((ONE.0 / 5, ONE.1)), |e| settle(&q.condition, &q.products, e)) {
                 Settled::Proven => Promise::One,
                 Settled::Wrong(m) => {
                     let mut all = shown(&q.names, &m);
@@ -94,18 +100,17 @@ fn on_deep_stack(mut program: Vec<Function>, files: &files::Files) -> Result<Vec
         return Err(vec![problem("AP0001", Pos(1, 1), "this file has no functions", "add `fn main() { ... }`. The `main` of a file that it uses does not count")]);
     }
     let functions: HashMap<&str, &Function> = program.iter().map(|f| (f.name.as_str(), f)).collect();
-    let start = Instant::now();
+    let mut left = effort(ALL);
     let mut problems = Vec::new();
     for f in &program {
         let before = problems.len();
         vcgen::questions(f, &functions, &mut |q| {
             let mut p = q.problem.clone();
-            let left = ALL.saturating_sub(start.elapsed());
-            if left.is_zero() {
-                problems.push(problem("AP0390", p.pos, "this program took longer than a minute in all, so nothing is known from here on", "a program is proven as a whole. Check its files one by one to find the slow functions, and split those into smaller ones with contracts"));
+            if left.over() {
+                problems.push(problem("AP0390", p.pos, "this program took too much work in all, so nothing is known from here on", "a program is proven as a whole. Check its files one by one to find the slow functions, and split those into smaller ones with contracts"));
                 return false;
             }
-            match settle(&q.condition, &q.products, ONE.min(left)) {
+            match left.part(effort(ONE), |e| settle(&q.condition, &q.products, e)) {
                 Settled::Proven if !q.possible => {}
                 Settled::Proven => {
                     // Everything about this function would follow from an impossible start.
@@ -126,7 +131,7 @@ fn on_deep_stack(mut program: Vec<Function>, files: &files::Files) -> Result<Vec
                     problems.push(p);
                 }
                 Settled::Refused(why) => problems.push(problem("AP0391", p.pos, format!("the checker refused the prover's answer: {why}"), "this is a mistake in ArcProof; please report it")),
-                Settled::GaveUp => problems.push(Problem { unsure: p.unsure, ..problem("AP0390", p.pos, format!("gave up at the time limit. This is not known to be right or wrong: {}", p.text), "split the function into smaller ones with contracts") }),
+                Settled::GaveUp => problems.push(Problem { unsure: p.unsure, ..problem("AP0390", p.pos, format!("gave up at the limit. This is not known to be right or wrong: {}", p.text), "split the function into smaller ones with contracts") }),
                 Settled::Unsettled => problems.push(Problem { unsure: p.unsure, ..problem("AP0392", p.pos, format!("could not settle this. It is not known to be right or wrong: {}", p.text),
                     "it multiplies or divides two variables, which cannot always be proven. Tighter limits in `requires` often help") }),
             }
@@ -135,12 +140,11 @@ fn on_deep_stack(mut program: Vec<Function>, files: &files::Files) -> Result<Vec
         // What goes wrong before any loop, or without an input that is allowed, needs something else than an invariant.
         let loops = problems[before..].iter().all(|p| p.unsure);
         if let Some(first) = problems.get_mut(before).filter(|_| loops) {
-            let until = Instant::now() + LOOK.min(ALL.saturating_sub(start.elapsed()));
-            if let Some(found) = suggest::invariants(f, &functions, until) {
+            if let Some(found) = left.part(effort(LOOK), |e| suggest::invariants(f, &functions, e)) {
                 first.add = found.into_iter().flat_map(|(at, all)| all.into_iter().map(move |e| (at, format!("invariant {}", suggest::text(&e))))).collect();
             }
         }
-        if start.elapsed() >= ALL && !problems.is_empty() {
+        if left.over() && !problems.is_empty() {
             break;
         }
     }

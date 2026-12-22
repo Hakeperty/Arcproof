@@ -18,6 +18,34 @@ pub enum Answer {
     GaveUp,
 }
 
+/// How much may still be done. Work is counted and not timed, so that a slow or busy computer gives the same answer as a fast
+/// one. The time is there only for a computer that is very much slower.
+#[derive(Clone, Copy, Debug)]
+pub struct Effort {
+    /// About a tenth of a calculation with a fraction, or one look at a small fact.
+    pub work: u64,
+    pub until: Instant,
+}
+
+impl Effort {
+    pub fn new(work: u64, time: Duration) -> Effort {
+        Effort { work, until: Instant::now() + time }
+    }
+
+    pub fn over(&self) -> bool {
+        self.work == 0 || Instant::now() > self.until
+    }
+
+    /// Do something with a part of this, and take off what it used.
+    pub fn part<T>(&mut self, most: Effort, f: impl FnOnce(&mut Effort) -> T) -> T {
+        let mut part = Effort { work: self.work.min(most.work), until: self.until.min(most.until) };
+        let before = part.work;
+        let out = f(&mut part);
+        self.work -= before - part.work;
+        out
+    }
+}
+
 /// Cases inside cases, and lemmas. Far more than useful proofs have, and few enough for the stack that lib.rs gives.
 const DEEPEST: usize = 50_000;
 
@@ -151,6 +179,8 @@ struct Prover<'a> {
     index: HashMap<Node, usize>,
     /// How many contradictions there were when this "or" was last needed for one.
     needed: Vec<usize>,
+    /// The part of this "or" that was found true last.
+    settler: Vec<usize>,
     /// The formulas of the question and those made from them, without the lemmas.
     shown: Vec<usize>,
     /// For those: what is clear about each now, and whether it is true for the values found.
@@ -172,7 +202,8 @@ struct Prover<'a> {
     held: Vec<Option<(bool, usize)>>,
     trail: Vec<usize>,
     simplex: Simplex,
-    until: Instant,
+    /// `Simplex::work` counts up to the work that is allowed.
+    limit: Effort,
     depth: usize,
     /// How many cuts the case that is looked at now is inside of.
     cuts: usize,
@@ -191,6 +222,7 @@ impl Prover<'_> {
     fn new_node(&mut self, n: Node) -> usize {
         self.nodes.push(n);
         self.needed.push(0);
+        self.settler.push(0);
         self.held.push(None);
         self.clear.push(None);
         self.now.push(false);
@@ -258,6 +290,7 @@ impl Prover<'_> {
         let mut all = Vec::new();
         self.flat(lit, &mut all);
         let first = self.facts.len();
+        self.simplex.work += all.len() as u64 * 10;
         self.facts.extend(all.into_iter().map(|lit| Fact { lit, always, lemma: None }));
         (first..self.facts.len()).find_map(|id| self.hold(id))
     }
@@ -383,10 +416,11 @@ impl Prover<'_> {
         inside.retain(|(n, yes)| !yes && matches!(self.nodes[*n], Node::And(_)));
         let mut follows: HashMap<usize, Vec<Lin>> = HashMap::new();
         for (n, _) in inside {
-            if Instant::now() > self.until {
+            if self.late() {
                 return Err(Stop::Late);
             }
-            let all = self.common(n, &follows, paired);
+            let (all, work) = self.common(n, &follows, paired);
+            self.simplex.work += work;
             for e in &all {
                 let no = opposite(self.at_most_0(e));
                 if self.known(no) == Some(false) {
@@ -433,12 +467,17 @@ impl Prover<'_> {
         }.map(|is| is == yes)
     }
 
+    fn late(&self) -> bool {
+        self.simplex.work >= self.limit.work || Instant::now() > self.limit.until
+    }
+
     fn search(&mut self) -> Result<Found, Stop> {
         if self.contradictions >= self.enough {
             return Err(Stop::Again);
         }
-        let until = self.until;
-        let found = self.simplex.solve(&|| Instant::now() > until).map_err(|_| Stop::Late)?;
+        let limit = self.limit;
+        self.simplex.work += self.shown.len() as u64 * 4 + self.useful.len() as u64;
+        let found = self.simplex.solve(&|work| work >= limit.work || Instant::now() > limit.until).map_err(|_| Stop::Late)?;
         if let Some(sum) = found {
             return self.close(Some(Step::Sum(sum)), |_| unreachable!());
         }
@@ -480,7 +519,13 @@ impl Prover<'_> {
         for i in self.ors.iter().copied().chain(self.useful.iter().copied()) {
             let n = self.facts[i].lit.0;
             let Node::And(parts) = &self.nodes[n] else { continue };
-            if parts.iter().any(|(p, yes)| clear[*p].is_some_and(|is| is != *yes)) {
+            // Often the part that made it true last time still does.
+            let settles = |(p, yes): &Lit| clear[*p] == Some(!*yes);
+            if parts.get(self.settler[n]).is_some_and(settles) {
+                continue;
+            }
+            if let Some(k) = parts.iter().position(settles) {
+                self.settler[n] = k;
                 continue;
             }
             let open = parts.iter().filter(|(p, _)| clear[*p].is_none()).count();
@@ -523,9 +568,11 @@ impl Prover<'_> {
     fn cut(&mut self, values: &[Rat]) -> Result<Found, Stop> {
         let (tight, fixed) = self.simplex.tight();
         let (small, large) = (Int::from(1 << 20), Int::from(1 << 80));
-        let mut choice = if self.cuts < CUTS { whole_sum(&tight, &small) } else { None };
+        let mut work = 0;
+        let mut choice = if self.cuts < CUTS { whole_sum(&tight, &small, &mut work) } else { None };
         // From sums with only one value: both sides are impossible, so this cannot go on.
-        choice = choice.or_else(|| whole_sum(&tight[..fixed], &large)).or_else(|| self.few_values(values)).or_else(|| whole_sum(&tight, &large));
+        choice = choice.or_else(|| whole_sum(&tight[..fixed], &large, &mut work)).or_else(|| self.few_values(values)).or_else(|| whole_sum(&tight, &large, &mut work));
+        self.simplex.work += work;
         let (form, at) = choice.unwrap_or_else(|| {
             let v = values.iter().position(|r| !r.is_whole()).unwrap();
             (Form::from([(v, Int::ONE)]), values[v].n.div_floor(&values[v].d))
@@ -565,10 +612,11 @@ impl Prover<'_> {
     /// What follows from an "or" whichever part is true: sums that are at most 0. After `if c { t = t + 1; }` that is "t did
     /// not go down" and "t went up by at most 1". Without these, many `if`s in a row would mean trying all combinations.
     ///
-    /// Looks at the variables that more than one part speaks about, the sums in which the parts compare them, and sums of two
+    /// Also returns the work. Looks at the variables that more than one part speaks about, the sums in which the parts compare them, and sums of two
     /// of those, and how far each can go in every part. Only suggestions: each gets a proof.
-    fn common(&self, or: usize, follows: &HashMap<usize, Vec<Lin>>, paired: usize) -> Vec<Lin> {
+    fn common(&self, or: usize, follows: &HashMap<usize, Vec<Lin>>, paired: usize) -> (Vec<Lin>, u64) {
         let Node::And(parts) = &self.nodes[or] else { unreachable!() };
+        let mut work = 0;
         let mut possible: Vec<Simplex> = Vec::new();
         let mut forms: Vec<Form> = Vec::new();
         let mut seen: BTreeMap<Var, usize> = BTreeMap::new();
@@ -594,7 +642,8 @@ impl Prover<'_> {
                 fails |= low.is_some_and(|n| s.require(c, false, n, 0).is_some()) || high.is_some_and(|n| s.require(c, true, n, 0).is_some());
             }
             // A part that cannot be true says nothing about the others.
-            if fails || !matches!(s.solve(&|| false), Ok(None)) {
+            if fails || !matches!(s.solve(&|_| false), Ok(None)) {
+                work += s.work;
                 continue;
             }
             forms.extend(limits.iter().map(|l| l.0.clone()));
@@ -646,7 +695,7 @@ impl Prover<'_> {
             }
             i += 1;
         }
-        out
+        (out, work + possible.iter().map(|s| s.work).sum::<u64>())
     }
 
     /// The checker's proof. Only lemmas that are used go into it, in front of the rest.
@@ -740,7 +789,7 @@ impl Prover<'_> {
 /// "Cuts from proofs", 2009.)
 ///
 /// Column steps turn the equations into a triangle; `basis` undoes them, so its rows are the sums that are solved for.
-fn whole_sum(equations: &[(Form, Int)], limit: &Int) -> Option<(Form, Int)> {
+fn whole_sum(equations: &[(Form, Int)], limit: &Int, work: &mut u64) -> Option<(Form, Int)> {
     let vars: Vec<Var> = equations.iter().flat_map(|(f, _)| f.keys().copied()).collect::<BTreeSet<_>>().into_iter().collect();
     let n = vars.len();
     let mut a: Vec<Vec<Int>> = equations.iter().map(|(f, _)| vars.iter().map(|v| f.get(v).cloned().unwrap_or(Int::ZERO)).collect()).collect();
@@ -760,6 +809,7 @@ fn whole_sum(equations: &[(Form, Int)], limit: &Int) -> Option<(Form, Int)> {
                 if q.is_zero() {
                     continue;
                 }
+                *work += (a.len() + n) as u64 * 2;
                 for row in a.iter_mut() {
                     row[j] = &row[j] - &(&q * &row[i]);
                 }
@@ -783,12 +833,13 @@ fn whole_sum(equations: &[(Form, Int)], limit: &Int) -> Option<(Form, Int)> {
     None
 }
 
-pub fn prove(condition: &Condition, limit: Duration) -> Answer {
+pub fn prove(condition: &Condition, effort: &mut Effort) -> Answer {
     let mut p = Prover {
         condition,
         nodes: Vec::new(),
         index: HashMap::new(),
         needed: Vec::new(),
+        settler: Vec::new(),
         shown: Vec::new(),
         clear: Vec::new(),
         now: Vec::new(),
@@ -803,7 +854,7 @@ pub fn prove(condition: &Condition, limit: Duration) -> Answer {
         held: Vec::new(),
         trail: Vec::new(),
         simplex: Simplex::default(),
-        until: Instant::now() + limit,
+        limit: *effort,
         depth: 0,
         cuts: 0,
     };
@@ -822,7 +873,10 @@ pub fn prove(condition: &Condition, limit: Duration) -> Answer {
         let found = p.add(lit, true);
         contradiction = contradiction.or(found);
     }
-    match p.close(contradiction, Prover::start) {
+    p.simplex.work += p.shown.len() as u64 * 10;
+    let found = p.close(contradiction, Prover::start);
+    effort.work = effort.work.saturating_sub(p.simplex.work);
+    match found {
         Ok((step, _)) => Answer::Proven(p.proof(&step)),
         Err(Stop::Model(m)) => Answer::Wrong(m),
         Err(_) => Answer::GaveUp,

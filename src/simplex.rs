@@ -32,6 +32,12 @@ impl Rat {
         self.d == Int::ONE
     }
 
+    /// The work of a calculation with this number.
+    fn work(&self) -> u64 {
+        let digits = self.n.digits().max(self.d.digits()) as u64;
+        if digits <= 2 { 10 } else { 10 * digits * digits }
+    }
+
     fn below(&self, n: &Int) -> bool {
         self.n < &self.d * n
     }
@@ -47,13 +53,16 @@ impl Add for &Rat {
         if self.d == o.d {
             return Rat::new(&self.n + &o.n, self.d.clone());
         }
-        Rat::new(&(&self.n * &o.d) + &(&o.n * &self.d), &self.d * &o.d)
+        // Without the common factor of the lower parts, to keep the numbers short.
+        let g = self.d.gcd(&o.d);
+        let (a, b) = (self.d.div_rem(&g).0, o.d.div_rem(&g).0);
+        Rat::new(&(&self.n * &b) + &(&o.n * &a), &self.d * &b)
     }
 }
 impl Sub for &Rat {
     type Output = Rat;
     fn sub(self, o: &Rat) -> Rat {
-        Rat::new(&(&self.n * &o.d) - &(&o.n * &self.d), &self.d * &o.d)
+        self + &Rat { n: -&o.n, d: o.d.clone() }
     }
 }
 impl Mul for &Rat {
@@ -62,13 +71,18 @@ impl Mul for &Rat {
         if self.is_whole() && o.is_whole() {
             return Rat { n: &self.n * &o.n, d: Int::ONE };
         }
-        Rat::new(&self.n * &o.n, &self.d * &o.d)
+        // Common factors go first, to keep the numbers short. What is left has none.
+        let (g, h) = (self.n.gcd(&o.d), o.n.gcd(&self.d));
+        if self.n.is_zero() || o.n.is_zero() {
+            return Rat::whole(&Int::ZERO);
+        }
+        Rat { n: &self.n.div_rem(&g).0 * &o.n.div_rem(&h).0, d: &self.d.div_rem(&h).0 * &o.d.div_rem(&g).0 }
     }
 }
 impl Div for &Rat {
     type Output = Rat;
     fn div(self, o: &Rat) -> Rat {
-        Rat::new(&self.n * &o.d, &self.d * &o.n)
+        self * &if o.n.signum() < 0 { Rat { n: -&o.d, d: -&o.n } } else { Rat { n: o.d.clone(), d: o.n.clone() } }
     }
 }
 
@@ -98,6 +112,8 @@ pub struct Simplex {
     known: HashMap<Vec<(Var, Int)>, usize>,
     /// Limits that were replaced, to go back to.
     trail: Vec<(usize, bool, Limit)>,
+    /// The work done so far. See prove::Effort.
+    pub work: u64,
 }
 
 impl Simplex {
@@ -174,6 +190,7 @@ impl Simplex {
         }
         if !col.awake {
             let (row, value) = self.row(&col.parts);
+            self.work += row.values().map(Rat::work).sum::<u64>();
             self.rows.insert(c, row);
             (self.columns[c].value, self.columns[c].awake) = (value, true);
         }
@@ -189,6 +206,7 @@ impl Simplex {
 
     fn move_to(&mut self, c: usize, value: Rat) {
         let by = &value - &self.columns[c].value;
+        self.work += self.rows.len() as u64 * 5;
         for (r, row) in &self.rows {
             if let Some(a) = row.get(&c) {
                 self.columns[*r].value = &self.columns[*r].value + &(a * &by);
@@ -198,9 +216,10 @@ impl Simplex {
     }
 
     /// Find values inside all limits. Some(sum) when there are none.
-    pub fn solve(&mut self, late: &dyn Fn() -> bool) -> Result<Option<Sum>, ()> {
+    pub fn solve(&mut self, late: &dyn Fn(u64) -> bool) -> Result<Option<Sum>, ()> {
         loop {
-            if late() {
+            self.work += self.rows.len() as u64 * 2;
+            if late(self.work) {
                 return Err(());
             }
             // Always the first one that is outside, and the first one that can help: this cannot go round in circles.
@@ -252,8 +271,11 @@ impl Simplex {
         let one = Rat::whole(&Int::ONE);
         let mut new: BTreeMap<usize, Rat> = row.iter().map(|(k, b)| (*k, &(&Rat::whole(&Int::ZERO) - b) / &a)).collect();
         new.insert(r, &one / &a);
+        let work: u64 = new.values().map(Rat::work).sum();
         for (o, other) in self.rows.iter_mut() {
+            self.work += 2;
             if let Some(b) = other.remove(&c) {
+                self.work += work;
                 new.iter().for_each(|(k, x)| bump(other, *k, &(&b * x)));
                 self.columns[*o].value = &self.columns[*o].value + &(&b * &by);
             }
@@ -266,6 +288,7 @@ impl Simplex {
         let parts: Vec<_> = form.iter().map(|(v, by)| (self.column(&BTreeMap::from([(*v, Int::ONE)])), by.clone())).collect();
         loop {
             let (sum, value) = self.row(&parts);
+            self.work += sum.values().map(Rat::work).sum::<u64>() + self.rows.len() as u64 * 5;
             // The first one that can still raise the sum, and how far it can go before something reaches its limit.
             let room = |c: &Column, up: bool| match (up, &c.high, &c.low) {
                 (true, Some((n, _)), _) => Some(&Rat::whole(n) - &c.value),

@@ -60,7 +60,7 @@ have arrays, structs or recursion yet. [TODO.md](TODO.md) lists what is left unt
 ## What a proof does not say
 
 - It says that the code keeps its contract, not that the contract is what you meant.
-- A right program can be refused when the proof takes longer than the time limit.
+- A right program can be refused when the proof takes more work than the limit allows.
 - The compiler itself is tested, not proven. [SPEC.md](SPEC.md) lists the parts you have to trust.
 
 ## How it stays honest

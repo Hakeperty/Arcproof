@@ -4,7 +4,7 @@
 use arcproof::bigint::Int;
 use arcproof::kernel::{check, Proof};
 use arcproof::logic::{Condition, Formula, Kind, Lin};
-use arcproof::prove::{prove, Answer};
+use arcproof::prove::{prove, Answer, Effort};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -183,7 +183,7 @@ fn an_accepted_certificate_belongs_to_something_true() {
                 let c = condition(&case, &mut d, seed % 2 == 0);
                 let is = true_everywhere(&case);
                 n[if is { 0 } else { 1 }] += 1;
-                match prove(&c, Duration::from_secs(10)) {
+                match prove(&c, &mut Effort::new(1_500_000_000, Duration::from_secs(10))) {
                     Answer::Proven(p) => {
                         assert!(is, "seed {seed}: proved something wrong\n{c:?}\n{p:?}");
                         check(&c, &p).unwrap_or_else(|e| panic!("seed {seed}: a right proof is refused: {e}\n{c:?}\n{p:?}"));

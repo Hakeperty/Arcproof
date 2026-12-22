@@ -121,7 +121,7 @@ fn hard_programs_come_out_as_expected() {
 }
 
 #[test]
-#[ignore = "these wait for the time limit; run with --include-ignored to see which gaps are closed"]
+#[ignore = "these work up to the limit; run with --include-ignored to see which gaps are closed"]
 fn known_gaps() {
     run(programs().into_iter().filter(|p| p.gap.is_some() && p.expect == "proven").collect(), "hard_gaps.txt");
 }

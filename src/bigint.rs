@@ -83,8 +83,10 @@ fn mul_size(a: &[u32], b: &[u32]) -> Vec<u32> {
 /// One bit at a time. shortcut: slow for very long numbers, upgrade when a profile shows it.
 fn divide_size(a: &[u32], b: &[u32]) -> (Vec<u32>, Vec<u32>) {
     let mut q = vec![0u32; a.len()];
-    let mut r: Vec<u32> = Vec::new();
-    for bit in (0..a.len() * 32).rev() {
+    // As long as the rest has fewer digits than b, b does not go into it, so start with that many.
+    let low = a.len().saturating_sub(b.len() - 1);
+    let mut r: Vec<u32> = a[low..].to_vec();
+    for bit in (0..low * 32).rev() {
         let mut carry = a[bit / 32] >> (bit % 32) & 1;
         for d in r.iter_mut() {
             let next = *d >> 31;
@@ -124,6 +126,14 @@ impl Int {
             }
         }
         Big(Long(neg, d))
+    }
+
+    /// How many digits in base 2^32 the size has.
+    pub fn digits(&self) -> usize {
+        match self {
+            Small(n) => (n.unsigned_abs().checked_ilog2().map_or(0, |b| b / 32 + 1)) as usize,
+            Big(Long(_, d)) => d.len(),
+        }
     }
 
     pub fn signum(&self) -> i32 {
@@ -166,6 +176,14 @@ impl Int {
     }
 
     pub fn gcd(&self, other: &Int) -> Int {
+        if let (Small(a), Small(b)) = (self, other) {
+            if let (Ok(mut a), Ok(mut b)) = (u64::try_from(a.unsigned_abs()), u64::try_from(b.unsigned_abs())) {
+                while b != 0 {
+                    (a, b) = (b, a % b);
+                }
+                return Small(a as i128);
+            }
+        }
         let (mut a, mut b) = (self.abs(), other.abs());
         while !b.is_zero() {
             let r = a.div_rem(&b).1;
@@ -307,6 +325,9 @@ mod tests {
                 if a.abs() >= b.abs() {
                     assert_eq!(Int::from_parts(false, sub_size(&long(a).1, &long(b).1)), Small(a.abs() - b.abs()));
                 }
+                // Too large for the short way, with the same answer times 2^70.
+                let far = |n: i128| &Small(n) * &Small(1 << 70);
+                assert_eq!(far(a).gcd(&far(b)), &Small(a).gcd(&Small(b)) * &Small(1 << 70));
                 if b != 0 {
                     let (q, r) = divide_size(&long(a).1, &long(b).1);
                     assert_eq!(Int::from_parts((a < 0) != (b < 0), q), Small(a / b));

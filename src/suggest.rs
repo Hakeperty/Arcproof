@@ -9,13 +9,13 @@ use crate::ast::*;
 use crate::bigint::Int;
 use crate::logic::{Formula, Lin, Var};
 use crate::products::{settle, Settled};
+use crate::prove::Effort;
 use crate::types::fixed;
 use crate::vcgen::questions;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::time::{Duration, Instant};
 
 /// One guess has to be proven quickly, or it is not a simple one.
-const QUICK: Duration = Duration::from_millis(200);
+const QUICK: u64 = 80_000_000;
 /// Guesses for one loop, and for all loops of a function together. Every question about a guess holds all the guesses before
 /// it, so ten times as many need a hundred times the memory.
 const MOST: usize = 200;
@@ -603,18 +603,17 @@ fn with(f: &Function, add: &[(Pos, Vec<Expr>)]) -> Function {
 }
 
 /// Is all of it proven?
-fn holds(f: &Function, functions: &Functions, until: Instant) -> bool {
+fn holds(f: &Function, functions: &Functions, left: &mut Effort) -> bool {
     let mut all = true;
     questions(f, functions, &mut |q| {
-        let left = until.saturating_duration_since(Instant::now());
-        all = q.possible || !left.is_zero() && matches!(settle(&q.condition, &q.products, left), Settled::Proven);
+        all = q.possible || !left.over() && matches!(settle(&q.condition, &q.products, left), Settled::Proven);
         all
     });
     all
 }
 
-/// Invariants that are enough to prove the function, by the place where they go. None when there are none, or no time is left.
-pub fn invariants(f: &Function, functions: &Functions, until: Instant) -> Option<Vec<(Pos, Vec<Expr>)>> {
+/// Invariants that are enough to prove the function, by the place where they go. None when there are none, or it takes too long.
+pub fn invariants(f: &Function, functions: &Functions, left: &mut Effort) -> Option<Vec<(Pos, Vec<Expr>)>> {
     let mut finder = Finder {
         f, names: f.params.iter().map(|p| (p.0.as_str(), p.1)).collect(), seen: (0..f.params.len()).collect(),
         start: HashMap::new(), before: Vec::new(), returned: Vec::new(), out: Vec::new(),
@@ -646,7 +645,7 @@ pub fn invariants(f: &Function, functions: &Functions, until: Instant) -> Option
             if q.problem.pos.0 != 0 {
                 return true;
             }
-            late = Instant::now() > until;
+            late = left.over();
             if late {
                 return false;
             }
@@ -654,7 +653,8 @@ pub fn invariants(f: &Function, functions: &Functions, until: Instant) -> Option
                 wrong.insert(q.problem.pos);
                 return true;
             }
-            match settle(&q.condition, &q.products, QUICK) {
+            let quick = Effort { work: QUICK, until: left.until };
+            match left.part(quick, |e| settle(&q.condition, &q.products, e)) {
                 Settled::Proven => {}
                 Settled::Wrong(m) => { wrong.insert(q.problem.pos); last = Some((q.condition.facts, m)) }
                 _ => { wrong.insert(q.problem.pos); }
@@ -669,7 +669,7 @@ pub fn invariants(f: &Function, functions: &Functions, until: Instant) -> Option
             break;
         }
     }
-    if !holds(&with(f, &add), functions, until) {
+    if !holds(&with(f, &add), functions, left) {
         return None;
     }
 
@@ -677,7 +677,7 @@ pub fn invariants(f: &Function, functions: &Functions, until: Instant) -> Option
     for l in (0..add.len()).rev() {
         for i in (0..add[l].1.len()).rev() {
             let e = add[l].1.remove(i);
-            if !holds(&with(f, &add), functions, until) {
+            if !holds(&with(f, &add), functions, left) {
                 add[l].1.insert(i, e);
             }
         }

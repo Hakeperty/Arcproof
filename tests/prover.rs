@@ -3,7 +3,7 @@
 use arcproof::bigint::Int;
 use arcproof::kernel::{check, Proof};
 use arcproof::logic::{Condition, Formula, Kind, Lin};
-use arcproof::prove::{prove, Answer};
+use arcproof::prove::{prove, Answer, Effort};
 use std::time::Duration;
 
 /// Small and always the same: a failure can be repeated from its number.
@@ -90,7 +90,7 @@ fn every_answer_is_right() {
         let mut d = Dice(seed.wrapping_mul(0x9E3779B97F4A7C15));
         let c = condition(&mut d);
         let really_wrong = try_all(&c, &mut Vec::new());
-        match prove(&c, Duration::from_secs(20)) {
+        match prove(&c, &mut Effort::new(1_500_000_000, Duration::from_secs(20))) {
             Answer::Proven(p) => {
                 assert!(!really_wrong, "seed {seed}: proved something wrong: {c:?}");
                 check(&c, &p).unwrap_or_else(|e| panic!("seed {seed}: the checker refused: {e}\n{c:?}\n{p:?}"));
@@ -101,7 +101,7 @@ fn every_answer_is_right() {
                 wrong += 1;
                 // Any proof of something wrong has to be refused: take one that belongs to another question.
                 let other = condition(&mut d);
-                if let Answer::Proven(p) = prove(&other, Duration::from_secs(20)) {
+                if let Answer::Proven(p) = prove(&other, &mut Effort::new(1_500_000_000, Duration::from_secs(20))) {
                     assert!(check(&c, &p).is_err(), "seed {seed}: accepted a proof of something wrong");
                     damaged += 1;
                 }
@@ -136,7 +136,7 @@ fn damaged_proofs_never_prove_something_wrong() {
         if c.facts.is_empty() {
             continue;
         }
-        let Answer::Proven(p) = prove(&c, Duration::from_secs(20)) else { continue };
+        let Answer::Proven(p) = prove(&c, &mut Effort::new(1_500_000_000, Duration::from_secs(20))) else { continue };
         c.facts.remove(d.roll(c.facts.len() as u64) as usize);
         if !try_all(&c, &mut Vec::new()) {
             continue;
@@ -171,7 +171,7 @@ fn whole_numbers_over_the_full_range() {
         Condition { vars: vec![range(), range(), range()], facts: vec![equal(sum(&[(2, 1), (0, -4), (1, 4)], 0)), Formula::Le(sum(&[(2, -1)], 1)), Formula::Le(sum(&[(2, 1)], -3))], goal: Formula::False },
     ];
     for (i, (c, holds)) in cases.iter().zip([true, false, true, false, true]).enumerate() {
-        match prove(c, Duration::from_secs(5)) {
+        match prove(c, &mut Effort::new(1_500_000_000, Duration::from_secs(5))) {
             Answer::Proven(p) => { assert!(holds, "case {i}"); check(c, &p).unwrap(); }
             Answer::Wrong(m) => { assert!(!holds && c.refuted_by(&m), "case {i}: {m:?}"); }
             Answer::GaveUp => panic!("case {i}: gave up"),
