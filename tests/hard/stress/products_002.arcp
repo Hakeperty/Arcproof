@@ -1,0 +1,8 @@
+// A sum of products of two inputs.
+// Size 2.
+// expect: proven
+fn dot(x0: i32, y0: i32, x1: i32, y1: i32) -> (r: i32)
+  requires 0 <= x0 and x0 <= 100 and 0 <= y0 and y0 <= 100
+  requires 0 <= x1 and x1 <= 100 and 0 <= y1 and y1 <= 100
+  ensures 0 <= r and r <= 20000
+{ return x0 * y0 + x1 * y1; }

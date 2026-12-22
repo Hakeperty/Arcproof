@@ -1,0 +1,18 @@
+ArcProof
+Copyright (c) 2026 Hakeperty. All rights reserved.
+
+1. This repository is private. Nobody may use, copy, change, publish, share or sell the ArcProof compiler, its source code or
+   its documentation without written permission from Hakeperty.
+
+2. Being able to read this repository, for example as an invited collaborator, gives no other rights than reading it, unless
+   Hakeperty has agreed to more in writing.
+
+3. Programs that you write in ArcProof are yours, and so are the files that the compiler builds from them. This licence makes
+   no claim on them. The small parts of ArcProof that the compiler puts into a built file may be used and shared as part of
+   that file.
+
+4. ArcProof is provided as it is, without any warranty. As far as the law allows, Hakeperty is not liable for any damage that
+   comes from using it. That a program is proven means that it keeps its written contract, as SPEC.md describes, and not that
+   it is fit for a purpose.
+
+Hakeperty may offer ArcProof under other terms later.

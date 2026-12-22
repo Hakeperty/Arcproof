@@ -1,0 +1,12 @@
+// The second at which something runs out, for a time kept in 64 bits.
+// Guards against: 32 bit seconds, which end on 19 January 2038. A server broke as early as 2006 by adding a billion seconds.
+// expect: proven
+fn deadline(now: i64, wait: i32) -> (end: i64)
+  requires 0 <= now and now <= 100000000000 and wait >= 0
+  ensures end == now + wait and end >= now
+{ return now + wait as i64; }
+
+fn main() {
+  print(deadline(1147483648, 1000000000));
+  print(deadline(2147483647, 1));
+}

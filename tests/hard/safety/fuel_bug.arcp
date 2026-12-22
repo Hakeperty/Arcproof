@@ -1,0 +1,7 @@
+// Is there enough fuel?
+// Guards against: the factor for pounds in a sum about kilograms.
+// expect: refused AP0303
+fn enough(litres: i64, needed_kg: i64) -> (yes: bool)
+  requires 0 <= litres and litres <= 1000000 and 0 <= needed_kg and needed_kg <= 1000000
+  ensures yes == (litres * 80 >= needed_kg * 100)
+{ return litres * 177 / 100 >= needed_kg; }

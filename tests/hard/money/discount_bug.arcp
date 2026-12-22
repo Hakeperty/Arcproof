@@ -1,0 +1,7 @@
+// A price less a discount and a voucher.
+// Guards against: a voucher worth more than what is left to pay.
+// expect: refused AP0301
+fn to_pay(price: u32, percent: u32, voucher: u32) -> (r: u32)
+  requires price <= 10000000 and percent <= 100
+  ensures r <= price
+{ return price - price * percent / 100 - voucher; }

@@ -1,0 +1,10 @@
+// A square never ends in 2, 3, 7 or 8.
+// expect: proven
+// known gap: AP0392, a rest of a product needs cases for the rest of each factor
+fn never(a: i32) -> (yes: bool)
+  requires 0 <= a and a <= 10000
+  ensures yes
+{
+  let last = a * a % 10;
+  return last != 2 and last != 3 and last != 7 and last != 8;
+}

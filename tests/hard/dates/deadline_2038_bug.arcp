@@ -1,0 +1,7 @@
+// The second at which something runs out, for a time kept in 32 bits.
+// Guards against: a deadline after 19 January 2038.
+// expect: refused AP0301
+fn deadline(now: i32, wait: i32) -> (end: i32)
+  requires now >= 0 and wait >= 0
+  ensures end >= now
+{ return now + wait; }

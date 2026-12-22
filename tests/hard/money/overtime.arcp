@@ -1,0 +1,6 @@
+// Pay for half minutes of work, at a wage per hour. It is never more than for the same time paid double.
+// expect: proven
+fn gross(minutes: i64, extra: i64, wage: i64) -> (pay: i64)
+  requires 0 <= extra and extra <= minutes and minutes <= 18000 and 1000 <= wage and wage <= 50000
+  ensures pay * 60 <= minutes * wage * 2
+{ return (minutes * 2 + extra) * wage / 120; }

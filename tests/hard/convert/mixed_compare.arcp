@@ -1,0 +1,12 @@
+// Is a balance below a limit, when one can be negative and the other cannot?
+// Guards against: C turning the negative side into a huge number first, so that -1 is not below 10.
+// expect: proven
+fn below(balance: i32, limit: u32) -> (yes: bool)
+  ensures yes == (balance < limit)
+{ return balance < 0 or balance as u32 < limit; }
+
+fn main() {
+  print(below(-1, 10));
+  print(below(10, 10));
+  print(below(2147483647, 4294967295));
+}

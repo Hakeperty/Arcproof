@@ -1,0 +1,5 @@
+fn later(minute_of_day: i32, wait: i32) -> (r: i32)
+  requires 0 <= minute_of_day and minute_of_day < 1440 and wait >= 0 and wait <= 1000000
+  ensures 0 <= r and r < 1440
+  ensures (minute_of_day + wait - r) % 1440 == 0
+{ return (minute_of_day + wait) % 1440; }

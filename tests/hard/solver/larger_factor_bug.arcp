@@ -1,0 +1,6 @@
+// More of the same costs at least as much, except for a price below zero.
+// expect: refused AP0303
+fn cost(price: i64, few: i64, many: i64) -> (yes: bool)
+  requires -1000000 <= price and price <= 1000000 and 0 <= few and few <= many and many <= 1000000
+  ensures yes
+{ return price * few <= price * many; }

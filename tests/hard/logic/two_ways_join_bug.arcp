@@ -1,0 +1,11 @@
+// The same round, where one of the two ways forgets to move on.
+// Guards against: a reader that stands still on one kind of input only.
+// expect: refused AP0303
+fn moved(place: i32, named: bool, name: i32, same: i32) -> (next: i32)
+  requires 0 <= place and place <= 1000 and 1 <= name and name <= 20 and 0 <= same and same <= 20
+  ensures place < next
+{
+  let mut at = place;
+  if named { at = at + 1 + name; } else { at = at + same; }
+  return at;
+}

@@ -1,0 +1,152 @@
+// Check digits: the last digit of a bank card number (every second digit doubled), of a book number with 13 digits, of a book
+// number with 10 digits (where the check can be X), the rest by 97 of an account number, and a sum with two halves over bytes.
+// The inputs are fixed, as there are no arrays yet.
+// Guards against: a double that is not brought back to one digit, a check digit of 10, a sum that does not fit the bytes it is
+// kept in, and a rest taken at the wrong moment.
+// expect: proven
+
+// A doubled digit, brought back to one digit by adding its two digits.
+fn doubled(d: u32) -> (r: u32)
+  requires d <= 9
+  ensures r <= 9
+  ensures d <= 4 implies r == d * 2
+  ensures d >= 5 implies r == d * 2 - 9
+{
+  let two = d * 2;
+  if two > 9 { return two - 9; }
+  return two;
+}
+
+// Two different digits never have the same double. If they had, some typing mistakes would not be found.
+fn doubles_differ(a: u32, b: u32) -> (ok: bool)
+  requires a <= 9 and b <= 9 and a != b
+  ensures ok
+{ return doubled(a) != doubled(b); }
+
+// Adds a pair of digits to the sum so far. The left one is doubled.
+fn card_pair(sum: u32, left: u32, right: u32) -> (s: u32)
+  requires sum <= 1000 and left <= 9 and right <= 9
+  ensures sum <= s and s <= sum + 18
+{ return sum + doubled(left) + right; }
+
+// The digit that brings a sum to the next multiple of ten. Never 10.
+fn to_ten(sum: u32) -> (digit: u32)
+  requires sum <= 100000
+  ensures digit <= 9
+  ensures (sum + digit) % 10 == 0
+{ return (10 - sum % 10) % 10; }
+
+// 16 digits, given as four groups of four.
+fn group(sum: u32, four: u32) -> (s: u32)
+  requires sum <= 900 and four <= 9999
+  ensures sum <= s and s <= sum + 36
+{
+  let first = card_pair(sum, four / 1000, four / 100 % 10);
+  return card_pair(first, four / 10 % 10, four % 10);
+}
+fn card_ok(a: u32, b: u32, c: u32, d: u32) -> (ok: bool)
+{
+  if a > 9999 or b > 9999 or c > 9999 or d > 9999 { return false; }
+  return group(group(group(group(0, a), b), c), d) % 10 == 0;
+}
+
+// The check digit for 12 digits of a book number: digits count once and three times in turn. Three groups of four digits.
+fn book_group(sum: u32, four: u32) -> (s: u32)
+  requires sum <= 1000 and four <= 9999
+  ensures sum <= s and s <= sum + 72
+{
+  let a = four / 1000;
+  let b = four / 100 % 10;
+  let c = four / 10 % 10;
+  let d = four % 10;
+  return sum + a + b * 3 + c + d * 3;
+}
+fn book_digit(a: u32, b: u32, c: u32) -> (digit: u32)
+  requires a <= 9999 and b <= 9999 and c <= 9999
+  ensures digit <= 9
+{ return to_ten(book_group(book_group(book_group(0, a), b), c)); }
+
+// The older kind with weights 10 down to 2 and the rest by 11. A result of 10 is written as X.
+fn old_book_digit(d1: u32, d2: u32, d3: u32, d4: u32, d5: u32, d6: u32, d7: u32, d8: u32, d9: u32) -> (digit: u32)
+  requires d1 <= 9 and d2 <= 9 and d3 <= 9 and d4 <= 9 and d5 <= 9 and d6 <= 9 and d7 <= 9 and d8 <= 9 and d9 <= 9
+  ensures digit <= 10
+  ensures (d1 * 10 + d2 * 9 + d3 * 8 + d4 * 7 + d5 * 6 + d6 * 5 + d7 * 4 + d8 * 3 + d9 * 2 + digit) % 11 == 0
+{
+  let sum = d1 * 10 + d2 * 9 + d3 * 8 + d4 * 7 + d5 * 6 + d6 * 5 + d7 * 4 + d8 * 3 + d9 * 2;
+  return (11 - sum % 11) % 11;
+}
+
+// The rest by 97 of a long number that comes in pieces of six digits. The number itself fits no type.
+fn next_rest(rest: u64, six: u64) -> (r: u64)
+  requires rest < 97 and six <= 999999
+  ensures r < 97
+  ensures r == (rest * 1000000 + six) % 97
+{ return (rest * 1000000 + six) % 97; }
+fn account_rest(a: u64, b: u64, c: u64, d: u64) -> (r: u64)
+  requires a <= 999999 and b <= 999999 and c <= 999999 and d <= 999999
+  ensures r < 97
+{ return next_rest(next_rest(next_rest(next_rest(0, a), b), c), d); }
+fn account_ok(a: u64, b: u64, c: u64, d: u64) -> (ok: bool)
+{
+  if a > 999999 or b > 999999 or c > 999999 or d > 999999 { return false; }
+  return account_rest(a, b, c, d) == 1;
+}
+// The two check digits for an account: they bring the rest to 1. They are written with two digits, so 2 to 98.
+fn account_digits(rest: u64) -> (digits: u64)
+  requires rest < 97
+  ensures 2 <= digits and digits <= 98
+  ensures (rest + digits) % 97 == 1
+{ return 98 - rest; }
+
+// A sum in two halves over bytes: the first half adds the bytes, the second one adds the first halves. Both by 65521.
+fn low(sum: u32, byte: u32) -> (s: u32)
+  requires sum < 65521 and byte < 256
+  ensures s < 65521
+  ensures s == sum + byte or s == sum + byte - 65521
+{
+  let s0 = sum + byte;
+  if s0 >= 65521 { return s0 - 65521; }
+  return s0;
+}
+fn high(sum: u32, new_low: u32) -> (s: u32)
+  requires sum < 65521 and new_low < 65521
+  ensures s < 65521
+  ensures s == sum + new_low or s == sum + new_low - 65521
+{
+  let s0 = sum + new_low;
+  if s0 >= 65521 { return s0 - 65521; }
+  return s0;
+}
+fn both(high_half: u32, low_half: u32) -> (all: u32)
+  requires high_half < 65521 and low_half < 65521
+  ensures all == high_half * 65536 + low_half
+{ return high_half * 65536 + low_half; }
+fn five_bytes(b1: u32, b2: u32, b3: u32, b4: u32, b5: u32) -> (all: u32)
+  requires b1 < 256 and b2 < 256 and b3 < 256 and b4 < 256 and b5 < 256
+{
+  let l1 = low(1, b1);
+  let h1 = high(0, l1);
+  let l2 = low(l1, b2);
+  let h2 = high(h1, l2);
+  let l3 = low(l2, b3);
+  let h3 = high(h2, l3);
+  let l4 = low(l3, b4);
+  let h4 = high(h3, l4);
+  let l5 = low(l4, b5);
+  return both(high(h4, l5), l5);
+}
+
+// Swapping two neighbours in the old book number changes its sum, unless they are the same. The best known property of it.
+fn swap_found(a: i32, b: i32, weight: i32) -> (ok: bool)
+  requires 0 <= a and a <= 9 and 0 <= b and b <= 9 and a != b and weight == 5
+  ensures ok
+{ return (a * 5 + b * 4 - b * 5 - a * 4) % 11 != 0; }
+
+fn main() {
+  print("card ", card_ok(4539, 1488, 343, 6467), " ", card_ok(4539, 1488, 343, 6468), " ", card_ok(10000, 0, 0, 0));
+  print("book ", book_digit(9780, 3064, 615));
+  print("old book ", old_book_digit(0, 3, 0, 6, 4, 0, 6, 1, 5), " ", old_book_digit(0, 8, 0, 4, 4, 2, 9, 5, 7));
+  print("account ", account_rest(321428, 291234, 569876, 543216), " ", account_ok(321428, 291234, 569876, 543216), " digits ", account_digits(96), " ", account_digits(0));
+  print("bytes ", five_bytes(104, 101, 108, 108, 111), " ", five_bytes(255, 255, 255, 255, 255));
+  print(doubles_differ(4, 9), " ", swap_found(1, 2, 5), " ", to_ten(70));
+}

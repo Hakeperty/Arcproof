@@ -1,0 +1,9 @@
+// The whole part of a number with a fixed point, rounded down also below zero.
+// expect: proven
+fn floor(f: i32) -> (n: i32)
+  ensures n * 65536 <= f and f - n * 65536 < 65536
+{
+  let q = f / 65536;
+  if f % 65536 < 0 { return q - 1; }
+  return q;
+}

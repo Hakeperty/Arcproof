@@ -1,0 +1,6 @@
+// Dividing by 3 and then multiplying by 5 is not the same as multiplying by 5 first.
+// expect: refused AP0303
+fn other(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000000
+  ensures r == x * 5 / 3
+{ return x / 3 * 5; }

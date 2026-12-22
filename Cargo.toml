@@ -1,0 +1,15 @@
+[package]
+name = "arcproof"
+version = "0.0.0"
+edition = "2021"
+license-file = "LICENSE"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# The prover does exact arithmetic, which is too slow without this for the random tests.
+[profile.dev]
+opt-level = 2

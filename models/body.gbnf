@@ -1,0 +1,25 @@
+# Lets a model write only the body of an ArcProof function that is correct in form. For llama.cpp and programs that use it.
+# Names and types can still be wrong; the compiler checks those. A body here always ends in a return on every path.
+root      ::= body
+body      ::= "{" nl step* final "}"
+final     ::= "return " expr ";" nl | "if " expr " " body " else " body nl
+step      ::= "let " ("mut ")? name (": " type)? " = " expr ";" nl
+            | name " = " expr ";" nl
+            | "if " expr " " (body | open) nl
+            | "if " expr " " open " else " (open | body) nl
+open      ::= "{" nl step+ "}"
+expr      ::= both (" or " both)*
+both      ::= test (" and " test)*
+test      ::= "not " test | sum (compare sum)?
+compare   ::= " == " | " != " | " < " | " <= " | " > " | " >= "
+sum       ::= product ((" + " | " - ") product)*
+product   ::= cast ((" * " | " / " | " % ") cast)*
+cast      ::= unary (" as " number)*
+unary     ::= "-"? value
+value     ::= digits | "true" | "false" | name call? | "(" expr ")"
+call      ::= "(" (expr (", " expr)*)? ")"
+name      ::= [a-z] [a-z0-9_]{0,30}
+digits    ::= [0-9]{1,19}
+number    ::= "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
+type      ::= "bool" | number
+nl        ::= [ \n]{0,12}

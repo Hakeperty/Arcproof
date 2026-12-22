@@ -1,0 +1,9 @@
+fn tax(income: i64) -> (t: i64)
+  requires 0 <= income and income <= 1000000000000
+  ensures 0 <= t and t <= income
+  ensures income <= 20000 implies t == 0
+{
+  if income <= 20000 { return 0; }
+  if income <= 50000 { return (income - 20000) * 20 / 100; }
+  return 6000 + (income - 50000) * 40 / 100;
+}

@@ -1,0 +1,10 @@
+// How many bytes to send back in answer to a "still there?" message.
+// Guards against: the check itself failing on a message that is shorter than the fixed parts.
+// expect: refused AP0301
+fn answer(received: u32, claimed: u16) -> (n: u32)
+  requires received <= 16384
+  ensures n > 0 implies n + 19 <= received
+{
+  if claimed as u32 > received - 19 { return 0; }
+  return claimed as u32;
+}

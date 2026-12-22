@@ -1,0 +1,5 @@
+// Average cost of the items in a basket.
+// Guards against: an empty basket.
+// expect: refused AP0306
+fn average(total: u32, items: u32) -> (each: u32)
+{ return total / items; }

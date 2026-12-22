@@ -1,0 +1,11 @@
+// The tax inside a price that includes 21 percent.
+// Guards against: rounding both parts down. For one cent there is no net price and no tax.
+// expect: refused AP0303
+fn bill_agrees(gross: i64) -> (yes: bool)
+  requires 0 <= gross and gross <= 1000000000
+  ensures yes
+{
+  let n = gross * 100 / 121;
+  let tax = gross * 21 / 121;
+  return n + tax == gross;
+}

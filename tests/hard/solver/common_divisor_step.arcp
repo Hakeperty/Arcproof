@@ -1,0 +1,6 @@
+// When d divides a and b, it divides a - b: one step of the oldest algorithm there is. The factors are given.
+// expect: proven
+fn step(d: i64, m: i64, n: i64) -> (r: i64)
+  requires 1 <= d and d <= 1000 and 0 <= n and n <= m and m <= 1000
+  ensures r == d * (m - n)
+{ return d * m - d * n; }

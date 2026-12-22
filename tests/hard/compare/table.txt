@@ -1,0 +1,31 @@
+mistake             ArcProof  same, no ensures  rustc  clippy  clippy, pedantic          clippy, arithmetic       gcc -Wall -Wextra -fanalyzer  gcc with -Wconversion -Wsign-conversion too  clang -Weverything
+search_window_sum   AP0301    AP0301            -      -       manual_midpoint           arithmetic_side_effects  -                             -                                            -
+quotient            AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+remainder           AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+divisor_zero        AP0306    AP0306            -      -       -                         arithmetic_side_effects  -                             -                                            -
+distance_from_zero  AP0301    AP0301            -      -       suboptimal_flops          arithmetic_side_effects  -                             -                                            -
+batch_transfer      AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+uptime_counter      AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+level_time          AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -Wconversion                                 -
+ticket              AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+picture_bytes       AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+velocity            AP0305    AP0305            -      -       cast_possible_truncation  as_conversions           -                             -Wconversion                                 -Wimplicit-int-conversion
+copy_length         AP0305    AP0305            -      -       cast_sign_loss            as_conversions           -                             -Wsign-conversion                            -Wsign-conversion
+mixed_compare       AP0305    AP0305            -      -       cast_sign_loss            as_conversions           -Wsign-compare                -Wsign-compare                               -Wsign-compare
+two_bytes_swapped   AP0303    proven            -      -       -                         arithmetic_side_effects  -                             -                                            -
+digit               AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+year_length_1900    AP0303    proven            -      -       -                         -                        -                             -                                            -
+weekday             AP0303    proven            -      -       -                         arithmetic_side_effects  -                             -                                            -
+deadline_2038       AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+percent_first       AP0303    proven            -      -       -                         arithmetic_side_effects  -                             -                                            -
+check_flag          AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+heartbeat           AP0303    proven            -      -       -                         -                        -                             -                                            -
+part_inside         AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+order_sign          AP0301    AP0301            -      -       -                         arithmetic_side_effects  -                             -                                            -
+fits_impossible     AP0304    AP0304            -      -       -                         -                        -                             -                                            -
+
+"-" means that nothing was said about the mistake. Remarks about style, missing documents and prototypes are left out.
+"same, no ensures": what ArcProof says when the `ensures` are taken away. "proven" there means that it finds the mistake only
+because somebody wrote down what the function has to do.
+The lint arithmetic_side_effects is about every + - * / % that can overflow. It says the same about the right versions.
+Rust also checks sums while the program runs: always for / and %, and for + - * in debug builds. Release builds wrap around.

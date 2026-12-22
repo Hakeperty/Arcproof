@@ -1,0 +1,6 @@
+// Reads the last seven bits of a number that is stored in groups of seven.
+// Guards against: checking how many groups came, but not what is in the last one.
+// expect: refused AP0301
+fn finish(have: u64, group: u64) -> (n: u64)
+  requires have < 9223372036854775808 and group < 128
+{ return have + group * 9223372036854775808; }

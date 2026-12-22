@@ -1,0 +1,7 @@
+// Checks that 60, 30 and 10 percent of an amount are together the whole amount.
+// Guards against: rounding every share down and losing up to two cents.
+// expect: refused AP0303
+fn all_paid(cents: i64) -> (yes: bool)
+  requires 0 <= cents and cents <= 1000000000
+  ensures yes
+{ return cents * 60 / 100 + cents * 30 / 100 + cents * 10 / 100 == cents; }

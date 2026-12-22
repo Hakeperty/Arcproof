@@ -1,0 +1,19 @@
+// Divides two whole numbers and tells the caller 0 when there is no answer.
+// Guards against: the lowest number divided by -1, which stops the processor just as a division by zero does.
+// expect: proven
+fn quotient(a: i32, b: i32) -> (q: i32)
+  ensures b == 0 implies q == 0
+  ensures b == 1 implies q == a
+{
+  if b == 0 { return 0; }
+  if b == -1 and a == -2147483648 { return 2147483647; }
+  return a / b;
+}
+
+fn main() {
+  print(quotient(7, -2));
+  print(quotient(-7, 2));
+  print(quotient(5, 0));
+  print(quotient(-2147483648, -1));
+  print(quotient(-2147483648, 1));
+}

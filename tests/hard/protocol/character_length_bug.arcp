@@ -1,0 +1,13 @@
+// How many bytes a character has in UTF-8.
+// Guards against: two bytes for 192 and 193, a way around checks for forbidden characters.
+// expect: refused AP0303
+fn bytes(first: u8) -> (n: u8)
+  ensures (first >= 128 and first < 194) implies n == 0
+{
+  if first < 128 { return 1; }
+  if first < 192 { return 0; }
+  if first < 224 { return 2; }
+  if first < 240 { return 3; }
+  if first < 245 { return 4; }
+  return 0;
+}

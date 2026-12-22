@@ -1,0 +1,7 @@
+// Rock, paper, scissors.
+// Guards against: rock against scissors, 0 - 2, whose rest is -2 and not 1.
+// expect: refused AP0303
+fn winner(a: i32, b: i32) -> (w: i32)
+  requires 0 <= a and a <= 2 and 0 <= b and b <= 2
+  ensures 0 <= w and w <= 2
+{ return (a - b) % 3; }

@@ -1,0 +1,4 @@
+fn middle(low: i32, high: i32) -> (r: i32)
+  requires 0 <= low and low <= high
+  ensures low <= r and r <= high
+{ return (low + high) / 2; }

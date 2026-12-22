@@ -1,0 +1,19 @@
+// Many `if`s in a row, and a promise that is one too low.
+// Size 10.
+// expect: refused AP0303
+fn count(x: i32) -> (r: i32)
+  ensures 0 <= r and r <= 9
+{
+  let mut t = 0;
+  if x > 0 { t = t + 1; }
+  if x > 7 { t = t + 1; }
+  if x > 14 { t = t + 1; }
+  if x > 21 { t = t + 1; }
+  if x > 28 { t = t + 1; }
+  if x > 35 { t = t + 1; }
+  if x > 42 { t = t + 1; }
+  if x > 49 { t = t + 1; }
+  if x > 56 { t = t + 1; }
+  if x > 63 { t = t + 1; }
+  return t;
+}

@@ -1,0 +1,6 @@
+// A 16 bit number from two bytes, the high one first.
+// Guards against: taking them in the wrong order. Everything fits, so only the contract can notice.
+// expect: refused AP0303
+fn joined(high: u8, low: u8) -> (n: u16)
+  ensures n == high * 256 + low
+{ return low as u16 * 256 + high as u16; }

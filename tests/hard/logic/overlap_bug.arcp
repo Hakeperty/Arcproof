@@ -1,0 +1,7 @@
+// Do two meetings overlap?
+// Guards against: a long meeting around a short one.
+// expect: refused AP0303
+fn overlap(from1: i32, to1: i32, from2: i32, to2: i32) -> (yes: bool)
+  requires from1 < to1 and from2 < to2
+  ensures yes == (not (to1 <= from2 or to2 <= from1))
+{ return from2 <= from1 and from1 < to2; }

@@ -1,0 +1,103 @@
+Where the programs come from. Only the idea of each case is used; code and text were written for this folder.
+Each entry: what happened, where it can be read, who struggled with it, and the programs here.
+
+INCIDENTS AND PUBLISHED FAULTS
+1  Middle of a binary search as (low + high) / 2. In textbooks since 1986 and in Java's library for about nine years. Negative index.
+   https://research.google/blog/extra-extra-read-all-about-it-nearly-all-binary-searches-and-mergesorts-are-broken/
+   overflow/search_window
+2  Ariane 5, 1996: 64 bit fraction into 16 bits, a range assumed from the older rocket.
+   https://en.wikipedia.org/wiki/Ariane_flight_V88
+   convert/velocity
+3  Boeing 787, 2015: a counter in the generator control runs out after 248 days, all alternating current lost.
+   https://www.govinfo.gov/content/pkg/FR-2018-10-16/html/2018-22152.htm
+   overflow/uptime_counter
+4  Therac-25, 1985 to 1987: a "check again" flag counted up and was 0 now and then; the check was left out.
+   https://en.wikipedia.org/wiki/Therac-25
+   safety/check_flag, large/dose
+5  Donkey Kong level 22 (260 in one byte), a casino ticket of 42949672.76 dollars (2^32 less 20 cents).
+   https://en.wikipedia.org/wiki/Integer_overflow
+   overflow/level_time, overflow/ticket
+6  Leap years: spreadsheet with 29 February 1900, Zune players on 31 December 2008, Azure on 29 February 2012.
+   https://en.wikipedia.org/wiki/Leap_year_problem
+   https://azure.microsoft.com/en-us/blog/summary-of-windows-azure-service-disruption-on-feb-29th-2012/
+   dates/year_length, dates/count_down_years, dates/one_year_later, large/calendar
+7  32 bit seconds end in 2038; a server broke in 2006 by adding a billion seconds.
+   https://en.wikipedia.org/wiki/Year_2038_problem
+   dates/deadline_2038
+8  Vancouver exchange, 1982 to 1983: the index cut off instead of rounded 3000 times a day; 524.811 instead of 1098.892.
+   https://en.wikipedia.org/wiki/Vancouver_Stock_Exchange
+   money/nearest
+9  Mars Climate Orbiter, 1999: pounds of force for newtons, a factor of 4.45.
+   https://en.wikipedia.org/wiki/Mars_Climate_Orbiter
+   safety/thrust
+10 Air Canada 143, 1983: 1.77 pounds for each litre taken as kilograms.
+   https://en.wikipedia.org/wiki/Gimli_Glider
+   safety/fuel
+11 Heartbleed, 2014: the length in a message believed without a check.
+   https://en.wikipedia.org/wiki/Heartbleed
+   protocol/heartbeat
+12 Ping of death: the last piece of a packet ends past 65535.
+   https://en.wikipedia.org/wiki/Ping_of_death
+   protocol/fragment, large/packet
+13 SMBGhost, CVE-2020-0796: size and offset from outside added, and the room for the sum too small.
+   https://jamf.com/blog/exploiting-smbghost-cve-2020-0796-for-a-local-privilege-escalation-writeup-poc-jamf-threat-labs/
+   protocol/part_inside
+14 Entries of the CVE list, each opened as https://cveawg.mitre.org/api/cve/NUMBER
+   CVE-2018-10299 coin contract, count times amount: overflow/batch_transfer
+   CVE-2018-1000810 Rust's str::repeat, length times count: overflow/repeat_text
+   CVE-2019-11477 count of segments in Linux: overflow/segments
+   CVE-2016-3074 sign of a size in libgd, which PHP uses, and CVE-2023-2136 overflow in Skia, which Chrome uses: overflow/picture_bytes,
+   convert/copy_length
+   CVE-2017-16995 sign lost when a number gets wider, in Linux: convert/signed_byte
+15 INT_MIN / -1, INT_MIN % -1 and -INT_MIN: rules for C, with the note that processors stop on the first two.
+   https://cmu-sei.github.io/secure-coding-standards/sei-cert-c-coding-standard/rules/integers-int/int32-c
+   overflow/quotient, overflow/remainder, overflow/distance_from_zero
+16 quick-xml: a 16 bit depth and 65536 open tags. Panics in debug builds of Rust, wraps in release builds.
+   https://github.com/tafia/quick-xml/pull/979
+   overflow/depth_counter, large/number_reader
+
+PROOF LANGUAGES
+17 Rattle issue 1446: four readers of numbers in groups of seven bits let 2^64 pass as 0.
+   https://github.com/anthropics/rattle/issues/1446
+   convert/last_group
+18 Rattle issue 281: comparing 16 bit numbers used all 32 bits after a function was copied into its caller. A mistake of the compiler,
+   in a build without proofs.
+   https://github.com/anthropics/rattle/issues/281
+   convert/low_half
+19 Rattle issue 1658: an invariant is proven for each of two ways and not when they join.
+   https://github.com/anthropics/rattle/issues/1658
+   logic/two_ways_join, stress/branches
+20 Rattle issue 1664: rules for the input that no input can meet are accepted without a word.
+   https://github.com/anthropics/rattle/issues/1664
+   logic/fits_impossible
+21 Rattle issue 1572: contracts written from the code prove the mistakes in it.
+   https://github.com/anthropics/rattle/issues/1572
+   logic/wrong_contract
+22 Verus keeps products of two inputs out of its usual mode, and calls the mode for them somewhat unpredictable.
+   https://verus-lang.github.io/verus/guide/nonlinear.html
+   solver/share_out, solver/square_of_sum and the other products there
+23 Verus issue 1880: a constant with shifts is refused although it fits.
+   https://github.com/verus-lang/verus/issues/1880
+   later.txt
+24 Mariposa: 2.6 percent of about 17000 questions from six proven systems change their answer when names or order change.
+   https://www.cs.cmu.edu/~csd-phd-blog/2024/mariposa/
+   stress/
+25 Products in proofs of coin contracts: a major barrier, handled by leaving them out or by calculating with fractions.
+   https://arxiv.org/abs/2402.10174
+   solver/larger_factor, overflow/batch_transfer_divide
+26 Solvers struggle with powers and mixed products; a new set of rules for them in 2026.
+   https://arxiv.org/abs/2608.04835
+   stress/power, solver/three_factors
+27 Rust issue 158206: a comparison taken away although its value was still used. Versions 1.94 to 1.96.
+   https://github.com/rust-lang/rust/issues/158206
+   The programs here that turn comparisons into values, such as logic/either_not_both, are built and run for this reason.
+
+COLLECTIONS OF TASKS
+28 SV-COMP: "no overflow" is one of its properties, with 15 minutes for each task.  https://sv-comp.sosy-lab.org/2025/rules.php
+29 DafnyBench: more than 750 programs, best model 68 percent.  https://arxiv.org/abs/2406.08467
+30 Clover: textbook programs; six wrong ones found in a collection made by people.  https://arxiv.org/abs/2310.17807
+31 Verina: 189 tasks in Lean; best model: 72.6 percent right code, 4.9 percent proofs.  https://arxiv.org/abs/2505.23135
+32 Verus-Bench: 150 tasks, mostly loops and arrays.
+   https://github.com/microsoft/verus-proof-synthesis/blob/main/benchmarks/README.md
+33 VerifyThis 2019: three tasks, all on lists or trees.  https://arxiv.org/abs/2008.13610
+   Nearly everything in 29 to 33 needs loops and arrays. See later.txt.

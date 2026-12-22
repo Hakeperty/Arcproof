@@ -1,0 +1,26 @@
+// Divides by ten by taking ten away, to show how a loop is proven.
+fn tenth(a: u32) -> (q: u32)
+  ensures 10 * q <= a and a < 10 * q + 10
+{
+  let mut rest = a;
+  let mut count = 0;
+  while rest >= 10
+    invariant a == rest + 10 * count
+    decreases rest
+  {
+    rest = rest - 10;
+    count = count + 1;
+  }
+  return count;
+}
+
+fn main() {
+  let mut k = 5;
+  while k > 0
+    invariant k <= 5
+    decreases k
+  {
+    print("a tenth of ", k * 25, " is ", tenth((k * 25) as u32));
+    k = k - 1;
+  }
+}

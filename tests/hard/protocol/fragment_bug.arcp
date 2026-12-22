@@ -1,0 +1,6 @@
+// Where a piece of a split packet ends.
+// Guards against: the largest place with more than seven bytes.
+// expect: refused AP0301
+fn end(place: u16, length: u16) -> (e: u16)
+  requires place < 8192
+{ return place * 8 + length; }

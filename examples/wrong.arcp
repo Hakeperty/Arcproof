@@ -1,0 +1,6 @@
+// Refused: the average always fits an i32, but a + b on the way to it may not.
+fn average(a: i32, b: i32) -> (r: i32)
+  ensures (a <= b) implies (a <= r and r <= b)
+{
+  return (a + b) / 2;
+}

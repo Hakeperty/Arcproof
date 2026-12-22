@@ -1,0 +1,11 @@
+// Do two meetings overlap? One that starts when the other ends does not.
+// Guards against: checking only whether the start of one lies in the other, which misses a short meeting inside a long one.
+// expect: proven
+fn overlap(from1: i32, to1: i32, from2: i32, to2: i32) -> (yes: bool)
+  requires from1 < to1 and from2 < to2
+  ensures yes == (not (to1 <= from2 or to2 <= from1))
+{ return from1 < to2 and from2 < to1; }
+
+fn main() {
+  print(overlap(9, 10, 10, 11), " ", overlap(9, 12, 10, 11), " ", overlap(10, 11, 9, 12));
+}

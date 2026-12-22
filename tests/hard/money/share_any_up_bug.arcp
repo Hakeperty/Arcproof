@@ -1,0 +1,7 @@
+// Divides an amount among any number of people.
+// Guards against: rounding up, which pays out more than there is.
+// expect: refused AP0303
+fn each(cents: i64, people: i64) -> (part: i64)
+  requires 0 <= cents and cents <= 1000000 and people > 0 and people <= 1000
+  ensures part * people <= cents
+{ return (cents + people - 1) / people; }

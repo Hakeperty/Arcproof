@@ -1,0 +1,12 @@
+// Metres needed to stop from a speed in metres per second, with a second to react and 5 metres per second of braking each second.
+// Guards against: forgetting that the way grows with the square of the speed.
+// expect: proven
+fn stop(speed: i32) -> (m: i32)
+  requires 0 <= speed and speed <= 100
+  ensures m * 10 >= speed * speed + speed * 10
+  ensures m <= 1101
+{ return speed + (speed * speed + 9) / 10; }
+
+fn main() {
+  print(stop(0), " ", stop(14), " ", stop(28), " ", stop(100));
+}

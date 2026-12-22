@@ -1,0 +1,6 @@
+// A number times the next one is always even.
+// expect: proven
+fn even(n: i32) -> (yes: bool)
+  requires 0 <= n and n <= 1000
+  ensures yes
+{ return n * (n + 1) % 2 == 0; }

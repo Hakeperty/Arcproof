@@ -1,0 +1,13 @@
+// Can three lengths be the sides of a triangle?
+// Guards against: adding two sides first, which does not fit for long ones. Long sides then look like no triangle.
+// expect: proven
+fn possible(a: i32, b: i32, c: i32) -> (yes: bool)
+  requires a > 0 and b > 0 and c > 0
+  ensures yes == (a + b > c and b + c > a and a + c > b)
+{ return a > c - b and b > a - c and c > b - a; }
+
+fn main() {
+  print(possible(3, 4, 5));
+  print(possible(1, 2, 3));
+  print(possible(2147483647, 2147483647, 2147483647));
+}

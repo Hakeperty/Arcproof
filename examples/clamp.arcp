@@ -1,0 +1,16 @@
+// Keeps a number between two others.
+fn clamp(x: i32, low: i32, high: i32) -> (r: i32)
+  requires low <= high
+  ensures  low <= r and r <= high
+  ensures  (low <= x and x <= high) implies r == x
+{
+  if x < low { return low; }
+  if x > high { return high; }
+  return x;
+}
+
+fn main() {
+  print("500 becomes ", clamp(500, 0, 255));
+  print("-20 becomes ", clamp(-20, 0, 255));
+  print("77 stays ", clamp(77, 0, 255));
+}

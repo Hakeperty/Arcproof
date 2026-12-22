@@ -1,0 +1,7 @@
+// Did packet b come after packet a?
+// Guards against: comparing the numbers after they started again.
+// expect: refused AP0303
+fn after(a: u32, b: u32) -> (yes: bool)
+  ensures (b > a and b - a < 2147483648) implies yes
+  ensures (a > b and a - b > 2147483648) implies yes
+{ return b > a; }

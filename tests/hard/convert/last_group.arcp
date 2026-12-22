@@ -1,0 +1,17 @@
+// Reads the last seven bits of a number that is stored in groups of seven, when 63 bits are already there. 0 when it is too large.
+// Guards against: four readers in a compiler that dropped the top bits here, so that 2^64 was read as 0.
+// expect: proven
+fn finish(have: u64, group: u64) -> (n: u64)
+  requires have < 9223372036854775808 and group < 128
+  ensures group <= 1 implies n == have + group * 9223372036854775808
+  ensures group > 1 implies n == 0
+{
+  if group > 1 { return 0; }
+  return have + group * 9223372036854775808;
+}
+
+fn main() {
+  print(finish(9223372036854775807, 1));
+  print(finish(5, 0));
+  print(finish(5, 2));
+}

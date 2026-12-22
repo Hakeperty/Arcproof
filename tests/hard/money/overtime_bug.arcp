@@ -1,0 +1,6 @@
+// The same, for somebody who enters more extra minutes than minutes.
+// expect: refused AP0303
+fn gross(minutes: i64, extra: i64, wage: i64) -> (pay: i64)
+  requires 0 <= extra and extra <= 18000 and 0 <= minutes and minutes <= 18000 and 1000 <= wage and wage <= 50000
+  ensures pay * 60 <= minutes * wage * 2
+{ return (minutes * 2 + extra) * wage / 120; }

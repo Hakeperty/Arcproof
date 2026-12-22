@@ -1,0 +1,6 @@
+// The rest of a division. The rest of anything by -1 is 0, yet processors fail on the lowest number here as well.
+// Guards against: thinking that only the quotient can go wrong.
+// expect: refused AP0301
+fn rest(a: i64, b: i64) -> (r: i64)
+  requires b != 0
+{ return a % b; }

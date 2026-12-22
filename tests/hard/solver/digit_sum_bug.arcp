@@ -1,0 +1,6 @@
+// The same is not true for the rest by 7.
+// expect: refused AP0303
+fn same(a: i32, b: i32, c: i32, d: i32) -> (yes: bool)
+  requires 0 <= a and a <= 9 and 0 <= b and b <= 9 and 0 <= c and c <= 9 and 0 <= d and d <= 9
+  ensures yes
+{ return (a * 1000 + b * 100 + c * 10 + d) % 7 == (a + b + c + d) % 7; }

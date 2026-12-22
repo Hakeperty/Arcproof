@@ -1,0 +1,26 @@
+// Numbers put in order by a fixed row of swaps.
+// Size 6.
+// expect: proven
+fn sorted(x0: i32, x1: i32, x2: i32, x3: i32, x4: i32, x5: i32) -> (yes: bool)
+  ensures yes
+{
+  let mut s0 = x0;
+  let mut s1 = x1;
+  let mut s2 = x2;
+  let mut s3 = x3;
+  let mut s4 = x4;
+  let mut s5 = x5;
+  if s0 > s5 { let h0 = s0; s0 = s5; s5 = h0; }
+  if s1 > s3 { let h1 = s1; s1 = s3; s3 = h1; }
+  if s2 > s4 { let h2 = s2; s2 = s4; s4 = h2; }
+  if s1 > s2 { let h3 = s1; s1 = s2; s2 = h3; }
+  if s3 > s4 { let h4 = s3; s3 = s4; s4 = h4; }
+  if s0 > s3 { let h5 = s0; s0 = s3; s3 = h5; }
+  if s2 > s5 { let h6 = s2; s2 = s5; s5 = h6; }
+  if s0 > s1 { let h7 = s0; s0 = s1; s1 = h7; }
+  if s2 > s3 { let h8 = s2; s2 = s3; s3 = h8; }
+  if s4 > s5 { let h9 = s4; s4 = s5; s5 = h9; }
+  if s1 > s2 { let h10 = s1; s1 = s2; s2 = h10; }
+  if s3 > s4 { let h11 = s3; s3 = s4; s4 = h11; }
+  return s0 <= s1 and s1 <= s2 and s2 <= s3 and s3 <= s4 and s4 <= s5;
+}

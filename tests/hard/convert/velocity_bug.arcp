@@ -1,0 +1,5 @@
+// Puts a measured speed into 16 bits.
+// Guards against: a value that never came up in the old rocket.
+// expect: refused AP0305
+fn packed(speed: i64) -> (r: i16)
+{ return speed as i16; }

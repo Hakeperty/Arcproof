@@ -1,0 +1,30 @@
+// Counting flags from the left and from the right.
+// Size 12.
+// expect: proven
+fn same(c0: bool, c1: bool, c2: bool, c3: bool, c4: bool, c5: bool, c6: bool, c7: bool, c8: bool, c9: bool, c10: bool, c11: bool) -> (yes: bool)
+  ensures yes
+{
+  let a1 = c0 != c1;
+  let a2 = a1 != c2;
+  let a3 = a2 != c3;
+  let a4 = a3 != c4;
+  let a5 = a4 != c5;
+  let a6 = a5 != c6;
+  let a7 = a6 != c7;
+  let a8 = a7 != c8;
+  let a9 = a8 != c9;
+  let a10 = a9 != c10;
+  let a11 = a10 != c11;
+  let b10 = c11 != c10;
+  let b9 = b10 != c9;
+  let b8 = b9 != c8;
+  let b7 = b8 != c7;
+  let b6 = b7 != c6;
+  let b5 = b6 != c5;
+  let b4 = b5 != c4;
+  let b3 = b4 != c3;
+  let b2 = b3 != c2;
+  let b1 = b2 != c1;
+  let b0 = b1 != c0;
+  return a11 == b0;
+}

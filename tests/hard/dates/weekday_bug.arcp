@@ -1,0 +1,7 @@
+// The day of the week for a number of days since 1 January 1970.
+// Guards against: days before 1970.
+// expect: refused AP0303
+fn weekday(days: i64) -> (w: i64)
+  requires -1000000000 <= days and days <= 1000000000
+  ensures 0 <= w and w < 7
+{ return (days + 4) % 7; }

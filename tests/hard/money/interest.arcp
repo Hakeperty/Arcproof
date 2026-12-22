@@ -1,0 +1,12 @@
+// Interest for one year on a balance, at a rate in hundredths of a percent. Both come from outside.
+// Guards against: a rate typed as 250 percent, and a product that does not fit.
+// expect: proven
+fn interest(cents: i64, rate: i64) -> (r: i64)
+  requires 0 <= cents and cents <= 1000000000000 and 0 <= rate and rate <= 10000
+  ensures 0 <= r and r <= cents
+  ensures r * 10000 <= cents * rate
+{ return cents * rate / 10000; }
+
+fn main() {
+  print(interest(100000, 250), " ", interest(1000000000000, 10000), " ", interest(3, 3333));
+}

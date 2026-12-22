@@ -1,0 +1,11 @@
+// Chooses between two height sensors.
+// Guards against: only looking for a difference in one direction.
+// expect: refused AP0303
+fn height(a: i32, b: i32) -> (h: i32)
+  requires 0 <= a and a <= 60000 and 0 <= b and b <= 60000
+  ensures (a - b > 100 or b - a > 100) == (h == -1)
+{
+  if a - b > 100 { return -1; }
+  if a < b { return a; }
+  return b;
+}

@@ -1,0 +1,10 @@
+// Is a part of a file, given by its start and length, completely inside the file?
+// Guards against: adding the two first. A start near the end of the type makes the sum small in C, and the check passes.
+// expect: proven
+fn inside(start: u32, length: u32, size: u32) -> (yes: bool)
+  ensures yes == (start + length <= size)
+{ return start <= size and length <= size - start; }
+
+fn main() {
+  print(inside(4294967295, 2, 100), " ", inside(98, 2, 100), " ", inside(99, 2, 100));
+}

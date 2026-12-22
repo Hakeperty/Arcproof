@@ -1,0 +1,34 @@
+// The rest by 97 taken after every digit, against once at the end.
+// Size 12.
+// expect: proven
+// known gap: AP0390, the number of cases grows too fast
+fn rest(r0: i64, d0: i64, d1: i64, d2: i64, d3: i64, d4: i64, d5: i64, d6: i64, d7: i64, d8: i64, d9: i64, d10: i64, d11: i64) -> (r: i64)
+  requires 0 <= r0 and r0 < 97
+  requires 0 <= d0 and d0 <= 9
+  requires 0 <= d1 and d1 <= 9
+  requires 0 <= d2 and d2 <= 9
+  requires 0 <= d3 and d3 <= 9
+  requires 0 <= d4 and d4 <= 9
+  requires 0 <= d5 and d5 <= 9
+  requires 0 <= d6 and d6 <= 9
+  requires 0 <= d7 and d7 <= 9
+  requires 0 <= d8 and d8 <= 9
+  requires 0 <= d9 and d9 <= 9
+  requires 0 <= d10 and d10 <= 9
+  requires 0 <= d11 and d11 <= 9
+  ensures r == (r0 * 1000000000000 + d0 * 100000000000 + d1 * 10000000000 + d2 * 1000000000 + d3 * 100000000 + d4 * 10000000 + d5 * 1000000 + d6 * 100000 + d7 * 10000 + d8 * 1000 + d9 * 100 + d10 * 10 + d11 * 1) % 97
+{
+  let r1 = (r0 * 10 + d0) % 97;
+  let r2 = (r1 * 10 + d1) % 97;
+  let r3 = (r2 * 10 + d2) % 97;
+  let r4 = (r3 * 10 + d3) % 97;
+  let r5 = (r4 * 10 + d4) % 97;
+  let r6 = (r5 * 10 + d5) % 97;
+  let r7 = (r6 * 10 + d6) % 97;
+  let r8 = (r7 * 10 + d7) % 97;
+  let r9 = (r8 * 10 + d8) % 97;
+  let r10 = (r9 * 10 + d9) % 97;
+  let r11 = (r10 * 10 + d10) % 97;
+  let r12 = (r11 * 10 + d11) % 97;
+  return r12;
+}

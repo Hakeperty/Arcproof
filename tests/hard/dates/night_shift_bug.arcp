@@ -1,0 +1,7 @@
+// Minutes between two times of day.
+// Guards against: forgetting midnight.
+// expect: refused AP0303
+fn minutes(from: i32, to: i32) -> (m: i32)
+  requires 0 <= from and from < 1440 and 0 <= to and to < 1440
+  ensures 0 <= m and m < 1440
+{ return to - from; }

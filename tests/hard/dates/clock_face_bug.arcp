@@ -1,0 +1,7 @@
+// The hour on a clock with twelve hours.
+// Guards against: noon shown as 0.
+// expect: refused AP0303
+fn shown(hour: u8) -> (h: u8)
+  requires hour < 24
+  ensures 1 <= h and h <= 12
+{ return hour % 12; }

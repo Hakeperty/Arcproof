@@ -1,0 +1,6 @@
+// Opens one of two doors, never both.
+// Guards against: "not (a and b)" turned into "not a and not b".
+// expect: refused AP0303
+fn only_one(left: bool, right: bool) -> (ok: bool)
+  ensures ok == (left != right)
+{ return (left or right) and (not left and not right); }

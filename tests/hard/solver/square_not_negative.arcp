@@ -1,0 +1,5 @@
+// A number times itself is never below zero.
+// expect: proven
+fn square(x: i32) -> (r: i64)
+  ensures r >= 0 and r >= x
+{ return x as i64 * x as i64; }

@@ -1,0 +1,152 @@
+// One step of an elevator and of the traffic lights in front of the building. The state is a few numbers, and each step says
+// what they become. 0 is standing, 1 up, 2 down. Floors 0 to 40.
+// Guards against: doors that open while moving, driving past the last floor, two green lights at once, and a light that goes
+// from green to red without yellow.
+// expect: proven
+
+// Which way to go next. Never past an end, and always towards the wanted floor.
+fn direction(floor: i32, wanted: i32, doors_open: bool) -> (way: i32)
+  requires 0 <= floor and floor <= 40 and 0 <= wanted and wanted <= 40
+  ensures 0 <= way and way <= 2
+  ensures doors_open implies way == 0
+  ensures floor == 40 implies way != 1
+  ensures floor == 0 implies way != 2
+  ensures (not doors_open and wanted > floor) implies way == 1
+  ensures (not doors_open and wanted < floor) implies way == 2
+  ensures floor == wanted implies way == 0
+{
+  if doors_open { return 0; }
+  if wanted > floor { return 1; }
+  if wanted < floor { return 2; }
+  return 0;
+}
+
+fn next_floor(floor: i32, way: i32) -> (f: i32)
+  requires 0 <= floor and floor <= 40 and 0 <= way and way <= 2
+  requires floor == 40 implies way != 1
+  requires floor == 0 implies way != 2
+  ensures 0 <= f and f <= 40
+  ensures way == 0 implies f == floor
+  ensures way == 1 implies f == floor + 1
+  ensures way == 2 implies f == floor - 1
+{
+  if way == 1 { return floor + 1; }
+  if way == 2 { return floor - 1; }
+  return floor;
+}
+
+// Doors open only when standing at the wanted floor, and stay open while somebody is in the way.
+fn doors(way: i32, floor: i32, wanted: i32, blocked: bool, were_open: bool, seconds_open: i32) -> (open: bool)
+  requires 0 <= way and way <= 2 and 0 <= floor and floor <= 40 and 0 <= wanted and wanted <= 40
+  requires 0 <= seconds_open and seconds_open <= 3600
+  requires were_open implies way == 0
+  ensures open implies way == 0
+  ensures (were_open and blocked) implies open
+  ensures (open and not were_open) implies floor == wanted
+{
+  if way != 0 { return false; }
+  if were_open and blocked { return true; }
+  if were_open { return seconds_open < 8; }
+  return floor == wanted and seconds_open == 0;
+}
+
+// Load in kilograms. With too much of it the elevator stays where it is.
+fn may_leave(load: i32, open: bool, blocked: bool) -> (ok: bool)
+  requires 0 <= load and load <= 5000
+  ensures ok implies (load <= 1000 and not open and not blocked)
+{
+  return load <= 1000 and not open and not blocked;
+}
+
+// One whole step: the floor after it.
+fn step(floor: i32, wanted: i32, load: i32, open: bool, blocked: bool) -> (f: i32)
+  requires 0 <= floor and floor <= 40 and 0 <= wanted and wanted <= 40 and 0 <= load and load <= 5000
+  ensures 0 <= f and f <= 40
+  ensures open implies f == floor
+  ensures load > 1000 implies f == floor
+  ensures f - floor <= 1 and floor - f <= 1
+  ensures wanted >= floor implies f <= wanted
+  ensures wanted <= floor implies f >= wanted
+{
+  if not may_leave(load, open, blocked) { return floor; }
+  return next_floor(floor, direction(floor, wanted, open));
+}
+
+// How far is it still? This number goes down with every step that is allowed, so the elevator arrives.
+fn distance(floor: i32, wanted: i32) -> (d: i32)
+  requires 0 <= floor and floor <= 40 and 0 <= wanted and wanted <= 40
+  ensures 0 <= d and d <= 40
+  ensures d == floor - wanted or d == wanted - floor
+{
+  if floor > wanted { return floor - wanted; }
+  return wanted - floor;
+}
+fn comes_closer(floor: i32, wanted: i32) -> (ok: bool)
+  requires 0 <= floor and floor <= 40 and 0 <= wanted and wanted <= 40 and floor != wanted
+  ensures ok
+{
+  let next = next_floor(floor, direction(floor, wanted, false));
+  return distance(next, wanted) == distance(floor, wanted) - 1;
+}
+
+// Traffic lights: phase 0 to 5. North is green in 0 and yellow in 1, east is green in 3 and yellow in 4. All is red in 2 and 5.
+fn next_phase(phase: i32, seconds: i32) -> (p: i32)
+  requires 0 <= phase and phase <= 5 and 0 <= seconds and seconds <= 600
+  ensures 0 <= p and p <= 5
+  ensures p == phase or p == phase + 1 or (phase == 5 and p == 0)
+  ensures seconds < 2 implies p == phase
+{
+  let mut lasts = 2;
+  if phase == 0 or phase == 3 { lasts = 30; }
+  if phase == 1 or phase == 4 { lasts = 4; }
+  if seconds < lasts { return phase; }
+  if phase == 5 { return 0; }
+  return phase + 1;
+}
+
+// 0 red, 1 yellow, 2 green.
+fn north(phase: i32) -> (light: i32)
+  requires 0 <= phase and phase <= 5
+  ensures (light == 2) == (phase == 0) and (light == 1) == (phase == 1) and 0 <= light and light <= 2
+{
+  if phase == 0 { return 2; }
+  if phase == 1 { return 1; }
+  return 0;
+}
+fn east(phase: i32) -> (light: i32)
+  requires 0 <= phase and phase <= 5
+  ensures (light == 2) == (phase == 3) and (light == 1) == (phase == 4) and 0 <= light and light <= 2
+{
+  if phase == 3 { return 2; }
+  if phase == 4 { return 1; }
+  return 0;
+}
+fn never_both(phase: i32) -> (ok: bool)
+  requires 0 <= phase and phase <= 5
+  ensures ok
+{
+  return north(phase) == 0 or east(phase) == 0;
+}
+fn yellow_first(phase: i32, seconds: i32) -> (ok: bool)
+  requires 0 <= phase and phase <= 5 and 0 <= seconds and seconds <= 600
+  ensures ok
+{
+  let next = next_phase(phase, seconds);
+  let from_green = north(phase) == 2 and north(next) == 0;
+  let from_green_east = east(phase) == 2 and east(next) == 0;
+  return not from_green and not from_green_east;
+}
+
+fn main() {
+  let a = step(0, 3, 500, false, false);
+  let b = step(a, 3, 500, false, false);
+  let c = step(b, 3, 500, false, false);
+  print("floors ", a, " ", b, " ", c, " ", step(c, 3, 500, false, false));
+  print("too heavy ", step(5, 9, 1001, false, false), ", open ", step(5, 9, 10, true, false), ", down ", step(40, 0, 0, false, false));
+  print("doors ", doors(0, 3, 3, false, false, 0), " ", doors(1, 3, 3, false, false, 0), " ", doors(0, 3, 3, true, true, 99), " ", doors(0, 3, 3, false, true, 8));
+  let p = next_phase(0, 30);
+  let q = next_phase(p, 3);
+  let r = next_phase(q, 4);
+  print("phases ", p, " ", q, " ", r, " ", next_phase(5, 2), "; lights ", north(p), " ", east(p));
+  print(comes_closer(7, 2), " ", never_both(3), " ", yellow_first(0, 30));
+}

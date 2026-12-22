@@ -1,0 +1,167 @@
+// Reads a number from up to six typed characters, given one by one as their codes. An empty place is 0. Knows signs, refuses
+// everything that is not a digit, and says what is wrong. Also decimal amounts and numbers in base 16.
+// Guards against: taking the code of '0' away from a character that is no digit, a number that does not fit, a sign alone being
+// read as 0, and leading spaces.
+// expect: proven
+
+fn is_digit(code: i32) -> (yes: bool)
+  ensures yes == (48 <= code and code <= 57)
+{ return code >= 48 and code <= 57; }
+
+fn value(code: i32) -> (v: i32)
+  requires 48 <= code and code <= 57
+  ensures 0 <= v and v <= 9 and v == code - 48
+{ return code - 48; }
+
+// The number so far: 0 or more. -1 when something was wrong. Once wrong, it stays wrong.
+fn add_digit(so_far: i32, code: i32, most: i32) -> (n: i32)
+  requires -1 <= so_far and so_far <= 100000000 and 0 <= most and most <= 100000000
+  ensures -1 <= n and n <= most
+  ensures so_far == -1 implies n == -1
+  ensures (code < 48 or code > 57) implies n == -1
+  ensures (so_far >= 0 and 48 <= code and code <= 57 and so_far * 10 + code - 48 <= most) implies n == so_far * 10 + code - 48
+  ensures (so_far >= 0 and 48 <= code and code <= 57 and so_far * 10 + code - 48 > most) implies n == -1
+{
+  if so_far < 0 or not is_digit(code) { return -1; }
+  let next = so_far * 10 + value(code);
+  if next > most { return -1; }
+  return next;
+}
+
+// The same, but an empty place after the number changes nothing.
+fn add_place(so_far: i32, code: i32, most: i32) -> (n: i32)
+  requires -1 <= so_far and so_far <= most and 0 <= most and most <= 100000000
+  ensures -1 <= n and n <= most
+  ensures so_far == -1 implies n == -1
+  ensures code == 0 implies n == so_far
+{
+  if code == 0 { return so_far; }
+  return add_digit(so_far, code, most);
+}
+
+// No digit after an empty place: "12", nothing, "3" is not a number.
+fn no_hole(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> (ok: bool)
+  ensures (ok and a == 0) implies (b == 0 and c == 0 and d == 0 and e == 0 and f == 0)
+  ensures (ok and c == 0) implies (d == 0 and e == 0 and f == 0)
+  ensures (ok and f != 0) implies (a != 0 and b != 0 and c != 0 and d != 0 and e != 0)
+{
+  if a == 0 and b != 0 { return false; }
+  if b == 0 and c != 0 { return false; }
+  if c == 0 and d != 0 { return false; }
+  if d == 0 and e != 0 { return false; }
+  if e == 0 and f != 0 { return false; }
+  return true;
+}
+
+// Up to six digits without a sign.
+fn whole(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, most: i32) -> (n: i32)
+  requires 0 <= most and most <= 100000000
+  ensures -1 <= n and n <= most
+  ensures a == 0 implies n == -1
+{
+  if a == 0 { return -1; }
+  if not no_hole(a, b, c, d, e, f) { return -1; }
+  let n1 = add_digit(0, a, most);
+  let n2 = add_place(n1, b, most);
+  let n3 = add_place(n2, c, most);
+  let n4 = add_place(n3, d, most);
+  let n5 = add_place(n4, e, most);
+  return add_place(n5, f, most);
+}
+
+// Up to five digits after a sign that may be missing. -99999 to 99999, and 1000000 when it is not a number.
+fn signed(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> (n: i32)
+  ensures (-99999 <= n and n <= 99999) or n == 1000000
+  ensures (a == 45 and b == 0) implies n == 1000000
+{
+  if a == 45 or a == 43 {
+    let after = whole(b, c, d, e, f, 0, 99999);
+    if after < 0 { return 1000000; }
+    if a == 45 { return -after; }
+    return after;
+  }
+  let plain = whole(a, b, c, d, e, f, 99999);
+  if plain < 0 { return 1000000; }
+  return plain;
+}
+
+// A port of a network address: 1 to 65535, or 0 when it is wrong.
+fn port(a: i32, b: i32, c: i32, d: i32, e: i32) -> (p: u16)
+{
+  let n = whole(a, b, c, d, e, 0, 65535);
+  if n < 1 { return 0; }
+  return n as u16;
+}
+
+// One part of an address with four numbers: 0 to 255, and no leading zero, because some programs read those in base 8.
+fn part(a: i32, b: i32, c: i32) -> (n: i32)
+  ensures -1 <= n and n <= 255
+  ensures (a == 48 and b != 0) implies n == -1
+{
+  if a == 48 and b != 0 { return -1; }
+  return whole(a, b, c, 0, 0, 0, 255);
+}
+
+// The value of a character in base 16, or -1.
+fn hex(code: i32) -> (v: i32)
+  ensures -1 <= v and v <= 15
+  ensures (48 <= code and code <= 57) implies v == code - 48
+  ensures (97 <= code and code <= 102) implies v == code - 87
+  ensures (65 <= code and code <= 70) implies v == code - 55
+{
+  if is_digit(code) { return value(code); }
+  if code >= 97 and code <= 102 { return code - 87; }
+  if code >= 65 and code <= 70 { return code - 55; }
+  return -1;
+}
+fn hex_byte(high: i32, low: i32) -> (n: i32)
+  ensures -1 <= n and n <= 255
+{
+  let h = hex(high);
+  let l = hex(low);
+  if h < 0 or l < 0 { return -1; }
+  return h * 16 + l;
+}
+
+// An amount with two digits after the point: whole part and the two digits, in cents. One digit means tenths: 1.5 is 150.
+fn cents(before: i32, first: i32, second: i32) -> (n: i32)
+  requires 0 <= before and before <= 1000000
+  ensures -1 <= n and n <= 100000099
+  ensures n >= 0 implies (before * 100 <= n and n < before * 100 + 100)
+{
+  if first == 0 and second != 0 { return -1; }
+  if first == 0 { return before * 100; }
+  if not is_digit(first) { return -1; }
+  if second == 0 { return before * 100 + value(first) * 10; }
+  if not is_digit(second) { return -1; }
+  return before * 100 + value(first) * 10 + value(second);
+}
+
+// The last digits of a number, to write it again. Reading what was written gives the same number.
+fn digit_at(n: i32, place: i32) -> (code: i32)
+  requires 0 <= n and n <= 999 and 0 <= place and place <= 2
+  ensures 48 <= code and code <= 57
+{
+  if place == 2 { return 48 + n / 100; }
+  if place == 1 { return 48 + n / 10 % 10; }
+  return 48 + n % 10;
+}
+fn there_and_back(n: i32) -> (ok: bool)
+  requires 0 <= n and n <= 999
+  ensures ok
+{
+  let a = 48 + n / 100;
+  let b = 48 + n / 10 % 10;
+  let c = 48 + n % 10;
+  return add_digit(add_digit(add_digit(0, a, 999), b, 999), c, 999) == n;
+}
+
+fn main() {
+  print("whole ", whole(49, 50, 51, 0, 0, 0, 1000), " ", whole(49, 50, 51, 0, 0, 0, 100), " ", whole(49, 0, 51, 0, 0, 0, 1000), " ", whole(0, 0, 0, 0, 0, 0, 9));
+  print("signed ", signed(45, 52, 50, 0, 0, 0), " ", signed(45, 0, 0, 0, 0, 0), " ", signed(43, 57, 57, 57, 57, 57), " ", signed(32, 49, 0, 0, 0, 0));
+  print("port ", port(54, 53, 53, 51, 53), " ", port(54, 53, 53, 51, 54), " ", port(48, 0, 0, 0, 0), " ", port(56, 48, 0, 0, 0));
+  print("part ", part(50, 53, 53), " ", part(50, 53, 54), " ", part(48, 49, 48), " ", part(48, 0, 0));
+  print("hex ", hex_byte(102, 70), " ", hex_byte(48, 57), " ", hex_byte(103, 48));
+  print("cents ", cents(12, 53, 0), " ", cents(12, 53, 48), " ", cents(12, 48, 53), " ", cents(12, 0, 0), " ", cents(12, 45, 53));
+  print("digits ", digit_at(407, 2), " ", digit_at(407, 1), " ", digit_at(407, 0), " ", there_and_back(407));
+}

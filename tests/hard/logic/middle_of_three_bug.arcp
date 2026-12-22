@@ -1,0 +1,17 @@
+// The middle one of three numbers.
+// Guards against: a line copied from the branch above without swapping the names.
+// expect: refused AP0303
+fn median(a: i32, b: i32, c: i32) -> (m: i32)
+  ensures m == a or m == b or m == c
+  ensures (m >= a or m >= b) and (m >= b or m >= c) and (m >= a or m >= c)
+  ensures (m <= a or m <= b) and (m <= b or m <= c) and (m <= a or m <= c)
+{
+  if a < b {
+    if b < c { return b; }
+    if a < c { return c; }
+    return a;
+  }
+  if a < c { return a; }
+  if b < c { return b; }
+  return c;
+}

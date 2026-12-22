@@ -1,0 +1,17 @@
+// Bytes in a piece that were not there yet, when an earlier piece already reaches up to `have`.
+// Guards against: a piece that ends before `have`, which gave a negative number of bytes to copy.
+// expect: proven
+fn fresh(have: u32, from: u32, to: u32) -> (n: u32)
+  requires from <= to
+  ensures n <= to - from
+  ensures (from >= have) implies n == to - from
+  ensures (to <= have) implies n == 0
+{
+  if to <= have { return 0; }
+  if from >= have { return to - from; }
+  return to - have;
+}
+
+fn main() {
+  print(fresh(100, 100, 150), " ", fresh(100, 40, 60), " ", fresh(100, 90, 150));
+}

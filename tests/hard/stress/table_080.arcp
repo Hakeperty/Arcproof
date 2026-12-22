@@ -1,0 +1,89 @@
+// A long price table with an early return in every line.
+// Size 80.
+// expect: proven
+fn price(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 100000
+  ensures 0 <= r and r <= x + 80
+{
+  if x < 100 { return x * 1 / 10 + 0; }
+  if x < 200 { return x * 2 / 10 + 1; }
+  if x < 300 { return x * 3 / 10 + 2; }
+  if x < 400 { return x * 4 / 10 + 3; }
+  if x < 500 { return x * 5 / 10 + 4; }
+  if x < 600 { return x * 6 / 10 + 5; }
+  if x < 700 { return x * 7 / 10 + 6; }
+  if x < 800 { return x * 8 / 10 + 7; }
+  if x < 900 { return x * 9 / 10 + 8; }
+  if x < 1000 { return x * 1 / 10 + 9; }
+  if x < 1100 { return x * 2 / 10 + 10; }
+  if x < 1200 { return x * 3 / 10 + 11; }
+  if x < 1300 { return x * 4 / 10 + 12; }
+  if x < 1400 { return x * 5 / 10 + 13; }
+  if x < 1500 { return x * 6 / 10 + 14; }
+  if x < 1600 { return x * 7 / 10 + 15; }
+  if x < 1700 { return x * 8 / 10 + 16; }
+  if x < 1800 { return x * 9 / 10 + 17; }
+  if x < 1900 { return x * 1 / 10 + 18; }
+  if x < 2000 { return x * 2 / 10 + 19; }
+  if x < 2100 { return x * 3 / 10 + 20; }
+  if x < 2200 { return x * 4 / 10 + 21; }
+  if x < 2300 { return x * 5 / 10 + 22; }
+  if x < 2400 { return x * 6 / 10 + 23; }
+  if x < 2500 { return x * 7 / 10 + 24; }
+  if x < 2600 { return x * 8 / 10 + 25; }
+  if x < 2700 { return x * 9 / 10 + 26; }
+  if x < 2800 { return x * 1 / 10 + 27; }
+  if x < 2900 { return x * 2 / 10 + 28; }
+  if x < 3000 { return x * 3 / 10 + 29; }
+  if x < 3100 { return x * 4 / 10 + 30; }
+  if x < 3200 { return x * 5 / 10 + 31; }
+  if x < 3300 { return x * 6 / 10 + 32; }
+  if x < 3400 { return x * 7 / 10 + 33; }
+  if x < 3500 { return x * 8 / 10 + 34; }
+  if x < 3600 { return x * 9 / 10 + 35; }
+  if x < 3700 { return x * 1 / 10 + 36; }
+  if x < 3800 { return x * 2 / 10 + 37; }
+  if x < 3900 { return x * 3 / 10 + 38; }
+  if x < 4000 { return x * 4 / 10 + 39; }
+  if x < 4100 { return x * 5 / 10 + 40; }
+  if x < 4200 { return x * 6 / 10 + 41; }
+  if x < 4300 { return x * 7 / 10 + 42; }
+  if x < 4400 { return x * 8 / 10 + 43; }
+  if x < 4500 { return x * 9 / 10 + 44; }
+  if x < 4600 { return x * 1 / 10 + 45; }
+  if x < 4700 { return x * 2 / 10 + 46; }
+  if x < 4800 { return x * 3 / 10 + 47; }
+  if x < 4900 { return x * 4 / 10 + 48; }
+  if x < 5000 { return x * 5 / 10 + 49; }
+  if x < 5100 { return x * 6 / 10 + 50; }
+  if x < 5200 { return x * 7 / 10 + 51; }
+  if x < 5300 { return x * 8 / 10 + 52; }
+  if x < 5400 { return x * 9 / 10 + 53; }
+  if x < 5500 { return x * 1 / 10 + 54; }
+  if x < 5600 { return x * 2 / 10 + 55; }
+  if x < 5700 { return x * 3 / 10 + 56; }
+  if x < 5800 { return x * 4 / 10 + 57; }
+  if x < 5900 { return x * 5 / 10 + 58; }
+  if x < 6000 { return x * 6 / 10 + 59; }
+  if x < 6100 { return x * 7 / 10 + 60; }
+  if x < 6200 { return x * 8 / 10 + 61; }
+  if x < 6300 { return x * 9 / 10 + 62; }
+  if x < 6400 { return x * 1 / 10 + 63; }
+  if x < 6500 { return x * 2 / 10 + 64; }
+  if x < 6600 { return x * 3 / 10 + 65; }
+  if x < 6700 { return x * 4 / 10 + 66; }
+  if x < 6800 { return x * 5 / 10 + 67; }
+  if x < 6900 { return x * 6 / 10 + 68; }
+  if x < 7000 { return x * 7 / 10 + 69; }
+  if x < 7100 { return x * 8 / 10 + 70; }
+  if x < 7200 { return x * 9 / 10 + 71; }
+  if x < 7300 { return x * 1 / 10 + 72; }
+  if x < 7400 { return x * 2 / 10 + 73; }
+  if x < 7500 { return x * 3 / 10 + 74; }
+  if x < 7600 { return x * 4 / 10 + 75; }
+  if x < 7700 { return x * 5 / 10 + 76; }
+  if x < 7800 { return x * 6 / 10 + 77; }
+  if x < 7900 { return x * 7 / 10 + 78; }
+  if x < 8000 { return x * 8 / 10 + 79; }
+  return x;
+}

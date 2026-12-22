@@ -1,0 +1,23 @@
+// Two ways through one round of a reader come together again and share the rest of the round. Each way moves both places on.
+// Guards against: a prover that manages each way alone and not the two joined, as reported for another proof language. There the
+// rest had to be written twice.
+// expect: proven
+fn moved(place: i32, left: i32, named: bool, name: i32, same: i32) -> (next: i32)
+  requires 0 <= place and place <= 1000 and 1 <= left and left <= 50
+  requires 1 <= name and name <= 20 and 0 <= same and same <= 20
+  ensures place < next and next <= place + 71 - left
+  ensures (named and left == 1) implies next == place + 1 + name
+{
+  let mut at = place;
+  let mut rounds = left;
+  if named { at = at + 1 + name; } else { at = at + 1 + same; }
+  rounds = rounds - 1;
+  if rounds > 50 - left { return place + 1; }
+  if left > 50 { return place; }
+  if at > place + 71 - left { return place + 71 - left; }
+  return at;
+}
+
+fn main() {
+  print(moved(0, 1, true, 5, 0), " ", moved(10, 50, false, 1, 0));
+}

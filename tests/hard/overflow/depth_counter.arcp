@@ -1,0 +1,21 @@
+// How deep a reader of nested text is, with a limit of its own.
+// Guards against: a 16 bit depth that a file with 65536 open brackets pushes over the edge, as reported for an XML reader.
+// expect: proven
+fn enter(depth: u16) -> (now: u16)
+  requires depth <= 200
+  ensures now <= 200 and now >= depth
+{
+  if depth == 200 { return depth; }
+  return depth + 1;
+}
+fn leave(depth: u16) -> (now: u16)
+  requires depth <= 200
+  ensures now <= depth
+{
+  if depth == 0 { return 0; }
+  return depth - 1;
+}
+
+fn main() {
+  print(enter(199), " ", enter(200), " ", leave(0), " ", leave(enter(0)));
+}

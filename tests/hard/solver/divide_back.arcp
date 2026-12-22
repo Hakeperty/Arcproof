@@ -1,0 +1,6 @@
+// Dividing and multiplying back gives at most the number, and misses less than the divisor.
+// expect: proven
+fn lost(a: u32, b: u32) -> (r: u32)
+  requires b > 0
+  ensures r < b
+{ return a - a / b * b; }

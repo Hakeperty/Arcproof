@@ -1,0 +1,149 @@
+// Works out one dose of a medicine and the setting of the pump that gives it: by weight, by age, less for weak kidneys, never
+// above the limit for one dose or for one day, and never too soon after the last one. Weights in grams, amounts in micrograms.
+// The same program with one mistake in it: a rate that is higher than the pump can do.
+// expect: refused AP0303
+
+// 0 when the weight is possible for the age in months, otherwise 1. Finds many weights typed in the wrong unit.
+fn weight_odd(grams: i64, months: i64) -> (odd: i64)
+  requires 0 <= months and months <= 1500
+  ensures odd == 0 or odd == 1
+  ensures odd == 0 implies (500 <= grams and grams <= 400000)
+  ensures (odd == 0 and months <= 12) implies grams <= 16000
+{
+  if grams < 500 or grams > 400000 { return 1; }
+  if months <= 12 and grams > 16000 { return 1; }
+  if months > 12 and months <= 72 and (grams < 5000 or grams > 45000) { return 1; }
+  if months > 72 and grams < 10000 { return 1; }
+  return 0;
+}
+
+// One pound is 453.592 grams.
+fn grams_from_pounds(tenths: i64) -> (grams: i64)
+  requires 0 <= tenths and tenths <= 10000
+  ensures 0 <= grams and grams <= 453592
+  ensures grams * 10000 <= tenths * 453592 and grams * 10000 > tenths * 453592 - 10000
+{ return tenths * 453592 / 10000; }
+
+// Micrograms for the weight, at so many micrograms for each kilogram.
+fn by_weight(grams: i64, per_kilo: i64) -> (ug: i64)
+  requires 500 <= grams and grams <= 400000 and 0 <= per_kilo and per_kilo <= 50000
+  ensures 0 <= ug and ug <= 20000000
+  ensures ug * 1000 <= grams * per_kilo
+{ return grams * per_kilo / 1000; }
+
+// How much of a dose the kidneys allow, in percent. The number is how many millilitres they clean in a minute.
+fn kidney_percent(clean: i64) -> (percent: i64)
+  requires 0 <= clean and clean <= 250
+  ensures 0 <= percent and percent <= 100
+  ensures clean < 10 implies percent == 0
+  ensures clean >= 60 implies percent == 100
+{
+  if clean < 10 { return 0; }
+  if clean < 30 { return 50; }
+  if clean < 60 { return 75; }
+  return 100;
+}
+// Better kidneys never mean less medicine.
+fn kidneys_in_order(worse: i64, better: i64) -> (ok: bool)
+  requires 0 <= worse and worse <= better and better <= 250
+  ensures ok
+{
+  let mut a = 100;
+  if worse < 60 { a = 75; }
+  if worse < 30 { a = 50; }
+  if worse < 10 { a = 0; }
+  let mut b = 100;
+  if better < 60 { b = 75; }
+  if better < 30 { b = 50; }
+  if better < 10 { b = 0; }
+  return a <= b;
+}
+
+fn reduced(ug: i64, percent: i64) -> (r: i64)
+  requires 0 <= ug and ug <= 20000000 and 0 <= percent and percent <= 100
+  ensures 0 <= r and r <= ug
+  ensures percent == 0 implies r == 0
+{ return ug * percent / 100; }
+
+fn at_most(ug: i64, limit: i64) -> (r: i64)
+  requires 0 <= ug and 0 <= limit
+  ensures 0 <= r and r <= ug and r <= limit
+  ensures r == ug or r == limit
+{
+  if ug > limit { return limit; }
+  return ug;
+}
+
+// What is still allowed today.
+fn left_today(day_limit: i64, given: i64) -> (ug: i64)
+  requires 0 <= day_limit and day_limit <= 100000000 and 0 <= given and given <= 1000000000
+  ensures 0 <= ug and ug <= day_limit
+  ensures given <= day_limit implies ug == day_limit - given
+{
+  if given >= day_limit { return 0; }
+  return day_limit - given;
+}
+
+// Minutes to wait until the next dose, from the minutes since the last one. 0 means now.
+fn wait(since: i64, gap: i64) -> (minutes: i64)
+  requires 0 <= since and since <= 1000000 and 0 <= gap and gap <= 1440
+  ensures 0 <= minutes and minutes <= gap
+  ensures (minutes == 0) == (since >= gap)
+{
+  if since >= gap { return 0; }
+  return gap - since;
+}
+
+// The whole calculation. 0 means: give nothing.
+fn dose(grams: i64, months: i64, per_kilo: i64, clean: i64, one_limit: i64, day_limit: i64, given: i64, since: i64) -> (ug: i64)
+  requires 0 <= months and months <= 1500 and 0 <= per_kilo and per_kilo <= 50000 and 0 <= clean and clean <= 250
+  requires 0 <= one_limit and one_limit <= 20000000 and 0 <= day_limit and day_limit <= 100000000
+  requires 0 <= given and given <= day_limit and 0 <= since and since <= 1000000
+  ensures 0 <= ug and ug <= one_limit
+  ensures given + ug <= day_limit
+  ensures since < 240 implies ug == 0
+  ensures clean < 10 implies ug == 0
+{
+  if weight_odd(grams, months) == 1 { return 0; }
+  if wait(since, 240) > 0 { return 0; }
+  let full = by_weight(grams, per_kilo);
+  let less = reduced(full, kidney_percent(clean));
+  return at_most(at_most(less, one_limit), left_today(day_limit, given));
+}
+
+// Hundredths of a millilitre of liquid for a dose, for a strength in micrograms for each millilitre. Rounded down.
+fn volume(ug: i64, strength: i64) -> (hundredths: i64)
+  requires 0 <= ug and ug <= 20000000 and 10 <= strength and strength <= 1000000
+  ensures 0 <= hundredths and hundredths * strength <= ug * 100
+{ return ug * 100 / strength; }
+
+// Pump rate in tenths of a millilitre for an hour, or 0 when the pump cannot do it in that time.
+fn rate(hundredths: i64, minutes: i64) -> (tenths: i64)
+  requires 0 <= hundredths and hundredths <= 100000 and 1 <= minutes and minutes <= 1440
+  ensures 0 <= tenths and tenths <= 9999
+{
+  let wanted = hundredths * 6 / minutes;
+  return wanted;
+}
+
+// A flag that says "check the setting again". It is set, and never counted up.
+fn check_again(flag: u8, changed: bool) -> (next: u8)
+  ensures changed implies next == 1
+  ensures not changed implies next == flag
+{
+  if changed { return 1; }
+  return flag;
+}
+fn may_start(flag: u8, ug: i64, tenths: i64) -> (ok: bool)
+  ensures ok implies (flag == 0 and ug > 0 and tenths > 0)
+{ return flag == 0 and ug > 0 and tenths > 0; }
+
+fn main() {
+  print("weight ", weight_odd(7500, 9), " ", weight_odd(75000, 9), " ", grams_from_pounds(1540));
+  let adult = dose(70000, 480, 15000, 90, 1000000, 4000000, 0, 600);
+  print("adult ", adult, ", weak kidneys ", dose(50000, 480, 15000, 45, 1000000, 4000000, 0, 600), ", too soon ", dose(70000, 480, 15000, 90, 1000000, 4000000, 1000000, 239));
+  print("child ", dose(7500, 9, 15000, 90, 1000000, 450000, 0, 240), ", last of the day ", dose(7500, 9, 15000, 90, 1000000, 450000, 400000, 240), ", odd ", dose(75000, 9, 15000, 90, 1000000, 450000, 0, 240));
+  let liquid = volume(adult, 10000);
+  print("liquid ", liquid, ", pump ", rate(liquid, 15), " ", rate(liquid, 1), " ", rate(100000, 1));
+  print("start ", may_start(check_again(0, true), adult, 4000), " ", may_start(check_again(0, false), adult, 4000), " ", kidneys_in_order(29, 30));
+}

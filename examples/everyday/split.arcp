@@ -1,0 +1,18 @@
+fn share(cents: i64, person: i64) -> (part: i64)
+  requires cents >= 0 and 0 <= person and person < 3
+  ensures part * 3 >= cents - 2 and part * 3 <= cents + 2
+{
+  let each = cents / 3;
+  if person < cents % 3 { return each + 1; }
+  return each;
+}
+fn nothing_lost(cents: i64) -> (ok: bool)
+  requires cents >= 0 and cents <= 1000000000
+  ensures ok
+{
+  let a = cents / 3; let rest = cents % 3;
+  let mut total = a * 3;
+  if 0 < rest { total = total + 1; }
+  if 1 < rest { total = total + 1; }
+  return total == cents;
+}

@@ -1,0 +1,7 @@
+// Interest for one year on a balance, at a rate in hundredths of a percent.
+// Guards against: no limit on the rate, so that a year can cost more than the whole loan.
+// expect: refused AP0303
+fn interest(cents: i64, rate: i64) -> (r: i64)
+  requires 0 <= cents and cents <= 1000000000 and 0 <= rate and rate <= 100000
+  ensures 0 <= r and r <= cents
+{ return cents * rate / 10000; }

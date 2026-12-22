@@ -1,0 +1,19 @@
+// One step of a binary search: where to look next in the numbered places low..high.
+// Guards against: the middle worked out as (low + high) / 2, which went wrong in textbooks and in Java's own library for years.
+// expect: proven
+fn middle(low: i32, high: i32) -> (mid: i32)
+  requires 0 <= low and low < high
+  ensures low <= mid and mid < high
+{ return low + (high - low) / 2; }
+
+// The part above the middle. The window has to get smaller, or the search never ends.
+fn upper_start(low: i32, high: i32) -> (next: i32)
+  requires 0 <= low and low < high
+  ensures low < next and next <= high
+{ return middle(low, high) + 1; }
+
+fn main() {
+  print(middle(0, 10));
+  print(middle(2147483640, 2147483647));
+  print(upper_start(2147483645, 2147483647));
+}

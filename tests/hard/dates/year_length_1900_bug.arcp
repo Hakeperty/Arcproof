@@ -1,0 +1,10 @@
+// Days in a year of our calendar.
+// Guards against: 1900 as a leap year.
+// expect: refused AP0303
+fn days(year: i32) -> (n: i32)
+  requires 1583 <= year and year <= 9999
+  ensures (n == 366) == (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0))
+{
+  if year % 4 == 0 { return 366; }
+  return 365;
+}

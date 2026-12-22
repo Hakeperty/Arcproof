@@ -1,0 +1,16 @@
+// Did packet b come after packet a, when the numbers start again at 0 after 2^32?
+// Guards against: simply comparing them, which stops a connection when the numbers start again.
+// expect: proven
+fn after(a: u32, b: u32) -> (yes: bool)
+  ensures (b > a and b - a < 2147483648) implies yes
+  ensures (a > b and a - b < 2147483648) implies not yes
+  ensures (a > b and a - b > 2147483648) implies yes
+  ensures a == b implies not yes
+{
+  if b >= a { return b - a > 0 and b - a < 2147483648; }
+  return a - b > 2147483648;
+}
+
+fn main() {
+  print(after(5, 6), " ", after(6, 5), " ", after(4294967295, 3), " ", after(3, 4294967295));
+}

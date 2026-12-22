@@ -1,0 +1,9 @@
+// The value of a typed character.
+// Guards against: a character before '0', such as a space.
+// expect: refused AP0301
+fn digit(code: u8) -> (v: u8)
+{
+  let v0 = code - 48;
+  if v0 > 9 { return 10; }
+  return v0;
+}

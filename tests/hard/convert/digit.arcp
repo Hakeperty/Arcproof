@@ -1,0 +1,14 @@
+// The value of a typed character, or 10 when it is not a digit.
+// Guards against: subtracting the code of '0' before looking whether it is a digit at all.
+// expect: proven
+fn digit(code: u8) -> (v: u8)
+  ensures (48 <= code and code <= 57) implies v == code - 48
+  ensures (code < 48 or code > 57) implies v == 10
+{
+  if code < 48 or code > 57 { return 10; }
+  return code - 48;
+}
+
+fn main() {
+  print(digit(48), " ", digit(57), " ", digit(58), " ", digit(47));
+}

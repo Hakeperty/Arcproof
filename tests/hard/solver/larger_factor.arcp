@@ -1,0 +1,6 @@
+// More of the same costs at least as much.
+// expect: proven
+fn cost(price: i64, few: i64, many: i64) -> (yes: bool)
+  requires 0 <= price and price <= 1000000 and 0 <= few and few <= many and many <= 1000000
+  ensures yes
+{ return price * few <= price * many; }

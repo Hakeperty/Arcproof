@@ -1,0 +1,6 @@
+// A quotient times its divisor is at most the number that was divided. Any code that pages, shares or rounds relies on it.
+// expect: proven
+fn parts(a: u32, b: u32) -> (r: u32)
+  requires b > 0
+  ensures r * b <= a
+{ return a / b; }

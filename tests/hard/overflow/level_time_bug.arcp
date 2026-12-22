@@ -1,0 +1,6 @@
+// Time given for a level in a game.
+// Guards against: level 22, where the sum no longer fits one byte.
+// expect: refused AP0301
+fn time(level: u8) -> (t: u8)
+  ensures t >= 40
+{ return level * 10 + 40; }

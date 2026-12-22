@@ -1,0 +1,21 @@
+// The tax inside a price that includes 21 percent, and a check that price and parts still agree.
+// Guards against: working out both parts by rounding, after which a cent is missing from the bill.
+// expect: proven
+fn net(gross: i64) -> (n: i64)
+  requires 0 <= gross and gross <= 1000000000
+  ensures 0 <= n and n <= gross
+  ensures n * 121 <= gross * 100 and n * 121 > gross * 100 - 121
+{ return gross * 100 / 121; }
+
+fn bill_agrees(gross: i64) -> (yes: bool)
+  requires 0 <= gross and gross <= 1000000000
+  ensures yes
+{
+  let n = net(gross);
+  let tax = gross - n;
+  return n + tax == gross and tax >= 0;
+}
+
+fn main() {
+  print(net(12100), " ", 9999 - net(9999), " ", bill_agrees(9999));
+}

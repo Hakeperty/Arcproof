@@ -1,0 +1,8 @@
+fn largest(a: i32, b: i32, c: i32) -> (r: i32)
+  ensures r >= a and r >= b and r >= c and (r == a or r == b or r == c)
+{
+  let mut m = a;
+  if b > m { m = b; }
+  if c > m { m = c; }
+  return m;
+}

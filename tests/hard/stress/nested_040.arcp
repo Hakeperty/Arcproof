@@ -1,0 +1,90 @@
+// `if`s inside each other.
+// Size 40.
+// expect: proven
+fn deep(x: i32) -> (r: i32)
+  ensures r >= 0
+  ensures x > 117 implies r > 0
+{
+  if x > 0 {
+    if x > 3 {
+      if x > 6 {
+        if x > 9 {
+          if x > 12 {
+            if x > 15 {
+              if x > 18 {
+                if x > 21 {
+                  if x > 24 {
+                    if x > 27 {
+                      if x > 30 {
+                        if x > 33 {
+                          if x > 36 {
+                            if x > 39 {
+                              if x > 42 {
+                                if x > 45 {
+                                  if x > 48 {
+                                    if x > 51 {
+                                      if x > 54 {
+                                        if x > 57 {
+                                          if x > 60 {
+                                            if x > 63 {
+                                              if x > 66 {
+                                                if x > 69 {
+                                                  if x > 72 {
+                                                    if x > 75 {
+                                                      if x > 78 {
+                                                        if x > 81 {
+                                                          if x > 84 {
+                                                            if x > 87 {
+                                                              if x > 90 {
+                                                                if x > 93 {
+                                                                  if x > 96 {
+                                                                    if x > 99 {
+                                                                      if x > 102 {
+                                                                        if x > 105 {
+                                                                          if x > 108 {
+                                                                            if x > 111 {
+                                                                              if x > 114 {
+                                                                                if x > 117 {
+                                                                                  return x - 117;
+                                                                                }
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return 0;
+}

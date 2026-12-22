@@ -1,0 +1,10 @@
+// Remembers that the position of a machine still has to be checked. Anything but 0 means "check".
+// Guards against: a radiation machine that added one to this flag each time. Every 256th time it was 0, and the check was left out.
+// expect: proven
+fn must_check(flag: u8) -> (next: u8)
+  ensures next != 0
+{ return 1; }
+
+fn main() {
+  print(must_check(0), " ", must_check(255));
+}

@@ -1,0 +1,17 @@
+// Counts hundredths of a second since power on. At the end it starts again on purpose, and stays a number that makes sense.
+// Guards against: a generator control unit whose counter ran out after 248 days and switched the power off (Boeing 787, 2015).
+// expect: proven
+fn tick(hundredths: i32) -> (next: i32)
+  requires hundredths >= 0
+  ensures next >= 0
+  ensures next == hundredths + 1 or (hundredths == 2147483647 and next == 0)
+{
+  if hundredths == 2147483647 { return 0; }
+  return hundredths + 1;
+}
+
+fn main() {
+  print(tick(0));
+  print(tick(2147483646));
+  print(tick(2147483647));
+}

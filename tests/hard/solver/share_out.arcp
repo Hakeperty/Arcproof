@@ -1,0 +1,6 @@
+// a * (b + c) is a * b + a * c. The first thing anybody learns about products.
+// expect: proven
+fn same(a: i32, b: i32, c: i32) -> (yes: bool)
+  requires 0 <= a and a <= 1000 and 0 <= b and b <= 1000 and 0 <= c and c <= 1000
+  ensures yes
+{ return a * (b + c) == a * b + a * c; }

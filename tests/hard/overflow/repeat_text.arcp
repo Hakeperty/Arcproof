@@ -1,0 +1,17 @@
+// Room needed to write a text several times, 0 when that is too much.
+// Guards against: the length times the count not fitting, as in Rust's own str::repeat in 2018 (CVE-2018-1000810).
+// expect: proven
+fn room(length: u32, times: u32) -> (bytes: u32)
+  ensures bytes == length * times or bytes == 0
+  ensures length * times <= 4294967295 implies bytes == length * times
+{
+  let all = length as u64 * times as u64;
+  if all > 4294967295 { return 0; }
+  return all as u32;
+}
+
+fn main() {
+  print(room(5, 7));
+  print(room(65536, 65535));
+  print(room(65536, 65536));
+}

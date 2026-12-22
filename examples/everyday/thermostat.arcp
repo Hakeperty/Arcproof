@@ -1,0 +1,10 @@
+fn heat(on: bool, tenths: i32, wanted: i32) -> (r: bool)
+  requires -400 <= tenths and tenths <= 600 and 50 <= wanted and wanted <= 300
+  ensures tenths > wanted + 5 implies not r
+  ensures tenths < wanted - 5 implies r
+  ensures (tenths >= wanted - 5 and tenths <= wanted + 5) implies r == on
+{
+  if tenths > wanted + 5 { return false; }
+  if tenths < wanted - 5 { return true; }
+  return on;
+}

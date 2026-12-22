@@ -1,0 +1,31 @@
+// Many `if`s in a row on separate flags, and a promise about the exact rest of the sum.
+// Size 20.
+// expect: proven
+// known gap: AP0390, the number of cases grows too fast
+fn walk(c0: bool, c1: bool, c2: bool, c3: bool, c4: bool, c5: bool, c6: bool, c7: bool, c8: bool, c9: bool, c10: bool, c11: bool, c12: bool, c13: bool, c14: bool, c15: bool, c16: bool, c17: bool, c18: bool, c19: bool) -> (r: i32)
+  ensures -210 <= r and r <= 210
+  ensures (r + 210) % 2 == 0
+{
+  let mut t: i32 = 0;
+  if c0 { t = t + 1; } else { t = t - 1; }
+  if c1 { t = t + 2; } else { t = t - 2; }
+  if c2 { t = t + 3; } else { t = t - 3; }
+  if c3 { t = t + 4; } else { t = t - 4; }
+  if c4 { t = t + 5; } else { t = t - 5; }
+  if c5 { t = t + 6; } else { t = t - 6; }
+  if c6 { t = t + 7; } else { t = t - 7; }
+  if c7 { t = t + 8; } else { t = t - 8; }
+  if c8 { t = t + 9; } else { t = t - 9; }
+  if c9 { t = t + 10; } else { t = t - 10; }
+  if c10 { t = t + 11; } else { t = t - 11; }
+  if c11 { t = t + 12; } else { t = t - 12; }
+  if c12 { t = t + 13; } else { t = t - 13; }
+  if c13 { t = t + 14; } else { t = t - 14; }
+  if c14 { t = t + 15; } else { t = t - 15; }
+  if c15 { t = t + 16; } else { t = t - 16; }
+  if c16 { t = t + 17; } else { t = t - 17; }
+  if c17 { t = t + 18; } else { t = t - 18; }
+  if c18 { t = t + 19; } else { t = t - 19; }
+  if c19 { t = t + 20; } else { t = t - 20; }
+  return t;
+}

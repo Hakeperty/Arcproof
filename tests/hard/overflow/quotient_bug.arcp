@@ -1,0 +1,9 @@
+// Divides two whole numbers, and only thinks of zero.
+// Guards against: the lowest number divided by -1.
+// expect: refused AP0301
+fn quotient(a: i32, b: i32) -> (q: i32)
+  ensures b == 0 implies q == 0
+{
+  if b == 0 { return 0; }
+  return a / b;
+}

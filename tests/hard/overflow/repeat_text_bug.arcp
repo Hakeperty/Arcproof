@@ -1,0 +1,6 @@
+// Room needed to write a text several times.
+// Guards against: the product not fitting. 65536 times 65536 bytes would ask for 0.
+// expect: refused AP0301
+fn room(length: u32, times: u32) -> (bytes: u32)
+  ensures bytes == length * times
+{ return length * times; }

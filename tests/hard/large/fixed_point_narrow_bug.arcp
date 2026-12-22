@@ -1,0 +1,149 @@
+// Arithmetic with a fixed point: a number stands for that many 65536ths. As used in games, controllers and sound, where there is
+// no hardware for fractions.
+// The same program with one mistake in it: a product worked out in 32 bits.
+// expect: refused AP0301
+
+fn from_whole(n: i32) -> (f: i32)
+  requires -32768 <= n and n <= 32767
+  ensures f == n * 65536
+{ return n * 65536; }
+
+// The whole part, rounded down also below zero.
+fn floor(f: i32) -> (n: i32)
+  ensures n * 65536 <= f and f - n * 65536 < 65536
+  ensures -32768 <= n and n <= 32767
+{
+  let q = f / 65536;
+  // Asking for f % 65536 < 0 would be shorter, but the prover does not finish with it: see solver/floor.arcp.
+  if q as i64 * 65536 > f as i64 { return q - 1; }
+  return q;
+}
+
+fn nearest(f: i32) -> (n: i32)
+  ensures n * 65536 - f <= 32768 and f - n * 65536 <= 32768
+{
+  let wide = f as i64;
+  if wide >= 0 { return ((wide + 32768) / 65536) as i32; }
+  return ((wide - 32768) / 65536) as i32;
+}
+
+fn fraction(f: i32) -> (part: i32)
+  ensures 0 <= part and part < 65536
+{ return (f as i64 - floor(f) as i64 * 65536) as i32; }
+
+// Keeps a wide result inside 32 bits.
+fn fit(wide: i64) -> (f: i32)
+  ensures (-2147483648 <= wide and wide <= 2147483647) implies f == wide
+  ensures wide > 2147483647 implies f == 2147483647
+  ensures wide < -2147483648 implies f == -2147483648
+{
+  if wide > 2147483647 { return 2147483647; }
+  if wide < -2147483648 { return -2147483648; }
+  return wide as i32;
+}
+
+fn plus(a: i32, b: i32) -> (f: i32)
+  ensures (a + b <= 2147483647 and a + b >= -2147483648) implies f == a + b
+{ return fit(a as i64 + b as i64); }
+
+fn minus(a: i32, b: i32) -> (f: i32)
+  ensures (a - b <= 2147483647 and a - b >= -2147483648) implies f == a - b
+{ return fit(a as i64 - b as i64); }
+
+// The product is worked out in 64 bits, and only then divided.
+fn times(a: i32, b: i32) -> (f: i32)
+  ensures (a >= 0 and b >= 0) implies f >= 0
+  ensures (a >= 0 and b <= 0) implies f <= 0
+{ return fit((a * b / 65536) as i64); }
+
+// Exact enough: for small numbers the answer is less than one step away from the true one.
+fn times_small(a: i32, b: i32) -> (f: i32)
+  requires -6553600 <= a and a <= 6553600 and -6553600 <= b and b <= 6553600
+  ensures f * 65536 - a * b < 65536 and a * b - f * 65536 < 65536
+{ return (a as i64 * b as i64 / 65536) as i32; }
+
+// Division by zero gives the largest number with the right sign, as sound programs do.
+fn over(a: i32, b: i32) -> (f: i32)
+  ensures (b == 0 and a >= 0) implies f == 2147483647
+  ensures (b == 0 and a < 0) implies f == -2147483648
+{
+  if b == 0 {
+    if a >= 0 { return 2147483647; }
+    return -2147483648;
+  }
+  return fit(a as i64 * 65536 / b as i64);
+}
+
+fn absolute(f: i32) -> (r: i32)
+  ensures r >= 0
+  ensures f >= 0 implies r == f
+  ensures (f < 0 and f > -2147483648) implies r == -f
+{
+  if f >= 0 { return f; }
+  return fit(-(f as i64));
+}
+
+// Between two values: weight 0 gives a, weight 65536 gives b.
+fn between(a: i32, b: i32, weight: i32) -> (f: i32)
+  requires -1000000 <= a and a <= b and b <= 1000000 and 0 <= weight and weight <= 65536
+  ensures a <= f and f <= b
+  ensures weight == 0 implies f == a
+{
+  let step = (b - a) as i64 * weight as i64 / 65536;
+  return (a as i64 + step) as i32;
+}
+
+// A smoother for a sensor: moves an eighth of the way to the new value and never past it.
+fn smooth(old: i32, new: i32) -> (f: i32)
+  requires -1000000000 <= old and old <= 1000000000 and -1000000000 <= new and new <= 1000000000
+  ensures old <= new implies (old <= f and f <= new)
+  ensures old >= new implies (new <= f and f <= old)
+{ return old + (new - old) / 8; }
+
+// The largest whole number whose square is at most n, for n below 100. No loop: the bits from the top.
+fn root(n: i32) -> (r: i32)
+  requires 0 <= n and n < 256
+  ensures 0 <= r and r <= 15
+  ensures r * r <= n and n < r * r + 2 * r + 1
+{
+  let mut r0 = 0;
+  if (r0 + 8) * (r0 + 8) <= n { r0 = r0 + 8; }
+  if (r0 + 4) * (r0 + 4) <= n { r0 = r0 + 4; }
+  if (r0 + 2) * (r0 + 2) <= n { r0 = r0 + 2; }
+  if (r0 + 1) * (r0 + 1) <= n { r0 = r0 + 1; }
+  return r0;
+}
+
+// The size of a value in steps of the display, for volume bars: 0 to 10.
+fn bar(f: i32) -> (steps: i32)
+  ensures 0 <= steps and steps <= 10
+  ensures f <= 0 implies steps == 0
+  ensures f >= 65536 implies steps == 10
+{
+  if f <= 0 { return 0; }
+  if f >= 65536 { return 10; }
+  return f * 10 / 65536;
+}
+
+// A point on the way of a thrown ball, in 65536ths of a metre: a line up less the square of the time. Never below the ground.
+fn height(speed: i32, time: i32) -> (h: i32)
+  requires 0 <= speed and speed <= 3276800 and 0 <= time and time <= 655360
+  ensures h >= 0
+{
+  let up = speed as i64 * time as i64 / 65536;
+  let down = time as i64 * time as i64 / 65536 * 5;
+  if down >= up { return 0; }
+  return (up - down) as i32;
+}
+
+fn main() {
+  print("whole ", from_whole(-3), " floor ", floor(-1), " ", floor(65535), " ", floor(-65536), " nearest ", nearest(98304), " ", nearest(-98304), " ", nearest(2147483647));
+  print("fraction ", fraction(98304), " ", fraction(-1));
+  print("plus ", plus(2147483647, 1), " ", plus(100, -300), " minus ", minus(-2147483648, 1));
+  print("times ", times(98304, 98304), " ", times(from_whole(300), from_whole(300)), " ", times_small(-98304, 32768));
+  print("over ", over(65536, 196608), " ", over(1, 0), " ", over(-1, 0), " ", over(-2147483648, -1));
+  print("absolute ", absolute(-2147483648), " ", absolute(-7));
+  print("between ", between(0, 1000, 32768), " ", between(-50, 50, 65536), " smooth ", smooth(0, 800), " ", smooth(800, 0));
+  print("bar ", bar(-5), " ", bar(32768), " ", bar(65535), " ", bar(70000), " height ", height(655360, 65536), " ", height(655360, 655360));
+  print("root ", root(0), " ", root(15), " ", root(16), " ", root(255));
+}

@@ -1,0 +1,7 @@
+// One number multiplied with itself again and again.
+// Size 2.
+// expect: proven
+fn power(x: i64) -> (r: i64)
+  requires 0 <= x and x <= 5
+  ensures r <= 25
+{ return x * x; }

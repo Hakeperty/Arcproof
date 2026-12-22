@@ -1,0 +1,7 @@
+// Rounds thousandths to whole units.
+// Guards against: a rule for positive amounts used on a refund. -1800 becomes -1.
+// expect: refused AP0303
+fn nearest(thousandths: i64) -> (r: i64)
+  requires -1000000000000 <= thousandths and thousandths <= 1000000000000
+  ensures r * 1000 - thousandths <= 500 and thousandths - r * 1000 <= 500
+{ return (thousandths + 500) / 1000; }

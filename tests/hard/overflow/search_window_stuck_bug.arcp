@@ -1,0 +1,12 @@
+// One step of a binary search that can stand still.
+// Guards against: going on from the middle itself instead of one past it. With low = 4 and high = 5 nothing changes any more.
+// expect: refused AP0303
+fn middle(low: i32, high: i32) -> (mid: i32)
+  requires 0 <= low and low < high
+  ensures low <= mid and mid < high
+{ return low + (high - low) / 2; }
+
+fn upper_start(low: i32, high: i32) -> (next: i32)
+  requires 0 <= low and low < high
+  ensures low < next and next <= high
+{ return middle(low, high); }

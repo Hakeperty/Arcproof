@@ -1,0 +1,7 @@
+// Posts for a fence with a post every so many centimetres.
+// Guards against: ten gaps and ten posts.
+// expect: refused AP0303
+fn posts(length: u32, gap: u32) -> (n: u32)
+  requires gap > 0 and gap <= 10000 and length <= 1000000
+  ensures n * gap > length
+{ return length / gap; }

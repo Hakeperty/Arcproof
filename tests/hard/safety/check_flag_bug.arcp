@@ -1,0 +1,6 @@
+// Remembers that the position of a machine still has to be checked.
+// Guards against: adding one, which does not fit after 255.
+// expect: refused AP0301
+fn must_check(flag: u8) -> (next: u8)
+  ensures next != 0
+{ return flag + 1; }

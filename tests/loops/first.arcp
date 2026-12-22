@@ -1,0 +1,259 @@
+// Ordinary loops without any invariant. This set was written before the search for invariants was.
+
+// count_up
+fn f(n: i32) -> (r: i32)
+  requires n >= 0
+  ensures r == n
+{
+  let mut k = 0;
+  while k < n decreases n - k { k = k + 1; }
+  return k;
+}
+
+// count_down
+fn f(n: u32) -> (r: u32)
+  ensures r == 0
+{
+  let mut k = n;
+  while k > 0 decreases k { k = k - 1; }
+  return k;
+}
+
+// double
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 1000000
+  ensures r == 2 * n
+{
+  let mut k = 0;
+  let mut s = 0;
+  while k < n decreases n - k { s = s + 2; k = k + 1; }
+  return s;
+}
+
+// step_two
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 1000000
+  ensures n <= r and r <= n + 1
+{
+  let mut k = 0;
+  while k < n decreases n - k { k = k + 2; }
+  return k;
+}
+
+// divide_by_ten
+fn f(a: u32) -> (r: u32)
+  ensures 10 * r <= a and a < 10 * r + 10
+{
+  let mut rest = a;
+  let mut q = 0;
+  while rest >= 10 decreases rest { rest = rest - 10; q = q + 1; }
+  return q;
+}
+
+// count_thirds: how many numbers below n can be divided by 3
+fn f(n: u32) -> (r: u32)
+  ensures r <= n
+{
+  let mut k = 0;
+  let mut c = 0;
+  while k < n decreases n - k {
+    if k % 3 == 0 { c = c + 1; }
+    k = k + 1;
+  }
+  return c;
+}
+
+// sum_small: adds numbers that are at most 9
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 1000
+  ensures 0 <= r and r <= 9 * n
+{
+  let mut k = 0;
+  let mut s = 0;
+  while k < n decreases n - k { s = s + k % 10; k = k + 1; }
+  return s;
+}
+
+// add_byte: a times b, one b at a time, without saying that it is the product
+fn f(a: u8, b: u8) -> (r: i32)
+  ensures 0 <= r and r <= 65025
+{
+  let mut k: u8 = 0;
+  let mut s: i32 = 0;
+  while k < a decreases a - k { s = s + (b as i32); k = k + 1; }
+  return s;
+}
+
+// digits
+fn f(a: u32) -> (r: u32)
+  ensures 1 <= r
+{
+  let mut rest = a;
+  let mut c = 1;
+  while rest >= 10 decreases rest { rest = rest / 10; c = c + 1; }
+  return c;
+}
+
+// halve
+fn f(a: u32) -> (r: u32)
+  ensures r <= a and r <= 1
+{
+  let mut x = a;
+  while x > 1 decreases x { x = x / 2; }
+  return x;
+}
+
+// search_first: the first number from `low` on that divides by 7, or `high`
+fn f(low: i32, high: i32) -> (r: i32)
+  requires low <= high
+  ensures low <= r and r <= high
+  ensures r % 7 == 0 or r == high
+{
+  let mut k = low;
+  while k < high decreases high - k {
+    if k % 7 == 0 { return k; }
+    k = k + 1;
+  }
+  return k;
+}
+
+// meet: two sides walk towards each other
+fn f(a: i64, b: i64) -> (r: i64)
+  requires a <= b
+  ensures a <= r and r <= b
+{
+  let mut low = a;
+  let mut high = b;
+  while low < high decreases high - low {
+    low = low + 1;
+    if low < high { high = high - 1; }
+  }
+  return low;
+}
+
+// halving_search: binary search for the largest number whose triple is at most a
+fn f(a: u32) -> (r: u32)
+  requires a <= 1000000
+  ensures 3 * r <= a and a < 3 * r + 3
+{
+  let mut low = 0;
+  let mut high = a + 1;
+  while high - low > 1 decreases high - low {
+    let mid = low + (high - low) / 2;
+    if 3 * mid <= a { low = mid; } else { high = mid; }
+  }
+  return low;
+}
+
+// subtract_gcd
+fn f(a: u32, b: u32) -> (r: u32)
+  requires a > 0 and b > 0
+  ensures 0 < r and r <= a and r <= b
+{
+  let mut x = a;
+  let mut y = b;
+  while x != y decreases x + y {
+    if x > y { x = x - y; } else { y = y - x; }
+  }
+  return x;
+}
+
+// rows: a loop in a loop
+fn f(n: u8) -> (r: u32)
+  ensures r == 8 * n
+{
+  let mut row = 0;
+  let mut cells: u32 = 0;
+  while row < n decreases n - row {
+    let mut c = 0;
+    while c < 8 decreases 8 - c { cells = cells + 1; c = c + 1; }
+    row = row + 1;
+  }
+  return cells;
+}
+
+// swap_until: a flag ends the loop
+fn f(n: i32) -> (r: i32)
+  requires n >= 0
+  ensures 0 <= r and r <= n
+{
+  let mut k = 0;
+  let mut going = true;
+  while going and k < n decreases n - k {
+    if k == 100 { going = false; }
+    k = k + 1;
+  }
+  return k;
+}
+
+// powers: the largest power of two up to 1024
+fn f() -> (r: i32)
+  ensures r == 1024
+{
+  let mut p = 1;
+  let mut k = 0;
+  while k < 10 decreases 10 - k { p = p * 2; k = k + 1; }
+  return p;
+}
+
+// collatz_limited: at most 100 steps
+fn f(a: i64) -> (r: i32)
+  requires 1 <= a and a <= 1000
+  ensures 0 <= r and r <= 100
+{
+  let mut x = a;
+  let mut steps = 0;
+  while x != 1 and steps < 100 decreases 100 - steps {
+    if x % 2 == 0 { x = x / 2; } else if x < 1000000 { x = 3 * x + 1; } else { return steps; }
+    steps = steps + 1;
+  }
+  return steps;
+}
+
+// highest: the highest value of (k * 7) % 11 for k below n
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 1000
+  ensures 0 <= r and r <= 10
+{
+  let mut best = 0;
+  let mut k = 0;
+  while k < n decreases n - k {
+    let v = (k * 7) % 11;
+    if v > best { best = v; }
+    k = k + 1;
+  }
+  return best;
+}
+
+// fibonacci: grows faster than any straight line
+fn f(n: u8) -> (r: u64)
+  requires n <= 90
+{
+  let mut a: u64 = 0;
+  let mut b: u64 = 1;
+  let mut k: u8 = 0;
+  while k < n decreases n - k { let c = a + b; a = b; b = c; k = k + 1; }
+  return a;
+}
+
+// two_in_a_row: the second loop goes on where the first stopped
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 1000000
+  ensures r == 3 * n
+{
+  let mut k = 0;
+  let mut s = 0;
+  while k < n decreases n - k { s = s + 1; k = k + 1; }
+  while k > 0 decreases k { s = s + 2; k = k - 1; }
+  return s;
+}
+
+// average_step: move x towards a goal, 3 at a time
+fn f(x: i32, goal: i32) -> (r: i32)
+  requires -1000 <= x and x <= goal and goal <= 1000
+  ensures goal <= r and r <= goal + 2
+{
+  let mut at = x;
+  while at < goal decreases goal - at { at = at + 3; }
+  return at;
+}

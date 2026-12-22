@@ -1,0 +1,15 @@
+// Changes euros to dollars at 100 to 107 and back.
+// Guards against: rounding up both ways. One cent becomes two.
+// expect: refused AP0303
+fn there(euro: i64) -> (dollar: i64)
+  requires 0 <= euro and euro <= 1000000000
+  ensures dollar * 100 <= euro * 107 + 99 and dollar >= 0
+{ return (euro * 107 + 99) / 100; }
+fn back(dollar: i64) -> (euro: i64)
+  requires 0 <= dollar and dollar <= 1100000000
+  ensures euro * 107 <= dollar * 100 + 106 and euro >= 0
+{ return (dollar * 100 + 106) / 107; }
+fn trip(start: i64) -> (end: i64)
+  requires 0 <= start and start <= 1000000000
+  ensures 0 <= end and end <= start
+{ return back(there(start)); }

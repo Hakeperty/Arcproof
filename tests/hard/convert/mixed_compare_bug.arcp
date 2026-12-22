@@ -1,0 +1,5 @@
+// Is a balance below a limit?
+// Guards against: converting before looking at the sign.
+// expect: refused AP0305
+fn below(balance: i32, limit: u32) -> (yes: bool)
+{ return balance as u32 < limit; }

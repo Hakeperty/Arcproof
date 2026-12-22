@@ -1,0 +1,7 @@
+// Four times a product is at most the square of the sum.
+// expect: proven
+// known gap: AP0390, the prover does not know that x * (y + z) is x * y + x * z
+fn holds(a: i32, b: i32) -> (yes: bool)
+  requires 0 <= a and a <= 1000 and 0 <= b and b <= 1000
+  ensures yes
+{ return 4 * (a * b) <= (a + b) * (a + b); }

@@ -1,0 +1,11 @@
+// A 16 bit number from two bytes, the high one first.
+// Guards against: multiplying in the small type of the bytes.
+// expect: proven
+fn joined(high: u8, low: u8) -> (n: u16)
+  ensures n == high * 256 + low
+{ return high as u16 * 256 + low as u16; }
+
+fn main() {
+  print(joined(255, 255));
+  print(joined(1, 2));
+}

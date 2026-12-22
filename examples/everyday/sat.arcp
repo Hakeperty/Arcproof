@@ -1,0 +1,8 @@
+fn add(a: u8, b: u8) -> (r: u8)
+  ensures a + b <= 255 implies r == a + b
+  ensures a + b > 255 implies r == 255
+{
+  let sum = a as i32 + b as i32;
+  if sum > 255 { return 255; }
+  return sum as u8;
+}

@@ -1,0 +1,5 @@
+// 44 can be made from 6, 9 and 20: four sixes and one twenty.
+// expect: refused AP0303
+fn exact(sixes: u8, nines: u8, twenties: u8) -> (yes: bool)
+  ensures not yes
+{ return sixes as i32 * 6 + nines as i32 * 9 + twenties as i32 * 20 == 44; }

@@ -1,0 +1,166 @@
+// Functions that each call the one before.
+// Size 40.
+// expect: proven
+fn f0(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 1
+{
+  if x < 1000 { return x + 1; }
+  return x;
+}
+fn f1(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 2
+{ return f0(x) + 1; }
+fn f2(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 3
+{ return f1(x) + 1; }
+fn f3(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 4
+{ return f2(x) + 1; }
+fn f4(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 5
+{ return f3(x) + 1; }
+fn f5(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 6
+{ return f4(x) + 1; }
+fn f6(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 7
+{ return f5(x) + 1; }
+fn f7(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 8
+{ return f6(x) + 1; }
+fn f8(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 9
+{ return f7(x) + 1; }
+fn f9(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 10
+{ return f8(x) + 1; }
+fn f10(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 11
+{ return f9(x) + 1; }
+fn f11(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 12
+{ return f10(x) + 1; }
+fn f12(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 13
+{ return f11(x) + 1; }
+fn f13(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 14
+{ return f12(x) + 1; }
+fn f14(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 15
+{ return f13(x) + 1; }
+fn f15(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 16
+{ return f14(x) + 1; }
+fn f16(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 17
+{ return f15(x) + 1; }
+fn f17(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 18
+{ return f16(x) + 1; }
+fn f18(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 19
+{ return f17(x) + 1; }
+fn f19(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 20
+{ return f18(x) + 1; }
+fn f20(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 21
+{ return f19(x) + 1; }
+fn f21(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 22
+{ return f20(x) + 1; }
+fn f22(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 23
+{ return f21(x) + 1; }
+fn f23(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 24
+{ return f22(x) + 1; }
+fn f24(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 25
+{ return f23(x) + 1; }
+fn f25(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 26
+{ return f24(x) + 1; }
+fn f26(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 27
+{ return f25(x) + 1; }
+fn f27(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 28
+{ return f26(x) + 1; }
+fn f28(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 29
+{ return f27(x) + 1; }
+fn f29(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 30
+{ return f28(x) + 1; }
+fn f30(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 31
+{ return f29(x) + 1; }
+fn f31(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 32
+{ return f30(x) + 1; }
+fn f32(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 33
+{ return f31(x) + 1; }
+fn f33(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 34
+{ return f32(x) + 1; }
+fn f34(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 35
+{ return f33(x) + 1; }
+fn f35(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 36
+{ return f34(x) + 1; }
+fn f36(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 37
+{ return f35(x) + 1; }
+fn f37(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 38
+{ return f36(x) + 1; }
+fn f38(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 39
+{ return f37(x) + 1; }
+fn f39(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 40
+{ return f38(x) + 1; }

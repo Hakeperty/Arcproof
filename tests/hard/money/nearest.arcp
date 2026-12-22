@@ -1,0 +1,14 @@
+// Rounds thousandths to whole units, to the nearest one, for amounts below zero as well.
+// Guards against: cutting off instead of rounding. The index of the Vancouver exchange lost half its value in 22 months that way.
+// expect: proven
+fn nearest(thousandths: i64) -> (r: i64)
+  requires -1000000000000 <= thousandths and thousandths <= 1000000000000
+  ensures r * 1000 - thousandths <= 500 and thousandths - r * 1000 <= 500
+{
+  if thousandths < 0 { return (thousandths - 500) / 1000; }
+  return (thousandths + 500) / 1000;
+}
+
+fn main() {
+  print(nearest(1499), " ", nearest(1500), " ", nearest(-1499), " ", nearest(-1501));
+}

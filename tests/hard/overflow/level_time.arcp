@@ -1,0 +1,16 @@
+// Time given for a level in a game: ten per level and forty more, at most what the display can show.
+// Guards against: level 22 of Donkey Kong, where 260 in one byte became 4 and nobody could finish.
+// expect: proven
+fn time(level: u8) -> (t: u8)
+  ensures t >= 40
+  ensures level <= 21 implies t == level * 10 + 40
+{
+  if level > 21 { return 250; }
+  return level * 10 + 40;
+}
+
+fn main() {
+  print(time(1));
+  print(time(21));
+  print(time(22));
+}

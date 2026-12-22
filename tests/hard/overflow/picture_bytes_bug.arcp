@@ -1,0 +1,8 @@
+// Memory for a picture with four bytes for each dot.
+// Guards against: a limit that is one step too generous. 32768 times 32768 times 4 is exactly 2^32.
+// expect: refused AP0301
+fn bytes(width: u32, height: u32) -> (n: u32)
+{
+  if width > 32768 or height > 32768 { return 0; }
+  return width * height * 4;
+}

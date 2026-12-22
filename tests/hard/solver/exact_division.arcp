@@ -1,0 +1,6 @@
+// A product divided by one factor is the other factor.
+// expect: proven
+fn back(a: i64, b: i64) -> (r: i64)
+  requires 0 <= a and a <= 1000000 and 1 <= b and b <= 1000
+  ensures r == a
+{ return a * b / b; }

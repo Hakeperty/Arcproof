@@ -1,0 +1,6 @@
+// The rest worked out by hand is the same as %.
+// expect: proven
+fn same(a: i64, b: i64) -> (yes: bool)
+  requires 0 <= a and a <= 1000000 and 1 <= b and b <= 1000
+  ensures yes
+{ return a - a / b * b == a % b; }

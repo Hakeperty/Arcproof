@@ -1,0 +1,19 @@
+// Chooses between two height sensors. When they are too far apart it says so with -1.
+// Guards against: the difference of two numbers taken without thinking about its sign.
+// expect: proven
+fn height(a: i32, b: i32) -> (h: i32)
+  requires 0 <= a and a <= 60000 and 0 <= b and b <= 60000
+  ensures h == -1 or (h <= a and h <= b)
+  ensures (a - b > 100 or b - a > 100) == (h == -1)
+{
+  if a > b {
+    if a - b > 100 { return -1; }
+    return b;
+  }
+  if b - a > 100 { return -1; }
+  return a;
+}
+
+fn main() {
+  print(height(1000, 1050), " ", height(1000, 1101), " ", height(1101, 1000));
+}

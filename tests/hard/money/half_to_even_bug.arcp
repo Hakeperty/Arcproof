@@ -1,0 +1,8 @@
+// Rounds tenths of a cent to cents.
+// Guards against: a half that always goes up.
+// expect: refused AP0303
+fn even(tenths: i64) -> (c: i64)
+  requires 0 <= tenths and tenths <= 1000000000000
+  ensures c * 10 - tenths <= 5 and tenths - c * 10 <= 5
+  ensures tenths % 10 == 5 implies c % 2 == 0
+{ return (tenths + 5) / 10; }

@@ -1,0 +1,5 @@
+// Dividing by 3 and then by 5 is the same as dividing by 15.
+// expect: proven
+fn twice(x: i32) -> (r: i32)
+  ensures r == x / 15
+{ return x / 3 / 5; }

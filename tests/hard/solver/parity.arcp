@@ -1,0 +1,5 @@
+// An even number is never an odd one. Simple for people, but provers that first look at fractions can go on for ever.
+// expect: proven
+fn never(a: i32, b: i32) -> (r: bool)
+  ensures r
+{ return 2 * (a as i64) != 2 * (b as i64) + 1; }

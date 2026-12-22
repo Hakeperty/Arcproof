@@ -1,0 +1,9 @@
+fn withdraw(balance: i64, limit: i64, amount: i64) -> (left: i64)
+  requires 0 <= limit and limit <= 1000000 and balance >= -limit and balance <= 1000000000000 and amount > 0
+  ensures left >= -limit
+  ensures left == balance or left == balance - amount
+  ensures balance - amount >= -limit implies left == balance - amount
+{
+  if amount > balance + limit { return balance; }
+  return balance - amount;
+}

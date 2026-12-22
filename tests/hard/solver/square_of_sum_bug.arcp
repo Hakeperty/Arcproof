@@ -1,0 +1,6 @@
+// (a + b) squared is not a squared and b squared. A mistake every teacher knows.
+// expect: refused AP0303
+fn same(a: i32, b: i32) -> (yes: bool)
+  requires 0 <= a and a <= 1000 and 0 <= b and b <= 1000
+  ensures yes
+{ return (a + b) * (a + b) == a * a + b * b; }

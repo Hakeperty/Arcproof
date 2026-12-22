@@ -1,0 +1,18 @@
+// Puts a measured speed into the 16 bits that the flight computer expects, and keeps it at the limit when it is too large.
+// Guards against: the conversion that ended the first flight of Ariane 5 in 1996.
+// expect: proven
+fn packed(speed: i64) -> (r: i16)
+  ensures (-32768 <= speed and speed <= 32767) implies r == speed
+  ensures speed > 32767 implies r == 32767
+  ensures speed < -32768 implies r == -32768
+{
+  if speed > 32767 { return 32767; }
+  if speed < -32768 { return -32768; }
+  return speed as i16;
+}
+
+fn main() {
+  print(packed(20000));
+  print(packed(32768));
+  print(packed(-9000000000));
+}

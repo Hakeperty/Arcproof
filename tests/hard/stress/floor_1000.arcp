@@ -1,0 +1,10 @@
+// Rounding down with f / n and f % n. Size is n.
+// Size 1000.
+// expect: proven
+fn floor(f: i32) -> (r: i32)
+  ensures r * 1000 <= f and f - r * 1000 < 1000
+{
+  let q = f / 1000;
+  if f % 1000 < 0 { return q - 1; }
+  return q;
+}

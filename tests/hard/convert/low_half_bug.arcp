@@ -1,0 +1,10 @@
+// The larger of the low 16 bits of two numbers.
+// Guards against: comparing the whole numbers and narrowing afterwards.
+// expect: refused AP0303
+fn larger_low(a: u32, b: u32) -> (r: u16)
+  ensures r == a % 65536 or r == b % 65536
+  ensures r >= a % 65536 and r >= b % 65536
+{
+  if a > b { return (a % 65536) as u16; }
+  return (b % 65536) as u16;
+}

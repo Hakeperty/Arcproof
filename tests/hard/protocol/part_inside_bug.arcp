@@ -1,0 +1,6 @@
+// Is a part of a file, given by its start and length, completely inside the file?
+// Guards against: adding the two first.
+// expect: refused AP0301
+fn inside(start: u32, length: u32, size: u32) -> (yes: bool)
+  ensures yes == (start + length <= size)
+{ return start + length <= size; }

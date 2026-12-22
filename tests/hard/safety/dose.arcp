@@ -1,0 +1,16 @@
+// Medicine for a patient in micrograms: so much for each kilogram, never more than the limit for anybody.
+// Guards against: limiting the wrong number, and a product that does not fit.
+// expect: proven
+fn dose(weight_g: i64, per_kg: i64, limit: i64) -> (ug: i64)
+  requires 500 <= weight_g and weight_g <= 400000 and 0 <= per_kg and per_kg <= 1000000 and 0 <= limit
+  ensures 0 <= ug and ug <= limit
+  ensures ug * 1000 <= weight_g * per_kg
+{
+  let wanted = weight_g * per_kg / 1000;
+  if wanted > limit { return limit; }
+  return wanted;
+}
+
+fn main() {
+  print(dose(70000, 150, 10000), " ", dose(120000, 150, 10000), " ", dose(3200, 15, 10000));
+}

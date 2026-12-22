@@ -1,0 +1,8 @@
+// A byte from a sensor, read as a number from -128 to 127.
+// Guards against: the border one place too far. 128 does not fit.
+// expect: refused AP0305
+fn signed(raw: u8) -> (v: i8)
+{
+  if raw <= 128 { return raw as i8; }
+  return (raw as i16 - 256) as i8;
+}

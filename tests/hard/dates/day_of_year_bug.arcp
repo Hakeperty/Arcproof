@@ -1,0 +1,13 @@
+// Which day of the year a date is.
+// Guards against: 29 February missing from the sum.
+// expect: refused AP0303
+fn day_of_year(month: i32, day: i32, leap: bool) -> (n: i32)
+  requires 1 <= month and month <= 12 and 1 <= day and day <= 31
+  ensures (month == 3 and leap) implies n == day + 60
+{
+  let mut before = 0;
+  if month > 1 { before = before + 31; }
+  if month > 2 { before = before + 28; }
+  if month > 3 { before = before + 31; }
+  return before + day;
+}

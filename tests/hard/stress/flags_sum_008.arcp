@@ -1,0 +1,18 @@
+// Many `if`s in a row on separate flags, and a promise about the exact rest of the sum.
+// Size 8.
+// expect: proven
+fn walk(c0: bool, c1: bool, c2: bool, c3: bool, c4: bool, c5: bool, c6: bool, c7: bool) -> (r: i32)
+  ensures -36 <= r and r <= 36
+  ensures (r + 36) % 2 == 0
+{
+  let mut t: i32 = 0;
+  if c0 { t = t + 1; } else { t = t - 1; }
+  if c1 { t = t + 2; } else { t = t - 2; }
+  if c2 { t = t + 3; } else { t = t - 3; }
+  if c3 { t = t + 4; } else { t = t - 4; }
+  if c4 { t = t + 5; } else { t = t - 5; }
+  if c5 { t = t + 6; } else { t = t - 6; }
+  if c6 { t = t + 7; } else { t = t - 7; }
+  if c7 { t = t + 8; } else { t = t - 8; }
+  return t;
+}

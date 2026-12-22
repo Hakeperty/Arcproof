@@ -1,0 +1,14 @@
+// A byte from a sensor, read as a number from -128 to 127.
+// Guards against: a sign that gets lost when a small number moves to a larger type, as in the Linux check of small programs (CVE-2017-16995).
+// expect: proven
+fn signed(raw: u8) -> (v: i8)
+  ensures raw < 128 implies v == raw
+  ensures raw >= 128 implies v == raw - 256
+{
+  if raw < 128 { return raw as i8; }
+  return (raw as i16 - 256) as i8;
+}
+
+fn main() {
+  print(signed(0), " ", signed(127), " ", signed(128), " ", signed(255));
+}

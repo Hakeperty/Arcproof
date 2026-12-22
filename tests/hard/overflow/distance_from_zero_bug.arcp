@@ -1,0 +1,9 @@
+// How far a number is from zero, in the same type.
+// Guards against: -x for the lowest number.
+// expect: refused AP0301
+fn size(x: i32) -> (r: i32)
+  ensures r >= 0
+{
+  if x >= 0 { return x; }
+  return -x;
+}

@@ -1,0 +1,7 @@
+content 40 0 0 0
+problems 1 2 3 4 5 0
+piece 1480 true 2960 0 0
+new 520 0 options 21 24 23 24
+inside false true sum 57736 hop 0 63
+piece size 1480 8
+net true false true

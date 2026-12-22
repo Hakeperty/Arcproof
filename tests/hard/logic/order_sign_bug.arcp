@@ -1,0 +1,6 @@
+// Says whether a comes before b, for sorting.
+// Guards against: the difference as the answer. -2147483648 and 1 are too far apart for it.
+// expect: refused AP0301
+fn order(a: i32, b: i32) -> (r: i32)
+  ensures (r < 0) == (a < b)
+{ return a - b; }

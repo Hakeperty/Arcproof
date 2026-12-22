@@ -1,0 +1,11 @@
+// Turns thousandths of a pound of force for a second into thousandths of a newton second. One pound of force is 4.448 newton.
+// Guards against: a file in the wrong unit, which cost a Mars mission its spacecraft in 1999.
+// expect: proven
+fn newton(pound: i64) -> (n: i64)
+  requires -1000000000 <= pound and pound <= 1000000000
+  ensures n * 1000 - pound * 4448 <= 1000 and pound * 4448 - n * 1000 <= 1000
+{ return pound * 4448 / 1000; }
+
+fn main() {
+  print(newton(1000), " ", newton(-250), " ", newton(1));
+}

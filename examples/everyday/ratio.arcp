@@ -1,0 +1,4 @@
+fn percent(part: i64, all: i64) -> (r: i64)
+  requires 0 <= part and part <= all and all > 0 and all <= 1000000
+  ensures 0 <= r and r <= 100
+{ return part * 100 / all; }

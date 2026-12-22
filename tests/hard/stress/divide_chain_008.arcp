@@ -1,0 +1,17 @@
+// Dividing by 3 again and again, against dividing once.
+// Size 8.
+// expect: proven
+fn thirds(q0: i64) -> (r: i64)
+  requires 0 <= q0
+  ensures r == q0 / 6561
+{
+  let q1 = q0 / 3;
+  let q2 = q1 / 3;
+  let q3 = q2 / 3;
+  let q4 = q3 / 3;
+  let q5 = q4 / 3;
+  let q6 = q5 / 3;
+  let q7 = q6 / 3;
+  let q8 = q7 / 3;
+  return q8;
+}

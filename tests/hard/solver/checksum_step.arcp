@@ -1,0 +1,15 @@
+// Taking the rest at every digit gives the same as taking it once at the end. Bank account numbers are checked this way.
+// Three digits in a row, with rest 97.
+// expect: proven
+fn three(start: i64, a: i64, b: i64, c: i64) -> (r: i64)
+  requires 0 <= start and start <= 1000000 and 0 <= a and a <= 9 and 0 <= b and b <= 9 and 0 <= c and c <= 9
+  ensures r == (start * 1000 + a * 100 + b * 10 + c) % 97
+{
+  let one = (start * 10 + a) % 97;
+  let two = (one * 10 + b) % 97;
+  return (two * 10 + c) % 97;
+}
+
+fn main() {
+  print(three(123456, 7, 8, 9));
+}

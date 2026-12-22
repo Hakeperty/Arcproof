@@ -1,0 +1,16 @@
+// How far a number is from zero, for every number of the type.
+// Guards against: the absolute value of the lowest number, which has no place in the same type. In C and Java it stays negative.
+// expect: proven
+fn size(x: i32) -> (r: u32)
+  ensures x >= 0 implies r == x
+  ensures x < 0 implies r == -x
+{
+  if x >= 0 { return x as u32; }
+  return (-(x as i64)) as u32;
+}
+
+fn main() {
+  print(size(-2147483648));
+  print(size(-1));
+  print(size(2147483647));
+}

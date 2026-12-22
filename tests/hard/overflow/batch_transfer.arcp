@@ -1,0 +1,20 @@
+// Takes the same amount for several receivers from one balance, or nothing at all.
+// Guards against: a coin contract in 2018 that multiplied the number of receivers by the amount, got 0, and paid out numbers
+// from nowhere (CVE-2018-10299).
+// expect: proven
+fn pay(balance: u64, receivers: u64, amount: u64) -> (left: u64)
+  requires 1 <= receivers and receivers <= 20
+  ensures left <= balance
+  ensures left == balance or left == balance - receivers * amount
+{
+  if amount > 900000000000000000 { return balance; }
+  let total = receivers * amount;
+  if total > balance { return balance; }
+  return balance - total;
+}
+
+fn main() {
+  print(pay(1000, 3, 300));
+  print(pay(1000, 4, 300));
+  print(pay(1000, 2, 9223372036854775808));
+}

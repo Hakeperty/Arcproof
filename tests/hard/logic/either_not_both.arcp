@@ -1,0 +1,10 @@
+// Opens one of two doors, never both. The three ways to say it have to agree.
+// Guards against: "not (a and b)" turned into "not a and not b".
+// expect: proven
+fn only_one(left: bool, right: bool) -> (ok: bool)
+  ensures ok == (left != right)
+{ return (left or right) and (not left or not right); }
+
+fn main() {
+  print(only_one(true, true), " ", only_one(true, false), " ", only_one(false, false));
+}

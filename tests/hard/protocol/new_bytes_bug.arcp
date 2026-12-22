@@ -1,0 +1,10 @@
+// Bytes in a piece that were not there yet.
+// Guards against: a piece that lies completely inside an earlier one.
+// expect: refused AP0301
+fn fresh(have: u32, from: u32, to: u32) -> (n: u32)
+  requires from <= to
+  ensures n <= to - from
+{
+  if from >= have { return to - from; }
+  return to - have;
+}

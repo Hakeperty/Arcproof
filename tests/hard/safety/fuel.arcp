@@ -1,0 +1,11 @@
+// Kilograms of fuel for a number of litres. One litre weighs 0.8 kilograms, or 1.77 pounds.
+// Guards against: an airliner that ran dry in 1983 because the weight in pounds was read as kilograms.
+// expect: proven
+fn enough(litres: i64, needed_kg: i64) -> (yes: bool)
+  requires 0 <= litres and litres <= 1000000 and 0 <= needed_kg and needed_kg <= 1000000
+  ensures yes == (litres * 80 >= needed_kg * 100)
+{ return litres * 80 / 100 >= needed_kg; }
+
+fn main() {
+  print(enough(20088, 16070), " ", enough(20087, 16070), " ", enough(12598, 22300));
+}

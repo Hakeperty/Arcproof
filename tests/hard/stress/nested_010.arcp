@@ -1,0 +1,30 @@
+// `if`s inside each other.
+// Size 10.
+// expect: proven
+fn deep(x: i32) -> (r: i32)
+  ensures r >= 0
+  ensures x > 27 implies r > 0
+{
+  if x > 0 {
+    if x > 3 {
+      if x > 6 {
+        if x > 9 {
+          if x > 12 {
+            if x > 15 {
+              if x > 18 {
+                if x > 21 {
+                  if x > 24 {
+                    if x > 27 {
+                      return x - 27;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return 0;
+}

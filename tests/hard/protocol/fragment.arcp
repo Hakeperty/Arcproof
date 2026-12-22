@@ -1,0 +1,16 @@
+// Where a piece of a split packet ends. Places are counted in steps of 8 bytes, and a whole packet has at most 65535 bytes.
+// Guards against: a last piece that ends past the largest packet, which crashed many systems in the nineties.
+// expect: proven
+fn end(place: u16, length: u16) -> (e: u16)
+  requires place < 8192
+  ensures place * 8 + length <= 65535 implies e == place * 8 + length
+  ensures place * 8 + length > 65535 implies e == 0
+{
+  let sum = place as u32 * 8 + length as u32;
+  if sum > 65535 { return 0; }
+  return sum as u16;
+}
+
+fn main() {
+  print(end(185, 1480), " ", end(8191, 7), " ", end(8191, 8));
+}

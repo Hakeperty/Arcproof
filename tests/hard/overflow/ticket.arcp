@@ -1,0 +1,17 @@
+// What a slot machine owes after a game: the credit, less the bet, plus the win.
+// Guards against: a credit below the bet, which printed a ticket of 42949672.76 dollars (2^32 less 20 cents) in 2016.
+// expect: proven
+fn owed(credit: u32, bet: u32, win: u32) -> (cents: u32)
+  requires win <= 1000000 and credit <= 100000000
+  ensures bet <= credit implies cents == credit - bet + win
+  ensures bet > credit implies cents == credit
+{
+  if bet > credit { return credit; }
+  return credit - bet + win;
+}
+
+fn main() {
+  print(owed(500, 200, 0));
+  print(owed(180, 200, 0));
+  print(owed(200, 200, 225));
+}

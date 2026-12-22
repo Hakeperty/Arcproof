@@ -1,0 +1,7 @@
+king true false false false
+queen true false rook true bishop true
+knight true true false false
+pawn true false true false
+squares 28 4 3 true colours 0 1
+king moves 7 0
+jumps 2 3 4 8 queens false true

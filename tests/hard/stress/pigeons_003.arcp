@@ -1,0 +1,10 @@
+// One more pigeon than there are holes.
+// Size 3.
+// expect: proven
+fn share(p0: i32, p1: i32, p2: i32, p3: i32) -> (yes: bool)
+  requires 1 <= p0 and p0 <= 3
+  requires 1 <= p1 and p1 <= 3
+  requires 1 <= p2 and p2 <= 3
+  requires 1 <= p3 and p3 <= 3
+  ensures yes
+{ return p0 == p1 or p0 == p2 or p0 == p3 or p1 == p2 or p1 == p3 or p2 == p3; }

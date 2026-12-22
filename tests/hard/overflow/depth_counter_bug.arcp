@@ -1,0 +1,6 @@
+// How deep a reader of nested text is.
+// Guards against: a closing bracket too many, which takes one from zero.
+// expect: refused AP0301
+fn leave(depth: u16) -> (now: u16)
+  ensures now <= depth
+{ return depth - 1; }

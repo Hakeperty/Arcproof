@@ -1,0 +1,12 @@
+// Posts for a fence with a post every so many centimetres, and one at each end.
+// Guards against: the post at the start that nobody counts.
+// expect: proven
+fn posts(length: u32, gap: u32) -> (n: u32)
+  requires gap > 0 and gap <= 10000 and length <= 1000000
+  ensures n >= 1 and (n - 1) * gap <= length
+  ensures n * gap > length
+{ return length / gap + 1; }
+
+fn main() {
+  print(posts(1000, 100), " ", posts(1050, 100), " ", posts(0, 100));
+}

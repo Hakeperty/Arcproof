@@ -1,0 +1,11 @@
+// Takes the same amount for several receivers from one balance.
+// Guards against: 2 receivers times 2^63 is 0 in 64 bits, so the check for enough balance passes.
+// expect: refused AP0301
+fn pay(balance: u64, receivers: u64, amount: u64) -> (left: u64)
+  requires 1 <= receivers and receivers <= 20
+  ensures left <= balance
+{
+  let total = receivers * amount;
+  if total > balance { return balance; }
+  return balance - total;
+}

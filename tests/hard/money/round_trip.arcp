@@ -1,0 +1,19 @@
+// Changes euros to dollars at 100 to 107 and back. Nobody may gain from going there and back.
+// Guards against: rounding in favour of the customer both ways, which can be repeated as often as somebody likes.
+// expect: proven
+fn there(euro: i64) -> (dollar: i64)
+  requires 0 <= euro and euro <= 1000000000
+  ensures dollar * 100 <= euro * 107 and dollar >= 0
+{ return euro * 107 / 100; }
+fn back(dollar: i64) -> (euro: i64)
+  requires 0 <= dollar and dollar <= 1100000000
+  ensures euro * 107 <= dollar * 100 and euro >= 0
+{ return dollar * 100 / 107; }
+fn trip(start: i64) -> (end: i64)
+  requires 0 <= start and start <= 1000000000
+  ensures 0 <= end and end <= start
+{ return back(there(start)); }
+
+fn main() {
+  print(trip(1), " ", trip(100), " ", trip(12345));
+}

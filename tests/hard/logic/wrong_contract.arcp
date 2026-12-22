@@ -1,0 +1,13 @@
+// Smallest of two numbers, with a contract that was written by looking at wrong code.
+// Shows a limit: this is proven, and still wrong. The contract only says that the result is one of the two.
+// expect: proven
+fn smaller(a: i32, b: i32) -> (r: i32)
+  ensures r == a or r == b
+{
+  if a > b { return a; }
+  return b;
+}
+
+fn main() {
+  print(smaller(3, 8));
+}

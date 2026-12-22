@@ -1,0 +1,46 @@
+// Functions that each call the one before.
+// Size 10.
+// expect: proven
+fn f0(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 1
+{
+  if x < 1000 { return x + 1; }
+  return x;
+}
+fn f1(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 2
+{ return f0(x) + 1; }
+fn f2(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 3
+{ return f1(x) + 1; }
+fn f3(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 4
+{ return f2(x) + 1; }
+fn f4(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 5
+{ return f3(x) + 1; }
+fn f5(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 6
+{ return f4(x) + 1; }
+fn f6(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 7
+{ return f5(x) + 1; }
+fn f7(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 8
+{ return f6(x) + 1; }
+fn f8(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 9
+{ return f7(x) + 1; }
+fn f9(x: i32) -> (r: i32)
+  requires 0 <= x and x <= 1000
+  ensures x <= r and r <= x + 10
+{ return f8(x) + 1; }

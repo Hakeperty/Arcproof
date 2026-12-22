@@ -1,0 +1,57 @@
+// One long sum.
+// Size 50.
+// expect: proven
+fn sum(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, a6: i32, a7: i32, a8: i32, a9: i32, a10: i32, a11: i32, a12: i32, a13: i32, a14: i32, a15: i32, a16: i32, a17: i32, a18: i32, a19: i32, a20: i32, a21: i32, a22: i32, a23: i32, a24: i32, a25: i32, a26: i32, a27: i32, a28: i32, a29: i32, a30: i32, a31: i32, a32: i32, a33: i32, a34: i32, a35: i32, a36: i32, a37: i32, a38: i32, a39: i32, a40: i32, a41: i32, a42: i32, a43: i32, a44: i32, a45: i32, a46: i32, a47: i32, a48: i32, a49: i32) -> (r: i32)
+  requires 0 <= a0 and a0 <= 1000
+  requires 0 <= a1 and a1 <= 1000
+  requires 0 <= a2 and a2 <= 1000
+  requires 0 <= a3 and a3 <= 1000
+  requires 0 <= a4 and a4 <= 1000
+  requires 0 <= a5 and a5 <= 1000
+  requires 0 <= a6 and a6 <= 1000
+  requires 0 <= a7 and a7 <= 1000
+  requires 0 <= a8 and a8 <= 1000
+  requires 0 <= a9 and a9 <= 1000
+  requires 0 <= a10 and a10 <= 1000
+  requires 0 <= a11 and a11 <= 1000
+  requires 0 <= a12 and a12 <= 1000
+  requires 0 <= a13 and a13 <= 1000
+  requires 0 <= a14 and a14 <= 1000
+  requires 0 <= a15 and a15 <= 1000
+  requires 0 <= a16 and a16 <= 1000
+  requires 0 <= a17 and a17 <= 1000
+  requires 0 <= a18 and a18 <= 1000
+  requires 0 <= a19 and a19 <= 1000
+  requires 0 <= a20 and a20 <= 1000
+  requires 0 <= a21 and a21 <= 1000
+  requires 0 <= a22 and a22 <= 1000
+  requires 0 <= a23 and a23 <= 1000
+  requires 0 <= a24 and a24 <= 1000
+  requires 0 <= a25 and a25 <= 1000
+  requires 0 <= a26 and a26 <= 1000
+  requires 0 <= a27 and a27 <= 1000
+  requires 0 <= a28 and a28 <= 1000
+  requires 0 <= a29 and a29 <= 1000
+  requires 0 <= a30 and a30 <= 1000
+  requires 0 <= a31 and a31 <= 1000
+  requires 0 <= a32 and a32 <= 1000
+  requires 0 <= a33 and a33 <= 1000
+  requires 0 <= a34 and a34 <= 1000
+  requires 0 <= a35 and a35 <= 1000
+  requires 0 <= a36 and a36 <= 1000
+  requires 0 <= a37 and a37 <= 1000
+  requires 0 <= a38 and a38 <= 1000
+  requires 0 <= a39 and a39 <= 1000
+  requires 0 <= a40 and a40 <= 1000
+  requires 0 <= a41 and a41 <= 1000
+  requires 0 <= a42 and a42 <= 1000
+  requires 0 <= a43 and a43 <= 1000
+  requires 0 <= a44 and a44 <= 1000
+  requires 0 <= a45 and a45 <= 1000
+  requires 0 <= a46 and a46 <= 1000
+  requires 0 <= a47 and a47 <= 1000
+  requires 0 <= a48 and a48 <= 1000
+  requires 0 <= a49 and a49 <= 1000
+  ensures 0 <= r and r <= 50000
+  ensures r >= a49
+{ return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17 + a18 + a19 + a20 + a21 + a22 + a23 + a24 + a25 + a26 + a27 + a28 + a29 + a30 + a31 + a32 + a33 + a34 + a35 + a36 + a37 + a38 + a39 + a40 + a41 + a42 + a43 + a44 + a45 + a46 + a47 + a48 + a49; }

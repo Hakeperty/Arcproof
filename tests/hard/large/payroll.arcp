@@ -1,0 +1,162 @@
+// From hours worked to money paid: overtime, a yearly tax in steps, insurance with a ceiling, child allowance and a rounding
+// that loses nothing. All amounts are in cents.
+// Guards against: a step in the tax table that takes more than was earned, a deduction below zero, cents lost in rounding, and
+// a sum of parts that is not the whole.
+// expect: proven
+
+fn overtime_minutes(minutes: i64) -> (extra: i64)
+  requires 0 <= minutes and minutes <= 18000
+  ensures 0 <= extra and extra <= minutes
+  ensures minutes <= 9600 implies extra == 0
+  ensures minutes > 9600 implies extra == minutes - 9600
+{
+  if minutes <= 9600 { return 0; }
+  return minutes - 9600;
+}
+
+// Pay for a month, with half as much again for overtime. The wage is per hour.
+fn gross(minutes: i64, wage: i64) -> (pay: i64)
+  requires 0 <= minutes and minutes <= 18000 and 1000 <= wage and wage <= 50000
+  ensures 0 <= pay and pay <= 25000000
+  ensures minutes == 0 implies pay == 0
+{
+  let extra = overtime_minutes(minutes);
+  // Counted in half minutes, so that one and a half is a whole number too.
+  let halves = minutes * 2 + extra;
+  return halves * wage / 120;
+}
+
+// Tax for a whole year: nothing up to 12000.00, then 20, 35 and 45 percent of what is above each step.
+fn year_tax(income: i64) -> (tax: i64)
+  requires 0 <= income and income <= 1000000000
+  ensures 0 <= tax and tax <= income
+  ensures income <= 1200000 implies tax == 0
+  ensures income > 1200000 implies tax * 100 <= (income - 1200000) * 45
+{
+  if income <= 1200000 { return 0; }
+  if income <= 4000000 { return (income - 1200000) * 20 / 100; }
+  if income <= 9000000 { return 560000 + (income - 4000000) * 35 / 100; }
+  return 2310000 + (income - 9000000) * 45 / 100;
+}
+
+// One cent more may never cost more than one cent of tax. A table with a jump in it would break this.
+fn no_jump(income: i64) -> (ok: bool)
+  requires 0 <= income and income < 1000000000
+  ensures ok
+{
+  let mut a = 0;
+  if income > 1200000 { a = (income - 1200000) * 20 / 100; }
+  if income > 4000000 { a = 560000 + (income - 4000000) * 35 / 100; }
+  if income > 9000000 { a = 2310000 + (income - 9000000) * 45 / 100; }
+  let more = income + 1;
+  let mut b = 0;
+  if more > 1200000 { b = (more - 1200000) * 20 / 100; }
+  if more > 4000000 { b = 560000 + (more - 4000000) * 35 / 100; }
+  if more > 9000000 { b = 2310000 + (more - 9000000) * 45 / 100; }
+  return b >= a and b - a <= 1;
+}
+
+fn month_tax(month_pay: i64) -> (tax: i64)
+  requires 0 <= month_pay and month_pay <= 25000000
+  ensures 0 <= tax and tax <= month_pay
+  ensures month_pay <= 100000 implies tax == 0
+{
+  return year_tax(month_pay * 12) / 12;
+}
+
+// 9.35 percent, but only of the first 6500.00.
+fn insurance(pay: i64) -> (cents: i64)
+  requires 0 <= pay and pay <= 25000000
+  ensures 0 <= cents and cents <= 60775
+  ensures cents * 10000 <= pay * 935 + 5000
+{
+  let mut base = pay;
+  if base > 650000 { base = 650000; }
+  return (base * 935 + 5000) / 10000;
+}
+
+// 250.00 for each child, a little less for each cent above 5000.00, and never below zero.
+fn allowance(children: i64, pay: i64) -> (cents: i64)
+  requires 0 <= children and children <= 12 and 0 <= pay and pay <= 25000000
+  ensures 0 <= cents and cents <= children * 25000
+  ensures children == 0 implies cents == 0
+{
+  let whole = children * 25000;
+  if pay <= 500000 { return whole; }
+  let less = (pay - 500000) / 10;
+  if less >= whole { return 0; }
+  return whole - less;
+}
+
+// What goes to the pension fund: a part that the worker chooses, in tenths of a percent.
+fn pension(pay: i64, tenths: i64) -> (cents: i64)
+  requires 0 <= pay and pay <= 25000000 and 0 <= tenths and tenths <= 150
+  ensures 0 <= cents and cents <= pay
+  ensures cents * 1000 <= pay * tenths
+{
+  return pay * tenths / 1000;
+}
+
+// Money paid out. When the parts are more than the pay, nothing is paid and nobody owes money for having worked.
+fn paid(pay: i64, tax: i64, health: i64, fund: i64, family: i64) -> (cents: i64)
+  requires 0 <= pay and pay <= 25000000 and 0 <= tax and tax <= pay
+  requires 0 <= health and health <= 60775 and 0 <= fund and fund <= pay and 0 <= family and family <= 300000
+  ensures cents >= 0 and cents <= pay + family
+  ensures pay - tax - health - fund + family >= 0 implies cents == pay - tax - health - fund + family
+{
+  let left = pay - tax - health - fund + family;
+  if left < 0 { return 0; }
+  return left;
+}
+
+fn month(minutes: i64, wage: i64, children: i64, tenths: i64) -> (cents: i64)
+  requires 0 <= minutes and minutes <= 18000 and 1000 <= wage and wage <= 50000
+  requires 0 <= children and children <= 12 and 0 <= tenths and tenths <= 150
+  ensures 0 <= cents and cents <= 25300000
+{
+  let pay = gross(minutes, wage);
+  let tax = month_tax(pay);
+  let health = insurance(pay);
+  let fund = pension(pay, tenths);
+  let family = allowance(children, pay);
+  return paid(pay, tax, health, fund, family);
+}
+
+// Two accounts: the first gets a percentage and the second gets the rest, so that no cent is lost between them.
+fn first_account(cents: i64, percent: i64) -> (part: i64)
+  requires 0 <= cents and cents <= 25300000 and 0 <= percent and percent <= 100
+  ensures 0 <= part and part <= cents
+{
+  return cents * percent / 100;
+}
+fn nothing_lost(cents: i64, percent: i64) -> (ok: bool)
+  requires 0 <= cents and cents <= 25300000 and 0 <= percent and percent <= 100
+  ensures ok
+{
+  let first = first_account(cents, percent);
+  let second = cents - first;
+  return first + second == cents and second >= 0;
+}
+
+// Money that is left after a part of the wage is taken for a debt. Below 1500.00 nothing may be taken, above that at most half.
+fn taken_for_debt(cents: i64, debt: i64) -> (taken: i64)
+  requires 0 <= cents and cents <= 25300000 and 0 <= debt
+  ensures 0 <= taken and taken <= debt
+  ensures cents <= 150000 implies taken == 0
+  ensures cents > 150000 implies cents - taken >= 150000
+{
+  if cents <= 150000 { return 0; }
+  let most = (cents - 150000) / 2;
+  if debt < most { return debt; }
+  return most;
+}
+
+fn main() {
+  print("gross ", gross(9600, 2500), ", with overtime ", gross(10201, 2500));
+  print("tax ", year_tax(1200001), " ", year_tax(4000000), " ", year_tax(9000000), " ", year_tax(12345678));
+  print("month tax ", month_tax(400000), ", insurance ", insurance(400000), " ", insurance(900000));
+  print("allowance ", allowance(2, 400000), " ", allowance(2, 800000), " ", allowance(2, 2000000));
+  print("paid ", month(9600, 2500, 2, 50), " ", month(0, 1000, 0, 150), " ", month(18000, 50000, 12, 0));
+  print("debt ", taken_for_debt(150000, 500), " ", taken_for_debt(250000, 500), " ", taken_for_debt(250001, 90000));
+  print("split ", first_account(12345, 33), " ", nothing_lost(12345, 33));
+}

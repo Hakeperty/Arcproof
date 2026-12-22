@@ -1,0 +1,14 @@
+// Many `if`s in a row on separate flags, and a promise about the exact rest of the sum.
+// Size 4.
+// expect: proven
+fn walk(c0: bool, c1: bool, c2: bool, c3: bool) -> (r: i32)
+  ensures -10 <= r and r <= 10
+  ensures (r + 10) % 2 == 0
+{
+  let mut t: i32 = 0;
+  if c0 { t = t + 1; } else { t = t - 1; }
+  if c1 { t = t + 2; } else { t = t - 2; }
+  if c2 { t = t + 3; } else { t = t - 3; }
+  if c3 { t = t + 4; } else { t = t - 4; }
+  return t;
+}

@@ -1,0 +1,147 @@
+// Looks at the numbers in the header of a network packet and says how many bytes of content there are, or why the packet is
+// dropped. The bytes are inputs, as there are no arrays yet.
+// The same program with one mistake in it: an option with length 0, on which the reader stays for ever.
+// expect: refused AP0303
+
+fn two_bytes(high: u8, low: u8) -> (n: u32)
+  ensures n == high * 256 + low and n <= 65535
+{ return high as u32 * 256 + low as u32; }
+
+fn four_bytes(a: u8, b: u8, c: u8, d: u8) -> (n: u32)
+  ensures n == a * 16777216 + b * 65536 + c * 256 + d
+{ return a as u32 * 16777216 + b as u32 * 65536 + c as u32 * 256 + d as u32; }
+
+fn version(first: u8) -> (v: u8)
+  ensures v <= 15
+{ return first / 16; }
+
+// Header length in bytes: the low half of the first byte, times four.
+fn header(first: u8) -> (bytes: u32)
+  ensures bytes == first % 16 * 4 and bytes <= 60
+{ return (first % 16) as u32 * 4; }
+
+// 0 when fine, otherwise a reason: 1 wrong version, 2 header too short, 3 header not all there, 4 total below header, 5 total
+// more than came in.
+fn problem(first: u8, total: u32, received: u32) -> (reason: u8)
+  requires total <= 65535 and received <= 65535
+  ensures reason <= 5
+  ensures reason == 0 implies (first % 16 * 4 >= 20 and first % 16 * 4 <= total and total <= received)
+{
+  if version(first) != 4 { return 1; }
+  let head = header(first);
+  if (first % 16) < 5 { return 2; }
+  if head > received { return 3; }
+  if total < head { return 4; }
+  if total > received { return 5; }
+  return 0;
+}
+
+// Bytes of content. The two rules are exactly what `problem` makes sure of.
+fn content(head: u32, total: u32) -> (bytes: u32)
+  requires head <= total
+  ensures bytes == total - head
+{ return total - head; }
+
+fn content_or_zero(first: u8, high: u8, low: u8, received: u32) -> (bytes: u32)
+  requires received <= 65535
+  ensures bytes <= received
+  ensures bytes > 0 implies bytes + 20 <= received
+{
+  let total = two_bytes(high, low);
+  if problem(first, total, received) != 0 { return 0; }
+  return content((first % 16) as u32 * 4, total);
+}
+
+// Where a piece of a split packet starts, and whether more pieces follow. The top three bits are not part of the place.
+fn piece_start(high: u8, low: u8) -> (byte: u32)
+  ensures byte <= 65528 and byte % 8 == 0
+{ return two_bytes(high % 32, low) * 8; }
+fn more_pieces(high: u8) -> (yes: bool)
+  ensures yes == (high / 32 % 2 == 1)
+{ return high / 32 % 2 == 1; }
+
+// The end of a piece, or 0 when it would be past the largest packet, or when a middle piece is not a multiple of eight.
+fn piece_end(start: u32, bytes: u32, more: bool) -> (end: u32)
+  requires start <= 65528 and bytes <= 65535
+  ensures end <= 65535
+  ensures end != 0 implies end == start + bytes
+  ensures (end != 0 and more) implies (end - start) % 8 == 0
+{
+  if start + bytes > 65535 { return 0; }
+  if more and bytes % 8 != 0 { return 0; }
+  return start + bytes;
+}
+
+// Bytes that are new, when the content up to `have` is already there.
+fn new_bytes(have: u32, start: u32, end: u32) -> (n: u32)
+  requires start <= end and end <= 65535 and have <= 65535
+  ensures n <= end - start
+  ensures end <= have implies n == 0
+{
+  if end <= have { return 0; }
+  if start >= have { return end - start; }
+  return end - have;
+}
+
+// The next option in the header. Each has a length byte, and two kinds have none. The place always moves on, and stays inside.
+fn next_option(at: u32, kind: u8, length: u8, head: u32) -> (next: u32)
+  requires 20 <= at and at < head and head <= 60
+  ensures at < next and next <= head
+{
+  if kind == 0 { return head; }
+  if kind == 1 { return at + 1; }
+  if length as u32 > head - at { return head; }
+  return at + length as u32;
+}
+
+// Is a part inside the content? Written without a sum of two numbers from outside.
+fn inside(start: u32, length: u32, size: u32) -> (ok: bool)
+  ensures ok == (start + length <= size)
+{ return start <= size and length <= size - start; }
+
+// The sum over 16 bit numbers, with what does not fit added at the low end again.
+fn add_wrapped(sum: u32, word: u32) -> (s: u32)
+  requires sum <= 65535 and word <= 65535
+  ensures s <= 65535
+  ensures s == sum + word or s == sum + word - 65535
+{
+  let s0 = sum + word;
+  if s0 > 65535 { return s0 - 65535; }
+  return s0;
+}
+fn header_sum(w1: u32, w2: u32, w3: u32, w4: u32, w5: u32) -> (s: u32)
+  requires w1 <= 65535 and w2 <= 65535 and w3 <= 65535 and w4 <= 65535 and w5 <= 65535
+  ensures s <= 65535
+{ return add_wrapped(add_wrapped(add_wrapped(add_wrapped(w1, w2), w3), w4), w5); }
+
+// One hop less to live. A packet with nothing left is dropped, and not sent round the world 255 more times.
+fn hop(left: u8) -> (now: u8)
+  ensures now <= left
+  ensures left > 0 implies now == left - 1
+{
+  if left == 0 { return 0; }
+  return left - 1;
+}
+
+// Is an address inside a net that is given by its first address and how many addresses it has?
+fn in_net(address: u32, first: u32, count: u32) -> (yes: bool)
+  requires count >= 1
+  ensures yes == (first <= address and address < first + count)
+{ return address >= first and address - first < count; }
+
+// The largest content that fits one packet on a line that carries `line` bytes at once, in steps of eight for all but the last.
+fn piece_size(line: u32, head: u32) -> (bytes: u32)
+  requires 68 <= line and line <= 65535 and 20 <= head and head <= 60
+  ensures bytes % 8 == 0 and bytes >= 8
+  ensures bytes + head <= line
+{ return (line - head) / 8 * 8; }
+
+fn main() {
+  print("content ", content_or_zero(69, 0, 60, 60), " ", content_or_zero(69, 0, 61, 60), " ", content_or_zero(68, 0, 60, 60), " ", content_or_zero(79, 0, 60, 1500));
+  print("problems ", problem(101, 60, 60), " ", problem(68, 60, 60), " ", problem(79, 60, 40), " ", problem(69, 19, 60), " ", problem(69, 61, 60), " ", problem(69, 60, 60));
+  print("piece ", piece_start(32, 185), " ", more_pieces(32), " ", piece_end(1480, 1480, true), " ", piece_end(65528, 8, false), " ", piece_end(0, 7, true));
+  print("new ", new_bytes(1480, 1000, 2000), " ", new_bytes(1480, 1000, 1200), " options ", next_option(20, 1, 0, 24), " ", next_option(20, 7, 0, 24), " ", next_option(20, 7, 3, 24), " ", next_option(20, 7, 9, 24));
+  print("inside ", inside(4294967295, 2, 10), " ", inside(8, 2, 10), " sum ", header_sum(17664, 60, 7238, 16384, 16390), " hop ", hop(0), " ", hop(64));
+  print("piece size ", piece_size(1500, 20), " ", piece_size(68, 60));
+  print("net ", in_net(four_bytes(10, 1, 2, 3), four_bytes(10, 0, 0, 0), 16777216), " ", in_net(four_bytes(11, 0, 0, 0), four_bytes(10, 0, 0, 0), 16777216), " ", in_net(4294967295, 4294967040, 256));
+}

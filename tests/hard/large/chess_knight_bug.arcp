@@ -1,0 +1,157 @@
+// Which moves are allowed on an empty chess board, for each kind of piece, and some facts about them. Columns and rows go from
+// 0 to 7. Kinds: 1 king, 2 queen, 3 rook, 4 bishop, 5 knight, 6 white pawn.
+// The same program with one mistake in it: a jump of three squares in a straight line taken for a knight's move.
+// expect: refused AP0303
+
+fn on_board(column: i32, row: i32) -> (yes: bool)
+  ensures yes == (0 <= column and column <= 7 and 0 <= row and row <= 7)
+{ return column >= 0 and column <= 7 and row >= 0 and row <= 7; }
+
+fn apart(a: i32, b: i32) -> (d: i32)
+  requires 0 <= a and a <= 7 and 0 <= b and b <= 7
+  ensures 0 <= d and d <= 7
+  ensures d == a - b or d == b - a
+  ensures (d == 0) == (a == b)
+{
+  if a > b { return a - b; }
+  return b - a;
+}
+
+fn king(dc: i32, dr: i32) -> (ok: bool)
+  requires 0 <= dc and dc <= 7 and 0 <= dr and dr <= 7
+  ensures ok == (dc <= 1 and dr <= 1 and dc + dr > 0)
+{ return dc <= 1 and dr <= 1 and dc + dr > 0; }
+
+fn rook(dc: i32, dr: i32) -> (ok: bool)
+  requires 0 <= dc and dc <= 7 and 0 <= dr and dr <= 7
+  ensures ok == ((dc == 0) != (dr == 0))
+{ return (dc == 0) != (dr == 0); }
+
+fn bishop(dc: i32, dr: i32) -> (ok: bool)
+  requires 0 <= dc and dc <= 7 and 0 <= dr and dr <= 7
+  ensures ok == (dc == dr and dc > 0)
+{ return dc == dr and dc > 0; }
+
+fn knight(dc: i32, dr: i32) -> (ok: bool)
+  requires 0 <= dc and dc <= 7 and 0 <= dr and dr <= 7
+  ensures ok == ((dc == 1 and dr == 2) or (dc == 2 and dr == 1))
+  ensures ok implies dc + dr == 3
+{ return dc + dr == 3; }
+
+// A white pawn goes up one row, or two from its first row.
+fn pawn(from_row: i32, to_row: i32, dc: i32) -> (ok: bool)
+  requires 0 <= from_row and from_row <= 7 and 0 <= to_row and to_row <= 7 and 0 <= dc and dc <= 7
+  ensures ok implies (to_row > from_row and to_row <= from_row + 2 and dc == 0)
+  ensures (ok and to_row == from_row + 2) implies from_row == 1
+{
+  if dc != 0 { return false; }
+  if to_row == from_row + 1 { return from_row >= 1; }
+  return from_row == 1 and to_row == 3;
+}
+
+fn allowed(kind: i32, c1: i32, r1: i32, c2: i32, r2: i32) -> (ok: bool)
+  requires 1 <= kind and kind <= 6
+  ensures ok implies (0 <= c2 and c2 <= 7 and 0 <= r2 and r2 <= 7)
+  ensures (c1 == c2 and r1 == r2) implies not ok
+  ensures (kind == 2 and ok) implies (c1 == c2 or r1 == r2 or c1 - c2 == r1 - r2 or c1 - c2 == r2 - r1)
+{
+  if not on_board(c1, r1) or not on_board(c2, r2) { return false; }
+  let dc = apart(c1, c2);
+  let dr = apart(r1, r2);
+  if kind == 1 { return king(dc, dr); }
+  if kind == 2 { return rook(dc, dr) or bishop(dc, dr); }
+  if kind == 3 { return rook(dc, dr); }
+  if kind == 4 { return bishop(dc, dr); }
+  if kind == 5 { return knight(dc, dr); }
+  return pawn(r1, r2, dc);
+}
+
+// 0 for a dark square, 1 for a light one. The square in the corner at 0, 0 is dark.
+fn colour(column: i32, row: i32) -> (c: i32)
+  requires 0 <= column and column <= 7 and 0 <= row and row <= 7
+  ensures 0 <= c and c <= 1 and c == (column + row) % 2
+{ return (column + row) % 2; }
+
+// A bishop never leaves its colour, and a knight always does.
+fn bishop_keeps_colour(c1: i32, r1: i32, c2: i32, r2: i32) -> (ok: bool)
+  requires 0 <= c1 and c1 <= 7 and 0 <= r1 and r1 <= 7 and 0 <= c2 and c2 <= 7 and 0 <= r2 and r2 <= 7
+  ensures ok
+{
+  if not bishop(apart(c1, c2), apart(r1, r2)) { return true; }
+  return colour(c1, r1) == colour(c2, r2);
+}
+fn knight_changes_colour(c1: i32, r1: i32, c2: i32, r2: i32) -> (ok: bool)
+  requires 0 <= c1 and c1 <= 7 and 0 <= r1 and r1 <= 7 and 0 <= c2 and c2 <= 7 and 0 <= r2 and r2 <= 7
+  ensures ok
+{
+  if not knight(apart(c1, c2), apart(r1, r2)) { return true; }
+  return colour(c1, r1) != colour(c2, r2);
+}
+
+// One number for each square, 0 to 63, and back.
+fn square(column: i32, row: i32) -> (s: i32)
+  requires 0 <= column and column <= 7 and 0 <= row and row <= 7
+  ensures 0 <= s and s <= 63 and s == row * 8 + column
+{ return row * 8 + column; }
+fn column_of(s: i32) -> (c: i32)
+  requires 0 <= s and s <= 63
+  ensures 0 <= c and c <= 7 and c == s % 8
+{ return s % 8; }
+fn row_of(s: i32) -> (r: i32)
+  requires 0 <= s and s <= 63
+  ensures 0 <= r and r <= 7 and r == s / 8
+{ return s / 8; }
+fn there_and_back(column: i32, row: i32) -> (ok: bool)
+  requires 0 <= column and column <= 7 and 0 <= row and row <= 7
+  ensures ok
+{
+  let s = square(column, row);
+  return column_of(s) == column and row_of(s) == row;
+}
+
+// How many squares a knight can reach from here: between 2 in a corner and 8 in the middle.
+fn one_jump(column: i32, row: i32) -> (n: i32)
+  ensures n == 0 or n == 1
+  ensures (n == 1) == (0 <= column and column <= 7 and 0 <= row and row <= 7)
+{
+  if on_board(column, row) { return 1; }
+  return 0;
+}
+fn knight_moves(c: i32, r: i32) -> (n: i32)
+  requires 0 <= c and c <= 7 and 0 <= r and r <= 7
+  ensures 2 <= n and n <= 8
+  ensures (2 <= c and c <= 5 and 2 <= r and r <= 5) implies n == 8
+  ensures (c == 0 and r == 0) implies n == 2
+{
+  return one_jump(c + 1, r + 2) + one_jump(c + 2, r + 1) + one_jump(c + 2, r - 1) + one_jump(c + 1, r - 2)
+    + one_jump(c - 1, r - 2) + one_jump(c - 2, r - 1) + one_jump(c - 2, r + 1) + one_jump(c - 1, r + 2);
+}
+
+// Two queens threaten each other when they share a row, a column or a diagonal.
+fn queens_threaten(c1: i32, r1: i32, c2: i32, r2: i32) -> (yes: bool)
+  requires 0 <= c1 and c1 <= 7 and 0 <= r1 and r1 <= 7 and 0 <= c2 and c2 <= 7 and 0 <= r2 and r2 <= 7
+  requires c1 != c2 or r1 != r2
+  ensures yes == (c1 == c2 or r1 == r2 or c1 - c2 == r1 - r2 or c1 - c2 == r2 - r1)
+{ return allowed(2, c1, r1, c2, r2) or c1 == c2 or r1 == r2 or apart(c1, c2) == apart(r1, r2); }
+
+// Moves a king needs from one square to another: as many as the longer of the two ways.
+fn king_moves(c1: i32, r1: i32, c2: i32, r2: i32) -> (n: i32)
+  requires 0 <= c1 and c1 <= 7 and 0 <= r1 and r1 <= 7 and 0 <= c2 and c2 <= 7 and 0 <= r2 and r2 <= 7
+  ensures 0 <= n and n <= 7
+  ensures (n == 0) == (c1 == c2 and r1 == r2)
+{
+  let dc = apart(c1, c2);
+  let dr = apart(r1, r2);
+  if dc > dr { return dc; }
+  return dr;
+}
+
+fn main() {
+  print("king ", allowed(1, 4, 0, 5, 1), " ", allowed(1, 4, 0, 6, 0), " ", allowed(1, 4, 0, 4, 0), " ", allowed(1, 7, 7, 8, 7));
+  print("queen ", allowed(2, 0, 0, 7, 7), " ", allowed(2, 0, 0, 7, 6), " rook ", allowed(3, 0, 0, 0, 7), " bishop ", allowed(4, 2, 0, 5, 3));
+  print("knight ", allowed(5, 1, 0, 2, 2), " ", allowed(5, 1, 0, 3, 1), " ", allowed(5, 1, 0, 3, 2), " ", allowed(5, 1, 0, -1, 1));
+  print("pawn ", allowed(6, 4, 1, 4, 3), " ", allowed(6, 4, 2, 4, 4), " ", allowed(6, 4, 2, 4, 3), " ", allowed(6, 4, 3, 4, 2));
+  print("squares ", square(4, 3), " ", column_of(28), " ", row_of(28), " ", there_and_back(3, 5), " colours ", colour(0, 0), " ", colour(7, 0));
+  print("king moves ", king_moves(0, 0, 7, 3), " ", king_moves(4, 4, 4, 4));
+  print("jumps ", knight_moves(0, 0), " ", knight_moves(1, 0), " ", knight_moves(1, 1), " ", knight_moves(3, 3), " queens ", queens_threaten(0, 0, 1, 2), " ", queens_threaten(0, 0, 2, 2));
+}

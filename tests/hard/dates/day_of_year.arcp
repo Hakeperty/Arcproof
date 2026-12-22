@@ -1,0 +1,29 @@
+// Which day of the year a date is.
+// Guards against: a table for common years only, which is one day off from March on in a leap year.
+// expect: proven
+fn day_of_year(month: i32, day: i32, leap: bool) -> (n: i32)
+  requires 1 <= month and month <= 12 and 1 <= day and day <= 31
+  ensures 1 <= n and n <= 366
+  ensures month == 1 implies n == day
+  ensures month == 2 implies n == day + 31
+  ensures (month == 3 and leap) implies n == day + 60
+  ensures (month == 12 and not leap) implies n == day + 334
+{
+  let mut before = 0;
+  if month > 1 { before = before + 31; }
+  if month > 2 { before = before + 28; if leap { before = before + 1; } }
+  if month > 3 { before = before + 31; }
+  if month > 4 { before = before + 30; }
+  if month > 5 { before = before + 31; }
+  if month > 6 { before = before + 30; }
+  if month > 7 { before = before + 31; }
+  if month > 8 { before = before + 31; }
+  if month > 9 { before = before + 30; }
+  if month > 10 { before = before + 31; }
+  if month > 11 { before = before + 30; }
+  return before + day;
+}
+
+fn main() {
+  print(day_of_year(3, 1, true), " ", day_of_year(3, 1, false), " ", day_of_year(12, 31, true));
+}

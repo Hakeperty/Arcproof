@@ -1,0 +1,10 @@
+// The same payment, checked with a division instead of a limit, as the fix for this kind of mistake is often written.
+// Guards against: the product in the check being the thing that does not fit.
+// expect: proven
+fn pay(balance: u64, receivers: u64, amount: u64) -> (left: u64)
+  requires 1 <= receivers and receivers <= 20
+  ensures left <= balance
+{
+  if amount > balance / receivers { return balance; }
+  return balance - receivers * amount;
+}

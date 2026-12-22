@@ -1,0 +1,8 @@
+// A promise that no caller can ever use: the input would have to be at least 100 and below 100.
+// Guards against: a contract that is "proven" because it is empty. Another proof language accepted this without a word.
+// expect: refused AP0304
+fn answer(x: u32) -> (r: u32)
+  requires 100 <= x
+  requires x < 100
+  ensures r == 42
+{ return 0; }

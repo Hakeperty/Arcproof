@@ -1,0 +1,6 @@
+// The order in which three numbers are multiplied does not matter.
+// expect: proven
+fn same(a: i32, b: i32, c: i32) -> (yes: bool)
+  requires 0 <= a and a <= 100 and 0 <= b and b <= 100 and 0 <= c and c <= 100
+  ensures yes
+{ return a * b * c == a * (b * c); }

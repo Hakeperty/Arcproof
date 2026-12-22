@@ -1,0 +1,6 @@
+// 8051 is not a prime number: 83 times 97.
+// expect: refused AP0303
+fn prime(a: i32, b: i32) -> (yes: bool)
+  requires 2 <= a and a <= b and b <= 8050
+  ensures yes
+{ return a * b != 8051; }

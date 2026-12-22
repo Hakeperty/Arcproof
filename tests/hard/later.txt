@@ -1,0 +1,57 @@
+Cases that need something ArcProof does not have yet, with the result they should have when it does.
+"right" means: this version must prove. "wrong" means: this version must be refused.
+
+NEEDS LOOPS
+- Whole binary search. Right: low + (high - low) / 2 and low = middle + 1, with the window getting smaller. Wrong: (low + high) / 2;
+  low = middle (never ends for two places); ending with low < high and missing the last place.
+- Days since 1980 to a year, taking a year at a time. Right: ends for every count of days. Wrong: day 366 of a leap year changes
+  nothing, so it never ends (the Zune players).
+- A loan until it is paid. Right: ends when the payment is above the interest. Wrong: no such rule.
+- A three times a, one more, or half: the Collatz steps. Must be refused as "not known to end", not run for ever in the compiler.
+- Greatest common divisor by taking rests. Right: ends, divides both. Wrong: starts with b = 0 and divides first.
+- Square root by halving, and by Newton's steps. Right: r * r <= n < (r + 1) * (r + 1). Wrong: r * r in 32 bits for n near 2^32.
+- Multiplying by adding, and power by squaring. Right: r == a * b. Wrong: one round too few.
+- Any checksum over a text of any length. Right: the sum stays below 65521 when it is reduced every 5552 bytes. Wrong: every 5553.
+
+NEEDS ARRAYS OR TEXTS
+- Sum of a list, largest of a list, average of a list. Wrong: an empty list; a sum in the type of its elements.
+- Sorting. Right: in order, and the same elements as before. Wrong: a sort that returns the first element many times. A contract
+  that says only "in order" proves it, which is a mistake in the contract that people make often.
+- Copying a part with start and length from outside (CVE-2020-0796, Heartbleed). Wrong: start + length checked after adding.
+- A number in groups of seven bits (LEB128). Wrong: the tenth byte is not looked at (Rattle issue 1446).
+- Reading a number from a text of any length. Wrong: "" is 0; a sign alone is 0; 2147483648 wraps.
+- The largest key 2^64 - 1 in a search over sorted keys. Wrong: least = key + 1 (Rattle issue 332).
+- All VerifyThis tasks of 2019: rising and falling runs, trees from a list, a matrix with few entries times a vector.
+- Two queues of places in one buffer; removing from an empty one.
+
+NEEDS STRUCTS, OR MORE THAN ONE RESULT
+- Quotient and rest together; a date with year, month and day (large/calendar needs three functions for one next day); a minimum and
+  a maximum; an answer together with "it did not work". Today a special number such as -1 has to say so, and nothing stops a caller
+  from using it as a value.
+- A state with several parts for the elevator, where one contract holds for all of it.
+
+NEEDS RECURSION
+- Factorial, Fibonacci, Ackermann, the towers of Hanoi. Right: with a limit on the input. Wrong: factorial of 21 in 64 bits.
+
+NEEDS BITS (and, or, exclusive or, shifts)
+- Average without overflow as (a and b) + ((a xor b) shifted by 1). Must prove r == (a + b) / 2.
+- A mask with shifts in a constant, 48 bits long (Verus issue 1880: refused there although it fits).
+- Is a number a power of two: x > 0 and (x and (x - 1)) == 0. Wrong: without x > 0.
+- Rounding up to a multiple of 8 with a mask. Must prove the same as (x + 7) / 8 * 8, and be refused without a limit on x.
+- Limits of values after and, or, exclusive or (CVE-2021-3490).
+
+NEEDS WRAPPING ON PURPOSE
+- Hashes such as FNV, random numbers with a multiplier, sums of packets by 2^32. Today only possible with % 4294967296 in a larger
+  type, which 64 bit hashes do not have.
+
+NEEDS A TYPE LARGER THAN 64 BITS, OR A PRODUCT IN PARTS
+- a * b % m for 64 bit numbers. (large/checksum has to keep its rests below 97.)
+
+NEEDS FRACTIONS OR FLOATING POINT
+- The area of a triangle with two sides of 2^52 and one of 1, which came out as 0 (Rattle issue 1584).
+- Reading 2.2250738585072011e-308, on which PHP never came to an end (bug 53632).
+- Counting tenths of a second in 0.1 steps.
+
+NEEDS CONTRACTS THAT CAN CALL A FUNCTION OR DIVIDE BY AN INPUT
+- "The result is a leap year's length" has to be written out in every contract that uses it: four times in large/calendar.
+- ensures r == a / b. Today: r * b <= a and r * b > a - b.

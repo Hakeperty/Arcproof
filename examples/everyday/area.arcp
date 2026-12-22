@@ -1,0 +1,4 @@
+fn area(w: i64, h: i64) -> (r: i64)
+  requires 0 <= w and w <= 1000 and 0 <= h and h <= 1000
+  ensures r >= 0
+{ return w * h; }

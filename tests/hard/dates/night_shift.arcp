@@ -1,0 +1,15 @@
+// Minutes between two times of day, when the second can be after midnight.
+// Guards against: a shift from 22:00 to 06:00 that lasts minus sixteen hours.
+// expect: proven
+fn minutes(from: i32, to: i32) -> (m: i32)
+  requires 0 <= from and from < 1440 and 0 <= to and to < 1440
+  ensures 0 <= m and m < 1440
+  ensures (from + m) % 1440 == to
+{
+  if to >= from { return to - from; }
+  return to - from + 1440;
+}
+
+fn main() {
+  print(minutes(1320, 360), " ", minutes(540, 1020), " ", minutes(0, 0));
+}

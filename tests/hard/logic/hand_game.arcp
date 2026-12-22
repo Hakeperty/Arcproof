@@ -1,0 +1,13 @@
+// Rock (0), paper (1), scissors (2): 0 for a draw, 1 when the first player wins, 2 when the second does.
+// Guards against: the rest of a negative difference.
+// expect: proven
+fn winner(a: i32, b: i32) -> (w: i32)
+  requires 0 <= a and a <= 2 and 0 <= b and b <= 2
+  ensures (w == 0) == (a == b)
+  ensures (w == 1) == ((a == 1 and b == 0) or (a == 2 and b == 1) or (a == 0 and b == 2))
+  ensures 0 <= w and w <= 2
+{ return (a - b + 3) % 3; }
+
+fn main() {
+  print(winner(0, 0), " ", winner(1, 0), " ", winner(0, 1), " ", winner(0, 2));
+}

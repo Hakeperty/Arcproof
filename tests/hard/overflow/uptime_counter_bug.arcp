@@ -1,0 +1,7 @@
+// Counts hundredths of a second since power on.
+// Guards against: the last number of the type, reached after 248 days.
+// expect: refused AP0301
+fn tick(hundredths: i32) -> (next: i32)
+  requires hundredths >= 0
+  ensures next >= 0
+{ return hundredths + 1; }

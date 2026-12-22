@@ -1,0 +1,10 @@
+// An odd amount from even coins, with more and more kinds of coins.
+// Size 4.
+// expect: proven
+fn never(n0: i32, n1: i32, n2: i32, n3: i32) -> (yes: bool)
+  requires 0 <= n0 and n0 <= 50
+  requires 0 <= n1 and n1 <= 50
+  requires 0 <= n2 and n2 <= 50
+  requires 0 <= n3 and n3 <= 50
+  ensures yes
+{ return n0 * 42 + n1 * 66 + n2 * 78 + n3 * 102 != 3001; }

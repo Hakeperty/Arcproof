@@ -1,0 +1,10 @@
+// How many bytes to copy into a buffer of a known size.
+// Guards against: -1 passes the check and becomes 4294967295.
+// expect: refused AP0305
+fn to_copy(wanted: i32, room: i32) -> (n: u32)
+  requires room >= 0
+  ensures n <= room
+{
+  if wanted > room { return room as u32; }
+  return wanted as u32;
+}

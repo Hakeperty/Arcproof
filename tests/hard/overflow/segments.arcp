@@ -1,0 +1,15 @@
+// Joins two groups of waiting network segments when their count still fits the field that holds it.
+// Guards against: the 16 bit segment count in the Linux network code that small packets could push over the edge (CVE-2019-11477).
+// expect: proven
+fn joined(have: u16, more: u16) -> (count: u16)
+  ensures have + more <= 65535 implies count == have + more
+  ensures have + more > 65535 implies count == have
+{
+  if more > 65535 - have { return have; }
+  return have + more;
+}
+
+fn main() {
+  print(joined(40000, 25535));
+  print(joined(40000, 25536));
+}

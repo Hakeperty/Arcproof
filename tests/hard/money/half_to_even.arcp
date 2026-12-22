@@ -1,0 +1,17 @@
+// Rounds tenths of a cent to cents. Exactly half goes to the even cent, as banks do.
+// Guards against: always rounding a half up, which adds up over many payments.
+// expect: proven
+fn even(tenths: i64) -> (c: i64)
+  requires 0 <= tenths and tenths <= 1000000000000
+  ensures c * 10 - tenths <= 5 and tenths - c * 10 <= 5
+  ensures tenths % 10 == 5 implies c % 2 == 0
+{
+  let down = tenths / 10;
+  let rest = tenths % 10;
+  if rest > 5 or (rest == 5 and down % 2 == 1) { return down + 1; }
+  return down;
+}
+
+fn main() {
+  print(even(25), " ", even(35), " ", even(26), " ", even(24), " ", even(45));
+}

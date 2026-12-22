@@ -1,0 +1,10 @@
+// Rounding down with f / n and f % n. Size is n.
+// Size 65536.
+// expect: proven
+fn floor(f: i32) -> (r: i32)
+  ensures r * 65536 <= f and f - r * 65536 < 65536
+{
+  let q = f / 65536;
+  if f % 65536 < 0 { return q - 1; }
+  return q;
+}

@@ -1,0 +1,49 @@
+// Many `if`s in a row that each add one.
+// Size 40.
+// expect: proven
+fn count(x: i32) -> (r: i32)
+  ensures 0 <= r and r <= 40
+{
+  let mut t = 0;
+  if x > 0 { t = t + 1; }
+  if x > 7 { t = t + 1; }
+  if x > 14 { t = t + 1; }
+  if x > 21 { t = t + 1; }
+  if x > 28 { t = t + 1; }
+  if x > 35 { t = t + 1; }
+  if x > 42 { t = t + 1; }
+  if x > 49 { t = t + 1; }
+  if x > 56 { t = t + 1; }
+  if x > 63 { t = t + 1; }
+  if x > 70 { t = t + 1; }
+  if x > 77 { t = t + 1; }
+  if x > 84 { t = t + 1; }
+  if x > 91 { t = t + 1; }
+  if x > 98 { t = t + 1; }
+  if x > 105 { t = t + 1; }
+  if x > 112 { t = t + 1; }
+  if x > 119 { t = t + 1; }
+  if x > 126 { t = t + 1; }
+  if x > 133 { t = t + 1; }
+  if x > 140 { t = t + 1; }
+  if x > 147 { t = t + 1; }
+  if x > 154 { t = t + 1; }
+  if x > 161 { t = t + 1; }
+  if x > 168 { t = t + 1; }
+  if x > 175 { t = t + 1; }
+  if x > 182 { t = t + 1; }
+  if x > 189 { t = t + 1; }
+  if x > 196 { t = t + 1; }
+  if x > 203 { t = t + 1; }
+  if x > 210 { t = t + 1; }
+  if x > 217 { t = t + 1; }
+  if x > 224 { t = t + 1; }
+  if x > 231 { t = t + 1; }
+  if x > 238 { t = t + 1; }
+  if x > 245 { t = t + 1; }
+  if x > 252 { t = t + 1; }
+  if x > 259 { t = t + 1; }
+  if x > 266 { t = t + 1; }
+  if x > 273 { t = t + 1; }
+  return t;
+}

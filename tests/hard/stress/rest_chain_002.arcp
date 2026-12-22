@@ -1,0 +1,13 @@
+// The rest by 97 taken after every digit, against once at the end.
+// Size 2.
+// expect: proven
+fn rest(r0: i64, d0: i64, d1: i64) -> (r: i64)
+  requires 0 <= r0 and r0 < 97
+  requires 0 <= d0 and d0 <= 9
+  requires 0 <= d1 and d1 <= 9
+  ensures r == (r0 * 100 + d0 * 10 + d1 * 1) % 97
+{
+  let r1 = (r0 * 10 + d0) % 97;
+  let r2 = (r1 * 10 + d1) % 97;
+  return r2;
+}

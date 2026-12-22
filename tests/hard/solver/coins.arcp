@@ -1,0 +1,5 @@
+// 43 cannot be made from 6, 9 and 20, and 44 can. A classic small puzzle about whole numbers.
+// expect: proven
+fn exact(sixes: u8, nines: u8, twenties: u8) -> (yes: bool)
+  ensures not yes
+{ return sixes as i32 * 6 + nines as i32 * 9 + twenties as i32 * 20 == 43; }

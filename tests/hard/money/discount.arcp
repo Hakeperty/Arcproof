@@ -1,0 +1,17 @@
+// A price less a discount and a voucher, never below zero.
+// Guards against: a shop that owes the customer money, or a huge price in a type without negative numbers.
+// expect: proven
+fn to_pay(price: u32, percent: u32, voucher: u32) -> (r: u32)
+  requires price <= 10000000 and percent <= 100
+  ensures r <= price
+  ensures voucher >= price implies r == 0
+{
+  let off = price * percent / 100;
+  let left = price - off;
+  if voucher >= left { return 0; }
+  return left - voucher;
+}
+
+fn main() {
+  print(to_pay(1999, 25, 500), " ", to_pay(1999, 100, 0), " ", to_pay(1999, 10, 1900));
+}

@@ -1,0 +1,7 @@
+// Turns thousandths of a pound of force for a second into thousandths of a newton second.
+// Guards against: passing the number on as it is.
+// expect: refused AP0303
+fn newton(pound: i64) -> (n: i64)
+  requires -1000000000 <= pound and pound <= 1000000000
+  ensures n * 1000 - pound * 4448 <= 1000 and pound * 4448 - n * 1000 <= 1000
+{ return pound; }

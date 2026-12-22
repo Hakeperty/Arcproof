@@ -1,0 +1,6 @@
+// Remembers that the position of a machine still has to be checked, with a flag that starts again after 255.
+// Guards against: the same machine with the overflow written out on purpose. Everything fits now, and the contract still fails.
+// expect: refused AP0303
+fn must_check(flag: u8) -> (next: u8)
+  ensures next != 0
+{ return ((flag as i32 + 1) % 256) as u8; }

@@ -1,0 +1,19 @@
+// The next place in a round buffer of any size.
+// Guards against: a place just past the end.
+// expect: proven
+fn next(at: u32, size: u32) -> (n: u32)
+  requires at < size
+  ensures n < size
+  ensures n == at + 1 or (n == 0 and at + 1 == size)
+{
+  if at == size - 1 { return 0; }
+  return at + 1;
+}
+fn next_by_rest(at: u32, size: u32) -> (n: u32)
+  requires at < size and size <= 1000000
+  ensures n < size
+{ return (at + 1) % size; }
+
+fn main() {
+  print(next(0, 4), " ", next(3, 4), " ", next(4294967294, 4294967295), " ", next_by_rest(3, 4), " ", next_by_rest(0, 1));
+}

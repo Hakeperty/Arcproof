@@ -1,0 +1,12 @@
+// How many packets of a given size a message needs.
+// Guards against: a rounded division that asks for one packet too few, or one too many for exact sizes.
+// expect: proven
+fn pieces(bytes: u32, each: u32) -> (n: u32)
+  requires each > 0 and each <= 65535 and bytes <= 10000000
+  ensures n * each >= bytes
+  ensures n * each < bytes + each
+{ return (bytes + each - 1) / each; }
+
+fn main() {
+  print(pieces(3000, 1500), " ", pieces(3001, 1500), " ", pieces(0, 1500), " ", pieces(1, 1));
+}

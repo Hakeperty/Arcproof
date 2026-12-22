@@ -1,0 +1,148 @@
+// A loan with monthly interest, a fixed payment, a late fee and a last payment that brings the balance to exactly zero.
+// The same program with one mistake in it: a payment that does not even cover the interest.
+// expect: refused AP0302
+
+// Interest for one month, rounded to the nearest cent. The rate is per year, in hundredths of a percent.
+fn interest(balance: i64, rate: i64) -> (cents: i64)
+  requires 0 <= balance and balance <= 1000000000 and 0 <= rate and rate <= 3600
+  ensures 0 <= cents and cents <= balance
+  ensures cents * 120000 <= balance * rate + 60000
+  ensures cents * 120000 > balance * rate - 60000
+{
+  return (balance * rate + 60000) / 120000;
+}
+
+// Is this payment large enough to ever finish? It has to be more than the interest of the first month.
+fn can_finish(balance: i64, rate: i64, payment: i64) -> (ok: bool)
+  requires 0 <= balance and balance <= 1000000000 and 0 <= rate and rate <= 3600 and 0 <= payment and payment <= 1000000000
+  ensures ok implies payment > 0
+{
+  return payment > interest(balance, rate);
+}
+
+// The payment of this month: the usual one, or what is owed when that is less.
+fn due(balance: i64, month_interest: i64, payment: i64) -> (cents: i64)
+  requires 0 <= balance and balance <= 1000000000 and 0 <= month_interest and month_interest <= balance
+  requires month_interest < payment and payment <= 1000000000
+  ensures 0 <= cents and cents <= payment and cents <= balance + month_interest
+  ensures cents == payment or cents == balance + month_interest
+{
+  let owed = balance + month_interest;
+  if owed < payment { return owed; }
+  return payment;
+}
+
+// The balance after one month. It goes down each month, or it is already zero.
+fn after_month(balance: i64, rate: i64, payment: i64) -> (left: i64)
+  requires 0 <= balance and balance <= 1000000000 and 0 <= rate and rate <= 3600 and 0 <= payment and payment <= 1000000000
+  ensures 0 <= left and left <= balance
+  ensures left == balance or left < balance
+{
+  let extra = interest(balance, rate);
+  return balance + extra - due(balance, extra, payment);
+}
+
+fn goes_down(balance: i64, month_interest: i64, payment: i64) -> (left: i64)
+  requires 0 < balance and balance <= 1000000000 and 0 <= month_interest and month_interest <= balance
+  requires month_interest < payment and payment <= 1000000000
+  ensures 0 <= left and left < balance
+{
+  return balance + month_interest - due(balance, month_interest, payment);
+}
+
+// A late fee: 15.00, or 2 percent of the late payment when that is more, but never more than 100.00 or the payment itself.
+fn late_fee(payment: i64, days_late: i64) -> (fee: i64)
+  requires 0 <= payment and payment <= 1000000000 and 0 <= days_late and days_late <= 366
+  ensures 0 <= fee and fee <= 10000 and fee <= payment
+  ensures days_late <= 5 implies fee == 0
+{
+  if days_late <= 5 { return 0; }
+  let mut fee0 = payment * 2 / 100;
+  if fee0 < 1500 { fee0 = 1500; }
+  if fee0 > 10000 { fee0 = 10000; }
+  if fee0 > payment { fee0 = payment; }
+  return fee0;
+}
+
+// Months to pay back without interest, rounded up.
+fn months_without_interest(balance: i64, payment: i64) -> (n: i64)
+  requires 0 <= balance and balance <= 1000000000 and 1 <= payment and payment <= 1000000
+  ensures 0 <= n and n <= 1000000000
+  ensures balance == 0 implies n == 0
+{
+  if balance == 0 { return 0; }
+  return (balance - 1) / payment + 1;
+}
+
+// Six months, one after the other, as there are no loops yet.
+fn after_half_year(balance: i64, rate: i64, payment: i64) -> (left: i64)
+  requires 0 <= balance and balance <= 1000000000 and 0 <= rate and rate <= 3600 and 0 <= payment and payment <= 1000000000
+  ensures 0 <= left and left <= balance
+{
+  let a = after_month(balance, rate, payment);
+  let b = after_month(a, rate, payment);
+  let c = after_month(b, rate, payment);
+  let d = after_month(c, rate, payment);
+  let e = after_month(d, rate, payment);
+  return after_month(e, rate, payment);
+}
+
+fn total_interest_half_year(balance: i64, rate: i64, payment: i64) -> (cents: i64)
+  requires 0 <= balance and balance <= 1000000000 and 0 <= rate and rate <= 3600 and 0 <= payment and payment <= 1000000000
+  ensures 0 <= cents and cents <= balance * 6
+{
+  let a = after_month(balance, rate, payment);
+  let b = after_month(a, rate, payment);
+  let c = after_month(b, rate, payment);
+  let d = after_month(c, rate, payment);
+  let e = after_month(d, rate, payment);
+  return interest(balance, rate) + interest(a, rate) + interest(b, rate) + interest(c, rate) + interest(d, rate) + interest(e, rate);
+}
+
+// A one time fee for the loan: so many tenths of a percent, at least 25.00, at most 5 percent.
+fn start_fee(amount: i64, tenths: i64) -> (fee: i64)
+  requires 50000 <= amount and amount <= 1000000000 and 0 <= tenths and tenths <= 50
+  ensures 2500 <= fee
+  ensures fee * 20 <= amount or fee == 2500
+{
+  let fee0 = amount * tenths / 1000;
+  if fee0 < 2500 { return 2500; }
+  return fee0;
+}
+
+// Paid out after the fee, always more than nine tenths of the loan.
+fn paid_out(amount: i64, tenths: i64) -> (cents: i64)
+  requires 50000 <= amount and amount <= 1000000000 and 0 <= tenths and tenths <= 50
+  ensures 0 < cents and cents < amount
+  ensures cents * 10 >= amount * 9
+{
+  return amount - start_fee(amount, tenths);
+}
+
+// The balance in the worst case: nobody pays for three months. It grows by at most 3 percent each month.
+fn unpaid(balance: i64) -> (owed: i64)
+  requires 0 <= balance and balance <= 1000000000
+  ensures balance <= owed and owed <= 1092727001
+{
+  let a = balance + interest(balance, 3600);
+  let b = a + (a * 3 + 50) / 100;
+  return b + (b * 3 + 50) / 100;
+}
+
+// Which month brings the last payment, for payments that all are the same and no interest. The month is counted from 1.
+fn is_last(month: i64, months: i64) -> (yes: bool)
+  requires 1 <= months and months <= 480 and 1 <= month and month <= months
+  ensures yes == (month + 1 > months)
+{ return month == months; }
+
+fn main() {
+  print("interest ", interest(1000000, 599), " ", interest(1, 3600), " ", interest(999999999, 3600));
+  print("can finish ", can_finish(1000000, 1200, 10000), " ", can_finish(1000000, 1200, 10001));
+  print("after a month ", after_month(1000000, 599, 50000), " ", after_month(30000, 599, 50000), " ", after_month(1000000, 1200, 9000));
+  print("after half a year ", after_half_year(1000000, 599, 50000), " ", after_half_year(250000, 1999, 50000));
+  print("interest in half a year ", total_interest_half_year(1000000, 599, 50000));
+  print("unpaid ", unpaid(1000000000), " ", unpaid(17), " last ", is_last(12, 12), " ", is_last(11, 12));
+  print("late fees ", late_fee(50000, 5), " ", late_fee(50000, 6), " ", late_fee(900000, 30), " ", late_fee(700, 30));
+  print("months ", months_without_interest(1000000, 50000), " ", months_without_interest(1000001, 50000));
+  print("paid out ", paid_out(1000000, 15), " ", paid_out(50000, 0), " ", goes_down(100, 1, 2));
+}

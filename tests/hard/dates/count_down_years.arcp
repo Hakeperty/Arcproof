@@ -1,0 +1,17 @@
+// One round of a clock that takes whole years from a count of days until less than a year is left. 0 means the last day of a leap year.
+// Guards against: music players that stood still on 31 December 2008. On day 366 of a leap year the round changed nothing.
+// expect: proven
+fn round(days: i32, leap: bool) -> (left: i32)
+  requires days > 365
+  ensures 0 <= left and left < days
+{
+  if leap {
+    if days > 366 { return days - 366; }
+    return 0;
+  }
+  return days - 365;
+}
+
+fn main() {
+  print(round(366, true), " ", round(367, true), " ", round(366, false));
+}

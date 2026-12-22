@@ -1,0 +1,11 @@
+// Medicine for a patient in micrograms.
+// Guards against: looking at the limit before the weight comes in, so that it limits the amount for one kilogram.
+// expect: refused AP0303
+fn dose(weight_g: i64, per_kg: i64, limit: i64) -> (ug: i64)
+  requires 500 <= weight_g and weight_g <= 400000 and 0 <= per_kg and per_kg <= 1000000 and 0 <= limit
+  ensures 0 <= ug and ug <= limit
+{
+  let mut rate = per_kg;
+  if rate > limit { rate = limit; }
+  return weight_g * rate / 1000;
+}

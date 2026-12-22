@@ -1,0 +1,8 @@
+// The day of the month on which a certificate ends that is made today and lasts one year.
+// Guards against: keeping 29 February.
+// expect: refused AP0303
+fn end_day(year: i32, month: i32, day: i32) -> (d: i32)
+  requires 2000 <= year and year <= 2400 and 1 <= month and month <= 12 and 1 <= day and day <= 31
+  requires month == 2 implies day <= 29
+  ensures (month == 2 and not ((year + 1) % 4 == 0 and ((year + 1) % 100 != 0 or (year + 1) % 400 == 0))) implies d <= 28
+{ return day; }

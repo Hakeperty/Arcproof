@@ -1,0 +1,10 @@
+// The next place in a round buffer of any size.
+// Guards against: starting again one place too late.
+// expect: refused AP0303
+fn next(at: u32, size: u32) -> (n: u32)
+  requires at < size
+  ensures n < size
+{
+  if at + 1 > size { return 0; }
+  return at + 1;
+}

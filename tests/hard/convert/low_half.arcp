@@ -1,0 +1,17 @@
+// The larger of the low 16 bits of two numbers.
+// Guards against: a compiler that left out the narrowing when it copied such a function into its caller: 65536 counted as 65536, not 0.
+// expect: proven
+fn larger_low(a: u32, b: u32) -> (r: u16)
+  ensures r == a % 65536 or r == b % 65536
+  ensures r >= a % 65536 and r >= b % 65536
+{
+  let x = (a % 65536) as u16;
+  let y = (b % 65536) as u16;
+  if x > y { return x; }
+  return y;
+}
+
+fn main() {
+  print(larger_low(65536, 1));
+  print(larger_low(131071, 70000));
+}

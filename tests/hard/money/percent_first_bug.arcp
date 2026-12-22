@@ -1,0 +1,7 @@
+// Seven percent of an amount in cents.
+// Guards against: dividing before multiplying, which makes seven percent of 99 cents nothing at all.
+// expect: refused AP0303
+fn seven(cents: i64) -> (r: i64)
+  requires 0 <= cents and cents <= 1000000000
+  ensures r * 100 <= cents * 7 and r * 100 > cents * 7 - 100
+{ return cents / 100 * 7; }

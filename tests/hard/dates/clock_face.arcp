@@ -1,0 +1,16 @@
+// The hour on a clock with twelve hours.
+// Guards against: midnight and noon shown as 0.
+// expect: proven
+fn shown(hour: u8) -> (h: u8)
+  requires hour < 24
+  ensures 1 <= h and h <= 12
+  ensures h % 12 == hour % 12
+{
+  let h0 = hour % 12;
+  if h0 == 0 { return 12; }
+  return h0;
+}
+
+fn main() {
+  print(shown(0), " ", shown(12), " ", shown(13), " ", shown(23));
+}

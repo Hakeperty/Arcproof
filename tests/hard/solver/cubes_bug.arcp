@@ -1,0 +1,6 @@
+// 1729 is a sum of two cubes, and the prover has to find them: 1 and 12, or 9 and 10.
+// expect: refused AP0303
+fn never(a: i32, b: i32) -> (yes: bool)
+  requires 1 <= a and a <= b and b <= 20
+  ensures yes
+{ return a * a * a + b * b * b != 1729; }

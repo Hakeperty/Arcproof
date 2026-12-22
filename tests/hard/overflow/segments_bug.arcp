@@ -1,0 +1,8 @@
+// Joins two groups of waiting network segments.
+// Guards against: the check itself overflowing. In C the sum is worked out in a larger type here, in ArcProof it is not.
+// expect: refused AP0301
+fn joined(have: u16, more: u16) -> (count: u16)
+{
+  if have + more > 65535 { return have; }
+  return have + more;
+}

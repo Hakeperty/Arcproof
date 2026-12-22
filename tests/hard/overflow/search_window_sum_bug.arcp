@@ -1,0 +1,7 @@
+// One step of a binary search, with the old mistake.
+// Guards against: low + high no longer fits when both are large.
+// expect: refused AP0301
+fn middle(low: i32, high: i32) -> (mid: i32)
+  requires 0 <= low and low < high
+  ensures low <= mid and mid < high
+{ return (low + high) / 2; }

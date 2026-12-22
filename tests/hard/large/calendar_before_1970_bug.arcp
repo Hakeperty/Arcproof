@@ -1,0 +1,186 @@
+// A complete calendar: is a date valid, which day of the week is it, how many days since 1 January 1970, back again, and what
+// is the next day. For the years 1600 to 3000.
+// The same program with one mistake in it: the rest of a negative number of days, which is a day of the week below zero.
+// expect: refused AP0303
+
+// 1 for a leap year and 0 for a common one, so that it can be used in sums.
+fn leap(year: i64) -> (r: i64)
+  requires 1600 <= year and year <= 3001
+  ensures r == 0 or r == 1
+  ensures (r == 1) == (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0))
+{
+  if year % 400 == 0 { return 1; }
+  if year % 100 == 0 { return 0; }
+  if year % 4 == 0 { return 1; }
+  return 0;
+}
+
+fn month_length(month: i64, is_leap: i64) -> (n: i64)
+  requires 1 <= month and month <= 12 and 0 <= is_leap and is_leap <= 1
+  ensures 28 <= n and n <= 31
+  ensures month == 2 implies n == 28 + is_leap
+  ensures (month == 4 or month == 6 or month == 9 or month == 11) implies n == 30
+  ensures (month == 1 or month == 3 or month == 5 or month == 7) implies n == 31
+  ensures (month == 8 or month == 10 or month == 12) implies n == 31
+{
+  if month == 2 { return 28 + is_leap; }
+  if month == 4 or month == 6 or month == 9 or month == 11 { return 30; }
+  return 31;
+}
+
+fn valid(year: i64, month: i64, day: i64) -> (ok: bool)
+  ensures ok implies (1600 <= year and year <= 3000 and 1 <= month and month <= 12 and 1 <= day and day <= 31)
+  ensures (ok and month == 2) implies day <= 29
+  ensures (ok and month == 2 and day == 29) implies (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0))
+  ensures (ok and (month == 4 or month == 6 or month == 9 or month == 11)) implies day <= 30
+{
+  if year < 1600 or year > 3000 { return false; }
+  if month < 1 or month > 12 { return false; }
+  return day >= 1 and day <= month_length(month, leap(year));
+}
+
+// Days of the year before the first of the month.
+fn before_month(month: i64, is_leap: i64) -> (n: i64)
+  requires 1 <= month and month <= 12 and 0 <= is_leap and is_leap <= 1
+  ensures 0 <= n and n <= 335
+  ensures month == 1 implies n == 0
+  ensures month == 2 implies n == 31
+  ensures month == 3 implies n == 59 + is_leap
+  ensures month == 4 implies n == 90 + is_leap
+  ensures month == 5 implies n == 120 + is_leap
+  ensures month == 6 implies n == 151 + is_leap
+  ensures month == 7 implies n == 181 + is_leap
+  ensures month == 8 implies n == 212 + is_leap
+  ensures month == 9 implies n == 243 + is_leap
+  ensures month == 10 implies n == 273 + is_leap
+  ensures month == 11 implies n == 304 + is_leap
+  ensures month == 12 implies n == 334 + is_leap
+{
+  let mut n0 = 0;
+  if month > 1 { n0 = n0 + 31; }
+  if month > 2 { n0 = n0 + 28 + is_leap; }
+  if month > 3 { n0 = n0 + 31; }
+  if month > 4 { n0 = n0 + 30; }
+  if month > 5 { n0 = n0 + 31; }
+  if month > 6 { n0 = n0 + 30; }
+  if month > 7 { n0 = n0 + 31; }
+  if month > 8 { n0 = n0 + 31; }
+  if month > 9 { n0 = n0 + 30; }
+  if month > 10 { n0 = n0 + 31; }
+  if month > 11 { n0 = n0 + 30; }
+  return n0;
+}
+
+// Days from 1 January 1600 to 1 January of the year.
+fn before_year(year: i64) -> (n: i64)
+  requires 1600 <= year and year <= 3001
+  ensures n >= (year - 1600) * 365 and n <= (year - 1600) * 366
+  ensures year == 1600 implies n == 0
+  ensures year == 1970 implies n == 135140
+{
+  let past = year - 1600;
+  // The leap years among the past ones. 1600 is one itself, so round up.
+  return past * 365 + (past + 3) / 4 - (past + 99) / 100 + (past + 399) / 400;
+}
+
+// Each year has to begin exactly one year after the one before it.
+fn years_join(year: i64) -> (ok: bool)
+  requires 1600 <= year and year <= 3000
+  ensures ok
+{
+  let past = year - 1600;
+  let here = past * 365 + (past + 3) / 4 - (past + 99) / 100 + (past + 399) / 400;
+  let then = (past + 1) * 365 + (past + 4) / 4 - (past + 100) / 100 + (past + 400) / 400;
+  return then - here == 365 + leap(year);
+}
+
+// Days since 1 January 1970, below zero for earlier dates.
+fn since_1970(year: i64, month: i64, day: i64) -> (n: i64)
+  requires 1600 <= year and year <= 3000 and 1 <= month and month <= 12 and 1 <= day and day <= 31
+  ensures -135140 <= n and n <= 400000
+{
+  return before_year(year) - 135140 + before_month(month, leap(year)) + day - 1;
+}
+
+// 0 is Sunday. 1 January 1970 was a Thursday.
+fn weekday(days: i64) -> (w: i64)
+  requires -1000000 <= days and days <= 1000000
+  ensures 0 <= w and w <= 6
+  ensures (days + 4 - w) % 7 == 0
+{
+  let r = (days + 4) % 7;
+  return r;
+}
+
+fn next_day(year: i64, month: i64, day: i64) -> (d: i64)
+  requires 1600 <= year and year <= 3000 and 1 <= month and month <= 12 and 1 <= day and day <= 31
+  ensures d == day + 1 or d == 1
+  ensures month == 2 implies d <= 29
+  ensures d <= 31
+{
+  if day < month_length(month, leap(year)) { return day + 1; }
+  return 1;
+}
+
+fn next_month(month: i64, new_day: i64) -> (m: i64)
+  requires 1 <= month and month <= 12 and 1 <= new_day and new_day <= 31
+  ensures 1 <= m and m <= 12
+  ensures new_day > 1 implies m == month
+  ensures (new_day == 1 and month < 12) implies m == month + 1
+  ensures (new_day == 1 and month == 12) implies m == 1
+{
+  if new_day > 1 { return month; }
+  if month == 12 { return 1; }
+  return month + 1;
+}
+
+fn next_year(year: i64, new_month: i64, new_day: i64) -> (y: i64)
+  requires 1600 <= year and year <= 3000 and 1 <= new_month and new_month <= 12 and 1 <= new_day and new_day <= 31
+  ensures y == year or (y == year + 1 and new_month == 1 and new_day == 1)
+{
+  if new_month == 1 and new_day == 1 { return year + 1; }
+  return year;
+}
+
+// The same day a year later, or 28 February when there is no 29th.
+fn day_next_year(year: i64, month: i64, day: i64) -> (d: i64)
+  requires 1600 <= year and year <= 3000 and 1 <= month and month <= 12 and 1 <= day and day <= 31
+  ensures 1 <= d and d <= day
+  ensures (month == 2 and not ((year + 1) % 4 == 0 and ((year + 1) % 100 != 0 or (year + 1) % 400 == 0))) implies d <= 28
+{
+  let most = month_length(month, leap(year + 1));
+  if day > most { return most; }
+  return day;
+}
+
+// The month of a day of the year, counted from 1.
+fn month_of(day_of_year: i64, is_leap: i64) -> (m: i64)
+  requires 1 <= day_of_year and day_of_year <= 365 + is_leap and 0 <= is_leap and is_leap <= 1
+  ensures 1 <= m and m <= 12
+{
+  let mut m0 = 1;
+  if day_of_year > 31 { m0 = 2; }
+  if day_of_year > 59 + is_leap { m0 = 3; }
+  if day_of_year > 90 + is_leap { m0 = 4; }
+  if day_of_year > 120 + is_leap { m0 = 5; }
+  if day_of_year > 151 + is_leap { m0 = 6; }
+  if day_of_year > 181 + is_leap { m0 = 7; }
+  if day_of_year > 212 + is_leap { m0 = 8; }
+  if day_of_year > 243 + is_leap { m0 = 9; }
+  if day_of_year > 273 + is_leap { m0 = 10; }
+  if day_of_year > 304 + is_leap { m0 = 11; }
+  if day_of_year > 334 + is_leap { m0 = 12; }
+  return m0;
+}
+
+fn main() {
+  print("1900-02-29 ", valid(1900, 2, 29), ", 2000-02-29 ", valid(2000, 2, 29), ", 2023-04-31 ", valid(2023, 4, 31));
+  print("days ", since_1970(1970, 1, 1), " ", since_1970(2000, 3, 1), " ", since_1970(1969, 12, 31), " ", since_1970(3000, 12, 31));
+  print("weekdays ", weekday(since_1970(1969, 7, 20)), " ", weekday(since_1970(2024, 2, 29)), " ", weekday(since_1970(1600, 1, 1)));
+  let d = next_day(1999, 12, 31);
+  let m = next_month(12, d);
+  print("after 1999-12-31 comes ", next_year(1999, m, d), "-", m, "-", d);
+  print("a year after 2012-02-29: day ", day_next_year(2012, 2, 29));
+  print("day 60 is in month ", month_of(60, 0), " or ", month_of(60, 1));
+  print(years_join(2000), " ", years_join(2100));
+}

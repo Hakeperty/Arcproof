@@ -1,0 +1,21 @@
+// How many bytes a character has in UTF-8, seen from its first byte. 0 when no character can start with it.
+// Guards against: the first bytes 192, 193 and everything from 245 on, which look right and are not allowed.
+// expect: proven
+fn bytes(first: u8) -> (n: u8)
+  ensures n <= 4
+  ensures n == 1 implies first < 128
+  ensures (first >= 128 and first < 194) implies n == 0
+  ensures first >= 245 implies n == 0
+  ensures (first >= 194 and first < 245) implies n >= 2
+{
+  if first < 128 { return 1; }
+  if first < 194 { return 0; }
+  if first < 224 { return 2; }
+  if first < 240 { return 3; }
+  if first < 245 { return 4; }
+  return 0;
+}
+
+fn main() {
+  print(bytes(65), " ", bytes(195), " ", bytes(193), " ", bytes(226), " ", bytes(240), " ", bytes(245));
+}

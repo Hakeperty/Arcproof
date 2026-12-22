@@ -1,0 +1,15 @@
+// Divides an amount among any number of people. Nobody gets more than is there, and less than one cent each stays over.
+// Guards against: dividing among nobody.
+// expect: proven
+fn each(cents: i64, people: i64) -> (part: i64)
+  requires 0 <= cents and cents <= 1000000000 and people >= 0 and people <= 100000
+  ensures people > 0 implies part * people <= cents
+  ensures people > 0 implies part * people > cents - people
+{
+  if people == 0 { return 0; }
+  return cents / people;
+}
+
+fn main() {
+  print(each(1000, 3), " ", each(1000, 0), " ", each(999999999, 7));
+}

@@ -1,0 +1,15 @@
+// How many entries wait in a round buffer, from where it is read and where it is written.
+// Guards against: a negative count when the writer has started again at 0 and the reader has not.
+// expect: proven
+fn waiting(read: i32, write: i32, size: i32) -> (n: i32)
+  requires 0 < size and 0 <= read and read < size and 0 <= write and write < size
+  ensures 0 <= n and n < size
+  ensures read + n == write or read + n == write + size
+{
+  if write >= read { return write - read; }
+  return size - read + write;
+}
+
+fn main() {
+  print(waiting(2, 5, 8), " ", waiting(5, 2, 8), " ", waiting(3, 3, 8));
+}

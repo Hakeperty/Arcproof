@@ -1,0 +1,16 @@
+// Memory for a picture with four bytes for each dot. Three numbers are multiplied, and two of them come from the file.
+// Guards against: the sizes in a picture file multiplied without a check, as in libgd (CVE-2016-3074) and Skia (CVE-2023-2136).
+// expect: proven
+fn bytes(width: u32, height: u32) -> (n: u32)
+  ensures n == width * height * 4 or n == 0
+  ensures (width <= 16384 and height <= 16384) implies n == width * height * 4
+{
+  if width > 16384 or height > 16384 { return 0; }
+  return width * height * 4;
+}
+
+fn main() {
+  print(bytes(1920, 1080));
+  print(bytes(16384, 16384));
+  print(bytes(65536, 16385));
+}
