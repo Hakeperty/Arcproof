@@ -1,0 +1,1010 @@
+use "p_codes.arcp";
+
+// The parser of ArcProof, written in ArcProof. README.md says how it works and what the nodes are.
+const P_N_NUM = 1;
+const P_N_TRUE = 2;
+const P_N_FALSE = 3;
+const P_N_NAME = 4;
+const P_N_CREF = 5;
+const P_N_TEXT = 6;
+const P_N_TYPE = 7;
+const P_N_END = 8;
+const P_N_NEGNUM = 9;
+const P_N_NEG = 10;
+const P_N_NOT = 11;
+const P_N_ADD = 12;
+const P_N_SUB = 13;
+const P_N_MUL = 14;
+const P_N_REM = 16;
+const P_N_EQ = 17;
+const P_N_LT = 19;
+const P_N_LE = 20;
+const P_N_GT = 21;
+const P_N_GE = 22;
+const P_N_AND = 23;
+const P_N_OR = 24;
+const P_N_IMPLIES = 25;
+const P_N_AS = 26;
+const P_N_AT = 27;
+const P_N_LEN = 28;
+const P_N_CALL = 29;
+const P_N_LIST = 30;
+const P_N_FILL = 31;
+const P_N_IFV = 32;
+const P_N_SIDES = 33;
+const P_N_FORALL = 34;
+const P_N_RFROM = 35;
+const P_N_RANGE = 36;
+const P_N_CELL = 37;
+const P_N_ARR = 38;
+const P_N_TYPED = 39;
+const P_N_LET = 40;
+const P_N_LETMUT = 41;
+const P_N_SET = 42;
+const P_N_PRINT = 43;
+const P_N_RETURN = 44;
+const P_N_IF = 45;
+const P_N_WHILE = 46;
+const P_N_LOOP = 47;
+const P_N_TURN = 48;
+const P_N_BLOCK = 49;
+const P_N_PARAM = 50;
+const P_N_RESULT = 51;
+const P_N_REQ = 52;
+const P_N_ENS = 53;
+const P_N_SHORT = 54;
+const P_N_FN = 55;
+const P_N_CONST = 56;
+const P_N_USE = 57;
+const P_N_LIBRARY = 58;
+const P_N_FILE = 59;
+const P_X_NOT = 11;
+const P_X_DEEPER = 30;
+const P_X_CALL = 31;
+const P_X_PAREN = 32;
+const P_X_MINUS = 33;
+const P_X_IFV = 34;
+const P_X_LIST = 35;
+const P_X_LETV = 36;
+const P_X_LETMV = 37;
+const P_X_SET = 38;
+const P_X_RETURN = 39;
+const P_X_PRINT = 40;
+const P_X_SHORT = 41;
+const P_X_ITEM = 42;
+const P_X_USE = 43;
+const P_X_CONSTV = 44;
+const P_X_ARG = 45;
+const P_X_AT = 46;
+const P_X_IF = 47;
+const P_X_IF1 = 48;
+const P_X_BLOCK = 49;
+const P_X_REQ = 50;
+const P_X_ENS = 51;
+const P_X_HREQ = 52;
+const P_X_HENS = 53;
+const P_X_INV = 54;
+const P_X_PIECE = 55;
+const P_X_PUT = 56;
+const P_X_CPUT = 57;
+const P_X_SETADD = 58;
+const P_X_SETSUB = 59;
+const P_X_SETMUL = 60;
+const P_X_AS = 61;
+const P_X_TYPED = 62;
+const P_X_PARAM = 63;
+const P_X_RESULT = 64;
+const P_X_AITEM = 65;
+const P_X_IFV1 = 66;
+const P_X_IFV1B = 67;
+const P_X_IFV2 = 68;
+const P_X_FILL = 69;
+const P_X_LISTO = 70;
+const P_X_LEL = 71;
+const P_X_ARRT = 72;
+const P_X_PARRT = 73;
+const P_X_ARRLEN = 74;
+const P_X_FLO = 75;
+const P_X_FHI = 76;
+const P_X_FORALL = 77;
+const P_X_FTEST = 78;
+const P_X_WHILE = 79;
+const P_X_WH2 = 80;
+const P_X_WH3 = 81;
+const P_X_WH3B = 82;
+const P_X_STRAY = 83;
+const P_X_TRIAL = 84;
+const P_X_FN = 85;
+const P_X_FILE = 86;
+const P_X_AND2 = 26;
+const P_X_ONE = 87;
+const P_X_LETF = 88;
+const P_X_IF2 = 89;
+const P_X_WH4 = 90;
+const P_X_CONSTF = 91;
+const P_X_ELIFV = 92;
+const P_X_ELIF = 93;
+const P_X_LETMF = 94;
+const P_S_END = 1;
+const P_S_NEG = 2;
+const P_S_UN = 3;
+const P_S_CMPR = 4;
+const P_S_AFTER = 5;
+const P_S_DONE = 6;
+const P_S_CLOSE = 7;
+const P_S_CLOSES = 8;
+const P_S_ARG = 9;
+const P_S_SEP = 10;
+const P_S_INDEX = 11;
+const P_S_DOT = 12;
+const P_S_LEN = 13;
+const P_S_POST = 14;
+const P_S_STMT = 15;
+const P_S_STMTEND = 16;
+const P_S_STORE = 17;
+const P_S_STOREP = 18;
+const P_S_KEPT = 19;
+const P_S_PLACE = 20;
+const P_S_PLACE2 = 21;
+const P_S_LET1 = 22;
+const P_S_LETN = 23;
+const P_S_LET2 = 24;
+const P_S_LET3 = 25;
+const P_S_BLOCK = 26;
+const P_S_OPEN = 27;
+const P_S_ONE = 28;
+const P_S_BLOCKEND = 29;
+const P_S_ELSE = 30;
+const P_S_ELSE2 = 31;
+const P_S_IFEND = 32;
+const P_S_INV = 33;
+const P_S_WHB = 34;
+const P_S_NODECR = 35;
+const P_S_PIECE = 36;
+const P_S_PIECED = 37;
+const P_S_PSEP = 38;
+const P_S_FNEND = 39;
+const P_S_FNEND2 = 40;
+const P_S_FNENDS = 41;
+const P_S_AS1 = 42;
+const P_S_CHAIN = 43;
+const P_S_CHAINB = 44;
+const P_S_CHAINC = 45;
+const P_S_CHAIN2 = 46;
+const P_S_LIST1 = 47;
+const P_S_LISTSEP = 48;
+const P_S_LISTEL = 49;
+const P_S_RETX = 50;
+const P_S_THEN = 51;
+const P_S_THEN2 = 52;
+const P_S_ELSEV = 53;
+const P_S_ELSEV2 = 54;
+const P_S_ELIFV = 55;
+const P_S_UNIF = 56;
+const P_S_ELSEC = 57;
+const P_S_IFVEND = 58;
+const P_S_FORALL = 59;
+const P_S_FNAME = 60;
+const P_S_FIN = 61;
+const P_S_FNEXT = 62;
+const P_S_TYPE = 63;
+const P_S_PTYPE = 64;
+const P_S_TYPE2 = 65;
+const P_S_PTYPE2 = 66;
+const P_S_ARR = 67;
+const P_S_PARR = 68;
+const P_S_TOP = 69;
+const P_S_LATE = 70;
+const P_S_TRIAL = 71;
+const P_S_CLAUSE2 = 72;
+const P_S_PARSEP = 73;
+const P_S_CLAUSES = 74;
+const P_S_REQ = 75;
+const P_S_ENS = 76;
+const P_S_SHORT = 77;
+const P_S_FNN = 78;
+const P_S_USE1 = 79;
+const P_S_FNENDS2 = 80;
+const P_S_FNP = 81;
+const P_S_PAR = 82;
+const P_S_ARROW = 83;
+const P_S_PCOL = 84;
+const P_S_RES = 85;
+const P_S_RCOL = 86;
+const P_S_REDO = 87;
+const P_S_REQP = 88;
+const P_S_ENSP = 89;
+const P_S_USE2 = 90;
+// What a step can do, as one number: the next state, and a sum of these. `parse` does it in the order of the list in README.md.
+const P_PUSH = 128; // times the kind of the new frame
+const P_NODE = 16384; // times the kind of the new node
+const P_FRAME = 1048576; // the node is made of the top frame and the value. Without it: a leaf at this token
+const P_HERE = 2097152; // the node stands at this token and has the value in it
+const P_EMPTY = 4194304; // the new frame has no node
+const P_RETAG = 8388608; // not a new frame: the top one gets another kind, and the value
+const P_KEEP = 12582912; // the same, but it keeps its node
+const P_DEEP = 16777216; // one level deeper
+const P_HEADOFF = 33554432;
+const P_HEADON = 67108864;
+const P_POP = 134217728;
+const P_ADV = 268435456; // times how many tokens
+const P_ZERO = 1073741824; // the value is no node now
+const P_INTO = 2147483648; // the value is the b of the value
+const P_RUN1 = 4294967296; // the count of the frame goes on
+const P_RUN2 = 8589934592; // the count stays
+const P_NOTE = 17179869184; // a slip: 1 here, 2 behind the last token, 3 at the frame, 4 before it, 5 at the next token, 6 behind the frame
+const P_FAIL = 137438953472; // and it ends here
+const P_SAVE = 274877906944; // remember the first slip so far
+const P_BACK = 549755813888; // go back to the token of the frame, and to the slips from then
+const P_COPY = 1099511627776; // the value is used a second time
+const P_TRY = 2199023255552; // from here on a FAIL only comes back to this place
+const P_TRIED = 4398046511104;
+const P_WRONG = 154618822656; // FAIL + NOTE
+const P_CODE = 8796093022208; // which error it is: 0 AP0001, 1 AP0002, 2 AP0102, 3 AP0104, 4 AP0111, 5 AP0112, 6 AP0206
+const P_NONE = 1099511627776; // the place of a slip that is not there
+
+fn p_is_name(k: u64) -> (r: bool) = 70 <= k;
+fn p_is_statement(k: u64) -> (r: bool) = k == P_K_LET or k == P_K_IF or k == P_K_WHILE or k == P_K_RETURN or k == P_K_PRINT;
+fn p_is_top(k: u64) -> (r: bool) = k == P_K_FN or k == P_K_CONSTTOP or k == P_K_END;
+fn p_is_store(k: u64) -> (r: bool) = k == P_K_ASSIGN or (P_K_PLUSEQ <= k and k <= P_K_TIMESEQ);
+fn p_is_value(k: u64) -> (r: bool) = k == P_K_NUM or k == P_K_TEXT or p_is_name(k) or k == P_K_TRUE or k == P_K_FALSE or k == P_K_NOT or k == P_K_LPAREN;
+fn p_is_word(k: u64) -> (r: bool) = 41 <= k;
+
+// A name was wanted, and there is none, or it is the name of a constant.
+fn p_no_name(c0: bool) -> (r: u64) = if c0 { P_WRONG + 2 * P_CODE } else { P_WRONG };
+
+// How tightly a sign holds, 0 for what is no operator.
+fn p_level(k: u64) -> (r: u64)
+{
+  if k < P_K_FATARROW { return 0; }
+  if k >= P_K_PLUS {
+    if k <= P_K_MINUS { return 6; }
+    if k <= P_K_PERCENT { return 7; }
+    if k <= P_K_GE { return 5; }
+    if k == P_K_AND { return 3; }
+    if k == P_K_OR { return 2; }
+    if k == P_K_IMPLIES { return 1; }
+    if k == P_K_AS { return 8; }
+    return 0;
+  }
+  if k == P_K_ANDAND { return 3; }
+  if k == P_K_OROR { return 2; }
+  if k == P_K_FATARROW { return 1; }
+  return 0;
+}
+
+// The same for a frame. Frames of operators have the number of their node.
+fn p_frame_level(f: u64) -> (r: u64)
+  ensures r > 0 implies f <= 26
+{
+  if f < P_N_NOT or f > P_N_AS { return 0; }
+  if f == P_N_NOT { return 4; }
+  if f <= P_N_SUB { return 6; }
+  if f <= P_N_REM { return 7; }
+  if f <= P_N_GE { return 5; }
+  if f == P_N_AND { return 3; }
+  if f == P_N_OR { return 2; }
+  if f == P_N_IMPLIES { return 1; }
+  return 5;
+}
+
+// The node of a sign between two values.
+fn p_node_of(k: u64) -> (r: u64)
+  ensures r <= 25
+{
+  if P_K_PLUS <= k and k <= P_K_IMPLIES { return k - 18; }
+  if k == P_K_ANDAND { return P_N_AND; }
+  if k == P_K_OROR { return P_N_OR; }
+  if k == P_K_ASSIGN { return P_N_EQ; }
+  return P_N_IMPLIES;
+}
+
+// Where a value or a part of it can start.
+fn p_start(st: u64, k: u64, k1: u64, c0: bool) -> (r: u64)
+  requires k < 128
+  ensures r < 70368744177664
+{
+  if st == P_S_NEG and (k == P_K_NOT or k == P_K_BANG) {
+    let a = P_PUSH * P_X_NOT + P_EMPTY + P_DEEP + P_ADV + P_S_NEG;
+    if k == P_K_BANG { return a + P_NOTE; }
+    return a;
+  }
+  if k == P_K_FORALL and st != P_S_UN { return P_PUSH * P_X_DEEPER + P_EMPTY + P_DEEP + P_S_FORALL; }
+  if p_is_name(k) {
+    if k1 == P_K_LPAREN { return P_PUSH * P_X_CALL + P_EMPTY + P_HEADOFF + 2 * P_ADV + P_S_ARG; }
+    let a = P_NODE * (if c0 { P_N_CREF } else { P_N_NAME }) + P_ADV;
+    if k1 == P_K_LBRACK { return a + P_S_INDEX; }
+    if k1 == P_K_DOT { return a + P_S_DOT; }
+    return a + P_S_POST;
+  }
+  if k == P_K_NUM { return P_NODE * P_N_NUM + P_ADV + P_S_POST; }
+  if k == P_K_LPAREN { return P_PUSH * P_X_PAREN + P_EMPTY + P_DEEP + P_HEADOFF + P_ADV + P_S_NEG; }
+  if k == P_K_MINUS { return P_PUSH * P_X_MINUS + P_EMPTY + P_DEEP + P_ADV + P_S_UN; }
+  if k == P_K_TRUE { return P_NODE * P_N_TRUE + P_ADV + P_S_POST; }
+  if k == P_K_FALSE { return P_NODE * P_N_FALSE + P_ADV + P_S_POST; }
+  if k == P_K_IF { return P_PUSH * P_X_IFV + P_EMPTY + P_DEEP + P_HEADOFF + P_ADV + P_S_NEG; }
+  if k == P_K_LBRACK { return P_PUSH * P_X_LIST + P_EMPTY + P_DEEP + P_HEADOFF + P_ADV + P_S_NEG; }
+  return P_WRONG;
+}
+
+fn p_semicolon(k: u64, nl: bool, ft: u64, dup: bool) -> (r: u64)
+  ensures r < 70368744177664
+{
+  let mut a = P_ADV;
+  if k != P_K_SEMI {
+    if k == P_K_IF and not nl { return P_WRONG; }
+    if not (p_is_statement(k) or k == P_K_RBRACE or p_is_top(k) or (nl and p_is_name(k))) { return P_WRONG; }
+    a = 2 * P_NOTE;
+  }
+  if ft == P_X_LETV { return a + P_NODE * P_N_LET + P_FRAME + P_POP + P_S_STMTEND; }
+  if ft == P_X_LETMV { return a + P_NODE * P_N_LETMUT + P_FRAME + P_POP + P_S_STMTEND; }
+  if ft == P_X_SET { return a + P_NODE * P_N_SET + P_FRAME + P_POP + P_S_STMTEND; }
+  if ft == P_X_RETURN { return a + P_NODE * P_N_RETURN + P_FRAME + P_POP + P_S_STMTEND; }
+  if ft == P_X_PRINT { return a + P_NODE * P_N_PRINT + P_FRAME + P_POP + P_S_STMTEND; }
+  if ft == P_X_SHORT { return a + P_NODE * P_N_SHORT + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_S_FNENDS; }
+  if ft == P_X_USE { return a + P_NODE * P_N_USE + P_FRAME + P_POP + P_PUSH * P_X_ITEM + P_S_TOP; }
+  if ft == P_X_CONSTV {
+    if dup { a = 6 * P_NOTE + 2 * P_CODE + (if k == P_K_SEMI { P_ADV } else { 0 }); }
+    return a + P_NODE * P_N_CONST + P_FRAME + P_POP + P_PUSH * P_X_ITEM + P_S_LATE;
+  }
+  return P_FAIL + 7 * P_NOTE;
+}
+
+// The value of a frame has been read to its end.
+fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (r: u64)
+  ensures r < 70368744177664
+{
+  if ft == P_X_PAREN { if k == P_K_RPAREN { return P_POP + P_ADV + P_S_POST; } return P_WRONG; }
+  if ft == P_X_ARG { return P_RETAG + P_PUSH * P_X_ITEM + P_S_SEP; }
+  if ft == P_X_LETV or ft == P_X_LETMV or ft == P_X_SET or ft == P_X_RETURN or ft == P_X_CONSTV or ft == P_X_SHORT or ft == P_X_PRINT { return p_semicolon(k, nl, ft, dup); }
+  if ft == P_X_AT { if k == P_K_RBRACK { return P_NODE * P_N_AT + P_FRAME + P_POP + P_ADV + P_S_POST; } return P_WRONG; }
+  if ft == P_X_CALL { return P_NODE * P_N_CALL + P_FRAME + P_POP + P_S_POST; }
+  if ft == P_X_IF { return P_RETAG + P_PUSH * P_X_IF1 + P_S_BLOCK; }
+  if ft == P_X_BLOCK { return P_NODE * P_N_BLOCK + P_FRAME + P_POP + P_S_BLOCKEND; }
+  if ft == P_X_REQ or ft == P_X_ENS {
+    let a = P_NODE * (if ft == P_X_REQ { P_N_REQ } else { P_N_ENS }) + P_FRAME + P_RETAG;
+    if k == P_K_ASSIGN and k1 != P_K_LBRACE { return a + P_PUSH * (if ft == P_X_REQ { P_X_HREQ } else { P_X_HENS }) + P_ADV + P_S_TRIAL; }
+    return a + P_PUSH * P_X_ITEM + P_S_CLAUSE2;
+  }
+  if ft == P_X_INV { return P_RETAG + P_PUSH * P_X_ITEM + P_S_INV; }
+  if ft == P_X_PIECE { return P_RETAG + P_PUSH * P_X_ITEM + P_S_PSEP; }
+  if ft == P_X_PUT or ft == P_X_CPUT {
+    if k != P_K_RBRACK { return P_WRONG; }
+    if p_is_store(k1) {
+      if ft == P_X_CPUT { return P_FAIL + 4 * P_NOTE + 3 * P_CODE; }
+      return P_NODE * P_N_AT + P_FRAME + P_POP + P_ADV + P_S_STOREP;
+    }
+    return P_NODE * P_N_AT + P_FRAME + P_POP + P_ADV + P_S_POST;
+  }
+  if ft == P_X_SETADD { return P_NODE * P_N_ADD + P_FRAME + P_KEEP + P_PUSH * P_X_SET + P_S_KEPT; }
+  if ft == P_X_SETSUB { return P_NODE * P_N_SUB + P_FRAME + P_KEEP + P_PUSH * P_X_SET + P_S_KEPT; }
+  if ft == P_X_SETMUL { return P_NODE * P_N_MUL + P_FRAME + P_KEEP + P_PUSH * P_X_SET + P_S_KEPT; }
+  if ft == P_X_AS { return P_NODE * P_N_AS + P_FRAME + P_POP + P_S_AFTER; }
+  if ft == P_X_TYPED { return P_NODE * P_N_TYPED + P_FRAME + P_POP + P_S_LET3; }
+  if ft == P_X_PARAM { return P_NODE * P_N_PARAM + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_S_PARSEP; }
+  if ft == P_X_RESULT {
+    if k != P_K_RPAREN { return P_WRONG; }
+    return P_NODE * P_N_RESULT + P_FRAME + P_RETAG + P_PUSH * (if vk == P_N_ARR { P_X_AITEM } else { P_X_ITEM }) + P_ADV + P_S_CLAUSES;
+  }
+  // `if` as a value
+  if ft == P_X_IFV { if k == P_K_LBRACE { return P_RETAG + P_PUSH * P_X_IFV1 + P_DEEP + P_HEADOFF + P_ADV + P_S_RETX; } return P_WRONG; }
+  if ft == P_X_IFV1 {
+    if k == P_K_SEMI { return P_NOTE + P_ADV + P_S_THEN; }
+    if k == P_K_RBRACE { return P_KEEP + P_PUSH * P_X_IFV1B + P_HEADOFF + P_ADV + P_S_THEN2; }
+    return P_WRONG;
+  }
+  if ft == P_X_IFV2 {
+    if k == P_K_SEMI { return P_NOTE + P_ADV + P_S_ELSEC; }
+    if k == P_K_RBRACE { return P_ADV + P_S_IFVEND; }
+    return P_WRONG;
+  }
+  // arrays
+  if ft == P_X_LIST {
+    if k == P_K_SEMI { return P_RETAG + P_PUSH * P_X_FILL + P_HEADOFF + P_ADV + P_S_UN; }
+    return P_KEEP + P_PUSH * P_X_LISTO + P_HEADOFF + P_S_LIST1;
+  }
+  if ft == P_X_LEL { return P_RETAG + P_PUSH * P_X_ITEM + P_S_LISTSEP; }
+  if ft == P_X_FILL { if k == P_K_RBRACK { return P_NODE * P_N_FILL + P_FRAME + P_POP + P_ADV + P_S_POST; } return P_WRONG; }
+  if ft == P_X_LISTO { return P_NODE * P_N_LIST + P_FRAME + P_POP + P_S_POST; }
+  if ft == P_X_ARRT or ft == P_X_PARRT {
+    if vk == P_N_ARR { return P_FAIL + 3 * P_NOTE + 5 * P_CODE; }
+    if k == P_K_SEMI { return P_RETAG + P_PUSH * P_X_ARRLEN + P_ADV + P_S_UN; }
+    if k == P_K_RBRACK and ft == P_X_PARRT { return P_RETAG + P_PUSH * P_X_ARRLEN + P_ZERO + P_S_DONE; }
+    if k == P_K_RBRACK { return P_WRONG + 5 * P_CODE; }
+    return P_WRONG;
+  }
+  if ft == P_X_ARRLEN { if k == P_K_RBRACK { return P_NODE * P_N_ARR + P_FRAME + P_POP + P_ADV + P_S_DONE; } return P_WRONG; }
+  // forall
+  if ft == P_X_FLO {
+    if k != P_K_DOTDOT { return P_WRONG; }
+    if k1 == P_K_ASSIGN { return P_FAIL + 5 * P_NOTE; }
+    return P_NODE * P_N_RFROM + P_FRAME + P_RETAG + P_PUSH * P_X_FHI + P_ADV + P_S_UN;
+  }
+  if ft == P_X_FHI { return P_NODE * P_N_RANGE + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_S_FNEXT; }
+  if ft == P_X_FORALL {
+    if run > 3 { return P_FAIL + 3 * P_NOTE + 6 * P_CODE; }
+    if k == P_K_COLON { return P_RETAG + P_PUSH * P_X_FTEST + P_DEEP + P_ADV + P_S_NEG; }
+    return P_WRONG;
+  }
+  if ft == P_X_DEEPER { return P_POP + P_S_AFTER; } // a `forall` counts for two levels, itself and its test
+  if ft == P_X_FTEST { return P_NODE * P_N_FORALL + P_FRAME + P_POP + P_S_AFTER; }
+  // loops
+  if ft == P_X_WHILE { return P_RETAG + P_PUSH * P_X_WH2 + P_S_INV; }
+  if ft == P_X_WH2 {
+    if k == P_K_DECREASES { return P_PUSH * P_X_WH3 + P_DEEP + P_ADV + P_S_NEG; }
+    if k == P_K_LBRACE { return 3 * P_NOTE + 4 * P_CODE + P_PUSH * P_X_WH3B + P_S_NODECR; }
+    return P_WRONG;
+  }
+  if ft == P_X_WH3 {
+    if k == P_K_INVARIANT or k == P_K_DECREASES { return P_WRONG; }
+    return P_KEEP + P_PUSH * P_X_WH3B + P_S_WHB;
+  }
+  // A value that nothing is done with
+  if ft == P_X_STRAY { if k == P_K_SEMI or k == P_K_RBRACE { return P_FAIL + 3 * P_NOTE; } return P_WRONG; }
+  // The rest of `... = value;` behind a contract
+  if ft == P_X_TRIAL {
+    let a = P_NODE * P_N_SHORT + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_TRIED + P_S_FNENDS;
+    if k == P_K_SEMI and p_is_top(k1) { return a + P_ADV; }
+    if p_is_top(k) { return a + 2 * P_NOTE; }
+    return P_WRONG;
+  }
+  if ft == P_X_FN { return P_NODE * P_N_FN + P_FRAME + P_POP + P_PUSH * P_X_ITEM + P_S_LATE; }
+  if ft == P_X_FILE { return P_NODE * P_N_FILE + P_FRAME + P_POP + P_S_END; }
+  return P_FAIL + 7 * P_NOTE;
+}
+
+// Behind a value: does an operator go on, or is it the end?
+fn p_after(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, head: bool, depth: u64, dup: bool) -> (r: u64)
+  requires k < 128 and run <= 1000000000 and depth <= 1000
+  ensures r < 70368744177664
+{
+  let lv = if k == P_K_ASSIGN and not head { 5 } else { p_level(k) };
+  let fl = p_frame_level(ft);
+  if fl > 0 {
+    if lv == 5 and fl == 5 {
+      if (P_N_LT <= ft and ft <= P_N_LE and P_K_LT <= k and k <= P_K_LE) or (P_N_GT <= ft and ft <= P_N_GE and P_K_GT <= k and k <= P_K_GE) {
+        return P_NODE * ft + P_FRAME + P_POP + P_RUN1 + P_S_CHAIN;
+      }
+      return P_WRONG;
+    }
+    if ft == P_X_AND2 { return P_NODE * P_N_AND + P_FRAME + P_POP + P_S_AFTER; }
+    if lv < fl { return P_NODE * ft + P_FRAME + P_POP + P_S_AFTER; }
+    if lv == fl and lv != 1 { return P_NODE * ft + P_FRAME + P_POP + P_RUN1 + P_S_AFTER; }
+  } else if lv == 0 or (lv < 6 and (ft == P_X_FLO or ft == P_X_FHI or ft == P_X_FILL or ft == P_X_ARRLEN)) {
+    return p_done(k, k1, nl, ft, vk, run, dup);
+  }
+  if lv == 8 { return P_PUSH * P_X_AS + P_DEEP + P_S_AS1; }
+  let a = P_PUSH * p_node_of(k) + P_ADV + (if k == P_K_ANDAND or k == P_K_OROR or k == P_K_FATARROW or k == P_K_ASSIGN { P_NOTE } else { 0 });
+  if lv == 1 { return a + P_DEEP + P_S_NEG; }
+  if lv == 5 { return a + P_S_CMPR; }
+  if depth + run + 1 > 100 { return P_WRONG + P_CODE; }
+  if lv <= 3 { return a + P_S_NEG; }
+  return a + P_S_UN;
+}
+
+fn p_block(k: u64) -> (r: u64)
+  ensures r < 70368744177664
+{
+  if p_is_statement(k) and k != P_K_IF { return P_PUSH * P_X_ONE + P_EMPTY + P_DEEP + P_S_ONE; }
+  return P_PUSH * P_X_BLOCK + P_EMPTY + P_DEEP + P_S_OPEN;
+}
+
+fn p_statement(k: u64, k1: u64, k2: u64, k3: u64, c0: bool) -> (r: u64)
+  ensures r < 70368744177664
+{
+  if k == P_K_RBRACE { return P_ADV + P_ZERO + P_S_CLOSE; }
+  if k == P_K_LET { return P_PUSH * P_X_LETF + P_EMPTY + P_ADV + P_S_LET1; }
+  if k == P_K_IF { return P_PUSH * P_X_IF + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; }
+  if k == P_K_WHILE { return P_PUSH * P_X_WHILE + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; }
+  if k == P_K_RETURN {
+    if k1 == P_K_SEMI or k1 == P_K_RBRACE { return P_WRONG; }
+    return P_PUSH * P_X_RETURN + P_EMPTY + P_DEEP + P_ADV + P_S_NEG;
+  }
+  if k == P_K_PRINT {
+    if k1 != P_K_LPAREN { return P_FAIL + 5 * P_NOTE; }
+    return P_PUSH * P_X_PRINT + P_EMPTY + 2 * P_ADV + P_S_PIECE;
+  }
+  if p_is_top(k) { return P_FAIL + 2 * P_NOTE; }
+  if p_is_name(k) {
+    if k == P_K_LOOPS { return P_WRONG; }
+    if p_is_store(k1) {
+      if c0 { return P_WRONG + 3 * P_CODE; }
+      return P_NODE * P_N_NAME + P_ADV + P_S_STORE;
+    }
+    if k == P_K_CAP or k == P_K_CAPTYPE or k1 == P_K_COLON { return P_WRONG; }
+    if (k == P_K_MAKES or k == P_K_MEANT) and p_is_name(k1) and (k2 == P_K_ASSIGN or k2 == P_K_COLON) { return P_WRONG; }
+    if (k == P_K_USE or k == P_K_USES) and (p_is_word(k1) or k1 == P_K_TEXT) { return P_WRONG; }
+    if k1 == P_K_LBRACK { return P_PUSH * P_X_STRAY + P_EMPTY + P_S_PLACE; }
+    if k1 == P_K_MINUS and k2 == P_K_MINUS and k3 == P_K_SEMI {
+      if c0 { return p_no_name(c0); }
+      return P_FAIL + 5 * P_NOTE;
+    }
+    return P_PUSH * P_X_STRAY + P_EMPTY + P_DEEP + P_S_NEG;
+  }
+  if k == P_K_NUM or k == P_K_LPAREN or k == P_K_MINUS or k == P_K_NOT or k == P_K_BANG or k == P_K_TRUE or k == P_K_FALSE {
+    return P_PUSH * P_X_STRAY + P_EMPTY + P_DEEP + P_S_NEG;
+  }
+  return P_WRONG;
+}
+
+fn p_clauses(k: u64, k1: u64) -> (r: u64)
+  ensures r < 70368744177664
+{
+  if k == P_K_REQUIRES { return P_ADV + P_S_REQ; }
+  if k == P_K_ENSURES { return P_ADV + P_S_ENS; }
+  if k == P_K_ASSIGN {
+    if k1 != P_K_LBRACE { return P_ADV + P_S_SHORT; }
+    return P_WRONG;
+  }
+  if p_is_statement(k) { return P_FAIL + 2 * P_NOTE; }
+  return p_block(k);
+}
+
+fn p_block_end(k: u64, ft: u64) -> (r: u64)
+  ensures r < 70368744177664
+{
+  if ft == P_X_IF1 {
+    if k == P_K_ELSE { return P_PUSH * P_X_IF2 + P_ADV + P_S_ELSE; }
+    if k == P_K_ELIF { return P_WRONG; }
+    return P_PUSH * P_X_IF2 + P_ZERO + P_S_BLOCKEND;
+  }
+  if ft == P_X_IF2 { return P_NODE * P_N_SIDES + P_FRAME + P_POP + P_S_IFEND; }
+  if ft == P_X_WH4 { return P_NODE * P_N_TURN + P_FRAME + P_POP + P_S_BLOCKEND; }
+  if ft == P_X_WH3B { return P_NODE * P_N_LOOP + P_FRAME + P_POP + P_S_BLOCKEND; }
+  if ft == P_X_WH2 { return P_NODE * P_N_WHILE + P_FRAME + P_POP + P_S_STMTEND; }
+  if ft == P_X_FN or ft == P_X_ITEM or ft == P_X_AITEM { return P_PUSH * P_X_ITEM + P_S_FNEND; }
+  return P_FAIL + 7 * P_NOTE;
+}
+
+fn p_top(k: u64, k1: u64, late: bool) -> (r: u64)
+  ensures r < 70368744177664
+{
+  if k == P_K_FN { return P_ADV + P_S_FNN; }
+  if k == P_K_CONST or k == P_K_CONSTTOP { return P_PUSH * P_X_CONSTF + P_EMPTY + P_ADV + P_S_LETN; }
+  if k == P_K_USE and not late { return P_PUSH * P_X_USE + P_EMPTY + P_ADV + P_S_USE1; }
+  if k == P_K_END { return P_ZERO + P_S_CLOSE; }
+  return P_WRONG;
+}
+
+// All rules. A state says what can stand here.
+fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u64, vk: u64, run: u64, head: bool, depth: u64, dup: bool) -> (r: u64)
+  requires k < 128 and run <= 1000000000 and depth <= 1000
+  ensures r < 70368744177664
+{
+  if st <= P_S_POST {
+    // values
+    if st == P_S_POST {
+      if (k == P_K_LBRACK or k == P_K_DOT) and not nl { return P_WRONG; }
+      if ft == P_X_MINUS { return P_NODE * (if vk == P_N_NUM or vk == P_N_NEGNUM { P_N_NEGNUM } else { P_N_NEG }) + P_FRAME + P_POP + P_S_POST; }
+      if ft == P_X_ELIFV { return P_POP + P_S_IFVEND; }
+      return p_after(k, k1, nl, ft, vk, run, head, depth, dup);
+    }
+    if st == P_S_NEG or st == P_S_UN or st == P_S_CMPR { return p_start(st, k, k1, c0); }
+    if st == P_S_AFTER { return p_after(k, k1, nl, ft, vk, run, head, depth, dup); }
+    if st == P_S_DONE { return p_done(k, k1, nl, ft, vk, run, dup); }
+    if st == P_S_CLOSE or st == P_S_CLOSES {
+      if ft == P_X_ITEM or ft == P_X_HREQ or ft == P_X_HENS { return P_NODE * P_N_CELL + P_FRAME + P_POP + P_RUN2 + st; }
+      if ft == P_X_AITEM {
+        if st == P_S_CLOSES { return P_FAIL + 4 * P_NOTE; }
+        return P_NODE * P_N_CELL + P_FRAME + P_POP + P_RUN2 + st;
+      }
+      return p_done(k, k1, nl, ft, vk, run, dup);
+    }
+    if st == P_S_ARG { if k == P_K_RPAREN { return P_ADV + P_ZERO + P_S_CLOSE; } return P_PUSH * P_X_ARG + P_EMPTY + P_DEEP + P_S_NEG; }
+    if st == P_S_SEP {
+      if k == P_K_COMMA { return P_ADV + P_S_ARG; }
+      if k == P_K_RPAREN { return P_ADV + P_ZERO + P_S_CLOSE; }
+      if p_is_value(k) { return 2 * P_NOTE + P_S_ARG; }
+      return P_WRONG;
+    }
+    if st == P_S_INDEX { return P_PUSH * P_X_AT + P_DEEP + P_HEADOFF + P_ADV + P_S_NEG; }
+    if st == P_S_DOT { return P_ADV + P_S_LEN; }
+    if st == P_S_LEN {
+      if k == P_K_LEN {
+        if k1 == P_K_LPAREN and k2 == P_K_RPAREN { return P_NODE * P_N_LEN + P_HERE + P_NOTE + 3 * P_ADV + P_S_POST; }
+        return P_NODE * P_N_LEN + P_HERE + P_ADV + P_S_POST;
+      }
+      if k == P_K_LENS { return P_NODE * P_N_LEN + P_HERE + P_NOTE + (if k1 == P_K_LPAREN and k2 == P_K_RPAREN { 3 * P_ADV } else { P_ADV }) + P_S_POST; }
+      return P_WRONG;
+    }
+  }
+  if st <= P_S_FNENDS {
+    // statements
+    if st == P_S_STMT { return p_statement(k, k1, k2, k3, c0); }
+    if st == P_S_STMTEND {
+      if ft == P_X_ONE or ft == P_X_ELIF { return P_POP + P_S_BLOCKEND; }
+      return P_PUSH * P_X_ITEM + P_S_STMT;
+    }
+    if st == P_S_STORE {
+      if k == P_K_ASSIGN { return P_PUSH * P_X_SET + P_DEEP + P_ADV + P_S_NEG; }
+      if k == P_K_PLUSEQ { return P_PUSH * P_X_SETADD + P_DEEP + P_ADV + P_S_NEG; }
+      if k == P_K_MINUSEQ { return P_PUSH * P_X_SETSUB + P_DEEP + P_ADV + P_S_NEG; }
+      return P_PUSH * P_X_SETMUL + P_DEEP + P_ADV + P_S_NEG;
+    }
+    if st == P_S_STOREP { return P_POP + P_S_STORE; }
+    if st == P_S_KEPT { return p_semicolon(k, nl, ft, dup); }
+    if st == P_S_PLACE { return P_NODE * (if c0 { P_N_CREF } else { P_N_NAME }) + P_ADV + P_S_PLACE2; }
+    if st == P_S_PLACE2 { return P_PUSH * (if vk == P_N_CREF { P_X_CPUT } else { P_X_PUT }) + P_DEEP + P_ADV + P_S_NEG; }
+    if st == P_S_LET1 { if k == P_K_MUT { return P_KEEP + P_PUSH * P_X_LETMF + P_ADV + P_S_LETN; } }
+    if st == P_S_LET1 or st == P_S_LETN {
+      if p_is_name(k) and not c0 { return P_NODE * P_N_NAME + P_ADV + P_S_LET2; }
+      return p_no_name(c0);
+    }
+    if st == P_S_LET2 { if k == P_K_COLON { return P_PUSH * P_X_TYPED + P_ADV + P_S_TYPE; } }
+    if st == P_S_LET2 or st == P_S_LET3 {
+      if k != P_K_ASSIGN { return P_WRONG; }
+      return P_RETAG + P_PUSH * (if ft == P_X_LETF { P_X_LETV } else if ft == P_X_LETMF { P_X_LETMV } else { P_X_CONSTV }) + P_DEEP + P_ADV + P_S_NEG;
+    }
+    if st == P_S_BLOCK { return p_block(k); }
+    if st == P_S_OPEN { if k == P_K_LBRACE { return P_ADV + P_S_STMT; } return P_WRONG; }
+    if st == P_S_ONE { return 2 * P_NOTE + P_S_STMT; }
+    if st == P_S_BLOCKEND { return p_block_end(k, ft); }
+    if st == P_S_ELSE { if k == P_K_IF { return P_PUSH * P_X_ELIF + P_EMPTY + P_DEEP + P_S_ELSE2; } return p_block(k); }
+    if st == P_S_ELSE2 { return P_PUSH * P_X_IF + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; }
+    if st == P_S_IFEND { return P_NODE * P_N_IF + P_FRAME + P_POP + P_S_STMTEND; }
+    if st == P_S_INV { if k == P_K_INVARIANT { return P_PUSH * P_X_INV + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; } return P_ZERO + P_S_CLOSE; }
+    if st == P_S_WHB { return P_PUSH * P_X_WH4 + P_S_BLOCK; }
+    if st == P_S_NODECR { return P_PUSH * P_X_WH4 + P_EMPTY + P_S_BLOCK; }
+    if st == P_S_PIECE { if k == P_K_TEXT { return P_NODE * P_N_TEXT + P_ADV + P_S_PIECED; } return P_PUSH * P_X_PIECE + P_EMPTY + P_DEEP + P_S_NEG; }
+    if st == P_S_PIECED { return P_PUSH * P_X_ITEM + P_S_PSEP; }
+    if st == P_S_PSEP {
+      if k == P_K_COMMA { return P_ADV + P_S_PIECE; }
+      if k == P_K_RPAREN { return P_ADV + P_ZERO + P_S_CLOSE; }
+      if p_is_value(k) { return 2 * P_NOTE + P_S_PIECE; }
+      return P_WRONG;
+    }
+    if st == P_S_FNEND { return P_NODE * P_N_END + P_S_FNEND2; }
+    if st == P_S_FNEND2 { return P_PUSH * P_X_ITEM + P_ZERO + P_S_CLOSE; }
+    return P_NODE * P_N_END + P_S_FNENDS2;
+  }
+  if st <= P_S_PARR {
+    // the rest of values, and types
+    if st == P_S_AS1 { return P_ADV + P_S_TYPE; }
+    if st == P_S_CHAIN {
+      if ft == P_X_AND2 { return P_NODE * P_N_AND + P_FRAME + P_POP + P_RUN2 + P_S_CHAINB; }
+      return P_PUSH * P_X_AND2 + P_INTO + P_RUN2 + P_S_CHAIN2;
+    }
+    if st == P_S_CHAINB { return P_PUSH * P_X_AND2 + P_INTO + P_RUN2 + P_S_CHAINC; }
+    if st == P_S_CHAINC { return P_INTO + P_RUN2 + P_S_CHAIN2; }
+    if st == P_S_CHAIN2 {
+      if depth + run > 100 { return P_WRONG + P_CODE; }
+      return P_PUSH * p_node_of(k) + P_COPY + P_ADV + P_S_CMPR;
+    }
+    if st == P_S_LIST1 { return P_PUSH * P_X_ITEM + P_S_LISTSEP; }
+    if st == P_S_LISTSEP {
+      if k == P_K_RBRACK { return P_ADV + P_ZERO + P_S_CLOSE; }
+      if k == P_K_COMMA { return P_ADV + P_S_LISTEL; }
+      if p_is_value(k) { return 2 * P_NOTE + P_S_LISTEL; }
+      return P_WRONG;
+    }
+    if st == P_S_LISTEL { if k == P_K_RBRACK { return P_S_LISTSEP; } return P_PUSH * P_X_LEL + P_EMPTY + P_DEEP + P_S_NEG; }
+    if st == P_S_RETX { if k == P_K_RETURN { return P_NOTE + P_ADV + P_S_NEG; } return p_start(P_S_NEG, k, k1, c0); }
+    if st == P_S_THEN { if k == P_K_RBRACE { return P_KEEP + P_PUSH * P_X_IFV1B + P_HEADOFF + P_ADV + P_S_THEN2; } return P_WRONG; }
+    if st == P_S_THEN2 { return P_PUSH * P_X_IFV2 + P_S_ELSEV; }
+    if st == P_S_ELSEV {
+      if k == P_K_ELSE { return P_ADV + P_S_ELSEV2; }
+      if k == P_K_ELIF { return P_NOTE + P_S_ELIFV; }
+      return P_WRONG;
+    }
+    if st == P_S_ELSEV2 {
+      if k == P_K_IF { return P_PUSH * P_X_ELIFV + P_EMPTY + P_DEEP + P_S_UNIF; }
+      if k == P_K_LBRACE { return P_KEEP + P_PUSH * P_X_IFV2 + P_DEEP + P_HEADOFF + P_ADV + P_S_RETX; }
+      return P_WRONG;
+    }
+    if st == P_S_ELIFV { return P_PUSH * P_X_ELIFV + P_EMPTY + P_DEEP + P_S_UNIF; }
+    if st == P_S_UNIF { return P_PUSH * P_X_IFV + P_EMPTY + P_DEEP + P_HEADOFF + P_ADV + P_S_NEG; }
+    if st == P_S_ELSEC { if k == P_K_RBRACE { return P_ADV + P_S_IFVEND; } return P_WRONG; }
+    if st == P_S_IFVEND {
+      if ft == P_X_IFV2 { return P_NODE * P_N_SIDES + P_FRAME + P_POP + P_S_IFVEND; }
+      return P_NODE * P_N_IFV + P_FRAME + P_POP + P_S_POST;
+    }
+    if st == P_S_FORALL { return P_PUSH * P_X_FORALL + P_EMPTY + P_ADV + P_S_FNAME; }
+    if st == P_S_FNAME { if p_is_name(k) and not c0 { return P_NODE * P_N_NAME + P_ADV + P_RUN1 + P_S_FIN; } return p_no_name(c0); }
+    if st == P_S_FIN { if k == P_K_IN { return P_PUSH * P_X_FLO + P_ADV + P_S_UN; } return P_WRONG; }
+    if st == P_S_FNEXT { if k == P_K_COMMA { return P_ADV + P_S_FNAME; } return P_ZERO + P_RUN1 + P_S_CLOSE; }
+    if st == P_S_TYPE or st == P_S_PTYPE {
+      if k == P_K_AMP { return P_NOTE + (if k1 == P_K_MUT { 2 * P_ADV } else { P_ADV }) + (if st == P_S_TYPE { P_S_TYPE2 } else { P_S_PTYPE2 }); }
+    }
+    if st <= P_S_PTYPE2 {
+      if k == P_K_TYPENAME { return P_NODE * P_N_TYPE + P_ADV + P_S_DONE; }
+      if k == P_K_MEANT or k == P_K_CAPTYPE { return P_NODE * P_N_TYPE + P_NOTE + P_ADV + P_S_DONE; }
+      if k == P_K_LBRACK { return P_ADV + (if st == P_S_TYPE or st == P_S_TYPE2 { P_S_ARR } else { P_S_PARR }); }
+      return P_WRONG;
+    }
+    if st == P_S_ARR { return P_PUSH * P_X_ARRT + P_EMPTY + P_DEEP + P_S_TYPE; }
+    return P_PUSH * P_X_PARRT + P_EMPTY + P_DEEP + P_S_TYPE;
+  }
+  // functions and the file
+  if st == P_S_FNENDS2 { return P_PUSH * P_X_ITEM + P_ZERO + P_S_CLOSES; }
+  if st == P_S_TOP { return p_top(k, k1, false); }
+  if st == P_S_LATE { return p_top(k, k1, true); }
+  if st == P_S_FNN { if p_is_name(k) and not c0 { return P_PUSH * P_X_FN + P_EMPTY + P_ADV + P_S_FNP; } return p_no_name(c0); }
+  if st == P_S_FNP { if k == P_K_LPAREN { return P_ADV + P_S_PAR; } return P_WRONG; }
+  if st == P_S_PAR {
+    if k == P_K_RPAREN { return P_ADV + P_S_ARROW; }
+    if p_is_name(k) and not c0 { return P_NODE * P_N_NAME + P_ADV + P_S_PCOL; }
+    return p_no_name(c0);
+  }
+  if st == P_S_PCOL { if k == P_K_COLON { return P_PUSH * P_X_PARAM + P_ADV + P_S_PTYPE; } return P_WRONG; }
+  if st == P_S_PARSEP {
+    if k == P_K_COMMA { return P_ADV + P_S_PAR; }
+    if k == P_K_RPAREN { return P_ADV + P_S_ARROW; }
+    return P_WRONG;
+  }
+  if st == P_S_ARROW {
+    if k != P_K_ARROW { return p_clauses(k, k1); }
+    if k1 == P_K_LPAREN { return 2 * P_ADV + P_S_RES; }
+    return P_FAIL + 5 * P_NOTE;
+  }
+  if st == P_S_RES { if p_is_name(k) and not c0 { return P_NODE * P_N_NAME + P_ADV + P_S_RCOL; } return p_no_name(c0); }
+  if st == P_S_RCOL { if k == P_K_COLON { return P_PUSH * P_X_RESULT + P_ADV + P_S_TYPE; } return P_WRONG; }
+  if st == P_S_CLAUSES { return p_clauses(k, k1); }
+  if st == P_S_REQ { return P_PUSH * P_X_REQ + P_EMPTY + P_SAVE + P_HEADON + P_DEEP + P_S_NEG; }
+  if st == P_S_ENS { return P_PUSH * P_X_ENS + P_EMPTY + P_SAVE + P_HEADON + P_DEEP + P_S_NEG; }
+  if st == P_S_CLAUSE2 {
+    if k == P_K_COMMA { return P_NOTE + P_ADV + P_S_REQ; }
+    if k == P_K_SEMI { return P_NOTE + P_ADV + P_S_CLAUSES; }
+    return p_clauses(k, k1);
+  }
+  if st == P_S_TRIAL { return P_PUSH * P_X_TRIAL + P_EMPTY + P_TRY + P_DEEP + P_S_NEG; }
+  if st == P_S_REDO { return P_POP + P_BACK + (if ft == P_X_HREQ { P_S_REQP } else { P_S_ENSP }); }
+  if st == P_S_REQP { return P_PUSH * P_X_REQ + P_EMPTY + P_HEADOFF + P_DEEP + P_S_NEG; }
+  if st == P_S_ENSP { return P_PUSH * P_X_ENS + P_EMPTY + P_HEADOFF + P_DEEP + P_S_NEG; }
+  if st == P_S_SHORT { return P_PUSH * P_X_SHORT + P_EMPTY + P_DEEP + P_S_NEG; }
+  if st == P_S_USE1 {
+    if k == P_K_TEXT { return P_NODE * P_N_TEXT + P_ADV + P_S_USE2; }
+    if p_is_word(k) { return P_NODE * P_N_LIBRARY + P_ADV + P_S_USE2; }
+    return P_WRONG;
+  }
+  if st == P_S_USE2 { if k == P_K_AS { return P_WRONG; } return p_semicolon(k, nl, ft, dup); }
+  return P_FAIL + 7 * P_NOTE;
+}
+
+// The size of an expression: how many are in it. 0 for what is none.
+fn p_size_of(kind: u64, a: u64, b: u64) -> (r: u64)
+  requires a <= 200000 and b <= 200000
+  ensures r <= 200000
+{
+  let mut n = a + b;
+  if kind == P_N_AS or kind == P_N_FILL { n = a; }
+  if kind == P_N_RFROM { n = b; }
+  if kind <= P_N_FORALL and kind != P_N_TEXT and kind != P_N_TYPE and kind != P_N_END and kind != P_N_NEGNUM and kind != P_N_SIDES { n = n + 1; }
+  if n > 200000 { return 200000; }
+  return n;
+}
+
+// Writes node n, behind all others. Its places only point to earlier ones.
+fn p_put_node(old: [u64], n: u64, last: u64, kind: u64, tok: u64, a: u64, b: u64) -> (r: [u64; old.len])
+  requires 1 <= n and 4 * n + 4 <= old.len and old.len <= 1000000000 and kind < 128 and tok <= last and a < n and b < n
+  requires forall i in 1..n: old[4 * i + 2] <= i and old[4 * i + 3] <= i and old[4 * i + 1] <= last
+  ensures forall i in 1..n + 1: r[4 * i + 2] <= i and r[4 * i + 3] <= i and r[4 * i + 1] <= last
+{
+  let mut r = old;
+  let mut za = r[4 * a] / 128;
+  let mut zb = r[4 * b] / 128;
+  if a == 0 or za > 200000 { za = 0; }
+  if b == 0 or zb > 200000 { zb = 0; }
+  r[4 * n] = kind + 128 * p_size_of(kind, za, zb);
+  r[4 * n + 1] = tok;
+  r[4 * n + 2] = a;
+  r[4 * n + 3] = b;
+  return r;
+}
+
+// The number of the error, as in AP0102.
+fn p_code_of(why: u64) -> (r: u64) = if why == 0 { 1 } else if why == 1 { 2 } else if why == 2 { 102 } else if why == 3 { 104 } else if why == 4 { 111 } else if why == 5 { 112 } else { 206 };
+
+// The tree of a program. w: the words (see `words`), the last one that counts is at `last`. The other arrays are only room:
+// `old` for the nodes, `stack` with 5 numbers for each frame, `marks` one for each word, all 0.
+fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u64; old.len])
+  requires last < w.len and w.len <= 10000000 and marks.len == w.len
+  requires 8 <= old.len and old.len <= 1000000000 and 5 <= stack.len and stack.len <= 1000000000
+  ensures 1 <= r[0] and 4 * r[0] <= r.len
+  ensures r[2] < r[0]
+  ensures forall i in 1..r[0]: r[4 * i + 2] <= i and r[4 * i + 3] <= i and r[4 * i + 1] <= last
+{
+  let mut o = old;
+  let mut s = stack;
+  let mut c = marks;
+  let mut n: u64 = 1; // nodes, and the first is none
+  let mut h: u64 = 5; // height of the stack
+  let mut at: u64 = 0;
+  let mut st: u64 = P_S_TOP;
+  let mut val: u64 = 0;
+  let mut run: u64 = 0;
+  let mut head = false;
+  let mut depth: u64 = 0;
+  let mut bad: u64 = P_NONE;
+  let mut was: u64 = P_NONE;
+  let mut why: u64 = 0; // which error it is
+  let mut waswhy: u64 = 0;
+  let mut tried: u64 = 0;
+  let mut copied: u64 = 0;
+  let mut end: u64 = 0;
+  let mut fuel: u64 = 100 * last + 1000;
+  s[0] = P_X_FILE;
+  s[1] = 0;
+  s[2] = 0;
+  s[3] = 0;
+  s[4] = 0;
+  o[0] = 0;
+  while st != P_S_END and fuel > 0
+    invariant at <= last and 1 <= n and 4 * n <= o.len and val < n and h <= s.len
+    invariant forall i in 1..n: o[4 * i + 2] <= i and o[4 * i + 3] <= i and o[4 * i + 1] <= last
+    invariant why < 8 and waswhy < 8
+    invariant copied <= 100000 and tried <= s.len and end <= 3
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    // What is here.
+    let x = w[at];
+    let sym = x / 256;
+    let mut k1: u64 = 0;
+    let mut k2: u64 = 0;
+    let mut k3: u64 = 0;
+    if at + 1 <= last { k1 = w[at + 1] / 2 % 128; }
+    if at + 2 <= last { k2 = w[at + 2] / 2 % 128; }
+    if at + 3 <= last { k3 = w[at + 3] / 2 % 128; }
+    let c0 = sym < c.len and c[sym] == 1;
+    let mut ft: u64 = 0;
+    let mut ftok: u64 = 0;
+    let mut fa: u64 = 0;
+    let mut fsaved: u64 = 0;
+    let mut finfo: u64 = 0;
+    if h >= 5 {
+      ft = s[h - 5];
+      ftok = s[h - 4];
+      fa = s[h - 3];
+      fsaved = s[h - 2];
+      finfo = s[h - 1];
+    }
+    if ftok > last { ftok = last; }
+    if fa >= n { fa = 0; }
+    let mut dup = false;
+    if ft == P_X_CONSTV and ftok + 1 <= last {
+      let y = w[ftok + 1] / 256;
+      dup = y < c.len and c[y] == 2;
+    }
+    let vk = if val == 0 { 0 } else { o[4 * val] % 128 };
+    if run > 1000000 { run = 1000000; }
+    if depth > 1000 { depth = 1000; }
+    // What to do.
+    let act = p_step(st, x / 2 % 128, k1, k2, k3, x % 2 == 1, c0, ft, vk, run, head, depth, dup);
+    let next = act % 128;
+    let push = act / 128 % 128;
+    let kind = act / 16384 % 64;
+    let how = act / 1048576; // from FRAME on
+    let more = act / 4294967296; // from RUN1 on
+    // The slip.
+    let note = more / 4 % 8;
+    let mut place: u64 = 2 * at;
+    if note > 0 {
+      if note == 2 { if at > 0 { place = 2 * at - 1; } }
+      if note == 3 { place = 2 * ftok; }
+      if note == 4 { if ftok > 0 { place = 2 * ftok - 2; } }
+      if note == 5 { place = 2 * at + 2; }
+      if note == 6 { place = 2 * ftok + 2; }
+      if place < bad {
+        bad = place;
+        why = more / 2048 % 8;
+      }
+    }
+    let mut fails = more / 32 % 2 == 1;
+    if note == 7 { end = 3; }
+    if more / 64 % 2 == 1 {
+      was = bad;
+      waswhy = why;
+    }
+    // The node.
+    if kind > 0 {
+      let mut a: u64 = 0;
+      let mut b: u64 = 0;
+      let mut tok = at;
+      if how % 4 == 1 {
+        a = fa;
+        b = val;
+        tok = ftok;
+      } else if how % 4 == 2 {
+        b = val;
+      }
+      if kind == P_N_FN or kind == P_N_CONST {
+        let y = w[if kind == P_N_CONST and tok + 1 <= last { tok + 1 } else { tok }] / 256;
+        if y < c.len { c[y] = (if kind == P_N_CONST { 1 } else { 2 }); }
+      }
+      if 4 * n + 4 <= o.len {
+        o = p_put_node(o, n, last, kind, tok, a, b);
+        val = n;
+        n = n + 1;
+      } else {
+        end = 2;
+        fails = true;
+        tried = 0;
+      }
+    }
+    // The stack.
+    let mode = how / 4 % 4;
+    let popped = how / 128 % 2 == 1;
+    if popped or mode >= 2 {
+      depth = fsaved / 2;
+      head = fsaved % 2 == 1;
+    }
+    if popped and h >= 5 { h = h - 5; }
+    if more / 512 % 2 == 1 { tried = h; }
+    if more / 1024 % 2 == 1 { tried = 0; }
+    let info = run + 1;
+    if push > 0 {
+      if mode >= 2 {
+        if h >= 5 {
+          s[h - 5] = push;
+          if mode == 2 { s[h - 3] = val; }
+        }
+      } else if h + 5 <= s.len {
+        s[h] = push;
+        s[h + 1] = at;
+        s[h + 2] = (if mode == 0 { val } else { 0 });
+        s[h + 3] = (if depth <= 1000 { 2 * depth } else { 0 }) + (if head { 1 } else { 0 });
+        s[h + 4] = info;
+        h = h + 5;
+      } else {
+        end = 2;
+        fails = true;
+        tried = 0;
+      }
+    }
+    // The rest.
+    if how / 32 % 4 == 1 { head = false; }
+    if how / 32 % 4 == 2 { head = true; }
+    run = (if more % 4 == 1 { finfo } else if more % 4 == 2 { run } else { 0 });
+    if more / 256 % 2 == 1 {
+      let mut z: u64 = 0;
+      if val > 0 { z = o[4 * val] / 128; }
+      if z + copied > 100000 or z > 100000 {
+        fails = true;
+        if 2 * at < bad {
+          bad = 2 * at;
+          why = 1;
+        }
+      } else {
+        copied = copied + z;
+      }
+    }
+    if more / 128 % 2 == 1 {
+      at = ftok;
+      bad = was;
+      why = waswhy;
+    }
+    at = at + how / 256 % 4;
+    if at > last { at = last; }
+    if how / 16 % 2 == 1 {
+      if depth >= 100 {
+        if not fails and 2 * at < bad {
+          bad = 2 * at;
+          why = 1;
+        }
+        fails = true;
+      } else {
+        depth = depth + 1;
+      }
+    }
+    if how / 1024 % 2 == 1 { val = 0; }
+    if how / 2048 % 2 == 1 and val > 0 { val = (if o[4 * val + 3] < val { o[4 * val + 3] } else { 0 }); }
+    st = next;
+    if fails {
+      if tried > 0 {
+        h = tried;
+        tried = 0;
+        st = P_S_REDO;
+      } else {
+        st = P_S_END;
+        val = 0;
+      }
+    }
+  }
+  if st != P_S_END { end = 2; }
+  if end == 0 and bad != P_NONE { end = 1; }
+  o[0] = n;
+  o[1] = end + (if bad == P_NONE { 0 } else { 16 * p_code_of(why) });
+  o[2] = val;
+  o[3] = bad;
+  return o;
+}

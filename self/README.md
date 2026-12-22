@@ -3,6 +3,8 @@
 Here grows the compiler in its own language. The Rust version in `src` stays until this one does the same. See
 [TODO.md](../TODO.md).
 
+All parts joined into one compiler, which already builds its first small programs, are in [compiler](compiler/README.md).
+
 These files need arrays, which are finished but not merged into `src` yet. Until then `arcproof check` in this repository
 refuses them. With the version that has arrays, all of them are proven.
 

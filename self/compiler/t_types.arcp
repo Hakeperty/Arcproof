@@ -1,0 +1,2656 @@
+// The type checker of ArcProof, written in ArcProof: what src/types.rs, src/forall.rs and the constants and lengths of
+// src/parser.rs do. It reads the text, the tokens of lexer.arcp and the nodes of parser.arcp.
+//
+// A function gives back one array, and there are no structs yet. So everything is in one array `m` of u32, which goes from
+// function to function without being copied: some single numbers, tables with one entry for each token or node, and lists.
+//
+// `get` and `put` cannot go outside `m`: the place is tested each time. What does not fit sets m[FULL], and a tree that no parser
+// makes sets m[WRONG]. With one of the two the answer is never "this is right".
+//
+// A type is one number: 1 bool, 2 to 5 i8 to i64, 6 to 9 u8 to u64, 15 a constant without a type, 16 + i the open number i. For an
+// array, 2 to the power 32 times its length is added to the type of its elements, and OF + i stands for "as long as input i".
+
+// How much there is room for. A file has at most 1 MB.
+const T_TOKENS = 32768;
+const T_NODES = 65536;
+const T_DEEP = 4096;
+const T_LOGS = 65536;
+const T_OPENS = 32768;
+const T_VALUES = 32768;
+const T_EDGES = 32768;
+const T_HEADS = 32768;
+
+// Single numbers.
+const T_FULL = 1;
+const T_WRONG = 2;
+const T_CODE = 3;       // the first error, as in 103 for AP0103
+const T_PLACE = 4;      // its token plus 1
+const T_SP = 5;         // how many frames are on the stack
+const T_SEEN = 6;       // how many names can be seen
+const T_OPEN = 7;       // how many open numbers this function has
+const T_CLEAR = 8;      // how many of them became clear in this statement
+const T_LARGE = 9;      // how many of them are too large for an i64
+const T_LOG = 10;       // how many values were looked at in the code of this function
+const T_VALUE = 11;     // how many fixed numbers there are
+const T_STAMP = 12;     // names with this number in BROKEN have an error already
+const T_FAIL = 13;      // this statement has an error
+const T_CONTRACT = 14;  // numbers have no size here
+const T_SHORT = 15;     // in the contract of a one-line function: `as` is left out
+const T_BASE = 16;      // inside a `forall`: 1 + how many names can be seen outside of it
+const T_IN_MAIN = 17;
+const T_RESULT = 18;    // the node of the result of this function, or 0
+const T_ENDED = 19;     // the statement before this always returns
+const T_PROBLEMS = 20;  // errors in this function
+const T_OTHER = 21;     // an error that is not AP0106 was found in some function
+const T_TWO_TYPES = 22; // a number in `a <= 5 < b` that has another type on each side: node, or 0
+const T_EDGE = 23;      // how many calls were seen
+const T_PART = 24;      // how many parts of contracts were seen
+const T_WHERE = 25;     // calls are of: 0 nothing, 1 code, 2 + i part i
+const T_BACK = 26;      // where the stack goes back to after an error
+const T_BACK_SEEN = 27;
+const T_COUNT = 28;     // how many nodes
+const T_TOKEN_COUNT = 29;
+const T_FUNCTIONS = 30; // how many functions
+const T_MAIN = 31;      // the name `main`
+const T_INPUTS = 32;    // the inputs of this function so far
+const T_KEY = 33;       // the first error of this function or constant that src/parser.rs would find: 1 + its node
+const T_KEY_CODE = 34;
+const T_KEY_PLACE = 35;
+const T_USES = 36;      // it has a `use`, which is not done yet
+const T_TWICE = 37;     // two functions have one name
+const T_LOGGING = 38;
+const T_GOT = 39;       // the number that `calc` has made, or 0
+const T_FROM = 64;
+
+// Tables with one entry for each token.
+const T_NAME = 0;    // the first token with the same text
+const T_NEXT = 1;
+const T_START = 2;
+const T_END = 3;
+const T_LINE = 4;    // the first token on the same line
+const T_CONSTANT = 5; // for a name: the node of the constant, or 0
+const T_FUNCTION = 6; // for a name: the node of the function, or 0
+const T_LOST = 7;    // for a name: 1 a constant with an error, 2 a function with an error
+const T_BROKEN = 8;
+const T_MUTE = 9;    // for a line: the parser has an error there, so nothing more is said about it
+const T_T_TABLES = 10;
+
+// Tables with one entry for each node.
+const T_KIND = 0;
+const T_TOKEN = 1;
+const T_A = 2;
+const T_B = 3;
+const T_FLAT = 4;    // its type
+const T_LONG = 5;    // and its length when it is an array
+const T_REF = 6;     // where the name, constant or function is made
+const T_FIX = 7;     // the fixed number that it is, or 0
+const T_OWN = 8;     // for a number its own type as in 5u8, for [0; 9] the length,
+                   // for a comparison the type of both its sides (the 5 in `a <= 5 < b` can have two)
+const T_MISS = 9;    // the first name in it that is no constant
+const T_GONE = 10;   // the first name in it that is a constant with an error
+const T_FLAGS = 11;  // 1 and 2: has the first or second name of the `forall`; 4: reads an array; 8: has a `forall`
+const T_REFUSED = 12; // 1 + the token that cannot stand in a `forall`
+const T_CLOSED = 13;
+const T_EDGE_FROM = 14; // for a function: its calls
+const T_EDGE_TO = 15;
+const T_INSIDE = 16; // for a one-line function: how many calls are inside it
+const T_GOES = 17;   // for a function: still in the search for circles
+const T_N_TABLES = 18;
+
+const T_OF = 2147483648;
+const T_HALF = 2147483648;
+const T_WORD = 4294967296;
+
+const T_T_AT = T_FROM;
+const T_N_AT = T_T_AT + T_T_TABLES * T_TOKENS;
+const T_STACK_AT = T_N_AT + T_N_TABLES * T_NODES;  // 5 for each frame: node, step, and three numbers
+const T_SEEN_AT = T_STACK_AT + 5 * T_DEEP;       // 5 for each name: name, type, length, can it change, node
+const T_LOG_AT = T_SEEN_AT + 5 * T_TOKENS;       // 3 for each value: node, type, length
+const T_OPEN_AT = T_LOG_AT + 3 * T_LOGS;
+const T_CLEAR_AT = T_OPEN_AT + T_OPENS;
+const T_LARGE_AT = T_CLEAR_AT + T_OPENS;
+const T_VALUE_AT = T_LARGE_AT + T_OPENS;         // 6 for each: 1 when it is below 0, and five digits in base 2147483648
+const T_EDGE_AT = T_VALUE_AT + 6 * T_VALUES;     // 3 for each call: function, token, whose
+const T_PART_AT = T_EDGE_AT + 3 * T_EDGES;       // 2 for each part: token, how many calls
+const T_HEAD_AT = T_PART_AT + 2 * T_EDGES;
+const T_F_AT = T_HEAD_AT + T_HEADS;              // the functions
+const T_SIZE = T_F_AT + T_TOKENS;
+
+const T_STEPS = 100000000;
+
+fn t_get(m: [u32], i: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  if i < m.len { return m[i] as u64; }
+  return 0;
+}
+
+fn t_put(m: [u32], i: u64, v: u64) -> (r: [u32; m.len])
+{
+  let mut r = m;
+  if i < r.len and v <= 4294967295 {
+    r[i] = v as u32;
+  } else if 1 < r.len {
+    r[1] = 1;
+  }
+  return r;
+}
+
+// One of the numbers from `at` on, of which there are `size`.
+fn t_put_in(m: [u32], at: u64, size: u64, i: u64, v: u64) -> (r: [u32; m.len])
+  requires at <= 99999999999 and i <= 99999999999
+{
+  let mut r = m;
+  if i >= size { return t_put(r, T_FULL, 1); }
+  r = t_put(r, at + i, v);
+  return r;
+}
+
+fn t_tget(m: [u32], table: u64, i: u64) -> (r: u64)
+  requires table < T_T_TABLES
+  ensures r <= 4294967295
+{
+  if i >= T_TOKENS { return 0; }
+  return t_get(m, T_T_AT + table * T_TOKENS + i);
+}
+
+fn t_tput(m: [u32], table: u64, i: u64, v: u64) -> (r: [u32; m.len])
+  requires table < T_T_TABLES
+{
+  let mut r = m;
+  if i >= T_TOKENS { return t_put(r, T_FULL, 1); }
+  r = t_put(r, T_T_AT + table * T_TOKENS + i, v);
+  return r;
+}
+
+fn t_nget(m: [u32], table: u64, i: u64) -> (r: u64)
+  requires table < T_N_TABLES
+  ensures r <= 4294967295
+{
+  if i >= T_NODES { return 0; }
+  return t_get(m, T_N_AT + table * T_NODES + i);
+}
+
+fn t_nput(m: [u32], table: u64, i: u64, v: u64) -> (r: [u32; m.len])
+  requires table < T_N_TABLES
+{
+  let mut r = m;
+  if i >= T_NODES { return t_put(r, T_FULL, 1); }
+  r = t_put(r, T_N_AT + table * T_NODES + i, v);
+  return r;
+}
+
+// The next cell of a list of nodes. Every node points back, so a list ends.
+fn t_rest(m: [u32], cell: u64) -> (r: u64)
+  requires cell > 0
+  ensures r < cell
+{
+  let next = t_nget(m, T_B, cell);
+  if next < cell { return next; }
+  return 0;
+}
+
+fn t_type_of(m: [u32], x: u64) -> (r: u64) {
+  return t_nget(m, T_FLAT, x) + T_WORD * t_nget(m, T_LONG, x);
+}
+
+fn t_put_type(m: [u32], x: u64, ty: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_nput(r, T_FLAT, x, ty % T_WORD);
+  r = t_nput(r, T_LONG, x, ty / T_WORD);
+  return r;
+}
+
+fn t_is_number(ty: u64) -> (r: bool) = 2 <= ty and ty < T_WORD;
+
+fn t_is_array(ty: u64) -> (r: bool) = ty >= T_WORD;
+
+// An error of the types. The first in the text is kept, and of two at one place the one that was found first. Code 0: something
+// is wrong here because of an error that is reported already.
+fn t_say(m: [u32], code: u64, token: u64) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  r = t_put(r, T_PROBLEMS, 1);
+  if code != 106 { r = t_put(r, T_OTHER, 1); }
+  if code == 0 or t_tget(r, T_MUTE, t_tget(r, T_LINE, token)) != 0 { return r; }
+  let old = t_get(r, T_PLACE);
+  if old == 0 or token + 1 < old {
+    r = t_put(r, T_CODE, code);
+    r = t_put(r, T_PLACE, token + 1);
+  }
+  return r;
+}
+
+fn t_fail(m: [u32], code: u64, token: u64) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  r = t_say(r, code, token);
+  r = t_put(r, T_FAIL, 1);
+  return r;
+}
+
+fn t_fail_at(m: [u32], code: u64, x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let v1 = t_nget(r, T_TOKEN, x);
+  r = t_fail(r, code, v1);
+  return r;
+}
+
+// An error that src/parser.rs finds while it reads. Only the first one in a function or constant counts, in the order of reading.
+fn t_slip(m: [u32], code: u64, token: u64, key: u64) -> (r: [u32; m.len])
+  requires key <= 4294967295
+{
+  let mut r = m;
+  let old = t_get(r, T_KEY);
+  if old != 0 and old <= key + 1 { return r; }
+  r = t_put(r, T_KEY, key + 1);
+  r = t_put(r, T_KEY_CODE, code);
+  r = t_put(r, T_KEY_PLACE, token);
+  return r;
+}
+
+// ---- Fixed numbers: a sign and five digits in base 2147483648, the lowest first. ----
+// When the fifth digit is 2147483647, the number is at least this large: a larger one does not fit here. It is still known that
+// it fits no type and is not 0. What cannot be told from that sets m[FULL], so nothing is accepted that is not known.
+
+const T_DIGIT = 2147483648;
+const T_HUGE: [u64; 5] = [2147483647; 5];
+
+fn t_mag_order(a: [u64; 5], b: [u64; 5]) -> (r: u64)
+  ensures r <= 2
+  ensures r == 1 implies forall i in 0..5: a[i] == b[i]
+{
+  let mut k: u64 = 5;
+  while k > 0
+    invariant k <= 5
+    invariant forall i in k..5: a[i] == b[i]
+    decreases k
+  {
+    k = k - 1;
+    if a[k] < b[k] { return 0; }
+    if a[k] > b[k] { return 2; }
+  }
+  return 1;
+}
+
+fn t_mag_add(a: [u64; 5], b: [u64; 5]) -> (r: [u64; 6])
+  requires forall i in 0..5: a[i] < 2147483648 and b[i] < 2147483648
+  ensures forall i in 0..6: r[i] < 2147483648
+{
+  let mut r = [0u64; 6];
+  let mut carry: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 5
+    invariant k <= 5 and carry <= 1
+    invariant forall i in 0..6: r[i] < 2147483648
+    decreases 5 - k
+  {
+    let s = a[k] + b[k] + carry;
+    r[k] = s % T_DIGIT;
+    carry = s / T_DIGIT;
+    k += 1;
+  }
+  r[5] = carry;
+  return r;
+}
+
+fn t_mag_take(a: [u64; 5], b: [u64; 5]) -> (r: [u64; 5])
+  requires forall i in 0..5: a[i] < 2147483648 and b[i] < 2147483648
+  ensures forall i in 0..5: r[i] < 2147483648
+{
+  let mut r = [0u64; 5];
+  let mut borrow: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 5
+    invariant k <= 5 and borrow <= 1
+    invariant forall i in 0..5: r[i] < 2147483648
+    decreases 5 - k
+  {
+    let s = a[k] + T_DIGIT - b[k] - borrow;
+    r[k] = s % T_DIGIT;
+    borrow = if s >= T_DIGIT { 0 } else { 1 };
+    k += 1;
+  }
+  return r;
+}
+
+// One step of a multiplication: old + x * y + carry, which is below 2147483648 * 2147483648.
+fn t_step_up(old: u64, x: u64, y: u64, carry: u64) -> (r: u64)
+  requires old < 2147483648 and x < 2147483648 and y < 2147483648 and carry < 2147483648
+  ensures r < 4611686018427387904
+{
+  return old + x * y + carry;
+}
+
+fn t_mag_times(a: [u64; 5], b: [u64; 5]) -> (r: [u64; 10])
+  requires forall i in 0..5: a[i] < 2147483648 and b[i] < 2147483648
+  ensures forall i in 0..10: r[i] < 2147483648
+{
+  let mut r = [0u64; 10];
+  let mut i: u64 = 0;
+  while i < 5
+    invariant i <= 5
+    invariant forall q in 0..10: r[q] < 2147483648
+    decreases 5 - i
+  {
+    let mut carry: u64 = 0;
+    let mut j: u64 = 0;
+    while j < 5
+      invariant j <= 5 and i < 5 and carry < 2147483648
+      invariant forall q in 0..10: r[q] < 2147483648
+      decreases 5 - j
+    {
+      let s = t_step_up(r[i + j], a[i], b[j], carry);
+      r[i + j] = s % T_DIGIT;
+      carry = s / T_DIGIT;
+      j += 1;
+    }
+    r[i + 5] = carry;
+    i += 1;
+  }
+  return r;
+}
+
+// Two times a, plus a bit. What does not fit is dropped.
+fn t_mag_twice(a: [u64; 5], bit: u64) -> (r: [u64; 5])
+  requires bit <= 1
+  requires forall i in 0..5: a[i] < 2147483648
+  ensures forall i in 0..5: r[i] < 2147483648
+{
+  let mut r = a;
+  let mut carry = bit;
+  let mut k: u64 = 0;
+  while k < 5
+    invariant k <= 5 and carry <= 1
+    invariant forall i in 0..5: r[i] < 2147483648
+    decreases 5 - k
+  {
+    let s = r[k] * 2 + carry;
+    r[k] = s % T_DIGIT;
+    carry = s / T_DIGIT;
+    k += 1;
+  }
+  return r;
+}
+
+// Ten times a, plus one digit.
+fn t_mag_ten(a: [u64; 5], d: u64) -> (r: [u64; 5])
+  requires d <= 9
+  requires forall i in 0..5: a[i] < 2147483648
+  ensures forall i in 0..5: r[i] < 2147483648
+{
+  let mut r = a;
+  let mut carry = d;
+  let mut k: u64 = 0;
+  while k < 5
+    invariant k <= 5 and carry <= 9
+    invariant forall i in 0..5: r[i] < 2147483648
+    decreases 5 - k
+  {
+    let s = r[k] * 10 + carry;
+    r[k] = s % T_DIGIT;
+    carry = s / T_DIGIT;
+    k += 1;
+  }
+  return r;
+}
+
+// a / b, or a % b when `want_rest`, bit by bit from the highest one. b is not 0, and below 2 to the power 154.
+fn t_mag_divide(a: [u64; 5], b: [u64; 5], want_rest: bool) -> (r: [u64; 5])
+  requires forall i in 0..5: a[i] < 2147483648 and b[i] < 2147483648
+  ensures forall i in 0..5: r[i] < 2147483648
+{
+  let mut left = a;
+  let mut over = [0u64; 5];
+  let mut out = [0u64; 5];
+  let mut k: u64 = 0;
+  while k < 155
+    invariant k <= 155
+    invariant forall i in 0..5: left[i] < 2147483648
+    invariant forall i in 0..5: over[i] < 2147483648
+    invariant forall i in 0..5: out[i] < 2147483648
+    decreases 155 - k
+  {
+    let bit = if left[4] >= 1073741824 { 1 } else { 0 };
+    left = t_mag_twice(left, 0);
+    over = t_mag_twice(over, bit);
+    if t_mag_order(over, b) >= 1 {
+      over = t_mag_take(over, b);
+      out = t_mag_twice(out, 1);
+    } else {
+      out = t_mag_twice(out, 0);
+    }
+    k += 1;
+  }
+  if want_rest { return over; }
+  return out;
+}
+
+fn t_load(m: [u32], v: u64) -> (r: [u64; 5])
+  requires v <= 4294967295
+  ensures forall i in 0..5: r[i] < 2147483648
+{
+  let mut r = [0u64; 5];
+  let mut k: u64 = 0;
+  while k < 5
+    invariant k <= 5
+    invariant forall i in 0..5: r[i] < 2147483648
+    decreases 5 - k
+  {
+    if v < T_VALUES {
+      r[k] = t_get(m, T_VALUE_AT + 6 * v + 1 + k) % T_DIGIT;
+    }
+    k += 1;
+  }
+  return r;
+}
+
+fn t_is_minus(m: [u32], v: u64) -> (r: bool) {
+  return v < T_VALUES and t_get(m, T_VALUE_AT + 6 * v) != 0;
+}
+
+fn t_is_zero(a: [u64; 5]) -> (r: bool)
+  ensures r == (a[0] == 0 and a[1] == 0 and a[2] == 0 and a[3] == 0 and a[4] == 0)
+{
+  return a[0] == 0 and a[1] == 0 and a[2] == 0 and a[3] == 0 and a[4] == 0;
+}
+
+fn t_is_huge(a: [u64; 5]) -> (r: bool) = a[4] == 2147483647;
+
+// Keep a new number. Its place comes into m[GOT]; the places start at 1.
+fn t_keep(m: [u32], minus: bool, a: [u64; 5]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let v = t_get(r, T_VALUE) + 1;
+  if v >= T_VALUES { return t_put(r, T_FULL, 1); }
+  r = t_put(r, T_VALUE, v);
+  r = t_put(r, T_VALUE_AT + 6 * v, if minus and not t_is_zero(a) { 1 } else { 0 });
+  let mut k: u64 = 0;
+  while k < 5
+    invariant k <= 5
+    decreases 5 - k
+  {
+    r = t_put(r, T_VALUE_AT + 6 * v + 1 + k, a[k]);
+    k += 1;
+  }
+  r = t_put(r, T_GOT, v);
+  return r;
+}
+
+fn t_keep_small(m: [u32], n: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let mut a = [0u64; 5];
+  a[0] = n % T_DIGIT;
+  a[1] = n / T_DIGIT % T_DIGIT;
+  a[2] = n / T_DIGIT / T_DIGIT;
+  r = t_keep(r, false, a);
+  return r;
+}
+
+fn t_negate(m: [u32], v: u64) -> (r: [u32; m.len])
+  requires v <= 4294967295
+{
+  let mut r = m;
+  let v1 = not t_is_minus(r, v);
+  let v2 = t_load(r, v);
+  r = t_keep(r, v1, v2);
+  return r;
+}
+
+fn t_add_signed(m: [u32], x: [u64; 5], x_minus: bool, y: [u64; 5], y_minus: bool) -> (r: [u32; m.len])
+  requires forall i in 0..5: x[i] < 2147483648 and y[i] < 2147483648
+{
+  let mut r = m;
+  if x_minus == y_minus {
+    let s = t_mag_add(x, y);
+    if s[5] != 0 or t_is_huge(x) or t_is_huge(y) { return t_keep(r, x_minus, T_HUGE); }
+    return t_keep(r, x_minus, [s[0], s[1], s[2], s[3], s[4]]);
+  }
+  if t_is_huge(x) or t_is_huge(y) { return t_put(r, T_FULL, 1); }
+  if t_mag_order(x, y) >= 1 { return t_keep(r, x_minus, t_mag_take(x, y)); }
+  r = t_keep(r, y_minus, t_mag_take(y, x));
+  return r;
+}
+
+// x + y, x - y, x * y, x / y or x % y (12 to 16) comes into m[GOT], or 0 when y is 0 and that is divided by.
+fn t_calc(m: [u32], op: u64, v: u64, w: u64) -> (r: [u32; m.len])
+  requires v <= 4294967295 and w <= 4294967295
+{
+  let mut r = m;
+  r = t_put(r, T_GOT, 0);
+  let x = t_load(r, v);
+  let y = t_load(r, w);
+  let x_minus = t_is_minus(r, v);
+  let y_minus = t_is_minus(r, w);
+  if op == 12 { return t_add_signed(r, x, x_minus, y, y_minus); }
+  if op == 13 { return t_add_signed(r, x, x_minus, y, not y_minus); }
+  if op == 14 {
+    let p = t_mag_times(x, y);
+    if p[5] != 0 or p[6] != 0 or p[7] != 0 or p[8] != 0 or p[9] != 0 { return t_keep(r, x_minus != y_minus, T_HUGE); }
+    return t_keep(r, x_minus != y_minus, [p[0], p[1], p[2], p[3], p[4]]);
+  }
+  if t_is_zero(y) { return r; }
+  if t_mag_order(x, y) == 0 { return t_keep(r, x_minus, if op == 16 { x } else { [0u64; 5] }); }
+  if t_is_huge(x) or y[4] >= 1073741824 { return t_put(r, T_FULL, 1); }
+  if op == 15 { return t_keep(r, x_minus != y_minus, t_mag_divide(x, y, false)); }
+  if op == 16 { return t_keep(r, x_minus, t_mag_divide(x, y, true)); }
+  return r;
+}
+
+// How far the lowest number of a type is below 0, and the highest number.
+fn t_lowest_of(ty: u64) -> (r: u64) {
+  if ty == 2 { return 128; }
+  if ty == 3 { return 32768; }
+  if ty == 4 { return 2147483648; }
+  if ty == 5 { return 9223372036854775808; }
+  return 0;
+}
+
+fn t_highest_of(ty: u64) -> (r: u64) {
+  if ty == 2 { return 127; }
+  if ty == 3 { return 32767; }
+  if ty == 4 { return 2147483647; }
+  if ty == 5 { return 9223372036854775807; }
+  if ty == 6 { return 255; }
+  if ty == 7 { return 65535; }
+  if ty == 8 { return 4294967295; }
+  if ty == 9 { return 18446744073709551615; }
+  return 0;
+}
+
+// Has the number v a size of at most n?
+fn t_at_most(m: [u32], v: u64, n: u64) -> (r: bool)
+  requires v <= 4294967295
+{
+  let a = t_load(m, v);
+  if a[4] != 0 or a[3] != 0 or a[2] >= 4 { return false; }
+  return a[0] + a[1] * T_DIGIT + a[2] * 4611686018427387904 <= n;
+}
+
+fn t_in_range(m: [u32], v: u64, ty: u64) -> (r: bool)
+  requires v <= 4294967295
+{
+  if t_is_minus(m, v) { return t_at_most(m, v, t_lowest_of(ty)); }
+  return t_at_most(m, v, t_highest_of(ty));
+}
+
+fn t_over_i64(m: [u32], v: u64) -> (r: bool)
+  requires v <= 4294967295
+{
+  return not t_is_minus(m, v) and not t_at_most(m, v, 9223372036854775807);
+}
+
+fn t_is_nothing(m: [u32], v: u64) -> (r: bool)
+  requires v <= 4294967295
+{
+  return t_is_zero(t_load(m, v));
+}
+
+fn t_type_word(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures r <= 9
+{
+  let n = to - from;
+  if n < 2 or n > 4 { return 0; }
+  let c = t[from];
+  if n == 4 { return if c == 98 and t[from + 1] == 111 and t[from + 2] == 111 and t[from + 3] == 108 { 1 } else { 0 }; }
+  if c != 105 and c != 117 { return 0; }
+  let more = if c == 105 { 0 } else { 4 };
+  let d = t[from + 1];
+  if n == 2 { return if d == 56 { 2 + more } else { 0 }; }
+  let e = t[from + 2];
+  if d == 49 and e == 54 { return 3 + more; }
+  if d == 51 and e == 50 { return 4 + more; }
+  if d == 54 and e == 52 { return 5 + more; }
+  return 0;
+}
+
+fn t_name_hash(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures r < 1000003
+{
+  let mut h: u64 = 5381;
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to and h < 1000003
+    decreases to - k
+  {
+    h = (h * 33 + t[k] as u64) % 1000003;
+    k += 1;
+  }
+  return h;
+}
+
+// ---- What src/parser.rs works out while it reads: names, fixed numbers, constants, types and lengths. ----
+
+fn t_same_text(t: [u8], a: u64, a_end: u64, b: u64, b_end: u64) -> (r: bool) {
+  if a > a_end or b > b_end or a_end > t.len or b_end > t.len { return false; }
+  if a_end - a != b_end - b { return false; }
+  let mut k: u64 = 0;
+  while a + k < a_end
+    invariant a + k <= a_end and a_end - a == b_end - b
+    decreases a_end - a - k
+  {
+    if t[a + k] != t[b + k] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+fn t_is_main(t: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= t.len
+{
+  return to - from == 4 and t[from] == 109 and t[from + 1] == 97 and t[from + 2] == 105 and t[from + 3] == 110;
+}
+
+// The first token with the same text as token i, which gets a place in the table when there is none.
+fn t_put_name(m: [u32], t: [u8], i: u64) -> (r: [u32; m.len])
+  requires i <= 4294967295
+{
+  let mut r = m;
+  let from = t_tget(r, T_START, i);
+  let to = t_tget(r, T_END, i);
+  if from > to or to > t.len { return t_put(r, T_WRONG, 1); }
+  let h = T_HEAD_AT + t_name_hash(t, from, to) % T_HEADS;
+  let mut at = t_get(r, h);
+  let mut left: u64 = T_TOKENS;
+  while at != 0 and left > 0
+    invariant at <= 4294967295
+    decreases left
+  {
+    if t_same_text(t, from, to, t_tget(r, T_START, at - 1), t_tget(r, T_END, at - 1)) { return t_tput(r, T_NAME, i, at - 1); }
+    at = t_tget(r, T_NEXT, at - 1);
+    left -= 1;
+  }
+  r = t_tput(r, T_NAME, i, i);
+  let v1 = t_get(r, h);
+  r = t_tput(r, T_NEXT, i, v1);
+  r = t_put(r, h, i + 1);
+  if t_is_main(t, from, to) { r = t_put(r, T_MAIN, i + 1); }
+  return r;
+}
+
+// The tokens and nodes into `m`, where every node has to point to earlier ones.
+fn t_read_in(m: [u32], t: [u8], k: [u64], n: [u64]) -> (r: [u32; m.len])
+  requires n.len >= 4
+{
+  let mut r = m;
+  let mut i: u64 = 0;
+  let mut line: u64 = 0;
+  let mut seen: u64 = 0;
+  let mut going = true;
+  while going and i < T_TOKENS and i < k.len / 3
+    invariant i <= T_TOKENS and line <= i and seen <= t.len
+    decreases (T_TOKENS - i) * 2 + (if going { 1 } else { 0 })
+  {
+    if k[3 * i] < 1 or k[3 * i] > 5 {
+      going = false;
+    } else {
+      let to = k[3 * i + 1];
+      while seen < to and seen < t.len
+        invariant line <= i and seen <= t.len
+        decreases t.len - seen
+      {
+        if t[seen] == 10 { line = i; }
+        seen += 1;
+      }
+      r = t_tput(r, T_START, i, to);
+      r = t_tput(r, T_END, i, k[3 * i + 2]);
+      r = t_tput(r, T_LINE, i, line);
+      if k[3 * i] == 1 { r = t_put_name(r, t, i); }
+      i += 1;
+    }
+  }
+  if going { r = t_put(r, T_FULL, 1); }
+  r = t_put(r, T_TOKEN_COUNT, i);
+  let count = n[0];
+  if count > T_NODES or count > n.len / 4 { return t_put(r, T_FULL, 1); }
+  r = t_put(r, T_COUNT, count);
+  let mut x: u64 = 1;
+  while x < count
+    invariant count <= T_NODES and count <= n.len / 4
+    decreases count - x
+  {
+    if n[4 * x + 1] > i or n[4 * x + 2] >= x or n[4 * x + 3] >= x { return t_put(r, T_WRONG, 1); }
+    r = t_nput(r, T_KIND, x, n[4 * x] % 128);
+    r = t_nput(r, T_TOKEN, x, n[4 * x + 1]);
+    r = t_nput(r, T_A, x, n[4 * x + 2]);
+    r = t_nput(r, T_B, x, n[4 * x + 3]);
+    x += 1;
+  }
+  return r;
+}
+
+// The name that stands in node x.
+fn t_name_of(m: [u32], x: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  return t_tget(m, T_NAME, t_nget(m, T_TOKEN, x));
+}
+
+// For 39 (name with type) and the like: the node of the name.
+fn t_named(m: [u32], x: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  let a = t_nget(m, T_A, x);
+  if t_nget(m, T_KIND, a) == 39 { return t_nget(m, T_A, a); }
+  return a;
+}
+
+fn t_constant_of(m: [u32], x: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  return t_tget(m, T_CONSTANT, t_name_of(m, x));
+}
+
+// A name cannot be made when it is a constant already.
+fn t_new_name(m: [u32], x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  if t_constant_of(r, x) != 0 { let v1 = t_nget(r, T_TOKEN, x); return t_slip(r, 102, v1, x); }
+  return r;
+}
+
+// The digits of a number, and its type when that stands behind it.
+fn t_literal(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  let token = t_nget(r, T_TOKEN, x);
+  let from = t_tget(r, T_START, token);
+  let to = t_tget(r, T_END, token);
+  if from > to or to > t.len { return t_put(r, T_WRONG, 1); }
+  let mut a = [0u64; 5];
+  let mut digits: u64 = 0;
+  let mut i = from;
+  while i < to and digits <= 40 and (48 <= t[i] <= 57 or t[i] == 95)
+    invariant from <= i and i <= to and digits <= 41
+    invariant forall q in 0..5: a[q] < 2147483648
+    decreases to - i
+  {
+    if t[i] != 95 {
+      a = t_mag_ten(a, t[i] as u64 - 48);
+      digits += 1;
+    }
+    i += 1;
+  }
+  if digits > 40 { return t_slip(r, 105, token, x); }
+  r = t_keep(r, false, a);
+  let v1 = t_get(r, T_GOT);
+  r = t_nput(r, T_FIX, x, v1);
+  if i < to { r = t_nput(r, T_OWN, x, t_type_word(t, i, to)); }
+  return r;
+}
+
+// Which input has the name that stands in node x? Its node, or 0.
+fn t_input_called(m: [u32], x: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  let name = t_name_of(m, x);
+  let mut i = t_get(m, T_INPUTS);
+  let mut found: u64 = 0;
+  while i > 0
+    invariant i <= 4294967295 and found <= 4294967295
+    decreases i
+  {
+    i -= 1;
+    let y = t_get(m, T_SEEN_AT + i);
+    if t_name_of(m, y) == name { found = y; }
+  }
+  return found;
+}
+
+// The length that the value b stands for comes into m[GOT]. `key`: the node that it belongs to.
+fn t_length(m: [u32], b: u64, key: u64) -> (r: [u32; m.len])
+  requires b <= 4294967295 and key <= 4294967295
+{
+  let mut r = m;
+  r = t_put(r, T_GOT, 1);
+  if t_nget(r, T_KIND, b) == 28 {
+    let y = t_input_called(r, t_nget(r, T_B, b));
+    if y != 0 and t_nget(r, T_LONG, y) != 0 { let v1 = t_nget(r, T_LONG, y); return t_put(r, T_GOT, v1); }
+  }
+  let v = t_nget(r, T_FIX, b);
+  if v == 0 { let v2 = if t_nget(r, T_GONE, b) != 0 { 0 } else { 112 }; let v3 = t_nget(r, T_TOKEN, b); return t_slip(r, v2, v3, key); }
+  let a = t_load(r, v);
+  let small = a[1] == 0 and a[2] == 0 and a[3] == 0 and a[4] == 0;
+  if t_is_minus(r, v) or not small or a[0] < 1 or a[0] > 1073741824 { let v4 = t_nget(r, T_TOKEN, b); return t_slip(r, 112, v4, key); }
+  r = t_put(r, T_GOT, a[0]);
+  return r;
+}
+
+// `[u8; 200]`, or `[u8]`, which only an input can be.
+fn t_array_type(m: [u32], x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  let of = t_nget(r, T_A, x);
+  if t_nget(r, T_KIND, of) == 38 { let v1 = t_nget(r, T_TOKEN, of); return t_slip(r, 112, v1, x); }
+  let v2 = t_nget(r, T_FLAT, of);
+  r = t_nput(r, T_FLAT, x, v2);
+  let b = t_nget(r, T_B, x);
+  if b == 0 { let v3 = T_OF + t_get(r, T_INPUTS); return t_nput(r, T_LONG, x, v3); }
+  r = t_length(r, b, x);
+  let v4 = t_get(r, T_GOT);
+  r = t_nput(r, T_LONG, x, v4);
+  return r;
+}
+
+// The type b that something gets which is no input: it needs a length.
+fn t_whole_type(m: [u32], x: u64, b: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  if t_nget(r, T_KIND, b) == 38 and t_nget(r, T_B, b) == 0 { let v1 = t_nget(r, T_TOKEN, t_nget(r, T_A, b)) + 1; r = t_slip(r, 112, v1, b % T_WORD); }
+  let v2 = t_type_of(r, b);
+  r = t_put_type(r, x, v2);
+  return r;
+}
+
+// Is the value of a constant true or false? The node that says it, or 0.
+fn t_yes_or_no(m: [u32], e: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  let kind = t_nget(m, T_KIND, e);
+  if kind == 2 or kind == 3 { return e % T_WORD; }
+  if (kind == 4 or kind == 5) and t_nget(m, T_REF, e) != 0 {
+    let c = t_nget(m, T_REF, e);
+    if t_type_of(m, c) == 1 { return t_nget(m, T_REF, c); }
+  }
+  return 0;
+}
+
+// One value of a constant, of type `want` if that is not 0.
+fn t_one_value(m: [u32], e: u64, want: u64) -> (r: [u32; m.len])
+  requires e <= 4294967295
+{
+  let mut r = m;
+  let token = t_nget(r, T_TOKEN, e);
+  if t_yes_or_no(r, e) != 0 {
+    if want > 1 { return t_slip(r, 103, token, e); }
+    return t_put_type(r, e, 1);
+  }
+  let v = t_nget(r, T_FIX, e);
+  if v == 0 {
+    let miss = t_nget(r, T_MISS, e);
+    if miss == 0 { return t_slip(r, 113, token, e); }
+    if t_nget(r, T_GONE, miss) != 0 { return t_slip(r, 0, token, e); }
+    let v1 = t_nget(r, T_TOKEN, miss);
+    return t_slip(r, 101, v1, e);
+  }
+  let own = t_nget(r, T_OWN, e);
+  let ty = if want != 0 { want } else { own };
+  if ty == 0 { return t_put_type(r, e, 15); }
+  if not t_is_number(ty) or (own != 0 and own != ty) { return t_slip(r, 103, token, e); }
+  if not t_in_range(r, v, ty) { return t_slip(r, 105, token, e); }
+  r = t_put_type(r, e, ty);
+  return r;
+}
+
+fn t_constant(m: [u32], x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  let a = t_nget(r, T_A, x);
+  let e = t_nget(r, T_B, x);
+  let kind = t_nget(r, T_KIND, e);
+  let want = if t_nget(r, T_KIND, a) == 39 { t_type_of(r, a) } else { 0 };
+  let token = t_nget(r, T_TOKEN, t_named(r, x));
+  let name = t_tget(r, T_NAME, token);
+  if kind == 30 or kind == 31 {
+    if not t_is_array(want) {
+      let v1 = t_nget(r, T_TOKEN, e);
+      r = t_slip(r, 103, v1, x);
+    } else {
+      let mut n: u64 = 0;
+      if kind == 31 {
+        let v2 = t_nget(r, T_A, e);
+        r = t_one_value(r, v2, want % T_WORD);
+        n = t_nget(r, T_OWN, e);
+      } else {
+        let mut c = t_nget(r, T_B, e);
+        while c > 0
+          invariant c <= 4294967295 and n + c <= 4294967295
+          decreases c
+        {
+          let v3 = t_nget(r, T_A, c);
+          r = t_one_value(r, v3, want % T_WORD);
+          c = t_rest(r, c);
+          n += 1;
+        }
+      }
+      if n != want / T_WORD { let v4 = t_nget(r, T_TOKEN, e); r = t_slip(r, 103, v4, x); }
+    }
+    r = t_put_type(r, x, want);
+  } else {
+    r = t_one_value(r, e, want);
+    let v5 = t_type_of(r, e);
+    r = t_put_type(r, x, v5);
+    let v6 = t_nget(r, T_FIX, e);
+    r = t_nput(r, T_FIX, x, v6);
+    let v7 = t_yes_or_no(r, e);
+    r = t_nput(r, T_REF, x, v7);
+  }
+  if t_get(r, T_KEY) != 0 { let v8 = 1 + t_tget(r, T_LOST, name) / 2 * 2; return t_tput(r, T_LOST, name, v8); }
+  if t_tget(r, T_FUNCTION, name) != 0 { r = t_slip(r, 102, token, x); }
+  r = t_tput(r, T_CONSTANT, name, x);
+  return r;
+}
+
+fn t_function_name(m: [u32], x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  let token = t_nget(r, T_TOKEN, x);
+  let name = t_tget(r, T_NAME, token);
+  if t_tget(r, T_CONSTANT, name) != 0 { r = t_slip(r, 102, token, 0); }
+  if t_get(r, T_KEY) != 0 { let v1 = 2 + t_tget(r, T_LOST, name) % 2; return t_tput(r, T_LOST, name, v1); }
+  if t_tget(r, T_FUNCTION, name) != 0 {
+    r = t_put(r, T_TWICE, 1);
+    r = t_put(r, T_OTHER, 1);
+    r = t_nput(r, T_REFUSED, x, 1);
+  }
+  r = t_tput(r, T_FUNCTION, name, x);
+  let f = t_get(r, T_FUNCTIONS);
+  r = t_put_in(r, T_F_AT, T_TOKENS, f, x);
+  r = t_put(r, T_FUNCTIONS, f + 1);
+  return r;
+}
+
+// The end of a function or constant: its first error counts, whatever else is wrong.
+fn t_item_ends(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_get(r, T_KEY) != 0 and t_get(r, T_KEY_CODE) != 0 {
+    let token = t_get(r, T_KEY_PLACE);
+    let old = t_get(r, T_PLACE);
+    if old == 0 or token + 1 < old {
+      let v1 = t_get(r, T_KEY_CODE);
+      r = t_put(r, T_CODE, v1);
+      r = t_put(r, T_PLACE, token + 1);
+    }
+    let v2 = t_tget(r, T_LINE, token);
+    r = t_tput(r, T_MUTE, v2, 1);
+  }
+  r = t_put(r, T_KEY, 0);
+  r = t_put(r, T_INPUTS, 0);
+  return r;
+}
+
+fn t_first_of(a: u64, b: u64) -> (r: u64) = if a != 0 { a } else { b };
+
+// What is missing in the parts of x that a fixed value can have.
+fn t_missing(m: [u32], x: u64, a: u64, b: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let v1 = t_first_of(t_nget(r, T_MISS, a), t_nget(r, T_MISS, b));
+  r = t_nput(r, T_MISS, x, v1);
+  let v2 = t_first_of(t_nget(r, T_GONE, a), t_nget(r, T_GONE, b));
+  r = t_nput(r, T_GONE, x, v2);
+  return r;
+}
+
+fn t_fixed_two(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let v = t_nget(r, T_FIX, t_nget(r, T_A, x));
+  let w = t_nget(r, T_FIX, t_nget(r, T_B, x));
+  let kind = t_nget(r, T_KIND, x);
+  if v == 0 or w == 0 or t_nget(r, T_FIX, x) != 0 or kind < 12 or kind > 16 { return r; }
+  r = t_calc(r, kind, v, w);
+  let v1 = t_get(r, T_GOT);
+  return t_nput(r, T_FIX, x, v1);
+}
+
+fn t_read_node(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  let kind = t_nget(r, T_KIND, x);
+  let a = t_nget(r, T_A, x);
+  let b = t_nget(r, T_B, x);
+  if kind == 1 { return t_literal(r, t, x); }
+  if kind == 4 or kind == 5 {
+    let c = t_constant_of(r, x);
+    if c != 0 {
+      r = t_nput(r, T_REF, x, c);
+      let v1 = t_nget(r, T_FIX, c);
+      return t_nput(r, T_FIX, x, v1);
+    }
+    r = t_nput(r, T_MISS, x, x);
+    if t_tget(r, T_LOST, t_name_of(r, x)) % 2 == 1 { r = t_nput(r, T_GONE, x, x); }
+    return r;
+  }
+  if kind == 7 {
+    let from = t_tget(r, T_START, t_nget(r, T_TOKEN, x));
+    let to = t_tget(r, T_END, t_nget(r, T_TOKEN, x));
+    if from > to or to > t.len { return t_put(r, T_WRONG, 1); }
+    return t_nput(r, T_FLAT, x, t_type_word(t, from, to));
+  }
+  if kind == 9 or kind == 10 {
+    r = t_missing(r, x, b, 0);
+    if kind == 9 { let v2 = t_nget(r, T_OWN, b); r = t_nput(r, T_OWN, x, v2); }
+    if t_nget(r, T_FIX, b) == 0 { return r; }
+    let v3 = t_nget(r, T_FIX, b);
+    r = t_negate(r, v3);
+    let v4 = t_get(r, T_GOT);
+    return t_nput(r, T_FIX, x, v4);
+  }
+  if kind == 11 { return t_missing(r, x, b, 0); }
+  if 12 <= kind and kind <= 25 {
+    r = t_missing(r, x, a, b);
+    return t_fixed_two(r, x);
+  }
+  if kind == 26 {
+    r = t_missing(r, x, a, 0);
+    let v5 = t_nget(r, T_FIX, a);
+    return t_nput(r, T_FIX, x, v5);
+  }
+  if kind == 27 { return t_missing(r, x, a, b); }
+  if kind == 28 {
+    r = t_missing(r, x, b, 0);
+    let c = t_nget(r, T_REF, b);
+    if c != 0 and t_nget(r, T_LONG, c) != 0 {
+      let v6 = t_nget(r, T_LONG, c);
+      r = t_keep_small(r, v6);
+      let v7 = t_get(r, T_GOT);
+      r = t_nput(r, T_FIX, x, v7);
+    }
+    return r;
+  }
+  if kind == 31 {
+    r = t_length(r, b, x);
+    let v8 = t_get(r, T_GOT);
+    return t_nput(r, T_OWN, x, v8);
+  }
+  if kind == 35 { return t_new_name(r, a); }
+  if kind == 38 { return t_array_type(r, x); }
+  if kind == 39 or kind == 51 {
+    r = t_new_name(r, a);
+    return t_whole_type(r, x, b);
+  }
+  if kind == 40 or kind == 41 { return t_if_new(r, a); }
+  if kind == 42 {
+    let to = if t_nget(r, T_KIND, a) == 27 { t_nget(r, T_A, a) } else { a };
+    if t_constant_of(r, to) != 0 { let v9 = t_nget(r, T_TOKEN, to); return t_slip(r, 104, v9, a); }
+    return r;
+  }
+  if kind == 50 {
+    r = t_new_name(r, a);
+    let v10 = t_type_of(r, b);
+    r = t_put_type(r, x, v10);
+    let i = t_get(r, T_INPUTS);
+    r = t_put_in(r, T_SEEN_AT, T_TOKENS, i, x);
+    return t_put(r, T_INPUTS, i + 1);
+  }
+  if kind == 55 {
+    r = t_function_name(r, x);
+    return t_item_ends(r);
+  }
+  if kind == 56 {
+    r = t_if_new(r, a);
+    r = t_constant(r, x);
+    return t_item_ends(r);
+  }
+  if kind == 57 { return t_put(r, T_USES, 1); }
+  return r;
+}
+
+// The name of a `let` or constant. With a type it was looked at with that.
+fn t_if_new(m: [u32], a: u64) -> (r: [u32; m.len])
+  requires a <= 4294967295
+{
+  let mut r = m;
+  if t_nget(r, T_KIND, a) == 39 { return r; }
+  return t_new_name(r, a);
+}
+
+fn t_read_all(m: [u32], t: [u8]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let count = t_get(r, T_COUNT);
+  let mut x: u64 = 1;
+  while x < count
+    decreases count - x
+  {
+    r = t_read_node(r, t, x);
+    x += 1;
+  }
+  return r;
+}
+
+// ---- Types that become known later. ----
+
+// The type as far as it is known now.
+fn t_known(m: [u32], ty: u64) -> (r: u64) {
+  let mut f = ty % T_WORD;
+  let mut left: u64 = T_OPENS;
+  while f >= 16 and left > 0
+    invariant f <= 4294967295
+    decreases left
+  {
+    let next = t_get(m, T_OPEN_AT + f - 16);
+    if next == 0 { return f + ty / T_WORD * T_WORD; }
+    f = next;
+    left -= 1;
+  }
+  return f + ty / T_WORD * T_WORD;
+}
+
+fn t_type_at(m: [u32], x: u64) -> (r: u64) {
+  return t_known(m, t_type_of(m, x));
+}
+
+// Can these be the same type? Both as far as they are known.
+fn t_go_together(w: u64, f: u64) -> (r: bool) {
+  let a = w % T_WORD;
+  let b = f % T_WORD;
+  if w / T_WORD != f / T_WORD { return false; }
+  return a == b or (a >= 16 and b > 1) or (b >= 16 and a > 1);
+}
+
+// From now on these are the same type.
+fn t_unite(m: [u32], w: u64, f: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = w % T_WORD;
+  let b = f % T_WORD;
+  if a == b { return r; }
+  let open = if a >= 16 { a } else { b };
+  if open < 16 { return t_put(r, T_WRONG, 1); }
+  r = t_put_in(r, T_OPEN_AT, T_OPENS, open - 16, if a >= 16 { b } else { a });
+  let i = t_get(r, T_CLEAR);
+  r = t_put_in(r, T_CLEAR_AT, T_OPENS, i, open - 16);
+  return t_put(r, T_CLEAR, i + 1);
+}
+
+// The type of the value in node x has to be this one.
+fn t_same(m: [u32], x: u64, wanted: u64, found: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let w = t_known(r, wanted);
+  let f = t_known(r, found);
+  if t_go_together(w, f) { return t_unite(r, w, f); }
+  r = t_fail_at(r, 103, x);
+  return r;
+}
+
+fn t_yes_no(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let v1 = t_type_of(r, x);
+  r = t_same(r, x, 1, v1);
+  return r;
+}
+
+fn t_number(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_is_number(t_type_at(r, x)) { return r; }
+  return t_fail_at(r, 103, x);
+}
+
+// Both sides of an operation. In a contract numbers have no size, so any two go together.
+fn t_pair(m: [u32], a: u64, b: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let x = t_type_at(r, a);
+  let y = t_type_at(r, b);
+  if t_get(r, T_CONTRACT) != 0 and t_is_number(x) and t_is_number(y) { return r; }
+  return t_same(r, b, x, y);
+}
+
+// ---- The stack: 5 numbers for each frame. ----
+
+fn t_push(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let sp = t_get(r, T_SP);
+  if sp >= T_DEEP { return t_put(r, T_FULL, 1); }
+  r = t_put(r, T_STACK_AT + 5 * sp, x);
+  r = t_put(r, T_STACK_AT + 5 * sp + 1, t_step);
+  r = t_put(r, T_STACK_AT + 5 * sp + 2, 0);
+  r = t_put(r, T_STACK_AT + 5 * sp + 3, 0);
+  r = t_put(r, T_STACK_AT + 5 * sp + 4, 0);
+  r = t_put(r, T_SP, sp + 1);
+  return r;
+}
+
+// Number i of the frame on top.
+fn t_top(m: [u32], i: u64) -> (r: u64)
+  requires i < 5
+  ensures r <= 4294967295
+{
+  let sp = t_get(m, T_SP);
+  if sp == 0 { return 0; }
+  return t_get(m, T_STACK_AT + 5 * (sp - 1) + i);
+}
+
+fn t_set_top(m: [u32], i: u64, v: u64) -> (r: [u32; m.len])
+  requires i < 5
+{
+  let mut r = m;
+  let sp = t_get(r, T_SP);
+  if sp == 0 or sp > T_DEEP { return t_put(r, T_WRONG, 1); }
+  r = t_put(r, T_STACK_AT + 5 * (sp - 1) + i, v);
+  return r;
+}
+
+fn t_pop(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let sp = t_get(r, T_SP);
+  if sp == 0 { return t_put(r, T_WRONG, 1); }
+  r = t_put(r, T_SP, sp - 1);
+  return r;
+}
+
+// The frame on top goes on with `step` when x is done.
+fn t_then(m: [u32], t_step: u64, x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_set_top(r, 1, t_step);
+  r = t_push(r, x, 0);
+  return r;
+}
+
+// The value that counts: in the contract of a one-line function `as` is left out, but not in a `forall`.
+fn t_plain(m: [u32], x: u64) -> (r: u64)
+  ensures r <= 4294967295 or r == x
+{
+  if t_get(m, T_SHORT) == 0 or t_get(m, T_BASE) != 0 { return x; }
+  let mut y = x;
+  while y > 0 and t_nget(m, T_KIND, y) == 26
+    invariant y <= 4294967295 or y == x
+    decreases y
+  {
+    let next = t_nget(m, T_A, y);
+    if next >= y { return 0; }
+    y = next;
+  }
+  return y;
+}
+
+fn t_left_of(m: [u32], x: u64) -> (r: u64) { return t_plain(m, t_nget(m, T_A, x)); }
+
+fn t_right_of(m: [u32], x: u64) -> (r: u64) { return t_plain(m, t_nget(m, T_B, x)); }
+
+fn t_has(flags: u64, bit: u64) -> (r: bool)
+  requires bit > 0
+{
+  return flags / bit % 2 == 1;
+}
+
+fn t_both_flags(a: u64, b: u64) -> (r: u64)
+  ensures r <= 15
+{
+  let mut r: u64 = 0;
+  if t_has(a, 1) or t_has(b, 1) { r += 1; }
+  if t_has(a, 2) or t_has(b, 2) { r += 2; }
+  if t_has(a, 4) or t_has(b, 4) { r += 4; }
+  if t_has(a, 8) or t_has(b, 8) { r += 8; }
+  return r;
+}
+
+fn t_put_flags(m: [u32], x: u64, flags: u64, refused: u64) -> (r: [u32; m.len])
+  requires flags <= 15
+{
+  let mut r = m;
+  r = t_nput(r, T_FLAGS, x, flags);
+  r = t_nput(r, T_REFUSED, x, if flags % 4 == 0 { 0 } else { refused });
+  return r;
+}
+
+fn t_flags_in_list(m: [u32], list: u64) -> (r: u64)
+  requires list <= 4294967295
+  ensures r <= 15
+{
+  let mut c = list;
+  let mut flags: u64 = 0;
+  while c > 0
+    invariant flags <= 15
+    decreases c
+  {
+    flags = t_both_flags(flags, t_nget(m, T_FLAGS, t_nget(m, T_A, c)));
+    c = t_rest(m, c);
+  }
+  return flags;
+}
+
+// What of x may stand in a `forall`, as src/forall.rs says. All parts of x are done.
+fn t_look_in_forall(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let kind = t_nget(r, T_KIND, x);
+  let a = t_nget(r, T_A, x);
+  let b = t_nget(r, T_B, x);
+  let here = t_nget(r, T_TOKEN, x) + 1;
+  let fa = t_nget(r, T_FLAGS, a);
+  let fb = t_nget(r, T_FLAGS, b);
+  let ra = t_nget(r, T_REFUSED, a);
+  let rb = t_nget(r, T_REFUSED, b);
+  if kind == 9 { return t_put_flags(r, x, 0, 0); }
+  if kind == 10 or kind == 11 { return t_put_flags(r, x, t_both_flags(fb, 0), rb); }
+  if 12 <= kind and kind <= 25 {
+    let f = t_both_flags(fa, fb);
+    if kind == 14 and t_nget(r, T_FIX, a) == 0 and t_nget(r, T_FIX, b) == 0 { return t_put_flags(r, x, f, here); }
+    if kind == 15 or kind == 16 {
+      if t_nget(r, T_FIX, b) == 0 or t_is_nothing(r, t_nget(r, T_FIX, b)) { return t_put_flags(r, x, f, here); }
+      return t_put_flags(r, x, f, ra);
+    }
+    return t_put_flags(r, x, f, t_first_of(ra, rb));
+  }
+  if kind == 27 {
+    let f = t_both_flags(t_both_flags(fa, fb), 4);
+    if fb % 4 == 3 or t_has(fb, 4) { return t_put_flags(r, x, f, here); }
+    return t_put_flags(r, x, f, rb);
+  }
+  if kind == 28 { return t_put_flags(r, x, t_both_flags(fb, 0), here); }
+  if kind == 29 or kind == 30 { let v1 = t_flags_in_list(r, b); return t_put_flags(r, x, v1, here); }
+  if kind == 31 or kind == 26 { return t_put_flags(r, x, t_both_flags(fa, 0), here); }
+  if kind == 32 {
+    let v2 = t_both_flags(fa, t_both_flags(t_nget(r, T_FLAGS, t_nget(r, T_A, b)), t_nget(r, T_FLAGS, t_nget(r, T_B, b))));
+    return t_put_flags(r, x, v2, here);
+  }
+  return r;
+}
+
+// What x is, for when all types of the function are known. Node HALF + x: the type of both sides of the comparison x.
+fn t_note(m: [u32], x: u64, ty: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_get(r, T_LOGGING) == 0 { return r; }
+  let i = t_get(r, T_LOG);
+  r = t_put_in(r, T_LOG_AT, 3 * T_LOGS, 3 * i, x);
+  r = t_put_in(r, T_LOG_AT, 3 * T_LOGS, 3 * i + 1, ty % T_WORD);
+  r = t_put_in(r, T_LOG_AT, 3 * T_LOGS, 3 * i + 2, ty / T_WORD);
+  r = t_put(r, T_LOG, i + 1);
+  return r;
+}
+
+// The value in node x has this type.
+fn t_done(m: [u32], x: u64, ty: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_put_type(r, x, ty);
+  if t_get(r, T_BASE) != 0 { r = t_look_in_forall(r, x); }
+  r = t_note(r, x, ty);
+  return t_pop(r);
+}
+
+// A new number whose type is not known yet, and which is v when v is not 0.
+fn t_open_number(m: [u32], v: u64) -> (r: [u32; m.len])
+  requires v <= 4294967295
+{
+  let mut r = m;
+  let i = t_get(r, T_OPEN);
+  r = t_put_in(r, T_OPEN_AT, T_OPENS, i, 0);
+  r = t_put(r, T_OPEN, i + 1);
+  r = t_put(r, T_GOT, 16 + i);
+  if v != 0 and t_over_i64(r, v) {
+    let k = t_get(r, T_LARGE);
+    r = t_put_in(r, T_LARGE_AT, T_OPENS, k, i);
+    r = t_put(r, T_LARGE, k + 1);
+  }
+  return r;
+}
+
+// Where the name can be seen: 1 + its place, or 0.
+fn t_find(m: [u32], name: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  let mut i = t_get(m, T_SEEN);
+  while i > 0
+    invariant i <= 4294967295
+    decreases i
+  {
+    if t_get(m, T_SEEN_AT + 5 * (i - 1)) == name { return i; }
+    i -= 1;
+  }
+  return 0;
+}
+
+fn t_seen_type(m: [u32], i: u64) -> (r: u64)
+  requires 0 < i and i <= 4294967295
+{
+  return t_get(m, T_SEEN_AT + 5 * (i - 1) + 1) + T_WORD * t_get(m, T_SEEN_AT + 5 * (i - 1) + 2);
+}
+
+fn t_see(m: [u32], name: u64, ty: u64, can_change: bool, x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let i = t_get(r, T_SEEN);
+  r = t_put_in(r, T_SEEN_AT, 5 * T_TOKENS, 5 * i, name);
+  r = t_put_in(r, T_SEEN_AT, 5 * T_TOKENS, 5 * i + 1, ty % T_WORD);
+  r = t_put_in(r, T_SEEN_AT, 5 * T_TOKENS, 5 * i + 2, ty / T_WORD);
+  r = t_put_in(r, T_SEEN_AT, 5 * T_TOKENS, 5 * i + 3, if can_change { 1 } else { 0 });
+  r = t_put_in(r, T_SEEN_AT, 5 * T_TOKENS, 5 * i + 4, x);
+  r = t_put(r, T_SEEN, i + 1);
+  return r;
+}
+
+// The name is not there any more. The ones after it move up.
+fn t_forget(m: [u32], name: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let count = t_get(r, T_SEEN);
+  let mut i: u64 = 0;
+  let mut to: u64 = 0;
+  while i < count
+    invariant to <= i and count <= 4294967295
+    decreases count - i
+  {
+    if t_get(r, T_SEEN_AT + 5 * i) != name {
+      if to != i {
+        let mut k: u64 = 0;
+        while k < 5
+          invariant k <= 5 and to <= i and i < count and count <= 4294967295
+          decreases 5 - k
+        {
+          let v1 = t_get(r, T_SEEN_AT + 5 * i + k);
+          r = t_put(r, T_SEEN_AT + 5 * to + k, v1);
+          k += 1;
+        }
+      }
+      to += 1;
+    }
+    i += 1;
+  }
+  r = t_put(r, T_SEEN, to);
+  return r;
+}
+
+fn t_declare(m: [u32], name: u64, ty: u64, can_change: bool, x: u64, token: u64) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  if t_find(r, name) != 0 { return t_fail(r, 102, token); }
+  r = t_see(r, name, ty, can_change, x);
+  return r;
+}
+
+// Nothing that can be seen here has this name.
+fn t_unknown(m: [u32], token: u64) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  let name = t_tget(r, T_NAME, token);
+  if t_tget(r, T_BROKEN, name) == t_get(r, T_STAMP) { return t_fail(r, 0, token); }
+  let v1 = t_get(r, T_STAMP);
+  r = t_tput(r, T_BROKEN, name, v1);
+  let v2 = if t_tget(r, T_LOST, name) != 0 { 0 } else { 101 };
+  r = t_fail(r, v2, token);
+  return r;
+}
+
+// ---- One step for each kind of value. ----
+
+fn t_name_value(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let token = t_nget(r, T_TOKEN, x);
+  let i = t_find(r, t_tget(r, T_NAME, token));
+  if i == 0 { return t_unknown(r, token); }
+  let v1 = t_get(r, T_SEEN_AT + 5 * (i - 1) + 4);
+  r = t_nput(r, T_REF, x, v1);
+  let base = t_get(r, T_BASE);
+  if base != 0 { r = t_put_flags(r, x, if i == base { 1 } else if i == base + 1 { 2 } else { 0 }, 0); }
+  let v2 = t_seen_type(r, i);
+  r = t_done(r, x, v2);
+  return r;
+}
+
+fn t_simple(m: [u32], x: u64, kind: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_get(r, T_BASE) != 0 { r = t_put_flags(r, x, 0, 0); }
+  if kind == 2 or kind == 3 { return t_done(r, x, 1); }
+  let v = t_nget(r, T_FIX, x);
+  if kind == 1 or kind == 9 {
+    let own = t_nget(r, T_OWN, x);
+    if own != 0 {
+      if not t_in_range(r, v, own) { return t_fail_at(r, 105, x); }
+      return t_done(r, x, own);
+    }
+    r = t_open_number(r, v);
+    let v1 = t_get(r, T_GOT);
+    return t_done(r, x, v1);
+  }
+  let c = t_nget(r, T_REF, x);
+  if c != 0 and t_nget(r, T_KIND, c) == 56 {
+    let ty = t_type_of(r, c);
+    if ty != 15 { return t_done(r, x, ty); }
+    r = t_open_number(r, v);
+    let v2 = t_get(r, T_GOT);
+    return t_done(r, x, v2);
+  }
+  r = t_name_value(r, x);
+  return r;
+}
+
+fn t_two(m: [u32], x: u64, kind: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_left_of(r, x);
+  let b = t_right_of(r, x);
+  if t_step == 0 {
+    if kind == 25 and t_get(r, T_CONTRACT) == 0 { return t_fail_at(r, 205, x); }
+    return t_then(r, 1, a);
+  }
+  let side = if t_step == 1 { a } else { b };
+  if kind >= 23 {
+    r = t_yes_no(r, side);
+  } else if kind != 17 and kind != 18 {
+    r = t_number(r, side);
+  }
+  if t_get(r, T_FAIL) != 0 { return r; }
+  if t_step == 1 { return t_then(r, 2, b); }
+  if kind >= 23 { return t_done(r, x, 1); }
+  if (kind == 17 or kind == 18) and (t_is_array(t_type_of(r, a)) or t_is_array(t_type_of(r, b))) { return t_fail_at(r, 103, x); }
+  r = t_pair(r, a, b);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  if kind >= 17 {
+    let ty = t_type_of(r, a);
+    r = t_note(r, T_HALF + x % T_HALF, ty);
+    return t_done(r, x, 1);
+  }
+  if kind >= 15 {
+    let v = t_nget(r, T_FIX, b);
+    if v == 0 and t_get(r, T_CONTRACT) != 0 { return t_fail_at(r, 202, x); }
+    if v != 0 and t_is_nothing(r, v) { return t_fail_at(r, 203, x); }
+  }
+  r = t_fixed_two(r, x);
+  let v1 = t_type_of(r, a);
+  return t_done(r, x, v1);
+}
+
+fn t_one(m: [u32], x: u64, kind: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let b = t_right_of(r, x);
+  if t_step == 0 { return t_then(r, 1, b); }
+  if kind == 11 { r = t_yes_no(r, b); } else { r = t_number(r, b); }
+  if t_get(r, T_FAIL) != 0 { return r; }
+  if kind == 11 { return t_done(r, x, 1); }
+  let v = t_nget(r, T_FIX, b);
+  if v != 0 and t_nget(r, T_FIX, x) == 0 {
+    r = t_negate(r, v);
+    let v1 = t_get(r, T_GOT);
+    r = t_nput(r, T_FIX, x, v1);
+  }
+  let v2 = t_type_of(r, b);
+  return t_done(r, x, v2);
+}
+
+fn t_as_type(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_nget(r, T_A, x);
+  let ty = t_type_of(r, t_nget(r, T_B, x));
+  if t_step == 0 {
+    if t_get(r, T_CONTRACT) != 0 { return t_fail_at(r, 205, x); }
+    if not t_is_number(ty) { return t_fail_at(r, 103, x); }
+    return t_then(r, 1, a);
+  }
+  r = t_number(r, a);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  let v1 = t_nget(r, T_FIX, a);
+  r = t_nput(r, T_FIX, x, v1);
+  return t_done(r, x, ty);
+}
+
+fn t_element(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_nget(r, T_A, x);
+  let i = t_right_of(r, x);
+  if t_step == 0 { return t_then(r, 1, a); }
+  let ty = t_type_at(r, a);
+  if t_step == 1 {
+    if not t_is_array(ty) { return t_fail_at(r, 103, a); }
+    return t_then(r, 2, i);
+  }
+  r = t_number(r, i);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  return t_done(r, x, ty % T_WORD);
+}
+
+fn t_length_of(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_nget(r, T_B, x);
+  if t_step == 0 { return t_then(r, 1, a); }
+  let ty = t_type_at(r, a);
+  if not t_is_array(ty) { return t_fail_at(r, 103, a); }
+  if ty / T_WORD >= T_OF { return t_done(r, x, 9); }
+  if t_nget(r, T_FIX, x) == 0 {
+    r = t_keep_small(r, ty / T_WORD);
+    let v1 = t_get(r, T_GOT);
+    r = t_nput(r, T_FIX, x, v1);
+  }
+  r = t_open_number(r, 0);
+  let v2 = t_get(r, T_GOT);
+  r = t_done(r, x, v2);
+  return r;
+}
+
+// `[1, 2, 3]`. In the frame: the cell, and how many there are up to it.
+fn t_list_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let first = t_nget(r, T_B, x);
+  if t_step == 0 {
+    r = t_set_top(r, 2, first);
+    r = t_set_top(r, 3, 1);
+    let v1 = t_plain(r, t_nget(r, T_A, first));
+    return t_then(r, 1, v1);
+  }
+  let cell = t_top(r, 2);
+  let e = t_plain(r, t_nget(r, T_A, cell));
+  if t_is_array(t_type_at(r, e)) { return t_fail_at(r, 112, e); }
+  let start = t_plain(r, t_nget(r, T_A, first));
+  if cell != first {
+    let v2 = t_type_of(r, start);
+    let v3 = t_type_of(r, e);
+    r = t_same(r, e, v2, v3);
+    if t_get(r, T_FAIL) != 0 { return r; }
+  }
+  let next = t_nget(r, T_B, cell);
+  let count = t_top(r, 3);
+  if next == 0 { let v4 = t_type_at(r, start) % T_WORD + count * T_WORD; return t_done(r, x, v4); }
+  r = t_set_top(r, 2, next);
+  r = t_set_top(r, 3, count + 1);
+  let v5 = t_plain(r, t_nget(r, T_A, next));
+  return t_then(r, 1, v5);
+}
+
+fn t_filled(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_left_of(r, x);
+  if t_step == 0 { return t_then(r, 1, a); }
+  let ty = t_type_at(r, a);
+  if t_is_array(ty) { return t_fail_at(r, 112, a); }
+  let v1 = ty % T_WORD + t_nget(r, T_OWN, x) * T_WORD;
+  r = t_done(r, x, v1);
+  return r;
+}
+
+fn t_either_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let test = t_left_of(r, x);
+  let sides = t_nget(r, T_B, x);
+  let a = t_left_of(r, sides);
+  let b = t_right_of(r, sides);
+  if t_step == 0 { return t_then(r, 1, test); }
+  if t_step == 1 {
+    r = t_yes_no(r, test);
+    if t_get(r, T_FAIL) != 0 { return r; }
+    return t_then(r, 2, a);
+  }
+  if t_step == 2 { return t_then(r, 3, b); }
+  r = t_pair(r, a, b);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  let v1 = t_type_of(r, a);
+  return t_done(r, x, v1);
+}
+
+// How many cells a list has whose element is of this kind, or of any when `kind` is 0.
+fn t_count_kind(m: [u32], list: u64, kind: u64) -> (r: u64)
+  requires list <= 4294967295
+  ensures r <= list
+{
+  let mut c = list;
+  let mut n: u64 = 0;
+  while c > 0
+    invariant n + c <= list
+    decreases c
+  {
+    if kind == 0 or t_nget(m, T_KIND, t_nget(m, T_A, c)) == kind { n += 1; }
+    c = t_rest(m, c);
+  }
+  return n;
+}
+
+// Element number i of a list, or 0.
+fn t_nth(m: [u32], list: u64, i: u64) -> (r: u64)
+  requires list <= 4294967295
+  ensures r <= 4294967295
+{
+  let mut c = list;
+  let mut k: u64 = 0;
+  while c > 0
+    invariant k + c <= 4294967295
+    decreases c
+  {
+    if k == i { return t_nget(m, T_A, c); }
+    c = t_rest(m, c);
+    k += 1;
+  }
+  return 0;
+}
+
+// The first element of this kind in a list, or 0.
+fn t_first_kind(m: [u32], list: u64, kind: u64) -> (r: u64)
+  requires list <= 4294967295
+  ensures r <= 4294967295
+{
+  let mut c = list;
+  while c > 0
+    decreases c
+  {
+    let x = t_nget(m, T_A, c);
+    if t_nget(m, T_KIND, x) == kind { return x; }
+    c = t_rest(m, c);
+  }
+  return 0;
+}
+
+fn t_call_starts(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let token = t_nget(r, T_TOKEN, x);
+  let name = t_tget(r, T_NAME, token);
+  let f = t_tget(r, T_FUNCTION, name);
+  if f == 0 { let v1 = if t_tget(r, T_LOST, name) != 0 { 0 } else { 101 }; return t_fail(r, v1, token); }
+  let parts = t_nget(r, T_B, f);
+  if t_first_kind(r, parts, 51) == 0 { let v2 = if name + 1 == t_get(r, T_MAIN) { 109 } else { 0 }; return t_fail(r, v2, token); }
+  if t_get(r, T_CONTRACT) != 0 and t_first_kind(r, parts, 54) == 0 { return t_fail(r, 205, token); }
+  let args = t_nget(r, T_B, x);
+  if t_count_kind(r, args, 0) != t_count_kind(r, parts, 50) { return t_fail(r, 108, token); }
+  r = t_nput(r, T_REF, x, f);
+  if t_get(r, T_WHERE) != 0 {
+    let i = t_get(r, T_EDGE);
+    r = t_put_in(r, T_EDGE_AT, 3 * T_EDGES, 3 * i, f);
+    r = t_put_in(r, T_EDGE_AT, 3 * T_EDGES, 3 * i + 1, token);
+    let v3 = t_get(r, T_WHERE);
+    r = t_put_in(r, T_EDGE_AT, 3 * T_EDGES, 3 * i + 2, v3);
+    r = t_put(r, T_EDGE, i + 1);
+  }
+  r = t_set_top(r, 2, args);
+  r = t_set_top(r, 3, parts);
+  r = t_set_top(r, 1, 1);
+  return r;
+}
+
+// A type of the called function, for these inputs: "as long as input i" becomes the length of what is given there.
+fn t_real(m: [u32], x: u64, ty: u64) -> (r: u64) {
+  if ty / T_WORD < T_OF { return ty; }
+  let e = t_plain(m, t_nth(m, t_nget(m, T_B, x), ty / T_WORD - T_OF));
+  return ty % T_WORD + T_WORD * (t_type_at(m, e) / T_WORD);
+}
+
+// In the frame: the cell of the input, the cell of what the function takes there, and its number.
+fn t_call(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_step == 0 { return t_call_starts(r, x); }
+  let cell = t_top(r, 2);
+  let t_takes = t_top(r, 3);
+  let f = t_nget(r, T_REF, x);
+  if t_step == 1 {
+    if cell == 0 { let v1 = t_real(r, x, t_type_of(r, t_first_kind(r, t_nget(r, T_B, f), 51))); return t_done(r, x, v1); }
+    let v2 = t_plain(r, t_nget(r, T_A, cell));
+    return t_then(r, 2, v2);
+  }
+  let e = t_plain(r, t_nget(r, T_A, cell));
+  let want = t_type_of(r, t_nget(r, T_A, t_takes));
+  let found = t_type_at(r, e);
+  if t_get(r, T_CONTRACT) == 0 or not t_is_number(want) or not t_is_number(found) {
+    if want / T_WORD >= T_OF and not t_is_array(found) and want / T_WORD - T_OF == t_top(r, 4) { return t_fail_at(r, 103, e); }
+    let v3 = t_real(r, x, want);
+    r = t_same(r, e, v3, found);
+    if t_get(r, T_FAIL) != 0 { return r; }
+  }
+  let v4 = t_nget(r, T_B, cell);
+  r = t_set_top(r, 2, v4);
+  let v5 = t_nget(r, T_B, t_takes);
+  r = t_set_top(r, 3, v5);
+  let v6 = t_top(r, 4) + 1;
+  r = t_set_top(r, 4, v6);
+  return t_set_top(r, 1, 1);
+}
+
+// All of a `forall` has its types. May it stand there?
+fn t_forall_ends(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let list = t_nget(r, T_A, x);
+  let test = t_nget(r, T_B, x);
+  let mut c = list;
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let range = t_nget(r, T_A, c);
+    let from = t_nget(r, T_B, t_nget(r, T_A, range));
+    let to = t_nget(r, T_B, range);
+    if t_has(t_nget(r, T_FLAGS, from), 8) { return t_fail_at(r, 206, from); }
+    if t_has(t_nget(r, T_FLAGS, to), 8) { return t_fail_at(r, 206, to); }
+    c = t_rest(r, c);
+  }
+  if t_has(t_nget(r, T_FLAGS, test), 8) { return t_fail_at(r, 206, test); }
+  c = list;
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let range = t_nget(r, T_A, c);
+    let from = t_nget(r, T_B, t_nget(r, T_A, range));
+    let to = t_nget(r, T_B, range);
+    if t_nget(r, T_FLAGS, from) % 4 != 0 and t_has(t_nget(r, T_FLAGS, from), 4) { return t_fail_at(r, 206, from); }
+    if t_nget(r, T_REFUSED, from) != 0 { let v1 = (t_nget(r, T_REFUSED, from) + T_WORD - 1) % T_WORD; return t_fail(r, 206, v1); }
+    if t_nget(r, T_FLAGS, to) % 4 != 0 and t_has(t_nget(r, T_FLAGS, to), 4) { return t_fail_at(r, 206, to); }
+    if t_nget(r, T_REFUSED, to) != 0 { let v2 = (t_nget(r, T_REFUSED, to) + T_WORD - 1) % T_WORD; return t_fail(r, 206, v2); }
+    c = t_rest(r, c);
+  }
+  if t_nget(r, T_REFUSED, test) != 0 { let v3 = (t_nget(r, T_REFUSED, test) + T_WORD - 1) % T_WORD; return t_fail(r, 206, v3); }
+  return r;
+}
+
+// In the frame: the cell of the range, what BASE was, and how many names could be seen before.
+fn t_forall_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_step == 0 {
+    if t_get(r, T_CONTRACT) == 0 { return t_fail_at(r, 205, x); }
+    let v1 = t_nget(r, T_A, x);
+    r = t_set_top(r, 2, v1);
+    let v2 = t_get(r, T_BASE);
+    r = t_set_top(r, 3, v2);
+    let v3 = t_get(r, T_SEEN);
+    r = t_set_top(r, 4, v3);
+    let v4 = t_get(r, T_SEEN) + 1;
+    r = t_put(r, T_BASE, v4);
+    return t_set_top(r, 1, 1);
+  }
+  let cell = t_top(r, 2);
+  let range = t_nget(r, T_A, cell);
+  let start = t_nget(r, T_A, range);
+  if t_step == 1 {
+    if cell == 0 { let v5 = t_nget(r, T_B, x); return t_then(r, 4, v5); }
+    let v6 = t_nget(r, T_B, start);
+    return t_then(r, 2, v6);
+  }
+  if t_step == 2 {
+    let v7 = t_nget(r, T_B, start);
+    r = t_number(r, v7);
+    if t_get(r, T_FAIL) != 0 { return r; }
+    let v8 = t_nget(r, T_B, range);
+    return t_then(r, 3, v8);
+  }
+  if t_step == 3 {
+    let v9 = t_nget(r, T_B, range);
+    r = t_number(r, v9);
+    if t_get(r, T_FAIL) != 0 { return r; }
+    let name = t_name_of(r, t_nget(r, T_A, start));
+    if t_find(r, name) != 0 { return t_fail_at(r, 102, x); }
+    r = t_open_number(r, 0);
+    let v10 = t_get(r, T_GOT);
+    r = t_see(r, name, v10, false, start);
+    let v11 = t_nget(r, T_B, cell);
+    r = t_set_top(r, 2, v11);
+    return t_set_top(r, 1, 1);
+  }
+  let v12 = t_nget(r, T_B, x);
+  r = t_yes_no(r, v12);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  r = t_forall_ends(r, x);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  let v13 = t_top(r, 4);
+  r = t_put(r, T_SEEN, v13);
+  let v14 = t_top(r, 3);
+  r = t_put(r, T_BASE, v14);
+  r = t_done(r, x, 1);
+  return t_nput(r, T_FLAGS, x, 8);
+}
+
+// ---- One step for each kind of statement. ----
+
+// One statement or one part of a contract starts here. When something is wrong with it, the rest is still looked at.
+fn t_part(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_put(r, T_FAIL, 0);
+  r = t_put(r, T_CLEAR, 0);
+  r = t_put(r, T_BASE, 0);
+  let v1 = t_get(r, T_SP);
+  r = t_put(r, T_BACK, v1);
+  let v2 = t_get(r, T_SEEN);
+  r = t_put(r, T_BACK_SEEN, v2);
+  return r;
+}
+
+// Nothing is learned from a mistake.
+fn t_undo(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let mut i = t_get(r, T_CLEAR);
+  while i > 0
+    invariant i <= 4294967295
+    decreases i
+  {
+    i -= 1;
+    let v1 = t_get(r, T_CLEAR_AT + i);
+    r = t_put_in(r, T_OPEN_AT, T_OPENS, v1, 0);
+  }
+  r = t_put(r, T_CLEAR, 0);
+  return r;
+}
+
+// A part of a contract, whose calls are counted together.
+fn t_contract_part(m: [u32], token: u64) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  let i = t_get(r, T_PART);
+  r = t_put_in(r, T_PART_AT, 2 * T_EDGES, 2 * i, token);
+  r = t_put_in(r, T_PART_AT, 2 * T_EDGES, 2 * i + 1, 0);
+  r = t_put(r, T_PART, i + 1);
+  r = t_put(r, T_WHERE, i + 2);
+  return r;
+}
+
+// The open number `open` is a u64 when it is one of those that are too large for an i64.
+fn t_large_is_u64(m: [u32], open: u64) -> (r: [u32; m.len])
+  requires 16 <= open and open <= 4294967295
+{
+  let mut r = m;
+  let mut i = t_get(r, T_LARGE);
+  while i > 0
+    invariant i <= 4294967295
+    decreases i
+  {
+    i -= 1;
+    if t_known(r, 16 + t_get(r, T_LARGE_AT + i)) == open { return t_put_in(r, T_OPEN_AT, T_OPENS, open - 16, 9); }
+  }
+  return r;
+}
+
+fn t_let_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_nget(r, T_A, x);
+  let e = t_nget(r, T_B, x);
+  let token = t_nget(r, T_TOKEN, x);
+  let want = if t_nget(r, T_KIND, a) == 39 { t_type_of(r, a) } else { 0 };
+  if t_step == 0 {
+    r = t_part(r);
+    return t_then(r, 1, e);
+  }
+  let mut ty = t_type_of(r, e);
+  if t_get(r, T_FAIL) == 0 and want != 0 {
+    r = t_same(r, e, want, ty);
+    if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
+  }
+  let failed = t_get(r, T_FAIL) != 0;
+  if not failed and want == 0 {
+    let now = t_known(r, ty);
+    if 16 <= now and now < T_WORD { r = t_large_is_u64(r, now); }
+  }
+  if failed { ty = want; }
+  let name = t_name_of(r, t_named(r, x));
+  r = t_part(r);
+  let v1 = t_nget(r, T_KIND, x) == 41;
+  r = t_declare(r, name, if ty == 0 { 1 } else { ty }, v1, x, token);
+  if ty == 0 or t_get(r, T_FAIL) != 0 {
+    let v2 = t_get(r, T_STAMP);
+    r = t_tput(r, T_BROKEN, name, v2);
+    r = t_forget(r, name);
+  }
+  r = t_put(r, T_FAIL, 0);
+  r = t_put(r, T_ENDED, 0);
+  r = t_done(r, x, if ty == 0 { 1 } else { ty });
+  return r;
+}
+
+fn t_statement_ends(m: [u32], ended: bool) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_put(r, T_FAIL, 0);
+  r = t_put(r, T_ENDED, if ended { 1 } else { 0 });
+  r = t_pop(r);
+  return r;
+}
+
+// The error is told, and the statement ends.
+fn t_give_up(m: [u32], code: u64, token: u64, ended: bool) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  r = t_fail(r, code, token);
+  r = t_statement_ends(r, ended);
+  return r;
+}
+
+// `name = value;` and `a[i] = value;`. In the frame: the type that the value needs.
+fn t_store(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_nget(r, T_A, x);
+  let e = t_nget(r, T_B, x);
+  let in_array = t_nget(r, T_KIND, a) == 27;
+  let to = if in_array { t_nget(r, T_A, a) } else { a };
+  let token = t_nget(r, T_TOKEN, to);
+  if t_step == 0 {
+    r = t_part(r);
+    let i = t_find(r, t_tget(r, T_NAME, token));
+    if i == 0 {
+      r = t_unknown(r, token);
+      return t_statement_ends(r, false);
+    }
+    let ty = t_known(r, t_seen_type(r, i));
+    if in_array and not t_is_array(ty) { return t_give_up(r, 103, token, false); }
+    if t_get(r, T_SEEN_AT + 5 * (i - 1) + 3) == 0 { return t_give_up(r, 104, token, false); }
+    let v1 = t_get(r, T_SEEN_AT + 5 * (i - 1) + 4);
+    r = t_nput(r, T_REF, to, v1);
+    r = t_put_type(r, to, ty);
+    r = t_set_top(r, 2, ty % T_WORD);
+    if in_array { let v2 = t_nget(r, T_B, a); return t_then(r, 1, v2); }
+    r = t_set_top(r, 3, ty / T_WORD);
+    return t_then(r, 2, e);
+  }
+  if t_get(r, T_FAIL) != 0 { return t_statement_ends(r, false); }
+  if t_step == 1 {
+    let v3 = t_nget(r, T_B, a);
+    r = t_number(r, v3);
+    if t_get(r, T_FAIL) == 0 { return t_then(r, 2, e); }
+  } else {
+    let v4 = t_top(r, 2) + T_WORD * t_top(r, 3);
+    let v5 = t_type_of(r, e);
+    r = t_same(r, e, v4, v5);
+  }
+  if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
+  r = t_statement_ends(r, false);
+  return r;
+}
+
+// In the frame: the cell of what is printed.
+fn t_print_all(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_step == 0 {
+    if t_get(r, T_IN_MAIN) == 0 { let v1 = t_nget(r, T_TOKEN, x); return t_give_up(r, 110, v1, false); }
+    let v2 = t_nget(r, T_B, x);
+    r = t_set_top(r, 2, v2);
+    return t_set_top(r, 1, 1);
+  }
+  let cell = t_top(r, 2);
+  let e = t_nget(r, T_A, cell);
+  if t_step == 1 {
+    if cell == 0 { return t_statement_ends(r, false); }
+    if t_nget(r, T_KIND, e) == 6 { let v3 = t_nget(r, T_B, cell); return t_set_top(r, 2, v3); }
+    r = t_part(r);
+    return t_then(r, 2, e);
+  }
+  if t_get(r, T_FAIL) == 0 and t_is_array(t_type_of(r, e)) {
+    r = t_fail_at(r, 103, e);
+    r = t_undo(r);
+  }
+  let v4 = t_nget(r, T_B, cell);
+  r = t_set_top(r, 2, v4);
+  r = t_set_top(r, 1, 1);
+  return r;
+}
+
+fn t_give_back(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let e = t_nget(r, T_B, x);
+  if t_step == 0 {
+    r = t_part(r);
+    if t_get(r, T_RESULT) == 0 { let v1 = t_nget(r, T_TOKEN, x); return t_give_up(r, 109, v1, true); }
+    return t_then(r, 1, e);
+  }
+  if t_get(r, T_FAIL) == 0 {
+    let v2 = t_type_of(r, t_get(r, T_RESULT));
+    let v3 = t_type_of(r, e);
+    r = t_same(r, e, v2, v3);
+    if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
+  }
+  r = t_statement_ends(r, true);
+  return r;
+}
+
+// The value was a condition. After an error nothing is said about it.
+fn t_condition(m: [u32], e: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_get(r, T_FAIL) == 0 {
+    r = t_yes_no(r, e);
+    if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
+  }
+  r = t_put(r, T_FAIL, 0);
+  return r;
+}
+
+fn t_if_block(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let test = t_nget(r, T_A, x);
+  let sides = t_nget(r, T_B, x);
+  if t_step == 0 {
+    r = t_part(r);
+    return t_then(r, 1, test);
+  }
+  if t_step == 1 {
+    r = t_condition(r, test);
+    let v1 = t_nget(r, T_A, sides);
+    return t_then(r, 2, v1);
+  }
+  if t_step == 2 {
+    let v2 = t_get(r, T_ENDED);
+    r = t_set_top(r, 2, v2);
+    let other = t_nget(r, T_B, sides);
+    if other == 0 { return t_statement_ends(r, false); }
+    return t_then(r, 3, other);
+  }
+  let v3 = t_top(r, 2) == 1 and t_get(r, T_ENDED) == 1;
+  r = t_statement_ends(r, v3);
+  return r;
+}
+
+// In the frame: the cell of the invariant.
+fn t_while_block(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let test = t_nget(r, T_A, x);
+  let says = t_nget(r, T_B, x);
+  let more = t_nget(r, T_B, says);
+  let down = t_nget(r, T_A, more);
+  let logging = t_get(r, T_IN_MAIN) + 1;
+  if t_step == 0 {
+    r = t_part(r);
+    return t_then(r, 1, test);
+  }
+  if t_step == 1 {
+    r = t_condition(r, test);
+    r = t_put(r, T_CONTRACT, 1);
+    r = t_put(r, T_LOGGING, 0);
+    let v1 = t_nget(r, T_A, says);
+    r = t_set_top(r, 2, v1);
+    return t_set_top(r, 1, 2);
+  }
+  if t_step == 2 {
+    let cell = t_top(r, 2);
+    r = t_part(r);
+    let e = if cell == 0 { down } else { t_nget(r, T_A, cell) };
+    let v2 = t_nget(r, T_TOKEN, e);
+    r = t_contract_part(r, v2);
+    return t_then(r, if cell == 0 { 4 } else { 3 }, e);
+  }
+  if t_step == 3 {
+    let cell = t_top(r, 2);
+    let v3 = t_nget(r, T_A, cell);
+    r = t_condition(r, v3);
+    let v4 = t_nget(r, T_B, cell);
+    r = t_set_top(r, 2, v4);
+    return t_set_top(r, 1, 2);
+  }
+  if t_step == 4 {
+    if t_get(r, T_FAIL) == 0 { r = t_number(r, down); }
+    r = t_put(r, T_FAIL, 0);
+    r = t_put(r, T_CONTRACT, 0);
+    r = t_put(r, T_LOGGING, 1);
+    r = t_put(r, T_WHERE, 1);
+    let v5 = t_nget(r, T_B, more);
+    return t_then(r, 5, v5);
+  }
+  r = t_statement_ends(r, false);
+  return r;
+}
+
+// In the frame: the cell of the statement, how many names could be seen before, and whether it has ended.
+fn t_block(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_step == 0 {
+    let v1 = t_nget(r, T_B, x);
+    r = t_set_top(r, 2, v1);
+    let v2 = t_get(r, T_SEEN);
+    r = t_set_top(r, 3, v2);
+    return t_set_top(r, 1, 1);
+  }
+  if t_step == 2 {
+    let v3 = t_get(r, T_ENDED);
+    r = t_set_top(r, 4, v3);
+    r = t_set_top(r, 1, 1);
+  }
+  let cell = t_top(r, 2);
+  let ended = t_top(r, 4) == 1;
+  if cell == 0 or ended {
+    if cell != 0 {
+      let s = t_nget(r, T_A, cell);
+      let kind = t_nget(r, T_KIND, s);
+      let a = t_nget(r, T_A, s);
+      let v4 = t_nget(r, T_TOKEN, if kind != 42 { s } else if t_nget(r, T_KIND, a) == 27 { t_nget(r, T_A, a) } else { a });
+      r = t_say(r, 107, v4);
+    }
+    if t_get(r, T_SEEN) > t_top(r, 3) { let v5 = t_top(r, 3); r = t_put(r, T_SEEN, v5); }
+    return t_statement_ends(r, ended);
+  }
+  let v6 = t_nget(r, T_B, cell);
+  r = t_set_top(r, 2, v6);
+  let v7 = t_nget(r, T_A, cell);
+  r = t_then(r, 2, v7);
+  return r;
+}
+
+fn t_step(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let x = t_top(r, 0);
+  let s = t_top(r, 1);
+  let kind = t_nget(r, T_KIND, x);
+  if kind == 0 { return t_put(r, T_WRONG, 1); }
+  if kind <= 5 or kind == 9 { return t_simple(r, x, kind); }
+  if kind == 10 or kind == 11 { return t_one(r, x, kind, s); }
+  if 12 <= kind and kind <= 25 { return t_two(r, x, kind, s); }
+  if kind == 26 { return t_as_type(r, x, s); }
+  if kind == 27 { return t_element(r, x, s); }
+  if kind == 28 { return t_length_of(r, x, s); }
+  if kind == 29 { return t_call(r, x, s); }
+  if kind == 30 { return t_list_value(r, x, s); }
+  if kind == 31 { return t_filled(r, x, s); }
+  if kind == 32 { return t_either_value(r, x, s); }
+  if kind == 34 { return t_forall_value(r, x, s); }
+  if kind == 40 or kind == 41 { return t_let_value(r, x, s); }
+  if kind == 42 { return t_store(r, x, s); }
+  if kind == 43 { return t_print_all(r, x, s); }
+  if kind == 44 or kind == 54 { return t_give_back(r, x, s); }
+  if kind == 45 { return t_if_block(r, x, s); }
+  if kind == 46 { return t_while_block(r, x, s); }
+  if kind == 49 { return t_block(r, x, s); }
+  r = t_put(r, T_WRONG, 1);
+  return r;
+}
+
+// Look at x and at all that is in it. When m[FAIL] is set after it, x is a value with an error in it.
+fn t_walk(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_put(r, T_SP, 0);
+  r = t_part(r);
+  r = t_push(r, x, 0);
+  let mut left: u64 = T_STEPS;
+  while t_get(r, T_SP) != 0 and left > 0
+    decreases left
+  {
+    let was = t_get(r, T_SP);
+    let values = t_nget(r, T_KIND, t_top(r, 0)) < 40;
+    r = t_step(r);
+    // An error in a value: go back to the statement that it is in.
+    if values and was > 0 and t_get(r, T_FAIL) != 0 {
+      let v1 = t_get(r, T_BACK);
+      r = t_put(r, T_SP, v1);
+      let v2 = t_get(r, T_BACK_SEEN);
+      r = t_put(r, T_SEEN, v2);
+      r = t_put(r, T_BASE, 0);
+      r = t_undo(r);
+    }
+    if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return t_put(r, T_SP, 0); }
+    left -= 1;
+  }
+  if left == 0 { r = t_put(r, T_FULL, 1); }
+  return r;
+}
+
+// ---- Functions. ----
+
+// A part of a contract that has to be true or false.
+fn t_claim(m: [u32], e: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_walk(r, e);
+  r = t_condition(r, e);
+  return r;
+}
+
+// All `requires` (52) or `ensures` (53) of a function.
+fn t_claims(m: [u32], parts: u64, kind: u64) -> (r: [u32; m.len])
+  requires parts <= 4294967295
+{
+  let mut r = m;
+  let mut c = parts;
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let x = t_nget(r, T_A, c);
+    if t_nget(r, T_KIND, x) == kind {
+      let e = t_nget(r, T_B, x);
+      if t_get(r, T_CONTRACT) != 0 { let v1 = t_nget(r, T_TOKEN, e); r = t_contract_part(r, v1); }
+      r = t_claim(r, e);
+    }
+    c = t_rest(r, c);
+  }
+  return r;
+}
+
+// The value of a one-line function is its contract too: the result is equal to it.
+fn t_short_claim(m: [u32], value: u64, result: u64) -> (r: [u32; m.len])
+  requires value <= 4294967295 and result <= 4294967295
+{
+  let mut r = m;
+  let token = t_nget(r, T_TOKEN, value);
+  r = t_contract_part(r, token);
+  let i = t_find(r, t_name_of(r, t_nget(r, T_A, result)));
+  r = t_put(r, T_SHORT, 1);
+  let e = t_plain(r, t_nget(r, T_B, value));
+  r = t_walk(r, e);
+  r = t_put(r, T_SHORT, 0);
+  if t_get(r, T_FAIL) == 0 and i != 0 {
+    let w = t_known(r, t_seen_type(r, i));
+    let f = t_type_at(r, e);
+    if t_is_array(w) or t_is_array(f) {
+      r = t_fail(r, 103, token);
+    } else if not (t_is_number(w) and t_is_number(f)) {
+      r = t_same(r, e, w, f);
+    }
+    if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
+  }
+  r = t_put(r, T_FAIL, 0);
+  return r;
+}
+
+fn t_inputs(m: [u32], parts: u64) -> (r: [u32; m.len])
+  requires parts <= 4294967295
+{
+  let mut r = m;
+  let mut c = parts;
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let x = t_nget(r, T_A, c);
+    if t_nget(r, T_KIND, x) == 50 {
+      let a = t_nget(r, T_A, x);
+      let v1 = t_name_of(r, a);
+      let v2 = t_type_of(r, x);
+      let v3 = t_nget(r, T_TOKEN, a);
+      r = t_declare(r, v1, v2, false, x, v3);
+    }
+    c = t_rest(r, c);
+  }
+  return r;
+}
+
+// Is there an input with this name?
+fn t_takes(m: [u32], parts: u64, name: u64) -> (r: bool)
+  requires parts <= 4294967295
+{
+  let mut c = parts;
+  while c > 0
+    decreases c
+  {
+    let x = t_nget(m, T_A, c);
+    if t_nget(m, T_KIND, x) == 50 and t_name_of(m, t_nget(m, T_A, x)) == name { return true; }
+    c = t_rest(m, c);
+  }
+  return false;
+}
+
+fn t_array_input(m: [u32], parts: u64) -> (r: u64)
+  requires parts <= 4294967295
+  ensures r <= 4294967295
+{
+  let mut c = parts;
+  while c > 0
+    decreases c
+  {
+    let x = t_nget(m, T_A, c);
+    if t_nget(m, T_KIND, x) == 50 and t_nget(m, T_LONG, x) != 0 { return x; }
+    c = t_rest(m, c);
+  }
+  return 0;
+}
+
+// The type of value x is known for good.
+fn t_close_one(m: [u32], x: u64, ty: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if x >= T_HALF {
+    r = t_nput(r, T_OWN, x - T_HALF, ty);
+    return r;
+  }
+  if t_nget(r, T_CLOSED, x) != 0 and t_type_of(r, x) != ty { r = t_put(r, T_TWO_TYPES, x); }
+  r = t_put_type(r, x, ty);
+  r = t_nput(r, T_CLOSED, x, 1);
+  let kind = t_nget(r, T_KIND, x);
+  let v = t_nget(r, T_FIX, x);
+  if v != 0 and t_is_number(ty) and (kind == 1 or kind == 9 or kind == 4 or kind == 5 or kind == 28) {
+    if not t_in_range(r, v, ty) {
+      let token = t_nget(r, T_TOKEN, x);
+      r = t_say(r, 105, token);
+    }
+  }
+  return r;
+}
+
+// Fill in the types that were still open, and see whether the numbers fit.
+fn t_close(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let mut k: u64 = 0;
+  let large = t_get(r, T_LARGE);
+  while k < large
+    invariant large <= 4294967295
+    decreases large - k
+  {
+    let ty = t_known(r, 16 + t_get(r, T_LARGE_AT + k));
+    if 16 <= ty and ty < T_WORD { r = t_put_in(r, T_OPEN_AT, T_OPENS, ty - 16, 9); }
+    k += 1;
+  }
+  let count = t_get(r, T_LOG);
+  let mut i: u64 = 0;
+  while i < count
+    invariant count <= 4294967295
+    decreases count - i
+  {
+    let x = t_get(r, T_LOG_AT + 3 * i);
+    let mut ty = t_known(r, t_get(r, T_LOG_AT + 3 * i + 1) + T_WORD * t_get(r, T_LOG_AT + 3 * i + 2));
+    if ty % T_WORD >= 16 { ty = 5 + ty / T_WORD * T_WORD; }
+    r = t_close_one(r, x, ty);
+    i += 1;
+  }
+  return r;
+}
+
+fn t_function(m: [u32], x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  let token = t_nget(r, T_TOKEN, x);
+  let main = t_tget(r, T_NAME, token) + 1 == t_get(r, T_MAIN);
+  let parts = t_nget(r, T_B, x);
+  let result = t_first_kind(r, parts, 51);
+  let value = t_first_kind(r, parts, 54);
+  if main and (result != 0 or t_first_kind(r, parts, 53) != 0) { return t_say(r, 109, token); }
+  if main and t_first_kind(r, parts, 50) == 0 and t_first_kind(r, parts, 52) != 0 { return t_say(r, 109, token); }
+  if not main and result == 0 { return t_say(r, 109, token); }
+  if main and t_array_input(r, parts) != 0 { let v1 = t_nget(r, T_TOKEN, t_nget(r, T_A, t_array_input(r, parts))); return t_say(r, 109, v1); }
+  let v2 = t_get(r, T_EDGE);
+  r = t_nput(r, T_EDGE_FROM, x, v2);
+  r = t_put(r, T_SP, 0);
+  r = t_put(r, T_SEEN, 0);
+  r = t_put(r, T_OPEN, 0);
+  r = t_put(r, T_LARGE, 0);
+  r = t_put(r, T_LOG, 0);
+  r = t_put(r, T_PROBLEMS, 0);
+  let v3 = t_get(r, T_STAMP) + 1;
+  r = t_put(r, T_STAMP, v3);
+  r = t_put(r, T_CONTRACT, if main { 0 } else { 1 });
+  r = t_put(r, T_LOGGING, if main { 1 } else { 0 });
+  r = t_put(r, T_WHERE, 0);
+  r = t_put(r, T_IN_MAIN, if main { 1 } else { 0 });
+  r = t_put(r, T_RESULT, result);
+  r = t_inputs(r, parts);
+  r = t_claims(r, parts, 52);
+  if result != 0 {
+    let a = t_nget(r, T_A, result);
+    let v4 = t_name_of(r, a);
+    let v5 = t_type_of(r, result);
+    let v6 = t_nget(r, T_TOKEN, a);
+    r = t_declare(r, v4, v5, false, result, v6);
+    if value != 0 { r = t_short_claim(r, value, result); }
+    r = t_claims(r, parts, 53);
+    // The result has no value in the body, so its name is free there.
+    if not t_takes(r, parts, t_name_of(r, a)) { let v7 = t_name_of(r, a); r = t_forget(r, v7); }
+    if value != 0 and t_get(r, T_PROBLEMS) != 0 { return r; }
+  }
+  let v8 = t_get(r, T_STAMP) + 1;
+  r = t_put(r, T_STAMP, v8);
+  r = t_put(r, T_CONTRACT, 0);
+  r = t_put(r, T_LOGGING, 1);
+  r = t_put(r, T_WHERE, 1);
+  r = t_put(r, T_ENDED, 0);
+  let v9 = if value != 0 { value } else { t_first_kind(r, parts, 49) };
+  r = t_walk(r, v9);
+  let v10 = t_get(r, T_EDGE);
+  r = t_nput(r, T_EDGE_TO, x, v10);
+  if t_get(r, T_PROBLEMS) == 0 { r = t_close(r); }
+  if t_get(r, T_ENDED) == 0 and not main {
+    let end = t_nget(r, T_TOKEN, t_first_kind(r, parts, 8));
+    if end == 0 { return t_put(r, T_WRONG, 1); }
+    r = t_say(r, 106, end - 1);
+  }
+  return r;
+}
+
+fn t_functions(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let count = t_get(r, T_FUNCTIONS);
+  let mut i: u64 = 0;
+  while i < count
+    invariant count <= 4294967295
+    decreases count - i
+  {
+    let x = t_get(r, T_F_AT + i);
+    if t_get(r, T_TWICE) == 0 {
+      r = t_function(r, x);
+    } else if t_nget(r, T_REFUSED, x) == 1 {
+      let v1 = t_nget(r, T_TOKEN, x);
+      r = t_say(r, 102, v1);
+    }
+    if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
+    i += 1;
+  }
+  return r;
+}
+
+// ---- No function calls itself, and one-line functions are not too deep in each other. ----
+
+// The first call in the code of function x of a function that is still in the search, or `none`.
+fn t_call_that_goes(m: [u32], x: u64, none: u64) -> (r: u64)
+  ensures r <= 4294967295 or r == none
+{
+  let to = t_nget(m, T_EDGE_TO, x);
+  let mut i = t_nget(m, T_EDGE_FROM, x);
+  while i < to
+    invariant to <= 4294967295
+    decreases to - i
+  {
+    if t_get(m, T_EDGE_AT + 3 * i + 2) == 1 and t_nget(m, T_GOES, t_get(m, T_EDGE_AT + 3 * i)) != 0 { return i; }
+    i += 1;
+  }
+  return none;
+}
+
+// How many calls are inside a one-line function. It calls only functions for which that is known.
+fn t_calls_inside(m: [u32], x: u64) -> (r: u64)
+  ensures r <= 5000
+{
+  if t_first_kind(m, t_nget(m, T_B, x), 54) == 0 { return 0; }
+  let to = t_nget(m, T_EDGE_TO, x);
+  let mut i = t_nget(m, T_EDGE_FROM, x);
+  let mut n: u64 = 0;
+  while i < to
+    invariant to <= 4294967295 and n <= 5000
+    decreases to - i
+  {
+    if t_get(m, T_EDGE_AT + 3 * i + 2) == 1 {
+      n = n + 1 + t_nget(m, T_INSIDE, t_get(m, T_EDGE_AT + 3 * i));
+      if n > 5000 { n = 5000; }
+    }
+    i += 1;
+  }
+  return n;
+}
+
+// Follow the calls until one leads back: that one is in the circle.
+fn t_circle(m: [u32], start: u64) -> (r: [u32; m.len])
+  requires start <= 4294967295
+{
+  let mut r = m;
+  let mut x = start;
+  let mut left = t_get(r, T_FUNCTIONS) + 1;
+  while left > 0
+    invariant x <= 4294967295
+    decreases left
+  {
+    r = t_nput(r, T_GOES, x, 2);
+    let i = t_call_that_goes(r, x, T_WORD);
+    if i >= T_WORD { return t_put(r, T_WRONG, 1); }
+    x = t_get(r, T_EDGE_AT + 3 * i);
+    if t_nget(r, T_GOES, x) == 2 { let v1 = t_get(r, T_EDGE_AT + 3 * i + 1); return t_say(r, 204, v1); }
+    left -= 1;
+  }
+  r = t_put(r, T_WRONG, 1);
+  return r;
+}
+
+fn t_no_circles(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let count = t_get(r, T_FUNCTIONS);
+  let mut i: u64 = 0;
+  while i < count
+    invariant count <= 4294967295
+    decreases count - i
+  {
+    let v1 = t_get(r, T_F_AT + i);
+    r = t_nput(r, T_GOES, v1, 1);
+    i += 1;
+  }
+  // Take away functions that call nothing that is left, until none can go.
+  let mut round: u64 = 0;
+  let mut more = true;
+  while more and round <= count
+    invariant count <= 4294967295
+    decreases (count + 1 - round) * 2 + (if more { 1 } else { 0 })
+  {
+    more = false;
+    i = 0;
+    while i < count
+      invariant count <= 4294967295
+      decreases count - i
+    {
+      let x = t_get(r, T_F_AT + i);
+      if t_nget(r, T_GOES, x) != 0 and t_call_that_goes(r, x, T_WORD) == T_WORD {
+        r = t_nput(r, T_GOES, x, 0);
+        let v2 = t_calls_inside(r, x);
+        r = t_nput(r, T_INSIDE, x, v2);
+        more = true;
+      }
+      i += 1;
+    }
+    round += 1;
+  }
+  i = 0;
+  while i < count
+    invariant count <= 4294967295
+    decreases count - i
+  {
+    let x = t_get(r, T_F_AT + i);
+    if t_nget(r, T_GOES, x) != 0 { return t_circle(r, x); }
+    i += 1;
+  }
+  return r;
+}
+
+fn t_not_too_deep(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let edges = t_get(r, T_EDGE);
+  let mut i: u64 = 0;
+  while i < edges
+    invariant edges <= 4294967295
+    decreases edges - i
+  {
+    let whose = t_get(r, T_EDGE_AT + 3 * i + 2);
+    if whose >= 2 {
+      let at = T_PART_AT + 2 * (whose - 2) + 1;
+      let n = t_get(r, at) + 1 + t_nget(r, T_INSIDE, t_get(r, T_EDGE_AT + 3 * i));
+      r = t_put(r, at, if n > 5000 { 5000 } else { n });
+    }
+    i += 1;
+  }
+  let parts = t_get(r, T_PART);
+  i = 0;
+  while i < parts
+    invariant parts <= 4294967295
+    decreases parts - i
+  {
+    if t_get(r, T_PART_AT + 2 * i + 1) > 1000 { let v1 = t_get(r, T_PART_AT + 2 * i); return t_say(r, 2, v1); }
+    i += 1;
+  }
+  return r;
+}
+
+// The whole type checker. t: the text, k: the tokens of lexer.arcp, n: the nodes of parser.arcp. `m` is SIZE long and full of 0.
+// After it, m[CODE] is 0 when nothing is wrong, or the first error, at token m[PLACE] - 1 (PLACE 0: the start of the text). That counts only when m[FULL], m[WRONG]
+// and m[USES] are 0: there was not enough room, the tree is none, or the program has more files.
+fn t_check_types(m: [u32], t: [u8], k: [u64], n: [u64]) -> (r: [u32; m.len])
+  requires n.len >= 4
+{
+  let mut r = m;
+  r = t_read_in(r, t, k, n);
+  r = t_put(r, T_STAMP, 1);
+  if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
+  r = t_read_all(r, t);
+  if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 or t_get(r, T_USES) != 0 { return r; }
+  r = t_functions(r);
+  if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
+  if t_get(r, T_OTHER) == 0 {
+    r = t_no_circles(r);
+    if t_get(r, T_OTHER) == 0 { r = t_not_too_deep(r); }
+  }
+  if t_get(r, T_CODE) == 0 and t_get(r, T_FUNCTIONS) == 0 {
+    r = t_put(r, T_CODE, 1);
+  }
+  return r;
+}

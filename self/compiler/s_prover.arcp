@@ -1,0 +1,376 @@
+use "s_places.arcp";
+use "s_long.arcp";
+use "s_simplex.arcp";
+use "s_system.arcp";
+use "s_more.arcp";
+use "s_nodes.arcp";
+use "s_search.arcp";
+// The prover: finds a proof for checker.arcp, or values that show the question to be wrong, or gives up. Not trusted.
+
+// T_2 = the value of column c, rounded down, and LEFT is 1 when nothing was lost.
+fn s_whole_value(a: [i64; S_S_SIZE], c: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s = s_long_copy(s, S_VALUES + S_S_LONG * c, S_T_2);
+  let q = s[S_ROW_OF + c];
+  if q > 0 {
+    let under = s_place(s, q - 1) + S_R_UNDER;
+    if s[under] != 1 or s[under + 1] != 1 {
+      let below = s_long_sign(s, S_T_2) < 0;
+      if below { s = s_long_negate(s, S_T_2); }
+      s = s_long_copy(s, under, S_T_4);
+      s = s_long_divide(s, S_T_2, S_T_4, S_T_3);
+      let lost = s[S_T_2] != 0;
+      s = s_long_copy(s, S_T_3, S_T_2);
+      if below { s = s_long_negate(s, S_T_2); }
+      if lost and below {
+        s = s_long_set(s, S_T_4, 1);
+        s = s_long_add(s, S_T_2, S_T_4, -1, 0);
+        s = s_long_tidy(s, S_T_2);
+      }
+      s[S_S_LEFT] = if lost { 0 } else { 1 };
+      return s;
+    }
+  }
+  s[S_S_LEFT] = 1;
+  return s;
+}
+
+// LEFT is 1 + the first variable whose value is not whole, or 0.
+fn s_not_whole(a: [i64; S_S_SIZE]) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[S_VARS_END];
+  let mut v = 0;
+  while v < n and v < S_S_COLS
+    invariant 0 <= v
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - v
+  {
+    let c = s[S_OF_VAR + v] - 1;
+    if c >= 0 and c < S_S_COLS {
+      if s[S_ROW_OF + c] > 0 {
+        s = s_whole_value(s, c);
+        if s[S_S_LEFT] == 0 { s[S_S_LEFT] = v + 1; return s; }
+      }
+    }
+    v = v + 1;
+  }
+  s[S_S_LEFT] = 0;
+  return s;
+}
+
+// Is column c at most the number at `most` for the values found, which are whole? LEFT is 1 or 0.
+fn s_true_now(a: [i64; S_S_SIZE], c: i64, most: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS and S_POOL <= most and most + S_S_LONG <= S_PLACES
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  if s[S_AWAKE + c] == 1 {
+    let q = s[S_ROW_OF + c];
+    let row = if q == 0 { 0 } else { s_place(s, q - 1) };
+    s = s_against(s, c, row, most);
+    s[S_S_LEFT] = if s[S_S_LEFT] <= 0 { 1 } else { 0 };
+    return s;
+  }
+  // A sum without a row has no value of its own.
+  let form = s[S_FORM_AT + c];
+  if form < S_POOL or form >= S_PLACES { return s_fail(s); }
+  let n = s[form];
+  s[S_T_1] = 0;
+  let mut at = form + 1;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and S_POOL < at and at <= S_PLACES + 8
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - k
+  {
+    if at + 2 + S_S_LONG > S_PLACES { return s_fail(s); }
+    let d = s[at + 1];
+    if d < 0 or d >= S_S_COLS { return s_fail(s); }
+    s = s_whole_value(s, d);
+    s = s_long_add_product(s, S_T_1, S_T_2, at + 2);
+    let digits = s[at + 2];
+    if digits < 0 or digits >= S_S_LONG { return s_fail(s); }
+    at = at + 3 + digits;
+    k = k + 1;
+  }
+  s = s_long_tidy(s, S_T_1);
+  s[S_S_LEFT] = if s_long_compare(s, S_T_1, most) <= 0 { 1 } else { 0 };
+  return s;
+}
+
+// N_CLEAR and N_NOW of all formulas of the question. Parts come before what they are in.
+fn s_look_at_nodes(a: [i64; S_S_SIZE], whole: bool) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let end = s[S_NODES_END];
+  let mut n = 0;
+  while n < end and n < S_NODE_MOST
+    invariant 0 <= n
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases end - n
+  {
+    if s[S_N_NEXT + n] != -1 {
+      let kind = s[S_N_KIND + n];
+      let mut clear = s[S_N_HELD + n];
+      let mut now = 0;
+      if kind == 0 {
+        clear = 1;
+        now = 1;
+      } else if kind == 1 {
+        let c = s[S_N_A + n];
+        let most = s[S_N_B + n];
+        if c < 0 or c >= S_S_COLS or most < S_POOL or most + S_S_LONG > S_PLACES { return s_fail(s); }
+        clear = s_quick(s, c, most) % 3;
+        if whole { s = s_true_now(s, c, most); now = s[S_S_LEFT]; }
+      } else if kind == 2 {
+        now = if s[S_N_HELD + n] == 1 { 1 } else { 0 };
+      } else {
+        let at = s[S_N_A + n];
+        let count = s[S_N_B + n];
+        if at < 0 or count < 0 or at + count > S_LITS_MOST { return s_fail(s); }
+        now = 1;
+        // What the parts say comes first: in a case that cannot be, the "and" may be held false with all parts true.
+        let mut all = true;
+        let mut no = false;
+        let mut k = 0;
+        while k < count
+          invariant 0 <= k and 0 <= at and at + count <= S_LITS_MOST and 0 <= now and now <= 1
+          decreases count - k
+        {
+          let lit = s[S_LITS + at + k];
+          let p = lit / 2;
+          let is = if lit % 2 == 1 { 1 } else { 2 };
+          if p >= 0 and p < S_NODE_MOST {
+            let known = s[S_N_CLEAR + p];
+            if known == 0 { all = false; } else if known != is { no = true; }
+            if s[S_N_NOW + p] != (if is == 1 { 1 } else { 0 }) { now = 0; }
+          }
+          k = k + 1;
+        }
+        if no { clear = 2; } else if all { clear = 1; }
+      }
+      s[S_N_CLEAR + n] = clear;
+      s[S_N_NOW + n] = if whole { now } else { 0 };
+    }
+    n = n + 1;
+  }
+  return s;
+}
+
+// How many parts of the "or" that is this node can still be true. -1 when one is, or when the values found make it true.
+fn s_open_parts(a: [i64; S_S_SIZE], n: i64, whole: bool) -> (r: i64)
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures -1 <= r
+{
+  if n < 0 or n >= S_NODE_MOST { return -1; }
+  let at = a[S_N_A + n];
+  let count = a[S_N_B + n];
+  if a[S_N_KIND + n] != 3 or at < 0 or count < 0 or at + count > S_LITS_MOST { return -1; }
+  let mut open = 0;
+  let mut now = false;
+  let mut k = 0;
+  while k < count
+    invariant 0 <= k and 0 <= at and at + count <= S_LITS_MOST and 0 <= open and open <= k
+    decreases count - k
+  {
+    let lit = a[S_LITS + at + k];
+    let p = lit / 2;
+    if p >= 0 and p < S_NODE_MOST {
+      let yes = lit % 2 == 1;
+      let clear = a[S_N_CLEAR + p];
+      if clear == (if yes { 2 } else { 1 }) { return -1; }
+      if clear == 0 { open = open + 1; }
+      if a[S_N_NOW + p] != (if yes { 1 } else { 0 }) { now = true; }
+    }
+    k = k + 1;
+  }
+  if open > 1 and whole and now { return -1; }
+  return open;
+}
+
+// The values found are not whole: choose a variable, and look at both sides of a value of it. `odd` is one without a whole value.
+fn s_cut(a: [i64; S_S_SIZE], odd: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= odd and odd < S_S_COLS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[S_VARS_END];
+  let mut best = -1;
+  let mut few = 1001;
+  let mut v = 0;
+  // Those with few values, such as the rest of a division, go first.
+  while v < n and v < S_S_COLS
+    invariant 0 <= v and -1 <= best and best < S_S_COLS
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - v
+  {
+    let c = s[S_OF_VAR + v] - 1;
+    if c >= 0 and c < S_S_COLS {
+      if s[S_LOW_WHY + c] >= 0 and s[S_HIGH_WHY + c] >= 0 {
+        s = s_long_copy(s, S_HIGHS + S_S_LONG * c, S_T_1);
+        s = s_long_add(s, S_T_1, S_LOWS + S_S_LONG * c, -1, 0);
+        s = s_long_tidy(s, S_T_1);
+        if s[S_T_1] == 1 and s[S_T_1 + 1] < few {
+          few = s[S_T_1 + 1];
+          best = v;
+        }
+      }
+    }
+    v = v + 1;
+  }
+  let var = if best < 0 { odd } else { best };
+  let c2 = s[S_OF_VAR + var] - 1;
+  if c2 < 0 or c2 >= S_S_COLS { return s_fail(s); }
+  s = s_whole_value(s, c2);
+  if best >= 0 and s_long_compare(s, S_T_2, S_HIGHS + S_S_LONG * c2) >= 0 {
+    s = s_long_copy(s, S_HIGHS + S_S_LONG * c2, S_T_2);
+    s = s_long_set(s, S_T_4, 1);
+    s = s_long_add(s, S_T_2, S_T_4, -1, 0);
+    s = s_long_tidy(s, S_T_2);
+  }
+  s = s_long_negate(s, S_T_2);
+  s = s_long_copy(s, S_T_2, S_ALONE);
+  s[S_TERMS] = 1;
+  s[S_TERM] = var;
+  s = s_long_set(s, S_TERM + 1, 1);
+  s = s_lit_of_sum(s);
+  let lit = s[S_S_LEFT];
+  if lit < 0 { return s_fail(s); }
+  s = s_open_frame(s, 4, lit, 2, true);
+  return s;
+}
+
+// Finds values for what holds now, and what to do next: they contradict each other, or an "or" or a value has to be split, or they
+// answer the question.
+fn s_look(a: [i64; S_S_SIZE], most: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s = s_solve(s, most);
+  if s[S_S_FINE] == 0 or s[S_FOUND] == 2 { return s_late(s); }
+  if s[S_FOUND] == 1 {
+    s = s_sum_step(s);
+    s = s_close(s);
+    return s;
+  }
+  s = s_not_whole(s);
+  let odd = s[S_S_LEFT];
+  let whole = odd == 0;
+  s = s_look_at_nodes(s, whole);
+  if s[S_S_FINE] == 0 { return s_late(s); }
+  // The "or" with the fewest parts that can still be true, and of those the one that was needed last, or else the last one: that is
+  // closest to the goal. When no part can be true, the one that is inside the others.
+  let ors = s[S_ORS_END];
+  let useful = s[S_USEFUL_END];
+  let mut best = -1;
+  let mut fewest = 0;
+  let mut rank = 0;
+  let mut k = 0;
+  while k < ors + useful and k < 2 * S_LIST_MOST
+    invariant 0 <= k and -S_UNIT < best and best < S_UNIT and 0 <= fewest
+    decreases ors + useful - k
+  {
+    let at = if k < ors { S_ORS + k } else { S_USEFUL + k - ors };
+    let id = if at >= S_ORS and at < S_TOLD { s[at] } else { -1 };
+    if id >= 0 and id < S_FACT_MOST {
+      let n = s[S_F_LIT + id] / 2;
+      let open = s_open_parts(s, n, whole);
+      if open >= 0 {
+        let mine = if open == 0 or n < 0 or n >= S_NODE_MOST { n } else { -s[S_N_NEEDED + n] };
+        if best < 0 or open < fewest or open == fewest and mine <= rank {
+          best = id;
+          fewest = open;
+          rank = mine;
+        }
+      }
+    }
+    k = k + 1;
+  }
+  if best >= 0 and best < S_FACT_MOST {
+    let n2 = s[S_F_LIT + best] / 2;
+    if n2 < 0 or n2 >= S_NODE_MOST { return s_fail(s); }
+    let count = s[S_N_B + n2];
+    if count < 0 { return s_fail(s); }
+    s = s_open_frame(s, 3, best, count, fewest > 1);
+    return s;
+  }
+  if whole { s[S_MODE] = S_M_VALUES; return s; }
+  if odd < 1 or odd > S_S_COLS { return s_fail(s); }
+  s = s_cut(s, odd - 1);
+  return s;
+}
+
+// Looks for a proof of the question at `start`. FOUND is 0 when there are values that make it false, 1 when it is proven, 2 when
+// there is no answer after `most` steps or something is full.
+fn s_prove(a: [i64; S_S_SIZE], data: [i64], start: i64, most: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s = s_again(s);
+  s = s_no_nodes(s);
+  let mut h = S_STAMP;
+  s[S_FACTS_END] = 0;
+  s[S_LEMMAS_END] = 0;
+  s[S_STEPS_END] = 0;
+  s[S_BRANCHES_END] = 0;
+  s[S_TIMES_END] = 0;
+  while h <= S_CUTS_NOW
+    invariant 0 <= h
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_CUTS_NOW - h
+  {
+    s[h] = 0;
+    h = h + 1;
+  }
+  s[S_ROOM_NOW] = 250;
+  s = s_read_question(s, data, start);
+  let count = s[S_PARTS];
+  if s[S_S_FINE] == 0 or count < 0 or count > S_FRAME_SIZE * S_FRAME_MOST { s[S_FOUND] = 2; return s; }
+  let mut first = 0;
+  let mut k = 0;
+  while k < count
+    invariant 0 <= k and count <= S_FRAME_SIZE * S_FRAME_MOST and -S_UNIT < first and first < S_UNIT
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases count - k
+  {
+    let lit = s[S_STACK_3 + k];
+    if lit < 0 { s[S_FOUND] = 2; return s; }
+    // Also after a contradiction, so that the first facts have the same places as on the checker's list.
+    s = s_add_lit(s, lit, true);
+    if first == 0 { first = s[S_STEP]; }
+    k = k + 1;
+  }
+  s[S_STEP] = first;
+  s[S_MODE] = S_M_LOOK;
+  if first != 0 { s = s_close(s); }
+  let mut steps = most;
+  while steps > 0 and s[S_S_FINE] == 1
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases steps
+  {
+    steps = steps - 1;
+    let mode = s[S_MODE];
+    if mode == S_M_LOOK { s = s_look(s, 100_000); }
+    else if mode == S_M_BACK {
+      if s[S_DEEP] == 0 { s[S_FOUND] = 1; return s; }
+      s = s_case_done(s);
+    } else if mode == S_M_AGAIN { s = s_from_the_start(s); }
+    else if mode == S_M_VALUES { s[S_FOUND] = 0; return s; }
+    else { s[S_FOUND] = 2; return s; }
+  }
+  s[S_FOUND] = 2;
+  return s;
+}

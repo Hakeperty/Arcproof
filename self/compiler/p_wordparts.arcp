@@ -1,0 +1,198 @@
+// Small parts for reading words, numbers and texts in an array of bytes.
+
+fn p_lower(c: u8) -> (r: u8) = if 65 <= c and c <= 90 { c + 32 } else { c };
+
+fn p_is_digit(c: u8) -> (r: bool) = 48 <= c and c <= 57;
+
+// True when one of the bytes from `from` up to `to - 1` is 10.
+fn p_has_line_end(t: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= t.len
+  ensures r == (not forall i in from..to: t[i] != 10)
+{
+  let mut k = from;
+  while k < to and t[k] != 10
+    invariant from <= k and k <= to
+    invariant forall i in from..k: t[i] != 10
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k < to and t[k] == 10;
+}
+
+// The first eight bytes as one number, the first one highest.
+fn p_word_key(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+{
+  let mut key: u64 = 0;
+  let mut k = from;
+  while k < to and k < from + 8
+    invariant from <= k and k <= to
+    invariant k == from implies key == 0
+    invariant k == from + 1 implies key <= 255
+    invariant k == from + 2 implies key <= 65535
+    invariant k == from + 3 implies key <= 16777215
+    invariant k == from + 4 implies key <= 4294967295
+    invariant k == from + 5 implies key <= 1099511627775
+    invariant k == from + 6 implies key <= 281474976710655
+    invariant k == from + 7 implies key <= 72057594037927935
+    decreases to - k
+  {
+    key = key * 256 + t[k] as u64;
+    k = k + 1;
+  }
+  return key;
+}
+
+// True when the n bytes from a and the n bytes from b are the same, one by one.
+fn p_same_bytes(t: [u8], a: u64, b: u64, n: u64) -> (r: bool)
+  requires a <= b and b <= t.len and n <= t.len - b
+  ensures r == (forall i in 0..n: t[a + i] == t[b + i])
+{
+  let mut k = 0;
+  while k < n and t[a + k] == t[b + k]
+    invariant k <= n
+    invariant forall i in 0..k: t[a + i] == t[b + i]
+    decreases n - k
+  {
+    k = k + 1;
+  }
+  return k >= n;
+}
+
+// The place of x in keys, which go from small to large, or keys.len.
+fn p_find_key(keys: [u64], x: u64) -> (r: u64)
+  ensures r <= keys.len
+  ensures r < keys.len implies keys[r] == x
+{
+  let mut lo: u64 = 0;
+  let mut hi = keys.len;
+  while lo < hi
+    invariant lo <= hi and hi <= keys.len
+    decreases hi - lo
+  {
+    let m = lo + (hi - lo) / 2;
+    if keys[m] == x { return m; }
+    if keys[m] < x { lo = m + 1; } else { hi = m; }
+  }
+  return keys.len;
+}
+
+// Between two tokens stand only spaces, comments and slips. A comment starts with two `/` (47, 47) and goes to the next 10. The first `#` (35) that is not inside such a comment: its place. When there is none: `to`.
+fn p_gap_slip(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures r < to implies t[r] == 35
+{
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    decreases to - k
+  {
+    if t[k] == 47 and k + 1 < to and t[k + 1] == 47 {
+      // Skip the comment: advance past `//` then scan for newline (byte 10).
+      let mut j = k + 2;
+      while j < to and t[j] != 10
+        invariant k <= j and j <= to
+        decreases to - j
+      {
+        j = j + 1;
+      }
+      // If we stopped at a newline, skip it too so the next `#` is seen.
+      if j < to {
+        k = j + 1;
+      } else {
+        return to;
+      }
+    } else if t[k] == 35 {
+      return k;
+    } else {
+      k = k + 1;
+    }
+  }
+  return to;
+}
+
+// The first backslash in a text that has no n, t, quote or backslash behind it, or `to`.
+fn p_text_slip(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures r < to implies t[r] == 92
+{
+  let mut k = from;
+  while k < to
+    invariant from <= k
+    decreases to - k
+  {
+    if t[k] == 92 {
+      if k + 1 >= to { return k; }
+      let c = t[k + 1];
+      if c != 110 and c != 116 and c != 34 and c != 92 { return k; }
+      k = k + 2;
+    } else {
+      k = k + 1;
+    }
+  }
+  return to;
+}
+
+// A number like 1_000. True when every `_` (95) from `from` to `to - 1` has a digit (48 to 57) directly before it and directly after it, both inside from..to.
+fn p_underscores_right(t: [u8], from: u64, to: u64) -> (r: bool)
+  requires from < to and to <= t.len
+  ensures r implies t[to - 1] != 95
+  ensures r implies t[from] != 95
+{
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    invariant forall i in from..k: t[i] == 95 implies (from < i and i + 1 < to and 48 <= t[i - 1] and t[i - 1] <= 57 and 48 <= t[i + 1] and t[i + 1] <= 57)
+    invariant k == to implies t[k - 1] != 95
+    decreases to - k
+  {
+    if t[k] == 95 {
+      if from < k and k + 1 < to and 48 <= t[k - 1] and t[k - 1] <= 57 and 48 <= t[k + 1] and t[k + 1] <= 57 {
+        k = k + 2;
+      } else {
+        return false;
+      }
+    } else {
+      k = k + 1;
+    }
+  }
+  return true;
+}
+
+// A number for a word, to find it in a table: start with 7, and for each byte h = (h * 31 + byte) % 1000003.
+fn p_hash_bytes(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures r < 1000003
+{
+  let mut h: u64 = 7;
+  let mut k = from;
+  while k < to
+    invariant h < 1000003
+    decreases to - k
+  {
+    h = (h * 31 + t[k] as u64) % 1000003;
+    k = k + 1;
+  }
+  return h;
+}
+
+// The first place from `from` on, before `to`, that holds neither a digit (48 to 57) nor `_` (95), or `to` when there is none.
+fn p_digits_only_end(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures forall i in from..r: (48 <= t[i] and t[i] <= 57) or t[i] == 95
+  ensures r < to implies not ((48 <= t[r] and t[r] <= 57) or t[r] == 95)
+{
+  let mut k = from;
+  while k < to and ((48 <= t[k] and t[k] <= 57) or t[k] == 95)
+    invariant from <= k and k <= to
+    invariant forall i in from..k: (48 <= t[i] and t[i] <= 57) or t[i] == 95
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}

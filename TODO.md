@@ -95,4 +95,5 @@ GitHub calls the repository Rust because it does not know `.arcp`. When the Rust
 2. The checker in ArcProof is written and gives the same answers as the Rust one on 217,000 questions. It is in `self`,
    next to a lexer and 46 small functions, and becomes part of the tests after arrays.
 3. The lexer is written too and gives the same answers. Parser, types, conditions, prover, machine code writer and command line are
-   being written; the next aim is one small program that goes through all of them.
+   being written. Joined, they build their first small programs, with the same bytes as the Rust version
+   ([self/compiler](self/compiler/README.md)). Next: calls, `if`, `while` and arrays, and then its own files, the smallest first.

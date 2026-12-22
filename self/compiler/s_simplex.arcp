@@ -1,0 +1,1210 @@
+use "s_places.arcp";
+use "s_long.arcp";
+// Finds values that satisfy a set of upper and lower limits on sums, or the limits that contradict each other. The same method as
+// simplex.rs, and the same choices, so it finds the same contradictions and the same values.
+//
+// A row says: lower part * its column = sum of number * column, where the numbers are whole and have no common divisor. Every
+// column without a row sits on a limit or on 0, so its value is whole.
+
+// ---- one number in a row ----
+
+// Takes a number out of the row at `row` (the place of its first number).
+fn s_cell_out(a: [i64; S_S_SIZE], row: i64, s_wide: i64, i: i64, to: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_PLACES <= row and row + S_R_SIZE <= S_TERM and 0 <= i and i < S_S_CAP and S_TERM <= to and to + S_S_LONG <= S_S_SIZE
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let at = row + S_R_NUMBERS + i;
+  let mut n = s_wide;
+  if n > S_S_WIDE or n < 0 { s[S_S_FINE] = 0; return s; }
+  while n > 0 and s[at + S_S_CAP * (n - 1)] == 0
+    invariant 0 <= n and n <= S_S_WIDE
+    decreases n
+  { n = n - 1; }
+  s[to] = n;
+  let mut j = 0;
+  while j < n
+    invariant 0 <= j and n <= S_S_WIDE
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - j
+  {
+    s[to + 1 + j] = s[at + S_S_CAP * j];
+    j = j + 1;
+  }
+  return s;
+}
+
+// Puts a number in a row with at least that many digits: `wide` of them are written.
+fn s_cell_in(a: [i64; S_S_SIZE], row: i64, s_wide: i64, i: i64, from: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_PLACES <= row and row + S_R_SIZE <= S_TERM and 0 <= i and i < S_S_CAP and S_TERM <= from and from + S_S_LONG <= S_S_SIZE
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let at = row + S_R_NUMBERS + i;
+  let n = s[from];
+  if s_wide > S_S_WIDE or n > s_wide { s[S_S_FINE] = 0; return s; }
+  let mut j = 0;
+  while j < s_wide
+    invariant 0 <= j and s_wide <= S_S_WIDE
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases s_wide - j
+  {
+    s[at + S_S_CAP * j] = if j < n { s[from + 1 + j] } else { 0 };
+    j = j + 1;
+  }
+  return s;
+}
+
+// The sign of number i of a row.
+fn s_cell_sign(a: [i64; S_S_SIZE], row: i64, s_wide: i64, i: i64) -> (r: i64)
+  requires S_PLACES <= row and row + S_R_SIZE <= S_TERM and 0 <= i and i < S_S_CAP
+  ensures  -1 <= r and r <= 1
+{
+  let mut n = s_wide;
+  while n > 0 and n <= S_S_WIDE
+    decreases n
+  {
+    n = n - 1;
+    let d = a[row + S_R_NUMBERS + i + S_S_CAP * n];
+    if d > 0 { return 1; }
+    if d < 0 { return -1; }
+  }
+  return 0;
+}
+
+// Where the row with this number is. A wrong number gives the row that is only for a moment.
+fn s_place(a: [i64; S_S_SIZE], q: i64) -> (row: i64)
+  ensures S_PLACES <= row and row + S_R_SIZE <= S_TERM
+{
+  if q < 0 or q >= S_S_ROWS { return S_PLACES + S_R_SIZE * S_ONLY; }
+  let p = a[S_PLACE + q];
+  if p < 0 or p >= S_R_PLACES { return S_PLACES + S_R_SIZE * S_ONLY; }
+  return S_PLACES + S_R_SIZE * p;
+}
+
+fn s_spare(a: [i64; S_S_SIZE]) -> (row: i64)
+  ensures S_PLACES <= row and row + S_R_SIZE <= S_TERM
+{
+  let p = a[S_SPARE];
+  if p < 0 or p >= S_R_PLACES { return S_PLACES + S_R_SIZE * S_ONLY; }
+  return S_PLACES + S_R_SIZE * p;
+}
+
+// The row was written at the spare place. Now it is the row with this number.
+fn s_take_spare(a: [i64; S_S_SIZE], q: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= q and q < S_S_ROWS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let p = s[S_PLACE + q];
+  s[S_PLACE + q] = s[S_SPARE];
+  s[S_SPARE] = p;
+  return s;
+}
+
+// Which part of the row is about this column? -1 when none is.
+fn s_find(a: [i64; S_S_SIZE], row: i64, c: i64) -> (i: i64)
+  requires S_PLACES <= row and row + S_R_SIZE <= S_TERM
+  ensures  -1 <= i and i < S_S_CAP
+  ensures  i >= 0 implies i < a[row]
+{
+  let mut low = 0;
+  let mut high = a[row];
+  if high > S_S_CAP { return -1; }
+  while low < high
+    invariant 0 <= low and high <= S_S_CAP and high <= a[row]
+    decreases high - low
+  {
+    let i = (low + high) / 2;
+    let d = a[row + S_R_COLS + i];
+    if d == c { return i; }
+    if d < c { low = i + 1; } else { high = i; }
+  }
+  return -1;
+}
+
+// ---- rows ----
+
+fn s_two_products(a: i64, b: i64, c: i64, d: i64) -> (r: i64)
+  requires -S_UNIT < a and a < S_UNIT and -S_UNIT < b and b < S_UNIT and -S_UNIT < c and c < S_UNIT and -S_UNIT < d and d < S_UNIT
+  = a * b + c * d;
+
+// Writes by_o * row o + by_p * row p to the row `to`, without column `skip`, when each number has one digit. Otherwise SHORT is 0.
+// q is the number of row o. `to` is another place than both.
+fn s_merge_short(a: [i64; S_S_SIZE], o: i64, p: i64, to: i64, q: i64, skip: i64, by_o: i64, by_p: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_PLACES <= o and o + S_R_SIZE <= S_TERM and S_PLACES <= p and p + S_R_SIZE <= S_TERM and S_PLACES <= to and to + S_R_SIZE <= S_TERM
+  requires 0 <= q and q < S_S_ROWS and -S_UNIT < by_o and by_o < S_UNIT and -S_UNIT < by_p and by_p < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s[S_SHORT] = 0;
+  let n = s[o];
+  let m = s[p];
+  if n < 0 or m < 0 or n >= S_S_CAP or m >= S_S_CAP or n + m >= S_S_CAP { return s; }
+  let mut i = 0;
+  let mut j = 0;
+  let mut k = 0;
+  while i < n and j < m
+    invariant 0 <= i and i <= n and 0 <= j and j <= m and 0 <= k and k <= i + j and n + m < S_S_CAP
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n + m - i - j
+  {
+    let c = s[o + S_R_COLS + i];
+    let d = s[p + S_R_COLS + j];
+    let mut t = 0;
+    if c < d {
+      if c != skip {
+        t = by_o * s[o + S_R_NUMBERS + i];
+        s[to + S_R_COLS + k] = c;
+      }
+      i = i + 1;
+    } else if c > d {
+      t = by_p * s[p + S_R_NUMBERS + j];
+      s[to + S_R_COLS + k] = d;
+      if d < 0 or d >= S_S_COLS { return s; }
+      s[S_HAS + S_S_ROWS * d + q] = 1;
+      j = j + 1;
+    } else {
+      t = s_two_products(by_o, s[o + S_R_NUMBERS + i], by_p, s[p + S_R_NUMBERS + j]);
+      s[to + S_R_COLS + k] = c;
+      if t == 0 {
+        if c < 0 or c >= S_S_COLS { return s; }
+        s[S_HAS + S_S_ROWS * c + q] = 0;
+      }
+      i = i + 1;
+      j = j + 1;
+    }
+    if t != 0 {
+      if t <= -S_UNIT or t >= S_UNIT { return s; }
+      s[to + S_R_NUMBERS + k] = t;
+      k = k + 1;
+    }
+  }
+  while i < n
+    invariant 0 <= i and i <= n and 0 <= k and k <= i + j and j <= m and n + m < S_S_CAP
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - i
+  {
+    let c2 = s[o + S_R_COLS + i];
+    if c2 != skip {
+      let t2 = by_o * s[o + S_R_NUMBERS + i];
+      if t2 <= -S_UNIT or t2 >= S_UNIT { return s; }
+      s[to + S_R_COLS + k] = c2;
+      s[to + S_R_NUMBERS + k] = t2;
+      k = k + 1;
+    }
+    i = i + 1;
+  }
+  while j < m
+    invariant 0 <= j and j <= m and 0 <= k and k <= n + j and n + m < S_S_CAP
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases m - j
+  {
+    let d3 = s[p + S_R_COLS + j];
+    let t3 = by_p * s[p + S_R_NUMBERS + j];
+    if t3 <= -S_UNIT or t3 >= S_UNIT or d3 < 0 or d3 >= S_S_COLS { return s; }
+    s[S_HAS + S_S_ROWS * d3 + q] = 1;
+    s[to + S_R_COLS + k] = d3;
+    s[to + S_R_NUMBERS + k] = t3;
+    k = k + 1;
+    j = j + 1;
+  }
+  s[to + S_R_COUNT] = k;
+  s[to + S_R_WIDTH] = 1;
+  s[S_SHORT] = 1;
+  return s;
+}
+
+// The same for numbers of any size: T_A * row o + T_B * row p.
+fn s_merge_long(a: [i64; S_S_SIZE], o: i64, p: i64, to: i64, q: i64, skip: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_PLACES <= o and o + S_R_SIZE <= S_TERM and S_PLACES <= p and p + S_R_SIZE <= S_TERM and S_PLACES <= to and to + S_R_SIZE <= S_TERM
+  requires 0 <= q and q < S_S_ROWS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[o];
+  let m = s[p];
+  if n < 0 or m < 0 or n >= S_S_CAP or m >= S_S_CAP { s[S_S_FINE] = 0; return s; }
+  let wo = s[o + S_R_WIDTH];
+  let wp = s[p + S_R_WIDTH];
+  let mut w = (if s[S_T_A] + wo > s[S_T_B] + wp { s[S_T_A] + wo } else { s[S_T_B] + wp }) + 1;
+  if w > S_S_WIDE { w = S_S_WIDE; }
+  let mut most = 1;
+  let mut i = 0;
+  let mut j = 0;
+  let mut k = 0;
+  while i < n or j < m
+    invariant 0 <= i and i <= n and 0 <= j and j <= m and 0 <= k and k <= S_S_CAP and n < S_S_CAP and m < S_S_CAP and w <= S_S_WIDE and 1 <= most and most < S_UNIT
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n + m - i - j
+  {
+    let c = if i < n { s[o + S_R_COLS + i] } else { S_S_COLS };
+    let d = if j < m { s[p + S_R_COLS + j] } else { S_S_COLS };
+    let e = if c < d { c } else { d };
+    if e < 0 or e >= S_S_COLS or k >= S_S_CAP { s[S_S_FINE] = 0; return s; }
+    s[S_T_1] = 0;
+    if i < n and c == e {
+      if c != skip {
+        s = s_cell_out(s, o, wo, i, S_T_2);
+        s = s_long_add_product(s, S_T_1, S_T_2, S_T_A);
+      }
+      i = i + 1;
+    }
+    if j < m and d == e {
+      s = s_cell_out(s, p, wp, j, S_T_2);
+      s = s_long_add_product(s, S_T_1, S_T_2, S_T_B);
+      j = j + 1;
+    }
+    let some = s[S_T_1];
+    s[S_HAS + S_S_ROWS * e + q] = if some == 0 { 0 } else { 1 };
+    if some != 0 {
+      s = s_long_tidy(s, S_T_1);
+      s = s_cell_in(s, to, w, k, S_T_1);
+      if s[S_T_1] > most { most = s[S_T_1]; }
+      s[to + S_R_COLS + k] = e;
+      k = k + 1;
+    }
+    if s[S_S_FINE] == 0 { return s; }
+  }
+  s[to + S_R_COUNT] = k;
+  s[to + S_R_WIDTH] = most;
+  return s;
+}
+
+// Divides a row and its lower part by what divides all of it. That goes to T_G.
+fn s_reduce(a: [i64; S_S_SIZE], row: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_PLACES <= row and row + S_R_SIZE <= S_TERM
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[row];
+  let w = s[row + S_R_WIDTH];
+  let under = row + S_R_UNDER;
+  if n < 0 or n > S_S_CAP or w < 1 or w > S_S_WIDE { s[S_S_FINE] = 0; return s; }
+  if s[under] == 1 and w == 1 {
+    let d = s[under + 1];
+    let mut g = d;
+    if g < 1 { s[S_S_FINE] = 0; return s; }
+    let mut i = 0;
+    while i < n and g > 1
+      invariant 0 <= i and 1 <= g and g < S_UNIT
+      decreases n - i
+    {
+      let e = s[row + S_R_NUMBERS + i];
+      g = s_small_gcd(if e < 0 { -e } else { e }, g);
+      i = i + 1;
+    }
+    s = s_long_set(s, S_T_G, g);
+    if g == 1 { return s; }
+    let mut j = 0;
+    while j < n
+      invariant 0 <= j and 1 <= g and n <= S_S_CAP
+      invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+      decreases n - j
+    {
+      s[row + S_R_NUMBERS + j] = s[row + S_R_NUMBERS + j] / g;
+      j = j + 1;
+    }
+    s[under + 1] = s[under + 1] / g;
+    return s;
+  }
+  s = s_long_copy(s, under, S_T_G);
+  let mut i2 = 0;
+  while i2 < n and not (s[S_T_G] == 1 and s[S_T_G + 1] == 1)
+    invariant 0 <= i2 and n <= S_S_CAP
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - i2
+  {
+    s = s_cell_out(s, row, w, i2, S_T_2);
+    if s_long_sign(s, S_T_2) < 0 { s = s_long_negate(s, S_T_2); }
+    s = s_long_gcd(s, S_T_G, S_T_2, S_T_3);
+    i2 = i2 + 1;
+  }
+  if s[S_T_G] == 1 and s[S_T_G + 1] == 1 { return s; }
+  let mut most = 1;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and n <= S_S_CAP and 1 <= most and most < S_UNIT
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - k
+  {
+    s = s_cell_out(s, row, w, k, S_T_2);
+    s = s_long_share(s, S_T_2);
+    if s[S_T_2] > most { most = s[S_T_2]; }
+    s = s_cell_in(s, row, w, k, S_T_2);
+    k = k + 1;
+  }
+  s[row + S_R_WIDTH] = most;
+  s = s_long_copy(s, under, S_T_2);
+  s = s_long_share(s, S_T_2);
+  s = s_long_copy(s, S_T_2, under);
+  return s;
+}
+
+// Divides the number at `at` by T_G, which divides it.
+fn s_long_share(a: [i64; S_S_SIZE], at: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_TERM <= at and at + S_S_LONG <= S_S_SIZE
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let below = s_long_sign(s, at) < 0;
+  if below { s = s_long_negate(s, at); }
+  s = s_long_copy(s, S_T_G, S_T_4);
+  s = s_long_divide(s, at, S_T_4, S_T_3);
+  s = s_long_copy(s, S_T_3, at);
+  if below { s = s_long_negate(s, at); }
+  return s;
+}
+
+// Row q becomes (T_A * row q + T_B * the row at p) without column `skip`, and its lower part T_A times what it was. Then all is made
+// as small as it gets. T_G says what it was divided by.
+fn s_combine(a: [i64; S_S_SIZE], q: i64, p: i64, skip: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= q and q < S_S_ROWS and S_PLACES <= p and p + S_R_SIZE <= S_TERM
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let o = s_place(s, q);
+  let to = s_spare(s);
+  s[S_SHORT] = 0;
+  if s[S_T_A] == 1 and s[S_T_B] == 1 and s[o + S_R_WIDTH] == 1 and s[p + S_R_WIDTH] == 1 {
+    let by_o = s[S_T_A + 1];
+    let by_p = s[S_T_B + 1];
+    s = s_merge_short(s, o, p, to, q, skip, by_o, by_p);
+  }
+  if s[S_SHORT] == 0 { s = s_merge_long(s, o, p, to, q, skip); }
+  s[S_WORK] = (s[S_WORK] + s[o] % S_S_CAP + s[p] % S_S_CAP) % S_UNIT;
+  s = s_long_copy(s, o + S_R_UNDER, to + S_R_UNDER);
+  if s[S_T_A] == 1 {
+    let by = s[S_T_A + 1];
+    s = s_long_scale(s, to + S_R_UNDER, by);
+  } else {
+    s[S_T_1] = 0;
+    s = s_long_add_product(s, S_T_1, to + S_R_UNDER, S_T_A);
+    s = s_long_tidy(s, S_T_1);
+    s = s_long_copy(s, S_T_1, to + S_R_UNDER);
+  }
+  s = s_take_spare(s, q);
+  s = s_reduce(s, to);
+  return s;
+}
+
+// T_A = x / g and T_B = y / g, where g divides both. x is above 0. x and y are at T_A and T_B before.
+fn s_shorten(a: [i64; S_S_SIZE]) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  if s[S_T_A] == 1 and s[S_T_B] == 1 {
+    let x = s[S_T_A + 1];
+    let y = s[S_T_B + 1];
+    if x == 1 or y == 1 or y == -1 { return s; }
+    if x < 1 { s[S_S_FINE] = 0; return s; }
+    let g = s_small_gcd(x, if y < 0 { -y } else { y });
+    s[S_T_A + 1] = x / g;
+    s[S_T_B + 1] = y / g;
+    return s;
+  }
+  s = s_long_copy(s, S_T_A, S_T_G);
+  s = s_long_copy(s, S_T_B, S_T_2);
+  if s_long_sign(s, S_T_2) < 0 { s = s_long_negate(s, S_T_2); }
+  s = s_long_gcd(s, S_T_G, S_T_2, S_T_3);
+  s = s_long_share(s, S_T_A);
+  s = s_long_share(s, S_T_B);
+  return s;
+}
+
+// ---- values and limits ----
+
+// Is the value of column c below, at or above limit * its lower part? c has a row at `row`, or none when that is 0.
+fn s_against(a: [i64; S_S_SIZE], c: i64, row: i64, limit: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS and (row == 0 or S_PLACES <= row and row + S_R_SIZE <= S_TERM) and S_LOWS <= limit and limit + S_S_LONG <= S_S_SIZE
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let value = S_VALUES + S_S_LONG * c;
+  if row == 0 {
+    s[S_S_LEFT] = s_long_compare(s, value, limit);
+    return s;
+  }
+  let under = row + S_R_UNDER;
+  if s[under] == 1 {
+    let d = s[under + 1];
+    if d == 1 { s[S_S_LEFT] = s_long_compare(s, value, limit); return s; }
+    if s[value] <= 1 and s[limit] <= 1 {
+      let v = if s[value] == 1 { s[value + 1] } else { 0 };
+      let n = if s[limit] == 1 { s[limit + 1] * d } else { 0 };
+      s[S_S_LEFT] = if v < n { -1 } else if v > n { 1 } else { 0 };
+      return s;
+    }
+  }
+  s[S_T_5] = 0;
+  s = s_long_add_product(s, S_T_5, limit, under);
+  s = s_long_tidy(s, S_T_5);
+  s[S_S_LEFT] = s_long_compare(s, value, S_T_5);
+  return s;
+}
+
+// Works out WRONG, FALL and RISE of a column again.
+fn s_judge(a: [i64; S_S_SIZE], c: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let q = s[S_ROW_OF + c];
+  let row = if q == 0 { 0 } else { s_place(s, q - 1) };
+  let mut wrong = 0;
+  let mut fall = 1;
+  let mut rise = 1;
+  if s[S_LOW_WHY + c] >= 0 {
+    s = s_against(s, c, row, S_LOWS + S_S_LONG * c);
+    if s[S_S_LEFT] <= 0 { fall = 0; }
+    if s[S_S_LEFT] < 0 { wrong = 1; }
+  }
+  if s[S_HIGH_WHY + c] >= 0 and wrong == 0 {
+    s = s_against(s, c, row, S_HIGHS + S_S_LONG * c);
+    if s[S_S_LEFT] >= 0 { rise = 0; }
+    if s[S_S_LEFT] > 0 { wrong = 2; }
+  }
+  s[S_FALL + c] = fall;
+  s[S_RISE + c] = rise;
+  s[S_WRONG + c] = if row == 0 { 0 } else { wrong };
+  return s;
+}
+
+// Works out the value of a column with a row from the row.
+fn s_weigh(a: [i64; S_S_SIZE], c: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let row = s_place(s, s[S_ROW_OF + c] - 1);
+  let value = S_VALUES + S_S_LONG * c;
+  let n = s[row];
+  let w = s[row + S_R_WIDTH];
+  if n > S_S_CAP { s[S_S_FINE] = 0; return s; }
+  s[value] = 0;
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and n <= S_S_CAP and value == S_VALUES + S_S_LONG * c
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - i
+  {
+    let d = s[row + S_R_COLS + i];
+    if d < 0 or d >= S_S_COLS { s[S_S_FINE] = 0; return s; }
+    if w == 1 {
+      let by = s[row + S_R_NUMBERS + i];
+      s = s_long_add(s, value, S_VALUES + S_S_LONG * d, by, 0);
+    } else {
+      s = s_cell_out(s, row, w, i, S_T_2);
+      s = s_long_add_product(s, value, S_VALUES + S_S_LONG * d, S_T_2);
+    }
+    i = i + 1;
+  }
+  s = s_long_tidy(s, value);
+  return s;
+}
+
+// A single column as a row, at ONLY.
+fn s_only(a: [i64; S_S_SIZE], c: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let row = S_PLACES + S_R_SIZE * S_ONLY;
+  s[row + S_R_COUNT] = 1;
+  s[row + S_R_WIDTH] = 1;
+  s = s_long_set(s, row + S_R_UNDER, 1);
+  s[row + S_R_COLS] = c;
+  s[row + S_R_NUMBERS] = 1;
+  return s;
+}
+
+// Gives column c a row: the sum at `form` in the pool, written with the columns that have none.
+fn s_wake(a: [i64; S_S_SIZE], c: i64, form: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS and S_POOL <= form and form < S_PLACES
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let free = s[S_FREE_END];
+  if free < 1 or free > S_S_ROWS { s[S_S_FINE] = 0; return s; }
+  let q = s[S_FREE + free - 1];
+  if q < 0 or q >= S_S_ROWS { s[S_S_FINE] = 0; return s; }
+  s[S_FREE_END] = free - 1;
+  s[S_ROW_OF + c] = q + 1;
+  s[S_AWAKE + c] = 1;
+  let mine = s_place(s, q);
+  s[mine + S_R_COUNT] = 0;
+  s[mine + S_R_WIDTH] = 1;
+  s = s_long_set(s, mine + S_R_UNDER, 1);
+  let n = s[form];
+  let mut at = form + 1;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and S_POOL < at and at <= S_PLACES + 8
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - k
+  {
+    if at + 2 + S_S_LONG > S_PLACES { s[S_S_FINE] = 0; return s; }
+    let d = s[at + 1];
+    if d < 0 or d >= S_S_COLS { s[S_S_FINE] = 0; return s; }
+    let r = s[S_ROW_OF + d];
+    let mut row = S_PLACES + S_R_SIZE * S_ONLY;
+    if r == 0 { s = s_only(s, d); } else { row = s_place(s, r - 1); }
+    // mine / u + by * row / v = (v/g * mine + by * u/g * row) / (u * v/g), where g divides u and v.
+    s = s_long_copy(s, row + S_R_UNDER, S_T_A);
+    let own = s_place(s, q) + S_R_UNDER;
+    s = s_long_copy(s, own, S_T_B);
+    s = s_shorten(s);
+    s[S_T_1] = 0;
+    s = s_long_add_product(s, S_T_1, S_T_B, at + 2);
+    s = s_long_tidy(s, S_T_1);
+    s = s_long_copy(s, S_T_1, S_T_B);
+    s = s_combine(s, q, row, -1);
+    if s[S_S_FINE] == 0 { return s; }
+    let digits = s[at + 2];
+    if digits < 0 or digits >= S_S_LONG { s[S_S_FINE] = 0; return s; }
+    at = at + 3 + digits;
+    k = k + 1;
+  }
+  s = s_weigh(s, c);
+  return s;
+}
+
+// Takes away the row of column c, which is awake no longer.
+fn s_rest_column(a: [i64; S_S_SIZE], c: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let q = s[S_ROW_OF + c] - 1;
+  let free = s[S_FREE_END];
+  if q < 0 or q >= S_S_ROWS or free < 0 or free >= S_S_ROWS { s[S_S_FINE] = 0; return s; }
+  let row = s_place(s, q);
+  let n = s[row];
+  let mut i = 0;
+  while i < n and i < S_S_CAP
+    invariant 0 <= i
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - i
+  {
+    let d = s[row + S_R_COLS + i];
+    if d < 0 or d >= S_S_COLS { s[S_S_FINE] = 0; return s; }
+    s[S_HAS + S_S_ROWS * d + q] = 0;
+    i = i + 1;
+  }
+  s[S_FREE + free] = q;
+  s[S_FREE_END] = free + 1;
+  s[S_ROW_OF + c] = 0;
+  s[S_AWAKE + c] = 0;
+  s[S_WRONG + c] = 0;
+  return s;
+}
+
+// Gives column c, which has no row, the value at `to`, and changes the values of all rows with it.
+fn s_move_to(a: [i64; S_S_SIZE], c: i64, to: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS and S_LOWS <= to and to + S_S_LONG <= S_S_SIZE
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let value = S_VALUES + S_S_LONG * c;
+  s = s_long_copy(s, to, S_T_NEW);
+  s = s_long_copy(s, to, S_T_NOW);
+  s = s_long_add(s, S_T_NOW, value, -1, 0);
+  s = s_long_tidy(s, S_T_NOW);
+  s = s_long_copy(s, S_T_NEW, value);
+  s = s_judge(s, c);
+  let most = s[S_COLUMNS];
+  let mut o = 0;
+  while o < most and o < S_S_COLS
+    invariant 0 <= o
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases most - o
+  {
+    let q = s[S_ROW_OF + o] - 1;
+    if q >= 0 and q < S_S_ROWS {
+      if s[S_HAS + S_S_ROWS * c + q] != 0 {
+        let row = s_place(s, q);
+        let i = s_find(s, row, c);
+        if i < 0 { s[S_S_FINE] = 0; return s; }
+        let w = s[row + S_R_WIDTH];
+        s = s_cell_out(s, row, w, i, S_T_2);
+        s = s_long_add_product(s, S_VALUES + S_S_LONG * o, S_T_NOW, S_T_2);
+        s = s_long_tidy(s, S_VALUES + S_S_LONG * o);
+        s = s_judge(s, o);
+      }
+    }
+    o = o + 1;
+  }
+  return s;
+}
+
+// Writes the row of r for column c instead, at the spare place. Its part i is about c.
+// u * r = b * c + rest, so b * c = u * r - rest. With b below 0 all signs are turned.
+fn s_turn(a: [i64; S_S_SIZE], q: i64, r: i64, i: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= q and q < S_S_ROWS and 0 <= r and r < S_S_COLS and 0 <= i and i < S_S_CAP
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let old = s_place(s, q);
+  let new = s_spare(s);
+  let n = s[old];
+  let w = s[old + S_R_WIDTH];
+  if n > S_S_CAP or w < 1 or w > S_S_WIDE { s[S_S_FINE] = 0; return s; }
+  let up = s_cell_sign(s, old, w, i) > 0;
+  s = s_cell_out(s, old, w, i, S_T_2);
+  if not up { s = s_long_negate(s, S_T_2); }
+  s = s_long_copy(s, S_T_2, new + S_R_UNDER);
+  s = s_long_copy(s, old + S_R_UNDER, S_T_1);
+  if not up { s = s_long_negate(s, S_T_1); }
+  let s_wide = if s[S_T_1] > w { s[S_T_1] } else { w };
+  let mut most = s[S_T_1];
+  if most < 1 { return s_fail(s); }
+  let mut k = 0;
+  let mut j = 0;
+  let mut placed = false;
+  while j < n
+    invariant 0 <= j and 0 <= k and k <= S_S_CAP and n <= S_S_CAP and 0 <= most and most < S_UNIT
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - j
+  {
+    let d = s[old + S_R_COLS + j];
+    if d > r and not placed {
+      if k >= S_S_CAP { s[S_S_FINE] = 0; return s; }
+      s[new + S_R_COLS + k] = r;
+      s = s_cell_in(s, new, s_wide, k, S_T_1);
+      placed = true;
+      k = k + 1;
+    }
+    if j != i {
+      if k >= S_S_CAP { s[S_S_FINE] = 0; return s; }
+      s[new + S_R_COLS + k] = d;
+      if s_wide == 1 {
+        let e = s[old + S_R_NUMBERS + j];
+        s[new + S_R_NUMBERS + k] = if up { -e } else { e };
+      } else {
+        s = s_cell_out(s, old, w, j, S_T_2);
+        if up { s = s_long_negate(s, S_T_2); }
+        s = s_cell_in(s, new, s_wide, k, S_T_2);
+        if s[S_T_2] > most { most = s[S_T_2]; }
+      }
+      k = k + 1;
+    }
+    j = j + 1;
+  }
+  if not placed {
+    if k >= S_S_CAP { s[S_S_FINE] = 0; return s; }
+    s[new + S_R_COLS + k] = r;
+    s = s_cell_in(s, new, s_wide, k, S_T_1);
+    k = k + 1;
+  }
+  s[new + S_R_COUNT] = k;
+  s[new + S_R_WIDTH] = most;
+  s = s_take_spare(s, q);
+  s[S_HAS + S_S_ROWS * r + q] = 1;
+  return s;
+}
+
+// Gives r, which has a row, the value at `to` by moving c, and writes c as a sum instead of r.
+fn s_swap(a: [i64; S_S_SIZE], r: i64, c: i64, to: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= r and r < S_S_COLS and 0 <= c and c < S_S_COLS and S_LOWS <= to and to + S_S_LONG <= S_S_SIZE
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let q = s[S_ROW_OF + r] - 1;
+  if q < 0 or q >= S_S_ROWS { s[S_S_FINE] = 0; return s; }
+  let i = s_find(s, s_place(s, q), c);
+  if i < 0 { s[S_S_FINE] = 0; return s; }
+  // What c was. The others need it.
+  s = s_long_copy(s, S_VALUES + S_S_LONG * c, S_T_NOW);
+  s = s_long_copy(s, to, S_T_NEW);
+  s = s_turn(s, q, r, i);
+  s[S_HAS + S_S_ROWS * c + q] = 0;
+  s[S_ROW_OF + r] = 0;
+  s[S_ROW_OF + c] = q + 1;
+  s = s_long_copy(s, S_T_NEW, S_VALUES + S_S_LONG * r);
+  s = s_judge(s, r);
+  s = s_weigh(s, c);
+  s = s_judge(s, c);
+  let row = s_place(s, q);
+  let most = s[S_COLUMNS];
+  let mut o = 0;
+  while o < S_S_COLS
+    invariant 0 <= o
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_S_COLS - o
+  {
+    // After the last column comes the one for `highest`.
+    if o >= most { o = S_S_COLS - 1; }
+    let p = s[S_ROW_OF + o] - 1;
+    if p >= 0 and p < S_S_ROWS and p != q {
+      if s[S_HAS + S_S_ROWS * c + p] != 0 {
+        s = s_swap_in(s, o, p, c, row);
+        if s[S_S_FINE] == 0 { return s; }
+      }
+    }
+    o = o + 1;
+  }
+  return s;
+}
+
+// Puts the sum for c (at `row`) in row p of column o. T_NOW is the value that c had.
+fn s_swap_in(a: [i64; S_S_SIZE], o: i64, p: i64, c: i64, row: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= o and o < S_S_COLS and 0 <= p and p < S_S_ROWS and 0 <= c and c < S_S_COLS and S_PLACES <= row and row + S_R_SIZE <= S_TERM
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let old = s_place(s, p);
+  let i = s_find(s, old, c);
+  if i < 0 { s[S_S_FINE] = 0; return s; }
+  let value = S_VALUES + S_S_LONG * o;
+  let w = s[old + S_R_WIDTH];
+  s = s_cell_out(s, old, w, i, S_T_B);
+  // The value without c.
+  s = s_long_copy(s, S_T_NOW, S_T_1);
+  s = s_long_negate(s, S_T_1);
+  s = s_long_add_product(s, value, S_T_1, S_T_B);
+  s = s_long_tidy(s, value);
+  s = s_long_copy(s, row + S_R_UNDER, S_T_A);
+  s = s_shorten(s);
+  // Then with the new one.
+  if s[S_T_A] == 1 {
+    let by = s[S_T_A + 1];
+    s = s_long_scale(s, value, by);
+  } else {
+    s[S_T_1] = 0;
+    s = s_long_add_product(s, S_T_1, value, S_T_A);
+    s = s_long_tidy(s, S_T_1);
+    s = s_long_copy(s, S_T_1, value);
+  }
+  s = s_long_add_product(s, value, S_VALUES + S_S_LONG * c, S_T_B);
+  s = s_long_tidy(s, value);
+  s = s_combine(s, p, row, c);
+  s[S_HAS + S_S_ROWS * c + p] = 0;
+  if s[S_T_G] == 1 {
+    let g = s[S_T_G + 1];
+    if g < 1 { s[S_S_FINE] = 0; return s; }
+    if g > 1 { s = s_long_divide_small(s, value, g); }
+  } else {
+    s = s_long_copy(s, value, S_T_1);
+    s = s_long_share(s, S_T_1);
+    s = s_long_copy(s, S_T_1, value);
+  }
+  s = s_judge(s, o);
+  return s;
+}
+
+// ---- what the prover asks ----
+
+// Everything empty, for an array that was never used (all of it 0).
+fn s_first_time(a: [i64; S_S_SIZE]) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let mut q = 0;
+  while q < S_S_ROWS
+    invariant 0 <= q
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_S_ROWS - q
+  {
+    s[S_FREE + q] = S_S_ROWS - 1 - q;
+    s[S_PLACE + q] = q;
+    q = q + 1;
+  }
+  s[S_FREE_END] = S_S_ROWS;
+  s[S_SPARE] = S_S_ROWS;
+  s[S_POOL_END] = S_POOL;
+  s[S_S_FINE] = 1;
+  return s;
+}
+
+// Everything empty again. Only what was used is looked at.
+fn s_again(a: [i64; S_S_SIZE]) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[S_COLUMNS];
+  let mut c = 0;
+  while c < n and c < S_S_COLS
+    invariant 0 <= c
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - c
+  {
+    if s[S_ROW_OF + c] != 0 { s = s_rest_column(s, c); }
+    c = c + 1;
+  }
+  let mut v = 0;
+  let vars = s[S_VARS_END];
+  while v < vars and v < S_S_COLS
+    invariant 0 <= v
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases vars - v
+  {
+    s[S_OF_VAR + v] = 0;
+    v = v + 1;
+  }
+  let mut h = 0;
+  while h < S_TABLE_SIZE
+    invariant 0 <= h
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_TABLE_SIZE - h
+  {
+    s[S_TABLE + h] = 0;
+    h = h + 1;
+  }
+  s[S_COLUMNS] = 0;
+  s[S_VARS_END] = 0;
+  s[S_TRAIL_END] = 0;
+  s[S_POOL_END] = S_POOL;
+  s[S_WORK] = 0;
+  s[S_FOUND] = 0;
+  s[S_S_FINE] = if s[S_FREE_END] == S_S_ROWS { 1 } else { 0 };
+  return s;
+}
+
+fn s_new_column(a: [i64; S_S_SIZE], form: i64, awake: bool) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_POOL <= form and form < S_PLACES
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let c = s[S_COLUMNS];
+  // The last one is for `highest`.
+  if c < 0 or c >= S_S_COLS - 1 { s[S_S_FINE] = 0; return s; }
+  s[S_COLUMNS] = c + 1;
+  s[S_ROW_OF + c] = 0;
+  s[S_AWAKE + c] = if awake { 1 } else { 0 };
+  s[S_WRONG + c] = 0;
+  s[S_FALL + c] = 1;
+  s[S_RISE + c] = 1;
+  s[S_LOW_WHY + c] = -1;
+  s[S_HIGH_WHY + c] = -1;
+  s[S_FORM_AT + c] = form;
+  s[S_VALUES + S_S_LONG * c] = 0;
+  return s;
+}
+
+// The column of a variable, which gets one when it has none. S_LEFT says which.
+fn s_of_var(a: [i64; S_S_SIZE], v: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= v
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  if v >= S_S_COLS { s[S_S_FINE] = 0; s[S_S_LEFT] = 0; return s; }
+  let known = s[S_OF_VAR + v];
+  if known > 0 { s[S_S_LEFT] = known - 1; return s; }
+  let at = s[S_POOL_END];
+  if at < S_POOL or at + 5 > S_PLACES { s[S_S_FINE] = 0; s[S_S_LEFT] = 0; return s; }
+  let c = s[S_COLUMNS];
+  if c < 0 or c >= S_S_COLS { s[S_S_FINE] = 0; s[S_S_LEFT] = 0; return s; }
+  s[at] = 1;
+  s[at + 1] = v;
+  s[at + 2] = c;
+  s[at + 3] = 1;
+  s[at + 4] = 1;
+  s[S_POOL_END] = at + 5;
+  s = s_new_column(s, at, true);
+  s[S_OF_VAR + v] = c + 1;
+  if v >= s[S_VARS_END] { s[S_VARS_END] = v + 1; }
+  s[S_S_LEFT] = c;
+  return s;
+}
+
+// Is the sum at `form` in the pool the one at TERM?
+fn s_same_form(a: [i64; S_S_SIZE], form: i64) -> (r: bool)
+  requires S_POOL <= form and form < S_PLACES
+{
+  let n = a[S_TERMS];
+  if a[form] != n or n > S_S_CAP { return false; }
+  let mut at = form + 1;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and S_POOL < at and at <= S_PLACES + 8 and n <= S_S_CAP
+    decreases n - k
+  {
+    if at + 2 + S_S_LONG > S_PLACES { return false; }
+    let t = S_TERM + S_S_TERM * k;
+    let digits = a[t + 1];
+    if a[at] != a[t] or a[at + 2] != digits or digits < 0 or digits >= S_S_LONG { return false; }
+    let mut j = 1;
+    while j <= digits
+      invariant 1 <= j and digits < S_S_LONG and S_TERM <= t and t + S_S_TERM <= S_PART and at + 2 + S_S_LONG <= S_PLACES and S_POOL < at
+      decreases digits - j
+    {
+      if a[at + 2 + j] != a[t + 1 + j] { return false; }
+      j = j + 1;
+    }
+    at = at + 3 + digits;
+    k = k + 1;
+  }
+  return true;
+}
+
+// The column of the sum at TERM, which has no common factor. S_LEFT says which.
+fn s_column(a: [i64; S_S_SIZE]) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[S_TERMS];
+  if n < 0 or n > S_S_CAP { s[S_S_FINE] = 0; s[S_S_LEFT] = 0; return s; }
+  let v0 = s[S_TERM];
+  if n == 1 and s[S_TERM + 1] == 1 and s[S_TERM + 2] == 1 and v0 >= 0 { return s_of_var(s, v0); }
+  let mut h = n;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and n <= S_S_CAP and 0 <= h and h < S_TABLE_SIZE
+    decreases n - k
+  {
+    h = (h * 31 + s[S_TERM + S_S_TERM * k] * 7 + s[S_TERM + S_S_TERM * k + 2] + 2 * S_UNIT * 8) % S_TABLE_SIZE;
+    if h < 0 { return s_fail(s); }
+    k = k + 1;
+  }
+  let mut tries = 0;
+  while tries < S_TABLE_SIZE and s[S_TABLE + h] != 0
+    invariant 0 <= tries and 0 <= h and h < S_TABLE_SIZE
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_TABLE_SIZE - tries
+  {
+    let c = s[S_TABLE + h] - 1;
+    if c < 0 or c >= S_S_COLS { return s_fail(s); }
+    let form = s[S_FORM_AT + c];
+    if form < S_POOL or form >= S_PLACES { return s_fail(s); }
+    if s_same_form(s, form) { s[S_S_LEFT] = c; return s; }
+    h = (h + 1) % S_TABLE_SIZE;
+    tries = tries + 1;
+  }
+  let start = s[S_POOL_END];
+  if start < S_POOL or start >= S_PLACES { return s_fail(s); }
+  s[start] = n;
+  let mut at = start + 1;
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and S_POOL < at and at <= S_PLACES + 8 and n <= S_S_CAP
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - i
+  {
+    if at + 2 + S_S_LONG > S_PLACES { return s_fail(s); }
+    let v = s[S_TERM + S_S_TERM * i];
+    if v < 0 { return s_fail(s); }
+    // This may use the pool too, so what is written there comes after it.
+    s[S_POOL_END] = S_PLACES - 8;
+    let known = v < S_S_COLS and s[S_OF_VAR + v % S_S_COLS] > 0;
+    if not known { return s_fail(s); }
+    s[at] = v;
+    s[at + 1] = s[S_OF_VAR + v % S_S_COLS] - 1;
+    s = s_long_copy(s, S_TERM + S_S_TERM * i + 1, at + 2);
+    let digits = s[at + 2];
+    if digits < 0 or digits >= S_S_LONG { return s_fail(s); }
+    at = at + 3 + digits;
+    i = i + 1;
+  }
+  if at >= S_PLACES { return s_fail(s); }
+  s[S_POOL_END] = at;
+  let new = s[S_COLUMNS];
+  if new < 0 { return s_fail(s); }
+  s = s_new_column(s, start, false);
+  s[S_TABLE + h] = (new + 1) % S_UNIT;
+  s[S_S_LEFT] = new;
+  return s;
+}
+
+// Column c is at most LIMIT, or at least when not `high`, because of fact number `why`. FOUND is 1 when that cannot be.
+fn s_require(a: [i64; S_S_SIZE], c: i64, high: bool, why: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_S_COLS and 0 <= why and why < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s[S_FOUND] = 0;
+  let form = s[S_FORM_AT + c];
+  if form < S_POOL or form >= S_PLACES { return s_fail(s); }
+  if s[form] == 0 {
+    // A sum of nothing is 0.
+    let sign = s_long_sign(s, S_LIMIT);
+    if high and sign < 0 or not high and sign > 0 {
+      s[S_PART] = why;
+      s = s_long_set(s, S_PART + 1, 1);
+      s[S_PARTS] = 1;
+      s[S_FOUND] = 1;
+    }
+    return s;
+  }
+  let own = (if high { S_HIGHS } else { S_LOWS }) + S_S_LONG * c;
+  let own_why = (if high { S_HIGH_WHY } else { S_LOW_WHY }) + c;
+  let other = (if high { S_LOWS } else { S_HIGHS }) + S_S_LONG * c;
+  let other_why = s[(if high { S_LOW_WHY } else { S_HIGH_WHY }) + c];
+  if s[own_why] >= 0 {
+    let order = s_long_compare(s, S_LIMIT, own);
+    if high and order >= 0 or not high and order <= 0 { return s; }
+  }
+  if other_why >= 0 {
+    let order2 = s_long_compare(s, S_LIMIT, other);
+    if high and order2 < 0 or not high and order2 > 0 {
+      s[S_PART] = why;
+      s = s_long_set(s, S_PART + 1, 1);
+      s[S_PART + S_S_TERM] = other_why;
+      s = s_long_set(s, S_PART + S_S_TERM + 1, 1);
+      s[S_PARTS] = 2;
+      s[S_FOUND] = 1;
+      return s;
+    }
+  }
+  if s[S_AWAKE + c] == 0 { s = s_wake(s, c, form); }
+  let t = s[S_TRAIL_END];
+  if t < 0 or t >= S_TRAIL_MOST { return s_fail(s); }
+  s[S_TRAIL + S_TRAIL_STEP * t] = 2 * c + (if high { 1 } else { 0 });
+  s[S_TRAIL + S_TRAIL_STEP * t + 1] = s[own_why];
+  if s[own_why] >= 0 { s = s_long_copy(s, own, S_TRAIL + S_TRAIL_STEP * t + 2); }
+  s[S_TRAIL_END] = t + 1;
+  s[own_why] = why;
+  s = s_long_copy(s, S_LIMIT, own);
+  s = s_judge(s, c);
+  if s[S_ROW_OF + c] == 0 {
+    s[S_S_LEFT] = s_long_compare(s, S_VALUES + S_S_LONG * c, S_LIMIT);
+    if high and s[S_S_LEFT] > 0 or not high and s[S_S_LEFT] < 0 { s = s_move_to(s, c, S_LIMIT); }
+  }
+  return s;
+}
+
+// Takes limits back until there are only `mark`.
+fn s_back_to(a: [i64; S_S_SIZE], mark: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= mark
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let mut t = s[S_TRAIL_END];
+  if t > S_TRAIL_MOST { return s_fail(s); }
+  while t > mark
+    invariant t <= S_TRAIL_MOST
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases t - mark
+  {
+    t = t - 1;
+    let e = s[S_TRAIL + S_TRAIL_STEP * t];
+    if e < 0 or e >= 2 * S_S_COLS { return s_fail(s); }
+    let c = e / 2;
+    let high = e % 2 == 1;
+    let why = s[S_TRAIL + S_TRAIL_STEP * t + 1];
+    s[(if high { S_HIGH_WHY } else { S_LOW_WHY }) + c] = why;
+    if why >= 0 { s = s_long_copy(s, S_TRAIL + S_TRAIL_STEP * t + 2, (if high { S_HIGHS } else { S_LOWS }) + S_S_LONG * c); }
+    // A sum without limits only costs time. `require` makes its row again.
+    let form = s[S_FORM_AT + c];
+    if form < S_POOL or form >= S_PLACES { return s_fail(s); }
+    let single = s[form] == 1 and s[form + 1] >= 0 and s[S_OF_VAR + s[form + 1] % S_S_COLS] == c + 1;
+    if s[S_LOW_WHY + c] < 0 and s[S_HIGH_WHY + c] < 0 and not single and s[S_ROW_OF + c] != 0 {
+      s = s_rest_column(s, c);
+    } else {
+      s = s_judge(s, c);
+    }
+  }
+  if t >= 0 { s[S_TRAIL_END] = t; }
+  return s;
+}
+
+// The row of r cannot reach its limit, because everything in it is at its own limit.
+fn s_contradiction(a: [i64; S_S_SIZE], r: i64, up: bool) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= r and r < S_S_COLS
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let row = s_place(s, s[S_ROW_OF + r] - 1);
+  let n = s[row];
+  if n > S_S_CAP { return s_fail(s); }
+  let w = s[row + S_R_WIDTH];
+  s[S_PART] = s[(if up { S_LOW_WHY } else { S_HIGH_WHY }) + r];
+  s = s_long_copy(s, row + S_R_UNDER, S_PART + 1);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and n <= S_S_CAP
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - i
+  {
+    let c = s[row + S_R_COLS + i];
+    if c < 0 or c >= S_S_COLS { return s_fail(s); }
+    let at = S_PART + S_S_TERM * (i + 1);
+    s = s_cell_out(s, row, w, i, at + 1);
+    let plus = s_long_sign(s, at + 1) > 0;
+    if not plus { s = s_long_negate(s, at + 1); }
+    s[at] = s[(if plus == up { S_HIGH_WHY } else { S_LOW_WHY }) + c];
+    i = i + 1;
+  }
+  s[S_PARTS] = if n < 0 { 0 } else { n + 1 };
+  s[S_FOUND] = 1;
+  return s;
+}
+
+// Finds values inside all limits. FOUND is 0 then, 1 for a contradiction, 2 when it took too many steps.
+fn s_solve(a: [i64; S_S_SIZE], most: i64) -> (s: [i64; S_S_SIZE])
+  requires forall at0 in 0..S_S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let mut steps = most;
+  let mut from = 0;
+  while steps > 0 and s[S_S_FINE] == 1
+    invariant 0 <= from
+    invariant forall at0 in 0..S_S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases steps
+  {
+    steps = steps - 1;
+    // Always the first one that is outside, and the first one that can help: this cannot go round in circles.
+    let n = s[S_COLUMNS];
+    let mut r = 0;
+    while r < n and r < S_S_COLS and s[S_WRONG + r % S_S_COLS] == 0
+      invariant 0 <= r
+      decreases n - r
+    { r = r + 1; }
+    if r >= n or r >= S_S_COLS { s[S_FOUND] = 0; return s; }
+    let up = s[S_WRONG + r] == 1;
+    let row = s_place(s, s[S_ROW_OF + r] - 1);
+    let c = s_helper(s, row, up);
+    if c < 0 { return s_contradiction(s, r, up); }
+    s = s_swap(s, r, c, (if up { S_LOWS } else { S_HIGHS }) + S_S_LONG * r);
+  }
+  s[S_FOUND] = 2;
+  return s;
+}
+
+// The first column in the row that can move so that the sum goes up, or down when not `up`. -1 when there is none.
+fn s_helper(a: [i64; S_S_SIZE], row: i64, up: bool) -> (c: i64)
+  requires S_PLACES <= row and row + S_R_SIZE <= S_TERM
+  ensures  -1 <= c and c < S_S_COLS
+{
+  let n = a[row];
+  let w = a[row + S_R_WIDTH];
+  let mut i = 0;
+  while i < n and i < S_S_CAP
+    invariant 0 <= i
+    decreases n - i
+  {
+    let c = a[row + S_R_COLS + i];
+    if c < 0 or c >= S_S_COLS { return -1; }
+    let plus = if w == 1 { a[row + S_R_NUMBERS + i] > 0 } else { s_cell_sign(a, row, w, i) > 0 };
+    if a[(if plus == up { S_RISE } else { S_FALL }) + c] == 1 { return c; }
+    i = i + 1;
+  }
+  return -1;
+}
