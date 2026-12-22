@@ -1,0 +1,97 @@
+// Falling blocks: take full rows out of the field. What is above them comes down.
+const WIDTH = 10;
+const HEIGHT = 20;
+const CELLS = WIDTH * HEIGHT;
+
+fn full(field: [u8; CELLS], row: i32) -> (r: bool)
+  requires 0 <= row and row < HEIGHT
+  ensures  r == forall x in 0..WIDTH: field[row * WIDTH + x] != 0
+{
+  let mut x = 0;
+  while x < WIDTH
+    invariant 0 <= x and x <= WIDTH
+    invariant forall i in 0..x: field[row * WIDTH + i] != 0
+    decreases WIDTH - x
+  {
+    if field[row * WIDTH + x] == 0 { return false; }
+    x = x + 1;
+  }
+  return true;
+}
+
+// Exactly what happens to every cell: below the row nothing, up to it each cell gets the one above it, and the top is empty.
+fn take_out(field: [u8; CELLS], row: i32) -> (r: [u8; CELLS])
+  requires 0 <= row and row < HEIGHT
+  ensures  forall i in (row + 1) * WIDTH..CELLS: r[i] == field[i]
+  ensures  forall i in WIDTH..(row + 1) * WIDTH: r[i] == field[i - WIDTH]
+  ensures  forall i in 0..WIDTH: r[i] == 0
+{
+  let mut r = field;
+  let mut k = row * WIDTH + WIDTH - 1;
+  while k >= WIDTH
+    invariant WIDTH - 1 <= k and k < (row + 1) * WIDTH
+    invariant forall i in 0..k + 1: r[i] == field[i]
+    invariant forall i in k + 1..(row + 1) * WIDTH: r[i] == field[i - WIDTH]
+    invariant forall i in (row + 1) * WIDTH..CELLS: r[i] == field[i]
+    decreases k
+  {
+    r[k] = r[k - WIDTH];
+    k = k - 1;
+  }
+  while k >= 0
+    invariant -1 <= k and k < WIDTH
+    invariant forall i in k + 1..WIDTH: r[i] == 0
+    invariant forall i in WIDTH..(row + 1) * WIDTH: r[i] == field[i - WIDTH]
+    invariant forall i in (row + 1) * WIDTH..CELLS: r[i] == field[i]
+    decreases k + 1
+  {
+    r[k] = 0;
+    k = k - 1;
+  }
+  return r;
+}
+
+// Proven: only colours that were there before, and no index outside the field. That no full row is left cannot be said here:
+// it would need "for every row there is a cell".
+fn clear(field: [u8; CELLS]) -> (r: [u8; CELLS])
+  requires forall i in 0..CELLS: field[i] <= 7
+  ensures  forall i in 0..CELLS: r[i] <= 7
+{
+  let mut r = field;
+  let mut row = HEIGHT - 1;
+  let mut left = HEIGHT;
+  while row >= 0 and left > 0
+    invariant -1 <= row and row < HEIGHT and left >= 0
+    invariant forall i in 0..CELLS: r[i] <= 7
+    decreases row + left
+  {
+    if full(r, row) {
+      r = take_out(r, row);
+      left = left - 1;
+    } else {
+      row = row - 1;
+    }
+  }
+  return r;
+}
+
+fn main() {
+  let mut field = [0; CELLS];
+  let mut x = 0;
+  while x < WIDTH
+    invariant 0 <= x and x <= WIDTH and forall i in 0..CELLS: field[i] <= 7
+    decreases WIDTH - x
+  {
+    field[19 * WIDTH + x] = 1;
+    field[17 * WIDTH + x] = 2;
+    if x != 4 { field[18 * WIDTH + x] = 3; }
+    x = x + 1;
+  }
+  field = clear(field);
+  let mut row = 16;
+  while row < HEIGHT invariant 0 <= row decreases HEIGHT - row {
+    let i = row * WIDTH;
+    print(field[i], field[i + 1], field[i + 2], field[i + 3], field[i + 4], field[i + 5], field[i + 6], field[i + 7], field[i + 8], field[i + 9]);
+    row = row + 1;
+  }
+}

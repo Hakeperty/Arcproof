@@ -1,0 +1,41 @@
+// A step of a snake, and the field with the snake in it.
+const W = 32;
+const H = 24;
+const MOST = 100;
+// Every part moves to where the one before it was; the head goes to a new cell.
+fn step(body: [i32; MOST], len: i32, head: i32) -> (r: [i32; MOST])
+  requires 1 <= len and len <= MOST and 0 <= head and head < W * H
+  requires forall i in 0..len: 0 <= body[i] and body[i] < W * H
+  ensures r[0] == head
+  ensures forall i in 1..len: r[i] == body[i - 1]
+  ensures forall i in 0..len: 0 <= r[i] and r[i] < W * H
+{
+  let mut r = body;
+  let mut k = len - 1;
+  while k > 0
+    invariant 0 <= k and k < len
+    invariant forall i in 0..k + 1: r[i] == body[i]
+    invariant forall i in k + 1..len: r[i] == body[i - 1]
+    decreases k
+  { r[k] = r[k - 1]; k = k - 1; }
+  r[0] = head;
+  return r;
+}
+fn draw(body: [i32; MOST], len: i32) -> (r: [u8; W * H])
+  requires 1 <= len and len <= MOST
+  requires forall i in 0..len: 0 <= body[i] and body[i] < W * H
+{
+  let mut r = [0; W * H];
+  let mut k = 0;
+  while k < len invariant 0 <= k decreases len - k { r[body[k]] = 1; k = k + 1; }
+  return r;
+}
+fn main() {
+  let mut body = [0; MOST];
+  body[0] = 34;
+  body[1] = 33;
+  body[2] = 32;
+  body = step(body, 3, 66);
+  let field = draw(body, 3);
+  print(body[0], " ", body[1], " ", body[2], " ", field[66], field[34], field[33], field[32]);
+}

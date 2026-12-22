@@ -6,11 +6,14 @@
 use crate::ast::*;
 use crate::bigint::Int;
 use crate::help;
+use crate::types::fixed;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// Enough for any program written by a person, and little enough that the compiler's own recursion stays small.
 const DEEPEST: u32 = 100;
-pub const LONGEST: usize = 1 << 20;
+/// The largest file, in bytes.
+pub const LARGEST: usize = 1 << 20;
 /// Parts that chained comparisons may hold twice, all together. No program written by a person comes near it.
 const COPIED: usize = 100_000;
 /// After this many slips the rest of the file is not looked at.
@@ -31,13 +34,13 @@ enum Token {
     End,
 }
 
-const SIGNS: [&str; 34] = [
-    "::", "+=", "-=", "*=", "/=", "%=", "++", "=>", "->", "==", "!=", "<=", ">=", "&&", "||", "(", ")", "{", "}", ",", ";", ":", "=", "<", ">", "+", "-", "*", "/", "%", "!", "&", "[", "]",
+const SIGNS: [&str; 36] = [
+    "..", ".", "::", "+=", "-=", "*=", "/=", "%=", "++", "=>", "->", "==", "!=", "<=", ">=", "&&", "||", "(", ")", "{", "}", ",", ";", ":", "=", "<", ">", "+", "-", "*", "/", "%", "!", "&", "[", "]",
 ];
-pub const RESERVED: [&str; 32] = [
+pub const RESERVED: [&str; 33] = [
     "fn", "requires", "ensures", "let", "mut", "if", "else", "return", "print", "true", "false", "and", "or", "not", "implies", "as",
     "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "while", "invariant", "decreases", // and words that later versions need
-    "forall", "match", "struct", "enum",
+    "forall", "match", "struct", "enum", "const",
 ];
 
 fn slip(pos: Pos, text: impl Into<String>, hint: impl Into<String>) -> Problem {
@@ -141,7 +144,7 @@ fn tokens(src: &str, notes: &mut Vec<Problem>) -> Vec<(Token, Pos, Pos)> {
     out
 }
 
-struct Parser {
+struct Parser<'a> {
     tokens: Vec<(Token, Pos, Pos)>,
     at: usize,
     depth: u32,
@@ -152,10 +155,26 @@ struct Parser {
     /// The place of the last `}`.
     closed: Pos,
     copied: usize,
+    /// The constants that can be seen here: first those above in this file, then those of the files that it uses.
+    constants: Vec<Constant>,
+    known: &'a [Constant],
+    /// The names of constants that could not be read.
+    lost: HashSet<String>,
+    /// The inputs of this function so far.
+    inputs: Vec<(String, Ty)>,
     /// What was written where the reader puts something right, to take it back after a trial.
     replaced: Vec<(usize, Token)>,
     /// The lines in the files before this one. All places count them, but a text that names a line must not.
     before: u32,
+}
+
+/// `const WIDTH = 10;`
+#[derive(Clone)]
+pub struct Constant {
+    pub name: String,
+    pub pos: Pos,
+    /// Fixed numbers and yes/no values only, or an array of those.
+    pub value: Arc<Expr>,
 }
 
 type Parsed<T> = Result<T, Problem>;
@@ -172,7 +191,7 @@ fn show(t: &Token) -> String {
     }
 }
 
-impl Parser {
+impl Parser<'_> {
     fn peek(&self) -> &Token {
         &self.tokens[self.at].0
     }
@@ -266,6 +285,7 @@ impl Parser {
     fn name(&mut self) -> Parsed<(String, Pos)> {
         let pos = self.pos();
         match self.peek().clone() {
+            Token::Word(w) if self.constant(&w).is_some() => Err(problem("AP0102", pos, format!("`{w}` is already a constant"), "choose another name")),
             Token::Word(w) if !RESERVED.contains(&w.as_str()) => {
                 self.next();
                 Ok((w, pos))
@@ -274,7 +294,16 @@ impl Parser {
         }
     }
 
+    fn constant(&self, name: &str) -> Option<&Constant> {
+        self.constants.iter().chain(self.known).find(|c| c.name == name)
+    }
+
     fn ty(&mut self) -> Parsed<Ty> {
+        if self.sees("&") {
+            self.note(self.pos(), "there is no `&` in a type", "leave it out. A function gets the value and cannot change what the caller has");
+            self.next();
+            self.take("mut");
+        }
         if let Token::Word(w) = self.peek().clone() {
             if let Some(ty) = Ty::named(&w) {
                 self.next();
@@ -286,7 +315,126 @@ impl Parser {
                 return Ok(ty);
             }
         }
-        self.wrong("a type (bool, i8 to i64, u8 to u64)")
+        if self.take("[") {
+            return self.array_type(None);
+        }
+        self.wrong("a type (bool, i8 to i64, u8 to u64, or an array such as [u8; 200])")
+    }
+
+    /// The rest of `[u8; 200]`. For an input also of `[u8]`: any length; `input` says which one it is.
+    fn array_type(&mut self, input: Option<usize>) -> Parsed<Ty> {
+        let pos = self.pos();
+        let Some(of) = self.deeper(Self::ty)?.flat() else {
+            return Err(problem("AP0112", pos, "an array cannot hold arrays", "use one array, and find a place in it with `row * WIDTH + column`"));
+        };
+        let length = match input {
+            Some(i) if self.sees("]") => Length::Of(i),
+            _ if self.sees("]") => {
+                return Err(problem("AP0112", self.pos(), "this array needs a length", "write it as in `[u8; 200]`. Only an input can be `[u8]`, and with an input `a` the type `[u8; a.len]` is as long as that"));
+            }
+            _ => { self.expect(";")?; self.length()? }
+        };
+        self.expect("]")?;
+        Ok(Ty::Array(of, length))
+    }
+
+    fn length(&mut self) -> Parsed<Length> {
+        let e = self.sum()?;
+        if let ExprKind::Len(a) = &e.kind {
+            if let Some(Ty::Array(_, l)) = self.inputs.iter().find(|i| a.to_string() == i.0).map(|i| i.1) {
+                return Ok(l);
+            }
+        }
+        let Some(n) = fixed(&e) else {
+            return Err(self.not_known(&e, true).unwrap_or_else(|| {
+                problem("AP0112", e.pos, format!("`{e}` is not a length that is known here"), "a length is a number, a constant, or `a.len` of an input `a`")
+            }));
+        };
+        match n.to_string().parse() {
+            Ok(n) if 1 <= n && n <= LONGEST => Ok(Length::Fixed(n)),
+            _ => Err(problem("AP0112", e.pos, format!("an array cannot have {n} elements"), format!("it can have 1 to {LONGEST}"))),
+        }
+    }
+
+    /// For what should be a fixed value: a constant in it that could not be read, or a name that is nothing here. `inside`: in a
+    /// function, where it can also be the name of a value.
+    fn not_known(&self, e: &Expr, inside: bool) -> Option<Problem> {
+        match &e.kind {
+            ExprKind::Name(n) if self.lost.contains(n) => Some(problem("", e.pos, "", "")),
+            ExprKind::Name(n) if !inside => Some(problem("AP0101", e.pos, format!("nothing here is called `{n}`"), "")),
+            ExprKind::Neg(a) | ExprKind::As(a, _) | ExprKind::Len(a) | ExprKind::Not(a) => self.not_known(a, inside),
+            ExprKind::Two(_, a, b) | ExprKind::At(a, b) => self.not_known(a, inside).or_else(|| self.not_known(b, inside)),
+            _ => None,
+        }
+    }
+
+    /// `const WIDTH: u8 = 10;`. It can be used below its own line. Without a type it is the same as writing the number.
+    fn a_constant(&mut self) -> Parsed<Constant> {
+        self.expect("const")?;
+        let (name, pos) = match self.peek().clone() {
+            // That a file it uses has the same name is said in files.rs.
+            Token::Word(w) if self.known.iter().any(|c| c.name == w) && !self.constants.iter().any(|c| c.name == w) => {
+                let pos = self.pos();
+                self.next();
+                (w, pos)
+            }
+            _ => self.name()?,
+        };
+        self.inputs.clear();
+        let ty = if self.take(":") { Some(self.ty()?) } else { None };
+        self.expect("=")?;
+        let e = self.expr()?;
+        self.semicolon()?;
+        // One value, of this type if there is one.
+        let value = |e: &Expr, ty: Option<Ty>| {
+            let wrong = |ty: Ty, found: Ty| Err(problem("AP0103", e.pos, format!("expected {ty}, found {found}"), ""));
+            let kind = match (&e.kind, fixed(e)) {
+                (ExprKind::Const(_, v), _) if matches!(v.kind, ExprKind::Bool(_)) => v.kind.clone(),
+                (ExprKind::Bool(b), _) => ExprKind::Bool(*b),
+                (_, Some(n)) => ExprKind::Num(n),
+                _ => return Err(self.not_known(e, false).unwrap_or_else(|| {
+                    problem("AP0113", e.pos, format!("`{e}` is not a fixed value"), "a constant is a number, true or false, an array of those, or a calculation with only constants")
+                })),
+            };
+            // A number can say its own type, as in `5u8`.
+            let own = Some(e.ty).filter(|t| matches!((&e.kind, t), (ExprKind::Num(_), Ty::Num(..))));
+            let is = match (&kind, ty.or(own)) {
+                (ExprKind::Bool(_), None | Some(Ty::Bool)) => Ty::Bool,
+                (ExprKind::Bool(_), Some(t)) => return wrong(t, Ty::Bool),
+                (_, Some(t)) if !t.is_number() => return wrong(t, own.unwrap_or(Ty::Open(0))),
+                (_, Some(t)) if own.is_some_and(|o| o != t) => return wrong(t, own.unwrap()),
+                (ExprKind::Num(n), Some(t)) => {
+                    let (lo, hi) = t.range();
+                    if *n < lo || *n > hi {
+                        return Err(problem("AP0105", e.pos, format!("{n} does not fit {t}, which goes from {lo} to {hi}"), help::other_type(n, t)));
+                    }
+                    t
+                }
+                _ => Ty::Open(0),
+            };
+            Ok(Expr { pos: e.pos, kind, ty: is })
+        };
+        let made = match (&e.kind, ty) {
+            (ExprKind::List(_) | ExprKind::Fill(..), Some(Ty::Array(of, length))) => {
+                let (kind, n) = match &e.kind {
+                    ExprKind::List(all) => (ExprKind::List(all.iter().map(|x| value(x, Some(of.ty()))).collect::<Parsed<_>>()?), Length::Fixed(all.len() as u64)),
+                    ExprKind::Fill(v, n) => (ExprKind::Fill(Box::new(value(v, Some(of.ty()))?), *n), *n),
+                    _ => unreachable!(),
+                };
+                if n != length {
+                    return Err(problem("AP0103", e.pos, format!("expected {}, found {}", Ty::Array(of, length), Ty::Array(of, n)), "the number of elements has to be the same"));
+                }
+                Expr { pos: e.pos, kind, ty: Ty::Array(of, length) }
+            }
+            (ExprKind::List(_) | ExprKind::Fill(..), _) => return Err(problem("AP0103", e.pos, format!("`{name}` is an array, so it needs the type of one"), "write it as in `const SIZES: [u8; 3] = [1, 2, 3];`")),
+            _ => value(&e, ty)?,
+        };
+        Ok(Constant { name, pos, value: Arc::new(made) })
+    }
+
+    /// A new thing of the file starts here. A `const` that stands further in is a slip for `let`.
+    fn sees_top(&self) -> bool {
+        self.sees("fn") || self.sees("const") && self.pos().1 == 1 || *self.peek() == Token::End
     }
 
     /// The `;` at the end of something. When the next thing clearly starts there, it was only forgotten.
@@ -297,7 +445,7 @@ impl Parser {
         if self.sees("if") && !self.new_line() {
             return Err(slip(self.pos(), "expected `;`, found `if`", "to choose between two values, write `if test { a } else { b }`"));
         }
-        let ends = self.sees_statement() || self.sees("}") || self.sees("fn") || *self.peek() == Token::End;
+        let ends = self.sees_statement() || self.sees("}") || self.sees_top();
         if !ends && !(self.new_line() && self.sees_name(0)) {
             return self.wrong("`;`");
         }
@@ -368,15 +516,28 @@ impl Parser {
         if self.sees("}") {
             return Err(slip(self.pos(), "expected `fn`, found `}`", "there is one `}` too many"));
         }
+        if self.sees("let") {
+            return Err(slip(self.pos(), "expected `fn`, found `let`", "outside of functions only constants get a name, as in `const WIDTH = 10;`"));
+        }
         self.expect("fn")?;
         let (name, pos) = self.name()?;
         self.in_main = name == "main";
         self.expect("(")?;
         let mut params = Vec::new();
+        self.inputs.clear();
         while !self.take(")") {
             let (n, p) = self.name()?;
             self.expect(":")?;
-            params.push((n, self.ty()?, p));
+            let any = self.sees("&") && self.is(1, "[") || self.sees("&") && self.is(1, "mut") && self.is(2, "[");
+            if any {
+                self.note(self.pos(), "there is no `&` in a type", "leave it out. A function gets the value and cannot change what the caller has");
+                while !self.sees("[") {
+                    self.next();
+                }
+            }
+            let ty = if self.take("[") { self.array_type(Some(params.len()))? } else { self.ty()? };
+            self.inputs.push((n.clone(), ty));
+            params.push((n, ty, p));
             if !self.sees(")") {
                 self.expect(",")?;
             }
@@ -415,6 +576,9 @@ impl Parser {
             let at = self.pos();
             let value = self.expr()?;
             self.semicolon()?;
+            if let Some((_, Ty::Array(..), p)) = &result {
+                return Err(slip(*p, "a one-line function gives a number or a `bool`, and no array", "write a body between `{` and `}`, and say with `ensures` what is known about the elements"));
+            }
             if let Some((r, ..)) = &result {
                 let r = Expr { pos: at, kind: ExprKind::Name(r.clone()), ty: Ty::Bool };
                 ensures.insert(0, two(at, Op::Eq, r, sizeless(&value)));
@@ -447,7 +611,7 @@ impl Parser {
         if e.is_ok() && self.sees("=") && !self.is(1, "{") {
             let here = self.at;
             self.next();
-            let one_line = self.expr().is_ok() && { self.take(";"); self.sees("fn") || *self.peek() == Token::End };
+            let one_line = self.expr().is_ok() && { self.take(";"); self.sees_top() };
             self.at = if one_line { here } else { from };
             self.notes.truncate(if one_line { own } else { notes });
             // With the message goes what was put right, or the slip would be gone when the text is read again.
@@ -476,7 +640,7 @@ impl Parser {
     fn statements(&mut self, at: Pos) -> Parsed<Block> {
         let mut out = Vec::new();
         while !self.take("}") {
-            if self.sees("fn") || *self.peek() == Token::End {
+            if self.sees_top() {
                 // Said once, for the innermost one.
                 if self.notes.last().is_none_or(|n| n.pos != self.behind()) {
                     self.note(self.behind(), "a `}` is missing here", format!("the `{{` on line {} is still open", at.0 - self.before));
@@ -492,10 +656,17 @@ impl Parser {
     fn statement(&mut self) -> Parsed<Stmt> {
         let pos = self.pos();
         if let Token::Word(w) = self.peek().clone() {
-            let stores = ["=", "+=", "-=", "*="].iter().any(|s| self.is(1, s));
+            let stores = self.stores(1);
+            if self.constant(&w).is_some() && (stores || self.place()?.is_some()) {
+                return Err(problem("AP0104", pos, format!("`{w}` is a constant, so it cannot be changed"), "make a name for the value that changes, with `let mut`"));
+            }
             if let Some(small) = help::small_word(&w).filter(|_| !stores) {
                 self.note(pos, format!("`{w}` starts with a capital letter"), format!("write `{small}`"));
                 self.tokens[self.at].0 = Token::Word(small);
+            } else if w == "const" && self.sees_name(1) && (self.is(2, "=") || self.is(2, ":")) {
+                self.note(pos, "a `const` stands outside of all functions", "write `let` here, or put it in front of the function");
+                self.next();
+                return self.make(pos, false);
             } else if help::makes_a_name(&w) && self.sees_name(1) && (self.is(2, "=") || self.is(2, ":")) {
                 self.note(pos, format!("`{w}` does not make a name"), "write `let`, or `let mut` for a name that changes later");
                 self.next();
@@ -538,21 +709,49 @@ impl Parser {
             }
             self.expect(")")?;
             StmtKind::Print(pieces)
-        } else if self.sees_name(0) && ["=", "+=", "-=", "*="].iter().any(|s| self.is(1, s)) {
+        } else if self.sees_name(0) && self.stores(1) {
             let (name, _) = self.name()?;
-            let at = self.pos();
-            let op = match self.next() { Token::Sign("+=") => Some(Op::Add), Token::Sign("-=") => Some(Op::Sub), Token::Sign("*=") => Some(Op::Mul), _ => None };
-            let value = self.expr()?;
-            StmtKind::Set(name.clone(), match op {
-                // `x += y` is `x = x + y`.
-                Some(op) => two(at, op, Expr { pos, kind: ExprKind::Name(name), ty: Ty::Bool }, value),
-                None => value,
-            })
+            StmtKind::Set(name.clone(), self.stored(Expr { pos, kind: ExprKind::Name(name), ty: Ty::Bool })?)
+        } else if let Some((name, bracket, i)) = self.place()? {
+            let array = Expr { pos, kind: ExprKind::Name(name.clone()), ty: Ty::Bool };
+            let old = Expr { pos: bracket, kind: ExprKind::At(Box::new(array), Box::new(i.clone())), ty: Ty::Bool };
+            StmtKind::Put(name, i, self.stored(old)?)
         } else {
             return self.stray(pos);
         };
         self.semicolon()?;
         Ok(Stmt { pos, kind })
+    }
+
+    fn stores(&self, ahead: usize) -> bool {
+        ["=", "+=", "-=", "*="].iter().any(|s| self.is(ahead, s))
+    }
+
+    /// What is stored, from the `=` on. `x += y` is `x = x + y`, and `old` is that x.
+    fn stored(&mut self, old: Expr) -> Parsed<Expr> {
+        let at = self.pos();
+        let op = match self.next() { Token::Sign("+=") => Some(Op::Add), Token::Sign("-=") => Some(Op::Sub), Token::Sign("*=") => Some(Op::Mul), _ => None };
+        let value = self.expr()?;
+        Ok(match op { Some(op) => two(at, op, old, value), None => value })
+    }
+
+    /// `r[k]` in front of a `=`: the name, the place of the `[`, and the index. Anything else is left as it is.
+    fn place(&mut self) -> Parsed<Option<(String, Pos, Expr)>> {
+        if !self.sees_name(0) || !self.is(1, "[") {
+            return Ok(None);
+        }
+        let (from, notes) = (self.at, self.notes.len());
+        let Token::Word(name) = self.next() else { unreachable!() };
+        let bracket = self.pos();
+        self.next();
+        let i = self.expr()?;
+        self.expect("]")?;
+        if self.stores(0) {
+            return Ok(Some((name, bracket, i)));
+        }
+        self.at = from;
+        self.notes.truncate(notes);
+        Ok(None)
     }
 
     /// The rest of a `let`.
@@ -581,7 +780,7 @@ impl Parser {
             return Err(slip(self.pos(), "expected `=`, found `-`", format!("write `{name} -= 1;`")));
         }
         let e = self.expr()?;
-        let is_name = match &e.kind { ExprKind::Name(n) => Some(n.clone()), _ => None };
+        let is_name = match &e.kind { ExprKind::Name(_) | ExprKind::At(..) => Some(e.to_string()), _ => None };
         if let Some(n) = &is_name {
             let how = match self.peek() {
                 Token::Sign("++") => format!("write `{n} += 1;`"),
@@ -711,7 +910,36 @@ impl Parser {
         self.chain(&[Op::Or], |p| p.chain(&[Op::And], Self::negated))
     }
 
+    /// `forall i in 0..n, j in i..n: test`. The test goes on as far as it can.
+    fn forall(&mut self) -> Parsed<Expr> {
+        let pos = self.pos();
+        self.expect("forall")?;
+        let mut names = Vec::new();
+        loop {
+            let (n, _) = self.name()?;
+            self.expect("in")?;
+            let from = self.sum()?;
+            self.expect("..")?;
+            if self.sees("=") {
+                return Err(slip(self.pos(), "expected a value, found `=`", "`..` ends in front of its last number. To take that in too, write `0..n + 1`"));
+            }
+            names.push((n, from, self.sum()?));
+            if !self.take(",") {
+                break;
+            }
+        }
+        if names.len() > 2 {
+            return Err(problem("AP0206", pos, "a `forall` has one or two names", ""));
+        }
+        self.expect(":")?;
+        let test = self.expr()?;
+        Ok(Expr { pos, kind: ExprKind::Forall(names, Box::new(test)), ty: Ty::Bool })
+    }
+
     fn negated(&mut self) -> Parsed<Expr> {
+        if self.sees("forall") {
+            return self.deeper(Self::forall);
+        }
         let pos = self.pos();
         if self.take_slip("!", "expected `not`, found `!`") || self.take("not") {
             let e = self.deeper(Self::negated)?;
@@ -721,7 +949,7 @@ impl Parser {
         let Some(first) = self.compares() else { return Ok(left) };
         let pos = self.pos();
         self.next();
-        let mut right = self.sum()?;
+        let mut right = if self.sees("forall") { self.deeper(Self::forall)? } else { self.sum()? };
         let mut all = two(pos, first, left, right.clone());
         // `0 <= x < 10` is `0 <= x and x < 10`, so the x is in the tree twice.
         let mut long = 0;
@@ -738,7 +966,7 @@ impl Parser {
                 return Err(problem("AP0002", pos, "too many comparisons follow each other or stand inside each other", "give parts a name with `let`"));
             }
             self.next();
-            let next = self.sum()?;
+            let next = if self.sees("forall") { self.deeper(Self::forall)? } else { self.sum()? };
             all = two(pos, Op::And, all, two(pos, op, right, next.clone()));
             right = next;
         }
@@ -774,6 +1002,9 @@ impl Parser {
         let head = std::mem::replace(&mut self.head, false);
         let e = self.tight()?;
         self.head = head;
+        if (self.sees("[") || self.sees(".")) && !self.new_line() {
+            return Err(slip(self.pos(), format!("only a name can have {} behind it", show(self.peek())), "give this value a name first, with `let`"));
+        }
         Ok(e)
     }
 
@@ -832,9 +1063,39 @@ impl Parser {
                 self.expect(")")?;
                 return Ok(e);
             }
+            Token::Sign("[") => {
+                self.next();
+                let first = self.expr()?;
+                if self.take(";") {
+                    let n = self.length()?;
+                    self.expect("]")?;
+                    ExprKind::Fill(Box::new(first), n)
+                } else {
+                    let mut all = vec![first];
+                    while !self.take("]") {
+                        if !self.another() {
+                            self.expect(",")?;
+                        }
+                        if !self.sees("]") {
+                            all.push(self.expr()?);
+                        }
+                    }
+                    ExprKind::List(all)
+                }
+            }
             Token::Word(w) if !RESERVED.contains(&w.as_str()) => {
                 self.next();
-                if self.take("(") {
+                if self.sees("[") {
+                    let a = Box::new(Expr { pos, kind: self.called(w), ty: Ty::Bool });
+                    let pos = self.pos();
+                    self.next();
+                    let i = self.expr()?;
+                    self.expect("]")?;
+                    return Ok(Expr { pos, kind: ExprKind::At(a, Box::new(i)), ty: Ty::Bool });
+                } else if self.take(".") {
+                    self.len(&w)?;
+                    ExprKind::Len(Box::new(Expr { pos, kind: self.called(w), ty: Ty::Bool }))
+                } else if self.take("(") {
                     let mut args = Vec::new();
                     while !self.take(")") {
                         args.push(self.expr()?);
@@ -844,12 +1105,40 @@ impl Parser {
                     }
                     ExprKind::Call(w, args)
                 } else {
-                    ExprKind::Name(w)
+                    self.called(w)
                 }
             }
             _ => return self.wrong("a value"),
         };
         Ok(Expr { pos, kind, ty: Ty::Bool })
+    }
+
+    fn called(&self, w: String) -> ExprKind {
+        match self.constant(&w) {
+            Some(c) => ExprKind::Const(w, c.value.clone()),
+            None => ExprKind::Name(w),
+        }
+    }
+
+    /// The word behind `a.`, which can only be `len`.
+    fn len(&mut self, a: &str) -> Parsed<()> {
+        let pos = self.pos();
+        match self.peek() {
+            Token::Word(w) if ["len", "length", "size", "count"].contains(&w.as_str()) => {
+                let right = w == "len";
+                self.next();
+                let call = self.sees("(") && self.is(1, ")");
+                if call {
+                    self.next();
+                    self.next();
+                }
+                if !right || call {
+                    self.note(pos, "the length of an array is written `.len`", format!("write `{a}.len`"));
+                }
+                Ok(())
+            }
+            _ => Err(slip(pos, format!("expected `len` behind the `.`, found {}", show(self.peek())), "nothing has methods or parts, except that `a.len` is the length of an array. Functions are called by their own name, as in `max_i64(1, 2)`")),
+        }
     }
 }
 
@@ -872,18 +1161,23 @@ fn sizeless(e: &Expr) -> Expr {
         ExprKind::Two(op, a, b) => ExprKind::Two(*op, part(a), part(b)),
         ExprKind::If(t, a, b) => ExprKind::If(part(t), part(a), part(b)),
         ExprKind::Call(n, args) => ExprKind::Call(n.clone(), args.iter().map(sizeless).collect()),
-        ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) => e.kind.clone(),
+        ExprKind::At(a, i) => ExprKind::At(a.clone(), part(i)),
+        ExprKind::List(all) => ExprKind::List(all.iter().map(sizeless).collect()),
+        ExprKind::Fill(v, n) => ExprKind::Fill(part(v), *n),
+        // A `forall` is not allowed in the value anyway.
+        ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Const(..) | ExprKind::Len(_) | ExprKind::Forall(..) => e.kind.clone(),
     };
     Expr { pos: e.pos, kind, ty: e.ty }
 }
 
 fn size(e: &Expr) -> usize {
     1 + match &e.kind {
-        ExprKind::As(a, _) | ExprKind::Neg(a) | ExprKind::Not(a) => size(a),
-        ExprKind::Two(_, a, b) => size(a) + size(b),
+        ExprKind::As(a, _) | ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::Len(a) | ExprKind::Fill(a, _) => size(a),
+        ExprKind::Two(_, a, b) | ExprKind::At(a, b) => size(a) + size(b),
         ExprKind::If(t, a, b) => size(t) + size(a) + size(b),
-        ExprKind::Call(_, args) => args.iter().map(size).sum(),
-        ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) => 0,
+        ExprKind::Call(_, args) | ExprKind::List(args) => args.iter().map(size).sum(),
+        ExprKind::Forall(names, e) => names.iter().map(|(_, lo, hi)| size(lo) + size(hi)).sum::<usize>() + size(e),
+        ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Const(..) => 0,
     }
 }
 
@@ -896,7 +1190,7 @@ fn counts_down(test: &Expr) -> Option<Expr> {
         Op::And => return counts_down(a).or_else(|| counts_down(b)),
         _ => return None,
     };
-    let simple = |e: &Expr| matches!(e.kind, ExprKind::Num(_) | ExprKind::Name(_));
+    let simple = |e: &Expr| matches!(e.kind, ExprKind::Num(_) | ExprKind::Name(_) | ExprKind::Const(..) | ExprKind::Len(_));
     match &less.kind {
         ExprKind::Num(n) if n.is_zero() && simple(more) => Some((**more).clone()),
         _ if simple(more) && simple(less) => Some(two(test.pos, Op::Sub, (**more).clone(), (**less).clone())),
@@ -910,24 +1204,26 @@ pub struct Read {
     pub uses: Vec<Use>,
     /// Those that were read to their end, with the same said about slips.
     pub functions: Vec<Function>,
+    pub constants: Vec<Constant>,
     /// In the order of the file. When there are any, the file is refused.
     pub problems: Vec<Problem>,
-    /// The names of the functions that were not read to their end, or "" when it is not known what is missing.
+    /// The names of the functions and constants that were not read to their end, or "" when it is not known what is missing.
     pub lost: HashSet<String>,
 }
 
-/// A file: what it uses, and then its functions. Its places count on from `before` lines, see files.rs.
-pub fn read(src: &str, before: u32) -> Read {
+/// A file: what it uses, and then its constants and functions. Its places count on from `before` lines, see files.rs. `known` are
+/// the constants of the files that it uses.
+pub fn read(src: &str, before: u32, known: &[Constant]) -> Read {
     let (mut uses, mut functions, mut lost, mut notes) = (Vec::new(), Vec::new(), HashSet::new(), Vec::new());
-    if src.len() > LONGEST {
+    if src.len() > LARGEST {
         notes.push(problem("AP0002", Pos(before + 1, 1), "this file is larger than 1 MB", "split the program into smaller files"));
-        return Read { uses, functions, problems: notes, lost: [String::new()].into() };
+        return Read { uses, functions, constants: Vec::new(), problems: notes, lost: [String::new()].into() };
     }
     // Some editors put this in front of a text. It is no part of it.
     let mut tokens = tokens(src.strip_prefix('\u{feff}').unwrap_or(src), &mut notes);
     tokens.iter_mut().for_each(|t| (t.1.0, t.2.0) = (t.1.0 + before, t.2.0 + before));
     notes.iter_mut().for_each(|n| n.pos.0 += before);
-    let mut p = Parser { tokens, at: 0, depth: 0, notes, head: false, in_main: false, closed: Pos(0, 0), copied: 0, replaced: Vec::new(), before };
+    let mut p = Parser { tokens, at: 0, depth: 0, notes, head: false, in_main: false, closed: Pos(0, 0), copied: 0, replaced: Vec::new(), constants: Vec::new(), known, lost: HashSet::new(), inputs: Vec::new(), before };
     let mut top = true;
     while *p.peek() != Token::End && p.notes.len() < MANY {
         let from = p.at;
@@ -939,7 +1235,7 @@ pub fn read(src: &str, before: u32) -> Read {
                     lost.insert(String::new());
                     // The next thing starts behind the `;`, or on the next line when there is none.
                     p.at = p.at.max(from + 1).min(p.tokens.len() - 1);
-                    while !p.new_line() && !p.sees("fn") && *p.peek() != Token::End && !p.take(";") {
+                    while !p.new_line() && !p.sees_top() && !p.take(";") {
                         p.next();
                     }
                 }
@@ -947,6 +1243,29 @@ pub fn read(src: &str, before: u32) -> Read {
             continue;
         }
         top = false;
+        if p.sees("const") {
+            match p.a_constant() {
+                Ok(c) => {
+                    if functions.iter().any(|f: &Function| f.name == c.name) {
+                        p.notes.push(problem("AP0102", c.pos, format!("there is already a function called `{}`", c.name), "choose another name"));
+                    }
+                    p.constants.push(c);
+                }
+                Err(e) => {
+                    p.notes.extend(Some(e).filter(|e| !e.code.is_empty()));
+                    if let Some((Token::Word(name), ..)) = p.tokens.get(from + 1) {
+                        p.lost.insert(name.clone());
+                        lost.insert(name.clone());
+                    }
+                    (p.depth, p.head) = (0, false);
+                    p.at = p.at.max(from + 1).min(p.tokens.len() - 1);
+                    while !p.new_line() && !p.sees_top() && !p.take(";") {
+                        p.next();
+                    }
+                }
+            }
+            continue;
+        }
         match p.function() {
             Ok(f) => functions.push(f),
             Err(e) => {
@@ -960,7 +1279,7 @@ pub fn read(src: &str, before: u32) -> Read {
                 // The next function starts at the next `fn`: no other thing has this word.
                 (p.depth, p.head) = (0, false);
                 p.at = p.at.max(from + 1).min(p.tokens.len() - 1);
-                while !p.sees("fn") && *p.peek() != Token::End {
+                while !p.sees_top() {
                     p.next();
                 }
             }
@@ -972,12 +1291,12 @@ pub fn read(src: &str, before: u32) -> Read {
     // One slip makes others on the same line look wrong, so only the first of each line counts.
     p.notes.sort_by_key(|n| n.pos);
     p.notes.dedup_by_key(|n| n.pos.0);
-    Read { uses, functions, problems: p.notes, lost }
+    Read { uses, functions, constants: p.constants, problems: p.notes, lost }
 }
 
 /// Only the functions, or the first thing that is wrong with the text. For tests and tools.
 pub fn parse(src: &str) -> Result<Vec<Function>, Problem> {
-    let r = read(src, 0);
+    let r = read(src, 0, &[]);
     match r.problems.into_iter().next() {
         Some(p) => Err(p),
         None => Ok(r.functions),

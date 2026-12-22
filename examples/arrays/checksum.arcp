@@ -1,0 +1,23 @@
+// A checksum over a table, as in ISBN-10: each number times its place, modulo 11.
+const DIGITS: [u8; 10] = [0, 3, 0, 6, 4, 0, 6, 1, 5, 2];
+
+fn checksum(a: [u8]) -> (r: u32)
+  requires a.len <= 1000
+  requires forall i in 0..a.len: a[i] <= 10
+  ensures  r < 11
+{
+  let mut sum: u32 = 0;
+  let mut k = 0;
+  while k < a.len
+    invariant k <= a.len and sum < 11
+    decreases a.len - k
+  {
+    sum = (sum + (10 - k as u32 % 11 + 11) * a[k] as u32) % 11;
+    k = k + 1;
+  }
+  return sum;
+}
+
+fn main() {
+  print(checksum(DIGITS));
+}

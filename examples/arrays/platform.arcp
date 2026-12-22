@@ -1,0 +1,25 @@
+// Move down pixel by pixel until a solid tile is below. Tiles of 16 pixels.
+const W = 40;
+const H = 30;
+const T = 16;
+fn solid(map: [u8; W * H], px: i32, py: i32) -> (r: bool)
+  requires 0 <= px and px < W * T and 0 <= py and py < H * T
+  ensures r == (map[(py / T) * W + px / T] == 1)
+{ return map[(py / T) * W + px / T] == 1; }
+fn fall(map: [u8; W * H], px: i32, py: i32) -> (r: i32)
+  requires 0 <= px and px < W * T and 0 <= py and py < H * T
+  ensures py <= r and r < H * T
+  ensures r == H * T - 1 or map[((r + 1) / T) * W + px / T] == 1
+{
+  let mut y = py;
+  while y < H * T - 1 invariant py <= y and y < H * T decreases H * T - y {
+    if solid(map, px, y + 1) { return y; }
+    y = y + 1;
+  }
+  return y;
+}
+fn main() {
+  let mut map = [0; W * H];
+  map[20 * W] = 1;
+  print(fall(map, 5, 7), " ", fall(map, 16, 7));
+}

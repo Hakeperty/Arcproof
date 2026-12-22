@@ -1,0 +1,33 @@
+// Proven: the result is in order. Not proven: that it holds the same elements. A function that gives only zeros would keep
+// this contract too.
+fn sort(a: [i32]) -> (r: [i32; a.len])
+  ensures forall i in 0..a.len, j in i..a.len: r[i] <= r[j]
+{
+  let mut r = a;
+  let mut done = 1;
+  while done < r.len
+    invariant 1 <= done
+    invariant forall i in 0..r.len, j in i..r.len: j < done implies r[i] <= r[j]
+    decreases r.len - done
+  {
+    // Move the next element down until the one before it is not larger. Everything but that one element is in order.
+    let mut k = done;
+    while k > 0 and r[k - 1] > r[k]
+      invariant k <= done and done < r.len
+      invariant forall i in 0..r.len, j in i..r.len: j <= done and j != k implies r[i] <= r[j]
+      decreases k
+    {
+      let held = r[k];
+      r[k] = r[k - 1];
+      r[k - 1] = held;
+      k = k - 1;
+    }
+    done = done + 1;
+  }
+  return r;
+}
+
+fn main() {
+  let a = sort([5, -2, 9, 0, 5, 1]);
+  print(a[0], " ", a[1], " ", a[2], " ", a[3], " ", a[4], " ", a[5]);
+}

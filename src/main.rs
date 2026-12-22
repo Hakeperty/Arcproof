@@ -103,7 +103,7 @@ fn build(file: &str, program: &[Function], out: Option<&str>) -> Result<PathBuf,
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return Err("it is proven, but this version can only make programs for Linux on x86-64".into());
     }
-    let code = x86::linux(program);
+    let code = x86::try_linux(program).map_err(|e| format!("it is proven, but cannot be built: {e}"))?;
     let out = match out {
         Some(o) => PathBuf::from(o),
         None => {

@@ -1,12 +1,16 @@
 //! The ArcProof compiler. SPEC.md says what the language means and which of these files are trusted.
 #![forbid(unsafe_code)]
 
+pub mod arrays;
 pub mod ast;
 pub mod bigint;
 pub mod explain;
 pub mod files;
+pub mod forall;
 pub mod help;
+pub mod instances;
 pub mod kernel;
+pub mod lengths;
 pub mod logic;
 pub mod parser;
 pub mod products;
@@ -19,7 +23,8 @@ pub mod vcgen;
 pub mod x86;
 
 use ast::{problem, Function, Pos, Problem};
-use products::{settle, Settled};
+use instances::{settle, Picture};
+use products::Settled;
 use prove::Effort;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -87,12 +92,15 @@ pub fn promises(program: &[Function]) -> Vec<(String, Promise)> {
         let mut left = effort(ONE);
         program.iter().filter_map(|f| {
             let q = vcgen::only_answer(f, &functions)?;
-            let promise = match left.part(effort((ONE.0 / 5, ONE.1)), |e| settle(&q.condition, &q.products, e)) {
-                Settled::Proven => Promise::One,
-                Settled::Wrong(m) => {
-                    let mut all = shown(&q.names, &m);
-                    let [b, a] = [all.pop().unwrap().1, all.pop().unwrap().1];
-                    Promise::More { inputs: all, answers: [a, b] }
+            let promise = match left.part(effort((ONE.0 / 5, ONE.1)), |e| settle(&q, e)) {
+                (Settled::Proven, _) => Promise::One,
+                (Settled::Wrong(_), Some(p)) => {
+                    let (inputs, answers) = q.names.split_at(q.names.len() - 2);
+                    let answers = [0, 1].map(|i| match &shown(&answers[i..=i], &p)[..] {
+                        [(n, v)] if *n == answers[i].0 => v.clone(),
+                        all => all.iter().map(|(n, v)| format!("{n} = {v}")).collect::<Vec<_>>().join(", "),
+                    });
+                    Promise::More { inputs: shown(inputs, &p), answers }
                 }
                 _ => Promise::Unknown,
             };
@@ -113,11 +121,8 @@ pub fn remarks_in(program: &[Function], files: &files::Files) -> Vec<Problem> {
     all
 }
 
-pub(crate) fn shown(names: &[(String, ast::Ty, vcgen::Val)], model: &[bigint::Int]) -> Vec<(String, String)> {
-    names.iter().map(|(n, _, v)| (n.clone(), match v {
-        vcgen::Val::Num(e) => e.eval(model).to_string(),
-        vcgen::Val::Bool(b) => b.eval(model).to_string(),
-    })).collect()
+pub(crate) fn shown(names: &[(String, ast::Ty, vcgen::Val)], picture: &Picture) -> Vec<(String, String)> {
+    names.iter().flat_map(|(n, _, v)| picture.show(n, v)).collect()
 }
 
 fn on_deep_stack(found: files::Found, files: &files::Files) -> Result<Vec<Function>, Vec<Problem>> {
@@ -151,7 +156,8 @@ fn on_deep_stack(found: files::Found, files: &files::Files) -> Result<Vec<Functi
                 problems.push(problem("AP0390", p.pos, "this program took too much work in all, so nothing is known from here on", "a program is proven as a whole. Check its files one by one to find the slow functions, and split those into smaller ones with contracts"));
                 return false;
             }
-            match left.part(effort(ONE), |e| settle(&q.condition, &q.products, e)) {
+            let (settled, picture) = left.part(effort(ONE), |e| settle(&q, e));
+            match settled {
                 Settled::Proven if !q.possible => {}
                 Settled::Proven => {
                     // Everything about this function would follow from an impossible start.
@@ -159,7 +165,8 @@ fn on_deep_stack(found: files::Found, files: &files::Files) -> Result<Vec<Functi
                     return false;
                 }
                 Settled::Wrong(_) if q.possible => {}
-                Settled::Wrong(model) => {
+                Settled::Wrong(_) => {
+                    let picture = picture.expect("an example comes with its picture");
                     let calls = q.relies_on().iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
                     if !calls.is_empty() {
                         let fixed = q.relies_on().iter().all(|n| files.in_library(functions[*n].pos));
@@ -168,7 +175,7 @@ fn on_deep_stack(found: files::Found, files: &files::Files) -> Result<Vec<Functi
                         let also = format!("Of {calls} only the `ensures` is known here. {what}");
                         p.hint = if p.hint.is_empty() { also } else { format!("{}. {also}", p.hint) };
                     }
-                    (p.values, p.after) = (shown(&q.names, &model), shown(&q.after, &model));
+                    (p.values, p.after) = (shown(&q.names, &picture), shown(&q.after, &picture));
                     if p.code == "AP0302" {
                         if let Some(which) = help::broken_rule(&p, f, &functions) {
                             p.hint = format!("{which}. {}", p.hint.replacen("check it", "Check it", 1));
@@ -179,6 +186,8 @@ fn on_deep_stack(found: files::Found, files: &files::Files) -> Result<Vec<Functi
                 Settled::Refused(why) => problems.push(problem("AP0391", p.pos, format!("the checker refused the prover's answer: {why}"), "this is a mistake in ArcProof; please report it")),
                 Settled::GaveUp => problems.push(Problem { unsure: p.unsure, ..problem("AP0390", p.pos, format!("gave up at the limit. This is not known to be right or wrong: {}", p.text),
                     if p.code == "AP0301" { p.hint } else { "split the function into smaller ones with contracts".into() }) }),
+                Settled::Unsettled if instances::about_forall(&q) => problems.push(Problem { unsure: p.unsure, ..problem("AP0393", p.pos, format!("could not settle this. It is not known to be right or wrong: {}", p.text),
+                    "a `forall` in it could not be settled at every place. Say what is needed about the places that this line uses") }),
                 Settled::Unsettled => problems.push(Problem { unsure: p.unsure, ..problem("AP0392", p.pos, format!("could not settle this. It is not known to be right or wrong: {}", p.text),
                     // For a product that may not fit there is advice already.
                     if p.code == "AP0301" { format!("it multiplies or divides two variables, which cannot always be proven. {}", p.hint) } else { format!("it multiplies or divides two variables, which cannot always be proven. Prove one step at a time in a function of its own, such as `{STEP}`, and call it before this line, as in `let step = grows(w1, w2, h);`. Then `w1 * h <= w2 * h` is known") }) }),
@@ -204,7 +213,7 @@ pub fn exit_code(problems: &[Problem]) -> i32 {
     match problems {
         [] => 0,
         _ if problems.iter().any(|p| p.code < "AP0300") => 2,
-        _ if problems.iter().all(|p| ["AP0390", "AP0392"].contains(&p.code)) => 3,
+        _ if problems.iter().all(|p| ["AP0390", "AP0392", "AP0393"].contains(&p.code)) => 3,
         _ => 1,
     }
 }

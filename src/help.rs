@@ -4,6 +4,7 @@
 
 use crate::ast::*;
 use crate::bigint::Int;
+use crate::types::fixed;
 use std::collections::HashMap;
 
 /// How `use` is called elsewhere.
@@ -19,7 +20,10 @@ pub fn instead(found: &str) -> &'static str {
         "=" => "`=` stores a value; `==` compares",
         "not" => "put it in parentheses, as in `a == (not b)`",
         "for" | "loop" | "do" | "until" | "repeat" => "the only loop is `while`, as in `let mut i = 0; while i < 3 decreases 3 - i { i += 1; }`",
-        "forall" | "match" | "struct" | "enum" => "this version does not have it yet",
+        "forall" => "it stands for a yes/no value in a contract: `forall i in 0..a.len: a[i] > 0`",
+        "const" => "a constant stands outside of all functions, as in `const WIDTH = 10;`",
+        "[" => "an array is `[1, 2, 3]` or `[0; 200]`, and one element of it `a[i]`",
+        "match" | "struct" | "enum" => "this version does not have it yet",
         "switch" | "case" => "write `if a == 1 { ... } else if a == 2 { ... } else { ... }`",
         "then" | "?" => "write `if test { a } else { b }`",
         "break" | "continue" => "ArcProof does not have it. Put it into the condition of the loop, or use `return`",
@@ -29,7 +33,7 @@ pub fn instead(found: &str) -> &'static str {
         "++" => "write `x += 1;`",
         "/=" => "write `x = x / n;`",
         "%=" => "write `x = x % n;`",
-        "." => "whole numbers have no decimal point, and nothing has methods or parts. Functions of a library or a file are called by their own name, as in `max_i64(1, 2)`",
+        "." => "whole numbers have no decimal point, and nothing has methods or parts, except that `a.len` is the length of an array. Functions of a library or a file are called by their own name, as in `max_i64(1, 2)`",
         "::" => "`use math;` brings all functions of the library: call them by their own name, as in `max_i64(1, 2)`. The path of a file goes in quotes",
         w if USES.contains(&w) => "at the top of the file, write `use math;` for the library or `use \"shapes.arcp\";` for a file",
         "^" => "to multiply, write `a * a`",
@@ -97,7 +101,8 @@ pub fn no_function(name: &str) -> &'static str {
     match name {
         "println" | "printf" => "write `print(...)`",
         "assert" | "assume" => "what has to be true goes into `requires`, `ensures` or `invariant`",
-        "len" | "sum" | "floor" | "round" => "ArcProof does not have it ready-made: write it yourself",
+        "len" => "the length of an array is `a.len`",
+        "sum" | "floor" | "round" => "ArcProof does not have it ready-made: write it yourself",
         _ => "",
     }
 }
@@ -157,6 +162,7 @@ pub fn into(e: &Expr, found: Ty, wanted: Ty, inner: Option<Ty>) -> String {
             format!("`{cast}` changes the type, but not every {found} fits: it has to be proven to be from {lo} to {hi}")
         }
         (Ty::Bool, Ty::Num(..) | Ty::Open(_)) => format!("to make a number of it, write `if {e} {{ 1 }} else {{ 0 }}`"),
+        (Ty::Array(..), _) | (_, Ty::Array(..)) => String::new(),
         (_, Ty::Bool) => match &e.kind {
             ExprKind::Num(n) if n.is_zero() => "write `false`".into(),
             ExprKind::Num(n) if *n == Int::ONE => "write `true`".into(),
@@ -168,6 +174,9 @@ pub fn into(e: &Expr, found: Ty, wanted: Ty, inner: Option<Ty>) -> String {
 
 /// How to use two numbers of different types together.
 pub fn together(op: Option<Op>, a: &Expr, x: Ty, b: &Expr, y: Ty) -> String {
+    if matches!(x, Ty::Array(..)) || matches!(y, Ty::Array(..)) {
+        return String::new();
+    }
     if x == Ty::Bool || y == Ty::Bool {
         return "a yes/no value and a number do not go together".into();
     }
@@ -312,6 +321,12 @@ fn known(e: &Expr, values: &HashMap<String, Known>) -> Option<Known> {
         ExprKind::Num(n) => Num(n.clone()),
         ExprKind::Bool(b) => Bool(*b),
         ExprKind::Name(n) => values.get(n)?.clone(),
+        ExprKind::Const(_, v) => known(v, values)?,
+        ExprKind::Len(_) => match fixed(e) { Some(n) => Num(n), None => values.get(&e.to_string())?.clone() },
+        ExprKind::At(a, i) => match (&a.kind, known(i, values)?) {
+            (ExprKind::Name(a), Num(i)) => values.get(&format!("{a}[{i}]"))?.clone(),
+            _ => return None,
+        },
         ExprKind::Neg(a) => match known(a, values)? { Num(n) => Num(-&n), Bool(_) => return None },
         ExprKind::Not(a) => match known(a, values)? { Bool(b) => Bool(!b), Num(_) => return None },
         ExprKind::As(a, _) => known(a, values)?,
@@ -340,9 +355,9 @@ fn known(e: &Expr, values: &HashMap<String, Known>) -> Option<Known> {
 fn call_at(e: &Expr, pos: Pos) -> Option<(&str, &[Expr])> {
     match &e.kind {
         ExprKind::Call(n, args) if e.pos == pos => Some((n, args)),
-        ExprKind::Call(_, args) => args.iter().find_map(|a| call_at(a, pos)),
-        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => call_at(a, pos),
-        ExprKind::Two(_, a, b) => call_at(a, pos).or_else(|| call_at(b, pos)),
+        ExprKind::Call(_, args) | ExprKind::List(args) => args.iter().find_map(|a| call_at(a, pos)),
+        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) | ExprKind::Fill(a, _) => call_at(a, pos),
+        ExprKind::Two(_, a, b) | ExprKind::At(a, b) => call_at(a, pos).or_else(|| call_at(b, pos)),
         ExprKind::If(t, a, b) => [t, a, b].into_iter().find_map(|e| call_at(e, pos)),
         _ => None,
     }
@@ -351,6 +366,7 @@ fn call_at(e: &Expr, pos: Pos) -> Option<(&str, &[Expr])> {
 fn call_in(block: &Block, pos: Pos) -> Option<(&str, &[Expr])> {
     block.iter().find_map(|s| match &s.kind {
         StmtKind::Let { value: e, .. } | StmtKind::Set(_, e) | StmtKind::Return(e) => call_at(e, pos),
+        StmtKind::Put(_, i, e) => call_at(i, pos).or_else(|| call_at(e, pos)),
         StmtKind::If(t, a, b) => call_at(t, pos).or_else(|| call_in(a, pos)).or_else(|| call_in(b, pos)),
         StmtKind::While { test, body, .. } => call_at(test, pos).or_else(|| call_in(body, pos)),
         StmtKind::Print(all) => all.iter().find_map(|p| match p { Piece::Value(e) => call_at(e, pos), Piece::Text(_) => None }),
@@ -375,7 +391,16 @@ pub fn broken_rule(p: &Problem, f: &Function, functions: &HashMap<&str, &Functio
     let here: HashMap<String, Known> = p.values.iter().map(|(n, v)| (n.clone(), value(v))).collect();
     let (name, args) = call_in(&f.body, p.pos)?;
     let g = functions.get(name)?;
-    let given: HashMap<String, Known> = g.params.iter().zip(args).filter_map(|(q, a)| Some((q.0.clone(), known(a, &here)?))).collect();
+    let mut given: HashMap<String, Known> = g.params.iter().zip(args).filter_map(|(q, a)| Some((q.0.clone(), known(a, &here)?))).collect();
+    // What is shown of an array has names such as `a.len` and `a[3]`.
+    for (q, a) in g.params.iter().zip(args) {
+        if let ExprKind::Name(a) = &a.kind {
+            given.extend(here.iter().filter_map(|(n, v)| Some((format!("{}{}", q.0, n.strip_prefix(a.as_str()).filter(|r| r.starts_with(['.', '[']))?), v.clone()))));
+        }
+        if let Some(n) = fixed(&expr(ExprKind::Len(Box::new(a.clone())))) {
+            given.insert(format!("{}.len", q.0), Known::Num(n));
+        }
+    }
     let mut rules = Vec::new();
     g.requires.iter().filter(|r| p.text.ends_with(&format!("requires {r}"))).for_each(|r| parts(r, &mut rules));
     let rule = rules.into_iter().find(|r| known(r, &given) == Some(Known::Bool(false)))?;

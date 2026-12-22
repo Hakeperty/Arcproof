@@ -318,7 +318,7 @@ fn loop_errors_say_what_they_know() {
 fn strange_text_never_crashes() {
     let parts = ["while", "invariant", "decreases", "fn", "f", "main", "(", ")", "{", "}", "->", ":", "i32", "u8", "bool", "requires", "ensures", "let", "mut", "if", "else", "return",
         "print", "=", "==", "<", "+", "-", "*", "/", "%", "and", "not", "implies", "as", ";", ",", "1", "0", "99999999999999999999", "\"", "\\", "\n",
-        "//", "\0", "é", "\u{202e}", "🦀", "a", "r", "true", "&", "[", "."];
+        "//", "\0", "é", "\u{202e}", "🦀", "a", "r", "true", "&", "[", ".", "]", "const", "forall", "in", "..", ".len", "[u8; 3]", "[u8]", "a[i]"];
     let mut n = 1u64;
     let mut pick = |to: usize| {
         n ^= n << 13;
@@ -326,8 +326,9 @@ fn strange_text_never_crashes() {
         n ^= n << 17;
         (n % to as u64) as usize
     };
-    let whole = include_str!("../examples/clamp.arcp");
-    for _ in 0..4_000 {
+    let programs = [include_str!("../examples/clamp.arcp"), include_str!("../examples/arrays/insertion_sort.arcp"), include_str!("../examples/arrays/tile_map.arcp")];
+    for n in 0..4_000 {
+        let whole = programs[n % programs.len()];
         let text: String = (0..pick(40)).map(|_| parts[pick(parts.len())].to_string() + if pick(3) == 0 { "" } else { " " }).collect();
         let _ = check(&text);
         // A right program with something put in, or cut off.

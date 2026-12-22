@@ -2,13 +2,15 @@
 //! settled before this, and no remark changes it.
 //!
 //! Each remark is itself proven, by asking the same questions about a changed copy of the function. So a remark is true; when no
-//! proof is found in a short time, nothing is said.
+//! proof is found in a short time, nothing is said. Only the one about copies needs no proof: x86/arrays.rs says what it does.
 
 use crate::ast::*;
 use crate::bigint::Int;
+use crate::forall::mentions;
 use crate::help::parts;
 use crate::logic::Formula;
-use crate::products::{settle, Settled};
+use crate::instances::{settle, Picture};
+use crate::products::Settled;
 use crate::prove::Effort;
 use crate::vcgen::{questions, Question};
 use std::collections::HashMap;
@@ -32,12 +34,12 @@ fn opposite(e: &Expr) -> Expr {
     expr(ExprKind::Not(Box::new(e.clone())), Ty::Bool)
 }
 
-fn quick(q: &Question, left: &mut Effort) -> Settled {
-    left.part(Effort::new(QUICK.0, QUICK.1), |e| settle(&q.condition, &q.products, e))
+fn quick(q: &Question, left: &mut Effort) -> (Settled, Option<Picture>) {
+    left.part(Effort::new(QUICK.0, QUICK.1), |e| settle(q, e))
 }
 
 fn proven(q: &Question, left: &mut Effort) -> bool {
-    matches!(quick(q, left), Settled::Proven)
+    matches!(quick(q, left).0, Settled::Proven)
 }
 
 /// Is the `ensures` of this function proven at each `return`?
@@ -66,17 +68,6 @@ fn nothing(f: &Function, result: bool, ensures: Vec<Expr>) -> Function {
     let back = Stmt { pos: f.pos, kind: StmtKind::Return(expr(ExprKind::Bool(false), Ty::Bool)) };
     // No program can have a name with a space in it.
     Function { params, ensures, result: Some(("the answer".into(), Ty::Bool, f.pos)), body: vec![back], short: false, ..f.clone() }
-}
-
-fn mentions(e: &Expr, n: &str) -> bool {
-    match &e.kind {
-        ExprKind::Name(m) => m == n,
-        ExprKind::Num(_) | ExprKind::Bool(_) => false,
-        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => mentions(a, n),
-        ExprKind::Two(_, a, b) => mentions(a, n) || mentions(b, n),
-        ExprKind::If(t, a, b) => [t, a, b].into_iter().any(|e| mentions(e, n)),
-        ExprKind::Call(_, args) => args.iter().any(|a| mentions(a, n)),
-    }
 }
 
 /// `f(on, value)` gives the value back and asks for `on`. When `on` is an input about which nothing is known, that can only be
@@ -135,10 +126,15 @@ impl Probes {
 
     fn value(&mut self, e: &mut Expr) {
         match &mut e.kind {
-            ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) => {}
-            ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => self.value(a),
+            ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Const(..) | ExprKind::Len(_) => {}
+            // Only in contracts.
+            ExprKind::Forall(..) => {}
+            ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) | ExprKind::Fill(a, _) => self.value(a),
             ExprKind::Two(_, a, b) => { self.value(a); self.value(b) }
-            ExprKind::Call(_, args) => args.iter_mut().for_each(|a| self.value(a)),
+            ExprKind::At(_, i) => self.value(i),
+            ExprKind::Call(_, args) | ExprKind::List(args) => args.iter_mut().for_each(|a| self.value(a)),
+            // A probe cannot say that it gives back a whole array, so nothing is said about this choice itself.
+            ExprKind::If(t, a, b) if matches!(e.ty, Ty::Array(..)) => [t, a, b].into_iter().for_each(|e| self.value(e)),
             ExprKind::If(t, a, b) => {
                 self.value(t);
                 let n = self.fork(e.pos, false, true);
@@ -154,6 +150,7 @@ impl Probes {
         for mut s in std::mem::take(b) {
             match &mut s.kind {
                 StmtKind::Let { value, .. } | StmtKind::Set(_, value) | StmtKind::Return(value) => self.value(value),
+                StmtKind::Put(_, i, value) => { self.value(i); self.value(value) }
                 StmtKind::Print(all) => all.iter_mut().for_each(|p| if let Piece::Value(e) = p { self.value(e) }),
                 StmtKind::If(t, then, other) => {
                     self.value(t);
@@ -213,6 +210,27 @@ fn branches(f: &Function, functions: &Functions, left: &mut Effort, out: &mut Ve
     }
 }
 
+/// A copy of fewer bytes than this is not worth a word.
+const LITTLE: u64 = 256;
+
+/// A function that could change an array in its place, but copies all of it in every call. That is right, but it can be very slow.
+fn copies(f: &Function) -> Option<Problem> {
+    let (i, at, used) = crate::x86::copied(f)?;
+    let (a, Ty::Array(of, n)) = (&f.params[i].0, f.params[i].1) else { return None };
+    let bytes = match of.ty() { Ty::Num(_, bits) => bits as u64 / 8, _ => 1 };
+    let many = match n {
+        Length::Fixed(n) if n * bytes < LITTLE => return None,
+        Length::Fixed(n) => format!("all {n} elements of `{a}`, {} bytes", n * bytes),
+        Length::Of(_) => format!("all elements of `{a}`, however many there are"),
+    };
+    let (text, hint) = if used {
+        (format!("every call of `{}` copies {many}, because the old `{a}` is still needed here", f.name), format!("read what is needed of `{a}` before the `let mut` that copies it, or read it from the new array. Then `x = {}(x)` changes x in its place", f.name))
+    } else {
+        (format!("every call of `{}` copies {many}, because this array has the same name as the one that is returned", f.name), format!("give it another name. Then `x = {}(x)` changes x in its place", f.name))
+    };
+    Some(problem("AP0404", at, text, hint))
+}
+
 /// Everything worth a remark in the `wanted` functions of a proven program, in the order of the files.
 pub fn remarks(program: &[Function], wanted: impl Fn(&Function) -> bool) -> Vec<Problem> {
     let functions: Functions = program.iter().map(|f| (f.name.as_str(), f)).collect();
@@ -225,7 +243,7 @@ pub fn remarks(program: &[Function], wanted: impl Fn(&Function) -> bool) -> Vec<
             let before = out.len();
             for e in all {
                 let ExprKind::Two(Op::Implies, when, _) = &e.kind else { continue };
-                let g = if mentions(when, r) { Function { ensures: vec![opposite(when)], short: false, ..f.clone() } } else { nothing(f, false, vec![opposite(when)]) };
+                let g = if mentions(when, &[r]) { Function { ensures: vec![opposite(when)], short: false, ..f.clone() } } else { nothing(f, false, vec![opposite(when)]) };
                 if keeps(&g, &functions, &mut left) {
                     out.push(problem("AP0401", e.pos, format!("this `ensures` says nothing, because `{when}` is never true"), "the condition may be wrong, or a `requires` already rules it out"));
                 }
@@ -238,6 +256,7 @@ pub fn remarks(program: &[Function], wanted: impl Fn(&Function) -> bool) -> Vec<
             }
         }
         branches(f, &functions, &mut left, &mut out);
+        out.extend(copies(f));
     }
     out.sort_by_key(|p| p.pos);
     out
@@ -255,11 +274,12 @@ pub fn who_gets_to_the_end(problems: &mut [Problem], program: &[Function]) {
         let Some(f) = program.iter().find(|f| f.end == p.pos) else { continue };
         let Some((r, ty, _)) = &f.result else { continue };
         let mut g = Function { ensures: vec![expr(ExprKind::Bool(false), Ty::Bool)], short: false, ..f.clone() };
-        let value = if *ty == Ty::Bool { ExprKind::Bool(false) } else { ExprKind::Num(Int::ZERO) };
-        g.body.push(Stmt { pos: Pos(0, 0), kind: StmtKind::Return(expr(value, *ty)) });
+        let one = |ty| expr(if ty == Ty::Bool { ExprKind::Bool(false) } else { ExprKind::Num(Int::ZERO) }, ty);
+        let value = if let Ty::Array(of, n) = *ty { expr(ExprKind::Fill(Box::new(one(of.ty())), n), *ty) } else { one(*ty) };
+        g.body.push(Stmt { pos: Pos(0, 0), kind: StmtKind::Return(value) });
         questions(&g, &functions, &mut |q| {
             if q.problem.pos.0 == 0 && matches!(q.condition.goal, Formula::False) {
-                if let Settled::Wrong(m) = quick(&q, &mut left) {
+                if let (Settled::Wrong(_), Some(m)) = quick(&q, &mut left) {
                     p.values = crate::shown(&q.names, &m).into_iter().filter(|(n, _)| n != r).collect();
                     p.unsure = q.problem.unsure;
                 }

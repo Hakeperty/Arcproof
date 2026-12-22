@@ -14,6 +14,10 @@ pub struct Machine<'a> {
     pub too_big: bool,
     /// How many passes loops may still make. A proven loop ends, but that can take years.
     pub passes: u64,
+    /// The arrays. In a name an array is its number here. Only the name that made it can change it.
+    pub arrays: Vec<Vec<i128>>,
+    /// How long the inputs of the running function are.
+    lengths: Vec<usize>,
 }
 
 /// Not a failure of the program: the test does not want to wait longer.
@@ -42,7 +46,40 @@ fn fits(n: i128, ty: Ty, code: &'static str, pos: Pos) -> Result<i128, Failure> 
 
 impl<'a> Machine<'a> {
     pub fn new(program: &'a [Function]) -> Self {
-        Machine { functions: program.iter().map(|f| (f.name.as_str(), f)).collect(), printed: String::new(), too_big: false, passes: 100_000 }
+        Machine { functions: program.iter().map(|f| (f.name.as_str(), f)).collect(), printed: String::new(), too_big: false, passes: 100_000, arrays: Vec::new(), lengths: Vec::new() }
+    }
+
+    pub fn array(&mut self, all: Vec<i128>) -> i128 {
+        self.arrays.push(all);
+        self.arrays.len() as i128 - 1
+    }
+
+    /// A new array with the same elements, for a name of its own.
+    fn own(&mut self, v: i128, ty: Ty) -> i128 {
+        if matches!(ty, Ty::Array(..)) { let all = self.arrays[v as usize].clone(); self.array(all) } else { v }
+    }
+
+    fn place(&self, a: i128, i: i128, pos: Pos) -> Result<usize, Failure> {
+        if 0 <= i && i < self.arrays[a as usize].len() as i128 { Ok(i as usize) } else { Err(("AP0311", pos)) }
+    }
+
+    /// Is the test true for all values of the names?
+    fn all(&mut self, bound: &[(String, Expr, Expr)], test: &Expr, names: &mut Names) -> Result<bool, Failure> {
+        let Some(((n, lo, hi), rest)) = bound.split_first() else { return Ok(self.eval(test, names, true)? == 1) };
+        let (lo, hi) = (self.eval(lo, names, true)?, self.eval(hi, names, true)?);
+        if hi - lo > 20_000 {
+            self.too_big = true;
+            return Ok(true);
+        }
+        for i in lo..hi {
+            names.push((n.clone(), i));
+            let is = self.all(rest, test, names)?;
+            names.pop();
+            if !is {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn eval(&mut self, e: &Expr, names: &Names, contract: bool) -> Result<i128, Failure> {
@@ -81,13 +118,30 @@ impl<'a> Machine<'a> {
                     Op::And | Op::Or | Op::Implies => y,
                 }
             }
+            ExprKind::Const(_, v) => self.eval(v, names, contract)?,
+            ExprKind::At(a, i) => {
+                let (a, i) = (self.eval(a, names, contract)?, self.eval(i, names, contract)?);
+                self.arrays[a as usize][self.place(a, i, e.pos)?]
+            }
+            ExprKind::Len(a) => { let a = self.eval(a, names, contract)?; self.arrays[a as usize].len() as i128 }
+            ExprKind::List(all) => {
+                let all = all.iter().map(|x| self.eval(x, names, contract)).collect::<Result<_, _>>()?;
+                self.array(all)
+            }
+            ExprKind::Fill(v, n) => {
+                let v = self.eval(v, names, contract)?;
+                let n = match n { Length::Fixed(n) => *n as usize, Length::Of(i) => self.lengths[*i] };
+                self.array(vec![v; n])
+            }
+            ExprKind::Forall(bound, test) => self.all(bound, test, &mut names.clone())? as i128,
             ExprKind::Call(n, args) => {
                 let values = args.iter().map(|a| self.eval(a, names, contract)).collect::<Result<Vec<_>, _>>()?;
                 let g = self.functions[n.as_str()];
                 if contract {
                     let [Stmt { kind: StmtKind::Return(value), .. }] = &g.body[..] else { panic!("{n} is not one line") };
                     let inputs: Names = g.params.iter().map(|p| p.0.clone()).zip(values).collect();
-                    return self.eval(value, &inputs, true);
+                    // What is wrong in it is wrong at the call: there the values come from.
+                    return self.for_inputs(g, &inputs, |m| m.eval(value, &inputs, true)).map_err(|(code, _)| (code, e.pos));
                 }
                 if !self.allows(g, &values) {
                     return Err(("AP0302", e.pos));
@@ -99,21 +153,38 @@ impl<'a> Machine<'a> {
 
     pub fn allows(&mut self, f: &Function, args: &[i128]) -> bool {
         let names: Names = f.params.iter().map(|p| p.0.clone()).zip(args.iter().copied()).collect();
-        f.requires.iter().all(|r| self.eval(r, &names, true) == Ok(1))
+        self.for_inputs(f, &names, |m| f.requires.iter().all(|r| m.eval(r, &names, true) == Ok(1)))
+    }
+
+    /// With the lengths of these inputs, for something that is written in this function.
+    fn for_inputs<T>(&mut self, f: &Function, inputs: &Names, go: impl FnOnce(&mut Self) -> T) -> T {
+        let lengths = f.params.iter().zip(inputs).map(|(p, a)| if matches!(p.1, Ty::Array(..)) { self.arrays[a.1 as usize].len() } else { 0 }).collect();
+        let outside = std::mem::replace(&mut self.lengths, lengths);
+        let out = go(self);
+        self.lengths = outside;
+        out
     }
 
     pub fn call(&mut self, f: &Function, args: &[i128]) -> Result<i128, Failure> {
         let inputs: Names = f.params.iter().map(|p| p.0.clone()).zip(args.iter().copied()).collect();
-        let r = self.block(f, &f.body, &mut inputs.clone(), &inputs)?;
-        Ok(r.unwrap_or(0))
+        let before = self.arrays.len();
+        let mut r = self.for_inputs(f, &inputs, |m| m.block(f, &f.body, &mut inputs.clone(), &inputs))?.unwrap_or(0);
+        if matches!(f.result, Some((_, Ty::Array(..), _))) {
+            let all = self.arrays[r as usize].clone();
+            self.arrays.truncate(before);
+            r = self.array(all);
+        } else {
+            self.arrays.truncate(before);
+        }
+        Ok(r)
     }
 
     /// The part of a contract that is false, if there is one.
-    fn broken(&mut self, e: &Expr, names: &Names) -> Option<Pos> {
+    fn broken(&mut self, e: &Expr, names: &Names) -> Result<Option<Pos>, Failure> {
         if let ExprKind::Two(Op::And, a, b) = &e.kind {
-            return self.broken(a, names).or_else(|| self.broken(b, names));
+            return match self.broken(a, names)? { None => self.broken(b, names), wrong => Ok(wrong) };
         }
-        (self.eval(e, names, true).unwrap() != 1).then_some(e.pos)
+        Ok((self.eval(e, names, true)? != 1).then_some(e.pos))
     }
 
     /// One time through a loop from these values. None: the condition is false. Otherwise what a `return` gave.
@@ -134,7 +205,7 @@ impl<'a> Machine<'a> {
             return Ok(Some(Some(r)));
         }
         for e in invariants {
-            if let Some(pos) = self.broken(e, names) {
+            if let Some(pos) = self.broken(e, names)? {
                 return Err(("AP0307", pos));
             }
         }
@@ -148,9 +219,16 @@ impl<'a> Machine<'a> {
         let outside = names.len();
         for s in block {
             match &s.kind {
-                StmtKind::Let { name, value, .. } => { let v = self.eval(value, names, false)?; names.push((name.clone(), v)) }
+                StmtKind::Let { name, value, .. } => { let v = self.eval(value, names, false)?; let v = self.own(v, value.ty); names.push((name.clone(), v)) }
+                StmtKind::Put(name, i, value) => {
+                    let (i, v) = (self.eval(i, names, false)?, self.eval(value, names, false)?);
+                    let a = names.iter().find(|x| x.0 == *name).unwrap().1;
+                    let i = self.place(a, i, s.pos)?;
+                    self.arrays[a as usize][i] = v;
+                }
                 StmtKind::Set(name, value) => {
                     let v = self.eval(value, names, false)?;
+                    let v = self.own(v, value.ty);
                     names.iter_mut().find(|x| x.0 == *name).unwrap().1 = v;
                 }
                 StmtKind::If(test, then, other) => {
@@ -161,7 +239,7 @@ impl<'a> Machine<'a> {
                 }
                 StmtKind::While { invariants, .. } => {
                     for e in invariants {
-                        if let Some(pos) = self.broken(e, names) {
+                        if let Some(pos) = self.broken(e, names)? {
                             return Err(("AP0310", pos));
                         }
                     }

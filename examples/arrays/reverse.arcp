@@ -1,0 +1,25 @@
+fn reverse(a: [i32]) -> (r: [i32; a.len])
+  ensures forall i in 0..a.len: r[i] == a[a.len - 1 - i]
+{
+  let mut r = a;
+  let mut k = 0;
+  while k < a.len / 2
+    invariant 2 * k <= a.len
+    invariant forall i in 0..k: r[i] == a[a.len - 1 - i]
+    invariant forall i in k..a.len - k: r[i] == a[i]
+    invariant forall i in a.len - k..a.len: r[i] == a[a.len - 1 - i]
+    decreases a.len - k
+  {
+    let other = a.len - 1 - k;
+    let first = r[k];
+    r[k] = r[other];
+    r[other] = first;
+    k = k + 1;
+  }
+  return r;
+}
+
+fn main() {
+  let a = reverse([1, 2, 3, 4, 5]);
+  print(a[0], a[1], a[2], a[3], a[4]);
+}

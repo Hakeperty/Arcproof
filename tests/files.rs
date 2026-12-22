@@ -383,6 +383,34 @@ fn a_use_has_one_form() {
     assert_eq!(names, ["main", "min_i8"]);
 }
 
+/// A file sees the constants of the files that it uses and no others, in a circle too. A name is one thing in the whole program.
+#[test]
+fn constants_of_other_files() {
+    let size = "use \"more.arcp\";\nconst WIDTH = 5;\nconst HEIGHT = LINES + 1;\nconst CELLS = WIDTH * HEIGHT;\n";
+    let dir = folder("constants", &[
+        ("lib/size.arcp", size),
+        ("lib/more.arcp", "use \"size.arcp\";\nconst LINES = 1;\nconst TWICE = 2 * CELLS;\nfn total(a: [u8; CELLS]) -> (r: u8) ensures r == a[CELLS - 1] { return a[LINES + 8]; }"),
+        ("right.arcp", "use \"lib/size.arcp\"; use \"lib/more.arcp\";\nfn area(cells: [u8; CELLS]) -> (r: u32) ensures r == WIDTH * 2 { return cells.len; }\nfn main() { let c = [7; CELLS]; print(area(c), \" \", total(c), \" \", TWICE); }"),
+        ("far.arcp", "use \"lib/size.arcp\";\nfn f() -> (r: i32) ensures r == 1 {\n let x = LINES; return x; }"),
+        ("length.arcp", "use \"lib/size.arcp\";\nfn f(a: [u8; LINES]) -> (r: i32) { return 1; }"),
+        ("twice.arcp", "use \"lib/size.arcp\";\n\nconst WIDTH = 6;"),
+        ("function.arcp", "use \"lib/size.arcp\";\nfn HEIGHT() -> (r: i32) = 1;"),
+        ("input.arcp", "use \"lib/size.arcp\";\nfn f(WIDTH: i32) -> (r: i32) { return 1; }"),
+        ("inner.arcp", "use \"lib/size.arcp\";\nfn f(a: [u8]) -> (r: i32) requires forall WIDTH in 0..a.len: a[WIDTH] > 0 { return 1; }"),
+        ("late.arcp", "const N = M + 1;\nconst M = 3;"),
+    ]);
+    let program = check_file(&dir.join("right.arcp")).unwrap_or_else(|p| panic!("{p:?}"));
+    let mut m = interp::Machine::new(&program);
+    m.call(m.functions["main"], &[]).unwrap();
+    assert_eq!(m.printed, "10 7 20\n");
+    // As with functions: the second one that is read gets the message, and it names the first.
+    assert_eq!(wrong(&dir, "twice.arcp"), ("AP0102", "lib/size.arcp".into(), 2));
+    for (main, line) in [("far.arcp", 3), ("length.arcp", 2), ("function.arcp", 2), ("input.arcp", 2), ("inner.arcp", 2), ("late.arcp", 1)] {
+        println!("{:?} {}", wrong(&dir, main), first(&dir, main).text);
+        assert_eq!((wrong(&dir, main).1.as_str(), wrong(&dir, main).2), (main, line));
+    }
+}
+
 /// The whole library is proven, also what no program uses yet, and its contracts are as tight as the definition says.
 #[test]
 fn the_library_is_proven() {

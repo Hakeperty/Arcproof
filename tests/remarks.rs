@@ -53,10 +53,24 @@ fn a_good_program_gets_no_remark() {
     }
 }
 
+/// A whole array that is copied without need. Changed in its place, or small: nothing to say.
+#[test]
+fn copies_of_arrays_get_a_remark() {
+    let slow = "fn f(m: [i64; 1000]) -> (r: [i64; 1000]) {\nlet mut r = m;\nr[1] = 5;\nr[2] = m[1];\nreturn r; }";
+    let p = all(slow);
+    let p = p.iter().find(|p| p.code == "AP0404").unwrap_or_else(|| panic!("{p:?}"));
+    assert!(p.text.contains("8000"), "{p:?}");
+    for src in [slow.replace("r[2] = m[1];", "r[2] = 1;"), slow.replace("1000", "10")] {
+        assert!(!codes(&src).iter().any(|c| c.0 == "AP0404"), "{src}");
+    }
+    // What an array says about a branch counts too.
+    assert!(codes("fn f(a: [u8; 9]) -> (r: u8) requires forall i in 0..9: a[i] < 5 ensures r < 5 {\nif a[3] > 7 { return 1; }\nreturn a[2]; }").contains(&("AP0402", 2)));
+}
+
 /// Every program in the repository that is proven: the remarks are few, and all of them are about these files.
 #[test]
 fn remarks_on_the_examples_are_true() {
-    for dir in ["examples", "examples/everyday"] {
+    for dir in ["examples", "examples/everyday", "examples/arrays"] {
         for f in std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir)).unwrap() {
             let path = f.unwrap().path();
             if path.extension().is_none_or(|e| e != "arcp") { continue; }

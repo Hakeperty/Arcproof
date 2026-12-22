@@ -2,6 +2,7 @@
 
 use crate::bigint::Int;
 use std::fmt;
+use std::sync::Arc;
 
 /// Line and column, from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -39,6 +40,32 @@ pub enum Ty {
     Num(bool, u32),
     /// A number whose type is not known yet. Only while types are being worked out.
     Open(usize),
+    /// Many values of one type, in a row.
+    Array(Flat, Length),
+}
+
+/// The type of one element of an array. An array holds no arrays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Flat { Bool, Num(bool, u32), Open(usize) }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Length {
+    Fixed(u64),
+    /// As long as this input of the function, counted from 0. An input `a: [u8]` is as long as itself.
+    Of(usize),
+}
+
+/// The most elements that an array can have. With it, the sum of two indexes always fits an i32.
+pub const LONGEST: u64 = 1 << 30;
+
+impl Flat {
+    pub fn ty(self) -> Ty {
+        match self {
+            Flat::Bool => Ty::Bool,
+            Flat::Num(s, b) => Ty::Num(s, b),
+            Flat::Open(i) => Ty::Open(i),
+        }
+    }
 }
 
 impl Ty {
@@ -57,6 +84,19 @@ impl Ty {
         })
     }
 
+    pub fn flat(self) -> Option<Flat> {
+        match self {
+            Ty::Bool => Some(Flat::Bool),
+            Ty::Num(s, b) => Some(Flat::Num(s, b)),
+            Ty::Open(i) => Some(Flat::Open(i)),
+            Ty::Array(..) => None,
+        }
+    }
+
+    pub fn is_number(self) -> bool {
+        matches!(self, Ty::Num(..) | Ty::Open(_))
+    }
+
     /// Lowest and highest value.
     pub fn range(self) -> (Int, Int) {
         match self {
@@ -73,6 +113,8 @@ impl fmt::Display for Ty {
             Ty::Bool => write!(f, "bool"),
             Ty::Num(signed, bits) => write!(f, "{}{bits}", if *signed { "i" } else { "u" }),
             Ty::Open(_) => write!(f, "a number"),
+            Ty::Array(of, Length::Fixed(n)) => write!(f, "[{}; {n}]", of.ty()),
+            Ty::Array(of, Length::Of(i)) => write!(f, "[{}] as long as input {}", of.ty(), i + 1),
         }
     }
 }
@@ -109,6 +151,18 @@ pub enum ExprKind {
     As(Box<Expr>, Ty),
     /// `if test { a } else { b }` as a value.
     If(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// A constant and its value: a number, a yes/no value, or an array of those.
+    Const(String, Arc<Expr>),
+    /// `a[i]`. The array is a name or a constant.
+    At(Box<Expr>, Box<Expr>),
+    /// `a.len`
+    Len(Box<Expr>),
+    /// `[1, 2, 3]`
+    List(Vec<Expr>),
+    /// `[0; 200]`
+    Fill(Box<Expr>, Length),
+    /// `forall i in 0..n: test`. Later names can have earlier ones in their ends.
+    Forall(Vec<(String, Expr, Expr)>, Box<Expr>),
 }
 
 pub type Block = Vec<Stmt>;
@@ -123,6 +177,8 @@ pub struct Stmt {
 pub enum StmtKind {
     Let { name: String, mutable: bool, ty: Option<Ty>, value: Expr },
     Set(String, Expr),
+    /// `a[i] = value;`
+    Put(String, Expr, Expr),
     If(Expr, Block, Block),
     /// `end` is the place of the word `decreases`, where another invariant can go.
     While { test: Expr, invariants: Vec<Expr>, end: Pos, decreases: Expr, body: Block },
@@ -178,6 +234,9 @@ impl Expr {
             ExprKind::As(..) => 8,
             ExprKind::Neg(_) => 9,
             ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Call(..) | ExprKind::If(..) => 10,
+            ExprKind::Const(..) | ExprKind::At(..) | ExprKind::Len(_) | ExprKind::List(_) | ExprKind::Fill(..) => 10,
+            // Its test goes on as far as it can, so nothing may follow it.
+            ExprKind::Forall(..) => 0,
         }
     }
 }
@@ -217,6 +276,16 @@ impl fmt::Display for Expr {
                 _ => write!(f, "if {t} {{ {a} }} else {{ {b} }}"),
             },
             ExprKind::As(e, ty) => write!(f, "{} as {ty}", part(e, 8)),
+            ExprKind::Const(n, _) => write!(f, "{n}"),
+            ExprKind::At(a, i) => write!(f, "{a}[{i}]"),
+            ExprKind::Len(a) => write!(f, "{a}.len"),
+            ExprKind::List(all) => write!(f, "[{}]", all.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ")),
+            ExprKind::Fill(v, Length::Fixed(n)) => write!(f, "[{v}; {n}]"),
+            ExprKind::Fill(v, Length::Of(_)) => write!(f, "[{v}; ...]"),
+            ExprKind::Forall(names, e) => {
+                let names: Vec<String> = names.iter().map(|(n, lo, hi)| format!("{n} in {lo}..{hi}")).collect();
+                write!(f, "forall {}: {e}", names.join(", "))
+            }
         }
     }
 }

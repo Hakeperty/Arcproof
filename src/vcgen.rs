@@ -3,6 +3,9 @@
 //! It walks through the body once and keeps, for the place where it is, what each name stands for and which facts are
 //! known. SPEC.md, "What a proof means", lists what is asked.
 
+mod arrays;
+
+use crate::arrays::{Arrays, Id, Part};
 use crate::ast::*;
 use crate::bigint::Int;
 use crate::help;
@@ -15,20 +18,22 @@ use std::collections::HashMap;
 pub enum Val {
     Num(Lin),
     Bool(Formula),
+    /// Which array, and how long it is.
+    Array(Id, Lin),
 }
 
 impl Val {
     fn num(self) -> Lin {
         match self {
             Val::Num(n) => n,
-            Val::Bool(_) => unreachable!("the type checker lets only numbers through here"),
+            _ => unreachable!("the type checker lets only numbers through here"),
         }
     }
 
     fn yes_no(self) -> Formula {
         match self {
             Val::Bool(b) => b,
-            Val::Num(_) => unreachable!("the type checker lets only yes/no values through here"),
+            _ => unreachable!("the type checker lets only yes/no values through here"),
         }
     }
 }
@@ -39,6 +44,8 @@ pub struct Question {
     pub condition: Condition,
     /// The variables in it that stand for a product.
     pub products: Vec<Product>,
+    /// What stands for an element of an array, and for a `forall`.
+    pub arrays: Arrays,
     /// What to say when it does not hold. For `possible` questions: when it does.
     pub problem: Problem,
     /// The names that can be seen there, to show values for.
@@ -74,6 +81,20 @@ struct Generator<'a> {
     calls: Vec<(String, Vec<Val>, Val)>,
     /// Each call in a contract so far: of what, with which inputs, the value, and what is known about it.
     written_out: Vec<(String, Vec<Val>, Val, Vec<Formula>)>,
+    arrays: Arrays,
+    /// How long each input is, for those that are arrays of any length.
+    lengths: Vec<Lin>,
+    /// The constants that are arrays, as far as they were used.
+    tables: Vec<(String, Val)>,
+    /// The test of a `forall` is being worked out.
+    in_forall: bool,
+    /// What depends on the names of that `forall`: the names, and the divisions of something that has them in it.
+    depends: Vec<Var>,
+    within: Vec<Part>,
+    /// A contract is only worked out to ask whether every place in it is inside its array.
+    asking: bool,
+    /// While that is about a one-line function that the contract calls: the call, the names that can be seen there, and `unsure`.
+    through: Option<(Pos, String, Names, bool)>,
     /// Takes each question as soon as it is there, because all of them together can need more memory than there is. False: stop.
     out: &'a mut dyn FnMut(Question) -> bool,
     stopped: bool,
@@ -91,7 +112,7 @@ fn at_most(a: &Lin, n: Int) -> Formula {
 fn changed<'a>(block: &'a Block, out: &mut Vec<&'a str>) {
     for s in block {
         match &s.kind {
-            StmtKind::Set(name, _) => out.push(name),
+            StmtKind::Set(name, _) | StmtKind::Put(name, ..) => out.push(name),
             StmtKind::If(_, then, other) => { changed(then, out); changed(other, out) }
             StmtKind::While { body, .. } => changed(body, out),
             StmtKind::Let { .. } | StmtKind::Return(_) | StmtKind::Print(_) => {}
@@ -107,8 +128,62 @@ fn parts<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
     }
 }
 
+/// The furthest from zero that the sum can be.
+fn size(vars: &[Kind], e: &Lin) -> Int {
+    e.terms.iter().fold(e.k.abs(), |n, (v, c)| match &vars[*v] {
+        Kind::Num(lo, hi) => &n + &(&c.abs() * &lo.abs().max(hi.abs())),
+        Kind::Bool => unreachable!(),
+    })
+}
+
+/// The lowest and highest value that the sum can have.
+pub fn bounds(vars: &[Kind], e: &Lin) -> (Int, Int) {
+    e.terms.iter().fold((e.k.clone(), e.k.clone()), |(lo, hi), (v, c)| match &vars[*v] {
+        Kind::Num(a, b) => {
+            let (a, b) = (c * a, c * b);
+            (&lo + &a.clone().min(b.clone()), &hi + &a.max(b))
+        }
+        Kind::Bool => unreachable!(),
+    })
+}
+
+/// x = n*q + r, with r closer to zero than n and never of the other sign than x. Exactly one q and r do that.
+pub fn divide_fixed(vars: &mut Vec<Kind>, facts: &mut Vec<Formula>, x: &Lin, n: &Int) -> (Lin, Lin) {
+    if x.terms.is_empty() {
+        let (q, r) = x.k.div_rem(n);
+        return (Lin::num(q), Lin::num(r));
+    }
+    let most = size(vars, x).div_rem(&n.abs()).0;
+    let rest = &n.abs() - &Int::ONE;
+    vars.push(Kind::Num(-&most, most));
+    vars.push(Kind::Num(-&rest, rest));
+    let (q, r) = (Lin::var(vars.len() - 2), Lin::var(vars.len() - 1));
+    let zero = Int::ZERO;
+    facts.push(eq(x, &q.times(n).add(&r)));
+    facts.push(Formula::Or(vec![
+        Formula::And(vec![at_least(x, zero.clone()), at_least(&r, zero.clone())]),
+        Formula::And(vec![at_most(x, zero.clone()), at_most(&r, zero)]),
+    ]));
+    (q, r)
+}
+
+impl<'a> Generator<'a> {
+    fn new(f: &'a Function, functions: &'a HashMap<&'a str, &'a Function>, out: &'a mut dyn FnMut(Question) -> bool) -> Self {
+        Generator {
+            functions, f, vars: Vec::new(), products: Vec::new(), parts: Vec::new(), divisions: Vec::new(), calls: Vec::new(), written_out: Vec::new(), arrays: Arrays::default(),
+            lengths: Vec::new(), tables: Vec::new(), in_forall: false, depends: Vec::new(), within: Vec::new(), asking: false, through: None, out, stopped: false,
+        }
+    }
+}
+
 impl Generator<'_> {
     fn fresh(&mut self, ty: Ty) -> Val {
+        if let Ty::Array(of, n) = ty {
+            let lengths = std::mem::take(&mut self.lengths);
+            let v = self.some_array(of, n, &lengths);
+            self.lengths = lengths;
+            return v;
+        }
         self.vars.push(match ty {
             Ty::Bool => Kind::Bool,
             _ => { let (lo, hi) = ty.range(); Kind::Num(lo, hi) }
@@ -133,7 +208,8 @@ impl Generator<'_> {
             None => (st.names.clone(), Vec::new()),
             Some(start) => (start.clone(), st.names.iter().zip(start).filter(|(e, s)| e.2 != s.2).map(|(e, _)| e.clone()).collect()),
         };
-        self.stopped = !(self.out)(Question { condition, products: self.products.clone(), problem, names, after, called: st.called.clone(), possible: false });
+        let arrays = self.known_arrays();
+        self.stopped = !(self.out)(Question { condition, products: self.products.clone(), arrays, problem, names, after, called: st.called.clone(), possible: false });
         st.facts.push(goal);
     }
 
@@ -146,7 +222,8 @@ impl Generator<'_> {
 
     /// A short name for a yes/no value, so that using it twice does not make the condition twice as long.
     fn short(&mut self, facts: &mut Vec<Formula>, f: Formula) -> Formula {
-        if matches!(f, Formula::True | Formula::False | Formula::Bool(_)) {
+        // In a `forall` a name would have to depend on the names of the `forall`.
+        if self.in_forall || matches!(f, Formula::True | Formula::False | Formula::Bool(_)) {
             return f;
         }
         let b = self.fresh(Ty::Bool).yes_no();
@@ -156,30 +233,11 @@ impl Generator<'_> {
 
     /// The furthest from zero that the sum can be.
     fn size(&self, e: &Lin) -> Int {
-        e.terms.iter().fold(e.k.abs(), |n, (v, c)| match &self.vars[*v] {
-            Kind::Num(lo, hi) => &n + &(&c.abs() * &lo.abs().max(hi.abs())),
-            Kind::Bool => unreachable!(),
-        })
+        size(&self.vars, e)
     }
 
-    /// x = n*q + r, with r closer to zero than n and never of the other sign than x. Exactly one q and r do that.
     fn divide_fixed(&mut self, facts: &mut Vec<Formula>, x: &Lin, n: &Int) -> (Lin, Lin) {
-        if x.terms.is_empty() {
-            let (q, r) = x.k.div_rem(n);
-            return (Lin::num(q), Lin::num(r));
-        }
-        let most = self.size(x).div_rem(&n.abs()).0;
-        let rest = &n.abs() - &Int::ONE;
-        self.vars.push(Kind::Num(-&most, most));
-        self.vars.push(Kind::Num(-&rest, rest));
-        let (q, r) = (Lin::var(self.vars.len() - 2), Lin::var(self.vars.len() - 1));
-        let zero = Int::ZERO;
-        facts.push(eq(x, &q.times(n).add(&r)));
-        facts.push(Formula::Or(vec![
-            Formula::And(vec![at_least(x, zero.clone()), at_least(&r, zero.clone())]),
-            Formula::And(vec![at_most(x, zero.clone()), at_most(&r, zero)]),
-        ]));
-        (q, r)
+        divide_fixed(&mut self.vars, facts, x, n)
     }
 
     /// x * y. The same two values always get the same variable, so that a contract can name a product that the body calculates.
@@ -265,6 +323,9 @@ impl Generator<'_> {
     /// x / n and x % n. The same division always gets the same quotient and rest. What is known about them is said again where it
     /// is needed, because it may have been learned on another path.
     fn divide(&mut self, facts: &mut Vec<Formula>, x: &Lin, n: &Lin) -> (Lin, Lin) {
+        if self.in_forall && self.depends_on_name(x) {
+            return self.divide_in_forall(facts, x, n);
+        }
         let (q, r, known) = match self.divisions.iter().find(|d| d.0 == *x && d.1 == *n) {
             Some(d) => (d.2.clone(), d.3.clone(), d.4.clone()),
             None => {
@@ -282,6 +343,15 @@ impl Generator<'_> {
         (q, r)
     }
 
+    /// With the lengths of the inputs of another function, whose contract is looked at.
+    fn with_lengths<T>(&mut self, inputs: &[Val], look: impl FnOnce(&mut Self) -> T) -> T {
+        let lengths = inputs.iter().map(|v| if let Val::Array(_, n) = v { n.clone() } else { Lin::num(Int::ZERO) }).collect();
+        let own = std::mem::replace(&mut self.lengths, lengths);
+        let out = look(self);
+        self.lengths = own;
+        out
+    }
+
     /// The value of an expression in a contract: numbers have no size there, so nothing is asked.
     fn meaning(&mut self, e: &Expr, names: &Names, facts: &mut Vec<Formula>) -> Val {
         let mut st = State { names: names.clone(), facts: std::mem::take(facts), unsure: false, called: Vec::new() };
@@ -295,12 +365,17 @@ impl Generator<'_> {
     /// calls itself.
     fn write_out(&mut self, g: &Function, names: &Names, facts: &mut Vec<Formula>) -> Val {
         let inputs: Vec<Val> = names.iter().map(|x| x.2.clone()).collect();
+        let value = g.one_line().expect("the type checker lets only one-line functions through here");
+        if self.asking {
+            // Whether its places are inside depends on what is known here. So nothing of this is kept for other places.
+            return self.with_lengths(&inputs, |c| c.meaning(value, names, facts));
+        }
         let (v, known) = match self.written_out.iter().find(|c| c.0 == g.name && c.1 == inputs) {
             Some(c) => (c.2.clone(), c.3.clone()),
             None => {
                 // This only gives names to parts, such as the rest of a division, which exist for all inputs.
                 let mut known = Vec::new();
-                let v = match self.meaning(g.one_line().expect("the type checker lets only one-line functions through here"), names, &mut known) {
+                let v = match self.with_lengths(&inputs, |c| c.meaning(value, names, &mut known)) {
                     Val::Bool(f) => Val::Bool(self.short(&mut known, f)),
                     v => v,
                 };
@@ -343,7 +418,7 @@ impl Generator<'_> {
                 let b = self.value(st, b, contract).yes_no();
                 let learned = st.facts.split_off(before + 1);
                 st.facts.pop();
-                if contract {
+                if contract && !self.asking {
                     // Only names for parts of the contract, which are always possible.
                     st.facts.extend(learned);
                 } else if !learned.is_empty() {
@@ -420,12 +495,18 @@ impl Generator<'_> {
                         self.vars.push(Kind::Num(-&most, most));
                         Val::Num(Lin::var(self.vars.len() - 1))
                     }
+                    (a @ Val::Array(..), b) => {
+                        // The first fact of a side is that it was chosen.
+                        let first = sides[0].0[0].clone();
+                        self.one_of(&first, a, b)
+                    }
                     _ => self.fresh(Ty::Bool),
                 };
                 let sides = sides.into_iter().map(|(mut facts, v)| {
                     facts.push(match (&new, v) {
                         (Val::Num(n), Val::Num(o)) => eq(n, &o),
                         (Val::Bool(n), Val::Bool(o)) => iff(n.clone(), o),
+                        (Val::Array(..), Val::Array(..)) => Formula::True, // said by `one_of`
                         _ => unreachable!("the type checker lets only the same kind through here"),
                     });
                     Formula::And(facts)
@@ -435,6 +516,9 @@ impl Generator<'_> {
             }
             ExprKind::Call(n, args) => {
                 let g = self.functions[n.as_str()];
+                // In a `forall`, forall.rs lets only calls through that do not depend on its names. So they stand outside of it.
+                let in_forall = std::mem::replace(&mut self.in_forall, false);
+                let first = contract && self.asking && self.through.is_none();
                 let mut names: Names = Vec::new();
                 for ((p, ty, _), a) in g.params.iter().zip(args) {
                     let v = self.value(st, a, contract);
@@ -442,22 +526,30 @@ impl Generator<'_> {
                     names.push((p.clone(), *ty, v));
                 }
                 if contract {
-                    return self.write_out(g, &names, &mut st.facts);
+                    if first {
+                        self.through = Some((e.pos, n.clone(), st.names.clone(), st.unsure));
+                    }
+                    let v = self.write_out(g, &names, &mut st.facts);
+                    if first {
+                        self.through = None;
+                    }
+                    self.in_forall = in_forall;
+                    return v;
                 }
+                let inputs: Vec<Val> = names.iter().map(|x| x.2.clone()).collect();
                 for r in &g.requires {
-                    let goal = self.meaning(r, &names, &mut st.facts).yes_no();
+                    let goal = self.with_lengths(&inputs, |c| c.meaning(r, &names, &mut st.facts)).yes_no();
                     self.ask(st, goal, problem("AP0302", e.pos, format!("`{e}` may break a rule of `{n}`: requires {r}"),
                         "check it with an `if` first, or add it to this function's own `requires`"));
                 }
                 let (r, ty, _) = g.result.as_ref().unwrap();
                 // A function does nothing but calculate, so the same inputs give the same result. What its contract says is said
                 // again, because it may have been learned on another path.
-                let inputs: Vec<Val> = names.iter().map(|x| x.2.clone()).collect();
                 let result = match self.calls.iter().find(|c| c.0 == *n && c.1 == inputs) {
                     Some(c) => c.2.clone(),
                     None => {
-                        let new = self.fresh(*ty);
-                        self.calls.push((n.clone(), inputs, new.clone()));
+                        let new = self.with_lengths(&inputs, |c| c.fresh(*ty));
+                        self.calls.push((n.clone(), inputs.clone(), new.clone()));
                         new
                     }
                 };
@@ -466,11 +558,19 @@ impl Generator<'_> {
                 }
                 names.push((r.clone(), *ty, result.clone()));
                 for x in &g.ensures {
-                    let fact = self.meaning(x, &names, &mut st.facts).yes_no();
+                    let fact = self.with_lengths(&inputs, |c| c.meaning(x, &names, &mut st.facts)).yes_no();
                     st.facts.push(fact);
                 }
                 result
             }
+            ExprKind::Const(n, v) => self.constant(st, n, v),
+            ExprKind::At(a, i) => self.element(st, e, a, i, contract),
+            ExprKind::Len(a) => match self.value(st, a, contract) {
+                Val::Array(_, len) => Val::Num(len),
+                _ => unreachable!("the type checker lets only arrays through here"),
+            },
+            ExprKind::List(_) | ExprKind::Fill(..) => self.written(st, e, contract),
+            ExprKind::Forall(names, test) => self.forall(st, names, test),
         }
     }
 
@@ -496,6 +596,7 @@ impl Generator<'_> {
                     let v = self.stored(&mut st, v);
                     st.names.iter_mut().find(|x| x.0 == *name).unwrap().2 = v;
                 }
+                StmtKind::Put(name, at, value) => self.put(&mut st, s.pos, name, at, value),
                 StmtKind::If(test, then, other) => {
                     let t = self.value(&mut st, test, false).yes_no();
                     let before = st.facts.len();
@@ -542,6 +643,7 @@ impl Generator<'_> {
         let mut rules = Vec::new();
         invariants.iter().for_each(|e| parts(e, &mut rules));
         for e in &rules {
+            self.ask_places(e, &st);
             let goal = self.meaning(e, &st.names, &mut st.facts).yes_no();
             self.ask(&mut st, goal, problem("AP0310", e.pos, format!("this invariant may be false when the loop starts: {e}"),
                 "it has to be true before the first pass, and also when there is none"));
@@ -551,11 +653,13 @@ impl Generator<'_> {
         changed(body, &mut names);
         for i in 0..st.names.len() {
             if names.contains(&st.names[i].0.as_str()) {
+                // An array keeps its length, whatever happens to its elements.
                 st.names[i].2 = self.fresh(st.names[i].1);
             }
         }
         st.unsure = true;
         for e in &rules {
+            self.ask_places(e, &st);
             let fact = self.meaning(e, &st.names, &mut st.facts).yes_no();
             st.facts.push(fact);
         }
@@ -565,6 +669,7 @@ impl Generator<'_> {
         after.facts.push(not(t.clone()));
 
         st.facts.push(t);
+        self.ask_places(decreases, &st);
         let first = self.meaning(decreases, &st.names, &mut st.facts).num();
         self.ask(&mut st, at_least(&first, Int::ZERO), problem("AP0308", decreases.pos, format!("`{decreases}` may be below 0 while the loop still runs"),
             "`decreases` has to be 0 or more whenever the condition is true"));
@@ -575,6 +680,8 @@ impl Generator<'_> {
                 let goal = self.meaning(e, &end.names, &mut end.facts).yes_no();
                 self.ask_after(&mut end, goal, problem("AP0307", e.pos, format!("a pass of the loop may break this invariant: {e}"), ""), Some(&start));
             }
+            // After the last pass it can read an element that is not there. That is a value like any other here, and always the
+            // same one for the same arrays. When there is a next pass, its places were asked for above.
             let last = self.meaning(decreases, &end.names, &mut end.facts).num();
             self.ask_after(&mut end, not(le(&first, &last)), problem("AP0309", decreases.pos, format!("a pass of the loop may not make `{decreases}` smaller"),
                 "it has to get smaller on every path through the loop, or the loop may never end"), Some(&start));
@@ -591,6 +698,14 @@ impl Generator<'_> {
                 continue;
             }
             changed = true;
+            if let (Val::Array(..), Val::Array(..)) = (&x.2, &y.2) {
+                // Which path was taken gets a name of its own.
+                let first = self.fresh(Ty::Bool).yes_no();
+                from_a.push(first.clone());
+                from_b.push(not(first.clone()));
+                x.2 = self.one_of(&first, &x.2, &y.2);
+                continue;
+            }
             let new = self.fresh(x.1);
             for (facts, old) in [(&mut from_a, &x.2), (&mut from_b, &y.2)] {
                 facts.push(match (&new, old) {
@@ -632,6 +747,12 @@ impl Question {
         }
         let mut out: Vec<&str> = Vec::new();
         for (n, v) in &self.called {
+            if let Val::Array(id, _) = v {
+                if self.arrays.reads.iter().any(|r| r.array == *id && seen.get(r.var) == Some(&true)) && !out.contains(&n.as_str()) {
+                    out.push(n);
+                }
+                continue;
+            }
             let var = match v { Val::Num(e) => e.terms.keys().next().copied(), Val::Bool(Formula::Bool(v)) => Some(*v), _ => None };
             if var.is_some_and(|v| seen[v]) && !out.contains(&n.as_str()) {
                 out.push(n);
@@ -642,23 +763,30 @@ impl Question {
 }
 
 pub fn questions(f: &Function, functions: &HashMap<&str, &Function>, out: &mut dyn FnMut(Question) -> bool) {
-    let mut g = Generator { functions, f, vars: Vec::new(), products: Vec::new(), parts: Vec::new(), divisions: Vec::new(), calls: Vec::new(), written_out: Vec::new(), out, stopped: false };
+    let mut g = Generator::new(f, functions, out);
     let mut st = State::default();
-    for (n, ty, _) in &f.params {
-        let v = g.fresh(*ty);
+    for (i, (n, ty, _)) in f.params.iter().enumerate() {
+        let v = g.input(i, *ty);
         st.names.push((n.clone(), *ty, v));
     }
     for r in &f.requires {
         // What `main` requires is worked out when the program starts, so like any calculation it has to fit.
-        let fact = if f.name == "main" { g.value(&mut st, r, false).yes_no() } else { g.meaning(r, &st.names, &mut st.facts).yes_no() };
+        let fact = if f.name == "main" {
+            g.value(&mut st, r, false).yes_no()
+        } else {
+            g.ask_places(r, &st);
+            g.meaning(r, &st.names, &mut st.facts).yes_no()
+        };
         st.facts.push(fact);
     }
     if let Some(first) = f.requires.first().filter(|_| !g.stopped) {
         let condition = Condition { vars: g.vars.clone(), facts: st.facts.clone(), goal: Formula::False };
         let problem = problem("AP0304", first.pos, format!("no input can meet the `requires` of `{}`, so it could never {}", f.name, if f.name == "main" { "start" } else { "be called" }), "one of them is wrong, or two contradict each other");
-        g.stopped = !(g.out)(Question { condition, products: g.products.clone(), problem, names: st.names.clone(), after: Vec::new(), called: Vec::new(), possible: true });
+        let arrays = g.known_arrays();
+        g.stopped = !(g.out)(Question { condition, products: g.products.clone(), arrays, problem, names: st.names.clone(), after: Vec::new(), called: Vec::new(), possible: true });
     }
     if !g.stopped {
+        g.ask_places_of_result(&st);
         g.block(&f.body, st);
     }
 }
@@ -669,10 +797,10 @@ pub fn only_answer(f: &Function, functions: &HashMap<&str, &Function>) -> Option
     let (r, ty, _) = f.result.as_ref()?;
     // A contract alone asks nothing.
     let mut none = |_| true;
-    let mut g = Generator { functions, f, vars: Vec::new(), products: Vec::new(), parts: Vec::new(), divisions: Vec::new(), calls: Vec::new(), written_out: Vec::new(), out: &mut none, stopped: false };
+    let mut g = Generator::new(f, functions, &mut none);
     let mut st = State::default();
-    for (n, ty, _) in &f.params {
-        let v = g.fresh(*ty);
+    for (i, (n, ty, _)) in f.params.iter().enumerate() {
+        let v = g.input(i, *ty);
         st.names.push((n.clone(), *ty, v));
     }
     let inputs = st.names.clone();
@@ -691,10 +819,8 @@ pub fn only_answer(f: &Function, functions: &HashMap<&str, &Function>) -> Option
         st.names.push((r.clone(), *ty, a.clone()));
     }
     let [a, b] = answers;
-    let goal = match (a, b) {
-        (Val::Num(a), Val::Num(b)) => eq(&a, &b),
-        (a, b) => iff(a.yes_no(), b.yes_no()),
-    };
+    let goal = g.same_result(a, b);
+    let arrays = g.known_arrays();
     let condition = Condition { vars: g.vars, facts: st.facts, goal };
-    Some(Question { condition, products: g.products, problem: problem("", f.pos, "", ""), names: st.names, after: Vec::new(), called: Vec::new(), possible: false })
+    Some(Question { condition, products: g.products, arrays, problem: problem("", f.pos, "", ""), names: st.names, after: Vec::new(), called: Vec::new(), possible: false })
 }

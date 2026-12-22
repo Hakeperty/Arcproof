@@ -1,0 +1,26 @@
+// A value in an array that is in order. The length when it is not there.
+fn find(a: [i32], x: i32) -> (r: u64)
+  requires forall i in 0..a.len, j in i..a.len: a[i] <= a[j]
+  ensures  r <= a.len
+  ensures  r < a.len implies a[r] == x
+  ensures  r == a.len implies forall i in 0..a.len: a[i] != x
+{
+  let mut low = 0;
+  let mut high = a.len;
+  while low < high
+    invariant low <= high and high <= a.len
+    invariant forall i in 0..low: a[i] < x
+    invariant forall i in high..a.len: a[i] > x
+    decreases high - low
+  {
+    let middle = (low + high) / 2;
+    if a[middle] == x { return middle; }
+    if a[middle] < x { low = middle + 1; } else { high = middle; }
+  }
+  return a.len;
+}
+
+fn main() {
+  let a = [4, 8, 15, 16, 23, 42];
+  print(find(a, 16), " ", find(a, 17));
+}

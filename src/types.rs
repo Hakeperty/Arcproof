@@ -52,6 +52,12 @@ pub fn fixed(e: &Expr) -> Option<Int> {
         ExprKind::Num(n) => Some(n.clone()),
         ExprKind::Neg(a) => fixed(a).map(|n| -&n),
         ExprKind::As(a, _) => fixed(a),
+        ExprKind::Const(_, v) => fixed(v),
+        ExprKind::Len(a) => match (&a.kind, a.ty) {
+            (ExprKind::Const(_, v), _) => match v.ty { Ty::Array(_, Length::Fixed(n)) => Some(Int::from(n as i128)), _ => None },
+            (_, Ty::Array(_, Length::Fixed(n))) => Some(Int::from(n as i128)),
+            _ => None,
+        },
         ExprKind::Two(op, a, b) => {
             let (a, b) = (fixed(a)?, fixed(b)?);
             match op {
@@ -71,6 +77,7 @@ impl Checker<'_> {
     fn known(&self, ty: Ty) -> Ty {
         match ty {
             Ty::Open(i) => self.open[i].map_or(ty, |t| self.known(t)),
+            Ty::Array(of, n) => Ty::Array(self.known(of.ty()).flat().expect("an array holds no arrays"), n),
             _ => ty,
         }
     }
@@ -80,6 +87,7 @@ impl Checker<'_> {
         let (w, f) = (self.known(wanted), self.known(found));
         let (i, ty) = match (w, f) {
             _ if w == f => return true,
+            (Ty::Array(a, n), Ty::Array(b, m)) if n == m => return self.unite(a.ty(), b.ty()),
             (Ty::Open(i), Ty::Num(..) | Ty::Open(_)) => (i, f),
             (Ty::Num(..), Ty::Open(i)) => (i, w),
             _ => return false,
@@ -112,7 +120,7 @@ impl Checker<'_> {
 
     /// Nothing that can be seen here has this name.
     fn unknown(&mut self, name: &str, pos: Pos, call: bool) -> Problem {
-        if !call && !self.broken.insert(name.into()) || name == LOST {
+        if !call && !self.broken.insert(name.into()) || name == LOST || !call && self.lost.contains(name) {
             return known_problem();
         }
         let seen = self.seen.iter().any(|s| s.0 == name);
@@ -126,6 +134,7 @@ impl Checker<'_> {
                 "" => self.hints.get(&pos).cloned().unwrap_or_default(),
                 h => h.into(),
             },
+            None if self.hints.contains_key(&pos) => self.hints[&pos].clone(),
             None if self.shapes.contains_key(name) => format!("`{name}` is a function: `{}`", help::head(name, &self.shapes[name].params)),
             None if result == Some(name) && self.contract => "the result has no value yet here. Only `ensures` can talk about it".into(),
             None if result == Some(name) => format!("this is the name of the result, and it has no value in the body. Write `return ...;`, or make it first with `let mut {name} = ...;`"),
@@ -141,10 +150,60 @@ impl Checker<'_> {
 
     fn number(&mut self, e: &mut Expr) -> Checked<Ty> {
         let ty = self.expr(e)?;
-        if self.known(ty) == Ty::Bool {
-            return Err(problem("AP0103", e.pos, "expected a number, found bool", ""));
+        if !self.known(ty).is_number() {
+            return Err(problem("AP0103", e.pos, format!("expected a number, found {}", self.known(ty)), self.whole_array(e, ty)));
         }
         Ok(ty)
+    }
+
+    /// What to say when an array stands where one of its elements was probably meant.
+    fn whole_array(&self, e: &Expr, ty: Ty) -> String {
+        if matches!(self.known(ty), Ty::Array(..)) { format!("one element of it is `{e}[0]`, and the number of its elements is `{e}.len`") } else { String::new() }
+    }
+
+    fn any_number(&mut self) -> Ty {
+        self.open.push(None);
+        Ty::Open(self.open.len() - 1)
+    }
+
+    fn array(&mut self, e: &mut Expr) -> Checked<(Flat, Length)> {
+        let ty = self.expr(e)?;
+        match self.known(ty) {
+            Ty::Array(of, n) => Ok((of, n)),
+            ty => Err(problem("AP0103", e.pos, format!("`{e}` is no array, but {ty}"), "")),
+        }
+    }
+
+    fn element(&mut self, e: &mut Expr) -> Checked<Ty> {
+        let ty = self.expr(e)?;
+        match self.known(ty) {
+            Ty::Array(..) => Err(problem("AP0112", e.pos, "an array cannot hold arrays", "use one array, and find a place in it with `row * WIDTH + column`")),
+            ty => Ok(ty),
+        }
+    }
+
+    /// Inputs and result of a call. Where the function says "as long as this input", it is as long as what is given.
+    fn given(&mut self, shape: &Shape, args: &mut [Expr], result: Ty, head: &str) -> Checked<Ty> {
+        let mut lengths = Vec::new();
+        let real = |ty: Ty, lengths: &[Option<Length>]| match ty {
+            Ty::Array(of, Length::Of(i)) => Ty::Array(of, lengths[i].expect("a length is only that of an input before it")),
+            ty => ty,
+        };
+        for (i, (a, (_, want))) in args.iter_mut().zip(&shape.params).enumerate() {
+            let ty = self.expr(a)?;
+            lengths.push(match self.known(ty) { Ty::Array(_, n) => Some(n), _ => None });
+            // In a contract numbers have no size, also as inputs.
+            if self.contract && want.is_number() && self.known(ty).is_number() {
+                continue;
+            }
+            if let (Ty::Array(of, Length::Of(k)), None) = (want, lengths[i]) {
+                if *k == i {
+                    return Err(problem("AP0103", a.pos, format!("expected [{}], found {}", of.ty(), self.known(ty)), format!("The inputs are `{head}`")));
+                }
+            }
+            self.same(a, real(*want, &lengths), ty).map_err(|p| Problem { hint: format!("{}{}The inputs are `{head}`", p.hint, if p.hint.is_empty() { "" } else { ". " }), ..p })?;
+        }
+        Ok(real(result, &lengths))
     }
 
     fn yes_no(&mut self, e: &mut Expr) -> Checked<()> {
@@ -155,7 +214,7 @@ impl Checker<'_> {
     /// In a contract numbers have no size, so any two numbers go together.
     fn pair(&mut self, op: Option<Op>, a: &Expr, x: Ty, b: &Expr, y: Ty) -> Checked<()> {
         let (x, y) = (self.known(x), self.known(y));
-        if self.contract && x != Ty::Bool && y != Ty::Bool || self.unite(x, y) {
+        if self.contract && x.is_number() && y.is_number() || self.unite(x, y) {
             return Ok(());
         }
         // An `as` that gives away the type of the other side.
@@ -185,6 +244,59 @@ impl Checker<'_> {
                 Some(s) => s.1,
                 None => return Err(self.unknown(n, pos, false)),
             },
+            ExprKind::Const(_, v) => match v.ty {
+                Ty::Open(_) => {
+                    let ty = self.any_number();
+                    if let (Some(n), Ty::Open(i)) = (fixed(v), ty) {
+                        if n > Ty::Num(true, 64).range().1 {
+                            self.large.push(i);
+                        }
+                    }
+                    ty
+                }
+                ty => ty,
+            },
+            ExprKind::At(a, i) => {
+                let of = self.array(a)?.0;
+                self.number(i)?;
+                of.ty()
+            }
+            ExprKind::Len(a) => match self.array(a)?.1 {
+                Length::Fixed(_) => self.any_number(),
+                Length::Of(_) => Ty::Num(false, 64),
+            },
+            ExprKind::List(all) => {
+                let first = self.element(&mut all[0])?;
+                for e in &mut all[1..] {
+                    let ty = self.element(e)?;
+                    self.same(e, first, ty)?;
+                }
+                Ty::Array(self.known(first).flat().unwrap(), Length::Fixed(all.len() as u64))
+            }
+            ExprKind::Fill(v, n) => Ty::Array(self.element(v)?.flat().unwrap(), *n),
+            ExprKind::Forall(names, test) => {
+                if !self.contract {
+                    return Err(problem("AP0205", pos, "`forall` is only for contracts", "write a loop"));
+                }
+                let outside = self.seen.len();
+                let looked = (|| {
+                    for (n, lo, hi) in &mut *names {
+                        self.number(lo)?;
+                        self.number(hi)?;
+                        if self.seen.iter().any(|s| s.0 == *n) {
+                            return Err(problem("AP0102", pos, format!("`{n}` is already used here"), "choose another name for the `forall`"));
+                        }
+                        let ty = self.any_number();
+                        self.seen.push((n.clone(), ty, false));
+                    }
+                    self.yes_no(test)?;
+                    crate::forall::check(names, test)
+                })();
+                // The rest of the function is still looked at when something is wrong here.
+                self.seen.truncate(outside);
+                looked?;
+                Ty::Bool
+            }
             ExprKind::Neg(a) => self.number(a)?,
             ExprKind::Not(a) => {
                 self.yes_no(a)?;
@@ -201,6 +313,9 @@ impl Checker<'_> {
                 }
                 Op::Eq | Op::Ne => {
                     let (x, y) = (self.expr(a)?, self.expr(b)?);
+                    if [x, y].iter().any(|t| matches!(t, Ty::Array(..))) {
+                        return Err(problem("AP0103", pos, "arrays cannot be compared as a whole", "in a contract, say it for each element: `forall i in 0..a.len: a[i] == b[i]`"));
+                    }
                     self.pair(None, a, x, b, y)?;
                     Ty::Bool
                 }
@@ -244,15 +359,7 @@ impl Checker<'_> {
                     let many = shape.params.len();
                     return Err(problem("AP0108", pos, format!("`{n}` takes {many} input{}, not {}", if many == 1 { "" } else { "s" }, args.len()), format!("its inputs are `{head}`")));
                 }
-                for (a, (_, want)) in args.iter_mut().zip(&shape.params) {
-                    let ty = self.expr(a)?;
-                    // In a contract numbers have no size, also as inputs.
-                    if self.contract && *want != Ty::Bool && self.known(ty) != Ty::Bool {
-                        continue;
-                    }
-                    self.same(a, *want, ty).map_err(|p| Problem { hint: format!("{}. The inputs are `{head}`", p.hint), ..p })?;
-                }
-                result
+                self.given(shape, args, result, &head)?
             }
             ExprKind::If(test, a, b) => {
                 self.yes_no(test)?;
@@ -264,8 +371,8 @@ impl Checker<'_> {
                 if self.contract {
                     return Err(problem("AP0205", pos, "contracts do not need `as`", "numbers of different types can be compared and added directly in a contract"));
                 }
-                if *ty == Ty::Bool {
-                    return Err(problem("AP0103", pos, "a number cannot become a bool", "compare it, as in `x != 0`"));
+                if !ty.is_number() {
+                    return Err(problem("AP0103", pos, format!("a number cannot become a {ty}"), "compare it, as in `x != 0`"));
                 }
                 self.number(a)?;
                 *ty
@@ -279,7 +386,7 @@ impl Checker<'_> {
     fn declare(&mut self, name: &str, ty: Ty, mutable: bool, pos: Pos, value: Option<&Expr>) -> Checked<()> {
         if let Some((_, old, can)) = self.seen.iter().find(|s| s.0 == name) {
             let hint = match value {
-                Some(v) if !matches!(*old, Ty::Bool) == !matches!(ty, Ty::Bool) => {
+                Some(v) if old.is_number() == ty.is_number() && matches!(*old, Ty::Array(..)) == matches!(ty, Ty::Array(..)) => {
                     let input = !can && self.inputs.contains(name);
                     let near = if self.all.contains(&format!("{name}2")) { "another name" } else { &format!("`let {name}2 = ...;`") };
                     match (input, can) {
@@ -345,6 +452,23 @@ impl Checker<'_> {
                         c.same(value, ty, found)
                     });
                 }
+                StmtKind::Put(name, at, value) => {
+                    self.part(|c| {
+                        let Some((_, ty, mutable)) = c.seen.iter().find(|x| x.0 == *name).cloned() else {
+                            return Err(c.unknown(name, s.pos, false));
+                        };
+                        let Ty::Array(of, _) = c.known(ty) else {
+                            return Err(problem("AP0103", s.pos, format!("`{name}` is no array, but {}", c.known(ty)), ""));
+                        };
+                        if !mutable {
+                            let hint = if c.inputs.contains(name) { format!("an input keeps its value. Start with `let mut r = {name};`, change `r` and return it") } else { format!("write `let mut {name}` where it is made") };
+                            return Err(problem("AP0104", s.pos, format!("`{name}` cannot be changed"), hint));
+                        }
+                        c.number(at)?;
+                        let found = c.expr(value)?;
+                        c.same(value, of.ty(), found)
+                    });
+                }
                 StmtKind::If(test, then, other) => {
                     self.part(|c| c.yes_no(test));
                     ended = self.block(then) & self.block(other);
@@ -375,7 +499,10 @@ impl Checker<'_> {
                     }
                     for p in pieces {
                         if let Piece::Value(e) = p {
-                            self.part(|c| c.expr(e));
+                            self.part(|c| match c.expr(e)? {
+                                Ty::Array(..) => Err(problem("AP0103", e.pos, "an array cannot be printed as a whole", "print its elements in a loop")),
+                                _ => Ok(()),
+                            });
                         }
                     }
                 }
@@ -389,18 +516,24 @@ impl Checker<'_> {
     fn close(&mut self, e: &mut Expr) {
         e.ty = match self.known(e.ty) {
             Ty::Open(_) => Ty::Num(true, 64),
+            Ty::Array(Flat::Open(_), n) => Ty::Array(Flat::Num(true, 64), n),
             ty => ty,
         };
         match &mut e.kind {
-            ExprKind::Num(n) => self.problems.extend(in_range(n, e.ty, e.pos).err()),
-            ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => self.close(a),
-            ExprKind::Two(_, a, b) => {
+            ExprKind::Num(_) | ExprKind::Const(..) | ExprKind::Len(_) => {
+                if let (Some(n), Ty::Num(..)) = (fixed(e), e.ty) {
+                    self.problems.extend(in_range(&n, e.ty, e.pos).err());
+                }
+            }
+            ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) | ExprKind::Fill(a, _) => self.close(a),
+            ExprKind::Two(_, a, b) | ExprKind::At(a, b) => {
                 self.close(a);
                 self.close(b);
             }
             ExprKind::If(t, a, b) => [t, a, b].into_iter().for_each(|e| self.close(e)),
-            ExprKind::Call(_, args) => args.iter_mut().for_each(|a| self.close(a)),
-            ExprKind::Bool(_) | ExprKind::Name(_) => {}
+            ExprKind::Call(_, args) | ExprKind::List(args) => args.iter_mut().for_each(|a| self.close(a)),
+            // A `forall` is only in contracts, where numbers have no size.
+            ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Forall(..) => {}
         }
     }
 
@@ -413,6 +546,7 @@ impl Checker<'_> {
         for s in block {
             match &mut s.kind {
                 StmtKind::Let { value, .. } | StmtKind::Set(_, value) | StmtKind::Return(value) => self.close(value),
+                StmtKind::Put(_, at, value) => { self.close(at); self.close(value) }
                 StmtKind::If(test, then, other) => {
                     self.close(test);
                     self.close_block(then);
@@ -453,6 +587,9 @@ fn function(f: &mut Function, shapes: &HashMap<String, Shape>, lost: &HashSet<St
     }
     if !main && f.result.is_none() {
         return vec![problem("AP0109", f.pos, format!("`{}` returns nothing, and only `main` can do that", f.name), "add a result, as in `-> (r: i32)`")];
+    }
+    if let Some(p) = f.params.iter().find(|p| main && matches!(p.1, Ty::Array(..))) {
+        return vec![problem("AP0109", p.2, format!("`main` cannot take an array yet, as `{}` is", p.0), "its inputs are numbers and `bool`; make the array in the program")];
     }
     let mut c = Checker {
         shapes, seen: Vec::new(), all: HashSet::new(), inputs: f.params.iter().map(|p| p.0.clone()).collect(), open: Vec::new(), clear: Vec::new(), large: Vec::new(),
@@ -509,14 +646,19 @@ fn function(f: &mut Function, shapes: &HashMap<String, Shape>, lost: &HashSet<St
 
 fn calls_in(e: &Expr, out: &mut Vec<(String, Pos)>) {
     match &e.kind {
-        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => calls_in(a, out),
-        ExprKind::Two(_, a, b) => { calls_in(a, out); calls_in(b, out) }
+        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) | ExprKind::Fill(a, _) => calls_in(a, out),
+        ExprKind::Two(_, a, b) | ExprKind::At(a, b) => { calls_in(a, out); calls_in(b, out) }
+        ExprKind::List(all) => all.iter().for_each(|e| calls_in(e, out)),
+        ExprKind::Forall(names, e) => {
+            names.iter().flat_map(|(_, lo, hi)| [lo, hi]).for_each(|e| calls_in(e, out));
+            calls_in(e, out);
+        }
         ExprKind::If(t, a, b) => [t, a, b].into_iter().for_each(|e| calls_in(e, out)),
         ExprKind::Call(n, args) => {
             out.push((n.clone(), e.pos));
             args.iter().for_each(|a| calls_in(a, out));
         }
-        _ => {}
+        ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Const(..) | ExprKind::Len(_) => {}
     }
 }
 
@@ -524,6 +666,7 @@ fn calls(block: &Block, out: &mut Vec<(String, Pos)>) {
     for s in block {
         match &s.kind {
             StmtKind::Let { value, .. } | StmtKind::Set(_, value) | StmtKind::Return(value) => calls_in(value, out),
+            StmtKind::Put(_, at, value) => { calls_in(at, out); calls_in(value, out) }
             StmtKind::If(test, then, other) => { calls_in(test, out); calls(then, out); calls(other, out) }
             StmtKind::While { test, body, .. } => { calls_in(test, out); calls(body, out) }
             StmtKind::Print(ps) => ps.iter().for_each(|p| if let Piece::Value(e) = p { calls_in(e, out) }),
@@ -554,6 +697,36 @@ pub fn mentioned(f: &Function) -> Vec<(String, Pos)> {
     contracts(f).into_iter().for_each(|e| calls_in(e, &mut out));
     calls(&f.body, &mut out);
     out.retain(|c| been.insert(c.1));
+    out
+}
+
+/// Every name in a function that is no call, wherever it stands. Only for messages.
+pub fn names(f: &Function) -> Vec<(String, Pos)> {
+    fn of(e: &Expr, out: &mut Vec<(String, Pos)>) {
+        match &e.kind {
+            ExprKind::Name(n) => out.push((n.clone(), e.pos)),
+            ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) | ExprKind::Fill(a, _) | ExprKind::Len(a) => of(a, out),
+            ExprKind::Two(_, a, b) | ExprKind::At(a, b) => { of(a, out); of(b, out) }
+            ExprKind::If(t, a, b) => [t, a, b].into_iter().for_each(|e| of(e, out)),
+            ExprKind::Call(_, all) | ExprKind::List(all) => all.iter().for_each(|e| of(e, out)),
+            ExprKind::Forall(names, e) => { names.iter().for_each(|(_, lo, hi)| { of(lo, out); of(hi, out) }); of(e, out) }
+            ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Const(..) => {}
+        }
+    }
+    fn block(b: &Block, out: &mut Vec<(String, Pos)>) {
+        for s in b {
+            match &s.kind {
+                StmtKind::Let { value, .. } | StmtKind::Set(_, value) | StmtKind::Return(value) => of(value, out),
+                StmtKind::Put(_, at, value) => { of(at, out); of(value, out) }
+                StmtKind::If(t, a, b) => { of(t, out); block(a, out); block(b, out) }
+                StmtKind::While { test, body, .. } => { of(test, out); block(body, out) }
+                StmtKind::Print(ps) => ps.iter().for_each(|p| if let Piece::Value(e) = p { of(e, out) }),
+            }
+        }
+    }
+    let mut out = Vec::new();
+    contracts(f).into_iter().for_each(|e| of(e, &mut out));
+    block(&f.body, &mut out);
     out
 }
 
@@ -593,8 +766,10 @@ fn not_too_deep(program: &[Function]) -> Checked<()> {
     let functions: HashMap<&str, &Function> = program.iter().map(|f| (f.name.as_str(), f)).collect();
     fn count<'a>(e: &'a Expr, functions: &HashMap<&'a str, &'a Function>, done: &mut HashMap<&'a str, usize>) -> usize {
         match &e.kind {
-            ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => count(a, functions, done),
-            ExprKind::Two(_, a, b) => count(a, functions, done).saturating_add(count(b, functions, done)),
+            ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) | ExprKind::Fill(a, _) => count(a, functions, done),
+            ExprKind::List(all) => all.iter().fold(0, |n, e| n.saturating_add(count(e, functions, done))),
+            ExprKind::Forall(names, e) => names.iter().flat_map(|(_, lo, hi)| [lo, hi]).fold(count(e, functions, done), |n, e| n.saturating_add(count(e, functions, done))),
+            ExprKind::Two(_, a, b) | ExprKind::At(a, b) => count(a, functions, done).saturating_add(count(b, functions, done)),
             ExprKind::If(t, a, b) => [t, a, b].into_iter().fold(0, |n, e| n.saturating_add(count(e, functions, done))),
             ExprKind::Call(name, args) => {
                 let inside = match done.get(name.as_str()) {
@@ -608,7 +783,7 @@ fn not_too_deep(program: &[Function]) -> Checked<()> {
                 };
                 args.iter().fold(inside.saturating_add(1), |n, a| n.saturating_add(count(a, functions, done)))
             }
-            ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) => 0,
+            ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Const(..) | ExprKind::Len(_) => 0,
         }
     }
     let mut done = HashMap::new();

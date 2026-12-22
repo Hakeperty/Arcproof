@@ -8,7 +8,12 @@
 //! rbx holds how much is waiting to be printed and r12 where, and r13 is what the program ends with; nothing else uses them.
 //! r14 is only used while the program starts.
 
+mod arrays;
+
 use crate::ast::*;
+use crate::types::fixed;
+use arrays::Place;
+pub use arrays::copied;
 use std::collections::HashMap;
 
 /// The last bytes of every program that is built, so that `-o` can tell its own files from others. The compiler has this text
@@ -23,6 +28,9 @@ const WRONG_INPUTS: i32 = 64;
 
 /// Space for what is waiting to be printed. Texts go into it in parts of at most half of it.
 const BUFFER: i32 = 8192;
+
+/// The most memory that the arrays of a program can have, and so the most that a constant can put in its file.
+const MOST: i64 = 1 << 30;
 
 type Label = usize;
 
@@ -93,6 +101,22 @@ struct Writer<'a> {
     print_negative: Label,
     flush: Label,
     texts: Vec<(Label, &'a [u8])>,
+    /// The arrays of this function that have a place, and the types of all.
+    arrays: HashMap<&'a str, Place>,
+    types: HashMap<&'a str, Ty>,
+    /// What is made in the place of an input.
+    same: Option<(&'a str, Place)>,
+    /// And that input.
+    changed: Option<&'a str>,
+    body: Option<&'a Block>,
+    /// For each function that works in place: which input it changes.
+    in_place: HashMap<&'a str, usize>,
+    /// How much memory the arrays need, and the places in the code that hold the distance to a part of it.
+    memory: i64,
+    far: Vec<(usize, i64)>,
+    /// The constants that are arrays, and the bytes of those and of other arrays that are known.
+    tables: HashMap<&'a str, Label>,
+    data: Vec<(Label, Vec<u8>)>,
 }
 
 /// The number as it is held in a register.
@@ -103,6 +127,8 @@ fn bits(e: &Expr) -> Option<i64> {
             Some(n as i64)
         }
         ExprKind::Bool(b) => Some(*b as i64),
+        ExprKind::Const(_, v) => bits(v),
+        ExprKind::Len(_) => fixed(e).and_then(|n| n.to_string().parse().ok()),
         _ => None,
     }
 }
@@ -156,7 +182,10 @@ impl<'a> Writer<'a> {
             return;
         }
         match &e.kind {
-            ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) => unreachable!("done above"),
+            ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Const(..) | ExprKind::Len(_) => unreachable!("done above"),
+            ExprKind::At(a, i) => self.element(a, i),
+            ExprKind::List(_) | ExprKind::Fill(..) => unreachable!("an array is no number"),
+            ExprKind::Forall(..) => unreachable!("only in contracts"),
             ExprKind::Neg(a) => {
                 self.expr(a);
                 self.c.put(&[0x48, 0xF7, 0xD8]); // neg rax
@@ -233,22 +262,16 @@ impl<'a> Writer<'a> {
                 self.expr(b);
                 self.c.here(end);
             }
-            ExprKind::Call(n, args) => {
-                // The last one first, so that the first one is nearest to the called function.
-                // Expressions change nothing, so nobody can see the order.
-                for a in args.iter().rev() {
-                    self.expr(a);
-                    self.c.put(PUSH_RAX);
-                }
-                self.c.to(CALL, self.functions[n.as_str()]);
-                self.c.put32(&[0x48, 0x81, 0xC4], 8 * args.len() as i32); // add rsp, n
-            }
+            ExprKind::Call(n, args) => self.call(n, args, None),
         }
     }
 
     fn block(&mut self, b: &'a Block) {
         for s in b {
             match &s.kind {
+                StmtKind::Let { name, value, .. } if arrays::is_array(value) => self.let_array(name, value),
+                StmtKind::Set(name, value) if arrays::is_array(value) => self.set_array(name, value),
+                StmtKind::Put(name, i, value) => self.put_element(name, i, value),
                 StmtKind::Let { name, value, .. } => {
                     self.expr(value);
                     // Each `let` has a place of its own, also when a block that has ended had the same name.
@@ -286,7 +309,7 @@ impl<'a> Writer<'a> {
                     self.c.here(end);
                 }
                 StmtKind::Return(value) => {
-                    self.expr(value);
+                    if arrays::is_array(value) { self.return_array(value) } else { self.expr(value) }
                     self.c.put(&[0xC9, 0xC3]); // leave, ret
                 }
                 StmtKind::Print(pieces) => {
@@ -339,6 +362,7 @@ impl<'a> Writer<'a> {
         }
         self.taken = 0;
         self.places = f.params.iter().enumerate().map(|(i, p)| (p.0.as_str(), 16 + 8 * i as i32)).collect();
+        self.start_arrays(f);
         self.c.here(self.functions[f.name.as_str()]);
         self.c.put32(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC], 8 * count(&f.body)); // push rbp; mov rbp, rsp; sub rsp, n
         if f.name == "main" {
@@ -401,7 +425,7 @@ impl<'a> Writer<'a> {
                     self.in_type(*ty, false);
                     self.stop = stop;
                 }
-                Ty::Open(_) => unreachable!("inputs have a type"),
+                Ty::Open(_) | Ty::Array(..) => unreachable!("types.rs lets only numbers and `bool` through here"),
             }
             self.c.here(end);
             self.c.put(PUSH_RAX);
@@ -560,35 +584,62 @@ fn usage(main: &Function) -> String {
 
 /// The program file. It can be loaded anywhere in memory, and no part of it can be both written and run.
 pub fn linux(program: &[Function]) -> Vec<u8> {
+    try_linux(program).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The same, or why this program cannot be made.
+pub fn try_linux(program: &[Function]) -> Result<Vec<u8>, String> {
+    // With the names that the source has, and not one for each length.
+    let usage = usage(program.iter().find(|f| f.name == "main").expect("a program starts at `main`"));
+    let Some(program) = crate::lengths::fixed(program) else {
+        return Err("its functions are called with too many different lengths of arrays".into());
+    };
+    let program = &program[..];
     let mut c = Code::default();
     let functions = program.iter().map(|f| (f.name.as_str(), c.label())).collect();
     let [stop, refuse, append, print_number, print_negative, flush] = [(); 6].map(|_| c.label());
     let main = program.iter().find(|f| f.name == "main").expect("a program starts at `main`");
-    let usage = usage(main);
-    let mut w = Writer { c, functions, places: HashMap::new(), taken: 0, stop, refuse, append, print_number, print_negative, flush, texts: Vec::new() };
+    let mut w = Writer { c, functions, places: HashMap::new(), taken: 0, stop, refuse, append, print_number, print_negative, flush, texts: Vec::new(),
+        arrays: HashMap::new(), types: HashMap::new(), same: None, changed: None, body: None, memory: 0, far: Vec::new(), tables: HashMap::new(), data: Vec::new(),
+        in_place: program.iter().filter_map(|f| Some((f.name.as_str(), arrays::in_place(f)?.0))).collect() };
     w.runtime(main, usage.as_bytes());
     program.iter().for_each(|f| w.function(f));
     for (l, t) in std::mem::take(&mut w.texts) {
         w.c.here(l);
         w.c.put(t);
     }
+    for (l, t) in std::mem::take(&mut w.data) {
+        w.c.here(l);
+        w.c.put(&t);
+    }
+    if w.memory + w.c.bytes.len() as i64 > MOST {
+        return Err(format!("its arrays need {} bytes, and {MOST} is the most", w.memory + w.c.bytes.len() as i64));
+    }
     w.c.put(MARK.as_bytes());
-    let code = w.c.finish();
+    let (memory, far) = (w.memory as u64, std::mem::take(&mut w.far));
+    let mut code = w.c.finish();
 
-    const HEAD: u64 = 64 + 2 * 56;
-    let size = HEAD + code.len() as u64;
+    let parts = 2 + (memory > 0) as u64;
+    let head = 64 + parts * 56;
+    let size = head + code.len() as u64;
+    // The memory for the arrays is not in the file. It comes after it, on a page of its own.
+    let start = size.div_ceil(4096) * 4096;
+    for (at, to) in far {
+        let distance = i32::try_from(start as i64 + to - (head as i64 + at as i64 + 4)).expect("a program is smaller than 2 GB");
+        code[at..at + 4].copy_from_slice(&distance.to_le_bytes());
+    }
     let mut out = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0".to_vec();
     let mut n = |value: u64, bytes: usize| out.extend(&value.to_le_bytes()[..bytes]);
-    // ELF header: position independent, x86-64, starts right after the headers, two parts, no sections.
-    for (value, bytes) in [(3, 2), (62, 2), (1, 4), (HEAD, 8), (64, 8), (0, 8), (0, 4), (64, 2), (56, 2), (2, 2), (64, 2), (0, 2), (0, 2)] {
+    // ELF header: position independent, x86-64, starts right after the headers, two or three parts, no sections.
+    for (value, bytes) in [(3, 2), (62, 2), (1, 4), (head, 8), (64, 8), (0, 8), (0, 4), (64, 2), (56, 2), (parts, 2), (64, 2), (0, 2), (0, 2)] {
         n(value, bytes);
     }
-    // Part 1: this whole file, to read and run. Part 2: the stack, to read and write only.
-    for part in [[1, 5, 0, 0, 0, size, size, 4096], [0x6474e551, 6, 0, 0, 0, 0, 0, 16]] {
+    // Part 1: this whole file, to read and run. Part 2: the stack, to read and write only. Part 3: memory for arrays, all 0.
+    for part in [[1, 5, 0, 0, 0, size, size, 4096], [0x6474e551, 6, 0, 0, 0, 0, 0, 16], [1, 6, 0, start, start, 0, memory, 4096]].into_iter().take(parts as usize) {
         for (i, value) in part.into_iter().enumerate() {
             n(value, if i < 2 { 4 } else { 8 });
         }
     }
     out.extend(code);
-    out
+    Ok(out)
 }

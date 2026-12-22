@@ -1,0 +1,33 @@
+// A filled rectangle in a picture: exactly those cells are changed.
+const W = 64;
+const H = 48;
+const CELLS = W * H;
+fn rect(a: [u32; CELLS], x0: i32, y0: i32, w: i32, h: i32, c: u32) -> (r: [u32; CELLS])
+  requires 0 <= x0 and 0 <= w and w <= W and x0 <= W - w and 0 <= y0 and 0 <= h and h <= H and y0 <= H - h
+  ensures forall i in 0..CELLS: x0 <= i % W and i % W < x0 + w and y0 <= i / W and i / W < y0 + h implies r[i] == c
+  ensures forall i in 0..CELLS: not (x0 <= i % W and i % W < x0 + w and y0 <= i / W and i / W < y0 + h) implies r[i] == a[i]
+{
+  let mut r = a;
+  let mut y = y0;
+  while y < y0 + h
+    invariant y0 <= y and y <= y0 + h
+    invariant forall i in 0..CELLS: x0 <= i % W and i % W < x0 + w and y0 <= i / W and i / W < y implies r[i] == c
+    invariant forall i in 0..CELLS: not (x0 <= i % W and i % W < x0 + w and y0 <= i / W and i / W < y) implies r[i] == a[i]
+    decreases y0 + h - y
+  {
+    let mut x = x0;
+    while x < x0 + w
+      invariant x0 <= x and x <= x0 + w and y0 <= y and y < y0 + h
+      invariant forall i in 0..CELLS: x0 <= i % W and i % W < x0 + w and y0 <= i / W and i / W < y implies r[i] == c
+      invariant forall i in y * W + x0..y * W + x: r[i] == c
+      invariant forall i in 0..CELLS: not (x0 <= i % W and i % W < x0 + w and y0 <= i / W and i / W < y) and not (y * W + x0 <= i and i < y * W + x) implies r[i] == a[i]
+      decreases x0 + w - x
+    { r[y * W + x] = c; x = x + 1; }
+    y = y + 1;
+  }
+  return r;
+}
+fn main() {
+  let r = rect([0; CELLS], 10, 5, 3, 2, 9);
+  print(r[5 * W + 10], r[6 * W + 12], r[5 * W + 9], r[5 * W + 13], r[7 * W + 10], r[4 * W + 10]);
+}

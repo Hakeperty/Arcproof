@@ -8,7 +8,8 @@
 use crate::ast::*;
 use crate::bigint::Int;
 use crate::logic::{Formula, Lin, Var};
-use crate::products::{settle, Settled};
+use crate::instances::settle;
+use crate::products::Settled;
 use crate::prove::Effort;
 use crate::types::fixed;
 use crate::vcgen::questions;
@@ -56,7 +57,14 @@ fn sayable(e: &Expr, names: &HashSet<&str>) -> bool {
         ExprKind::Neg(a) | ExprKind::Not(a) => sayable(a, names),
         ExprKind::Two(_, a, b) => sayable(a, names) && sayable(b, names),
         ExprKind::If(t, a, b) => [t, a, b].iter().all(|e| sayable(e, names)),
-        ExprKind::Call(..) | ExprKind::As(..) => false,
+        ExprKind::Call(..) | ExprKind::As(..) | ExprKind::List(_) | ExprKind::Fill(..) => false,
+        ExprKind::Const(..) => true,
+        ExprKind::At(a, b) => sayable(a, names) && sayable(b, names),
+        ExprKind::Len(a) => sayable(a, names),
+        ExprKind::Forall(bound, test) => {
+            let mut names = names.clone();
+            bound.iter().all(|(n, lo, hi)| { let ok = sayable(lo, &names) && sayable(hi, &names); names.insert(n); ok }) && sayable(test, &names)
+        }
     }
 }
 
@@ -69,6 +77,9 @@ fn put_in(e: &Expr, with: &HashMap<&str, Expr>) -> Expr {
         ExprKind::Not(a) => ExprKind::Not(Box::new(put_in(a, with))),
         ExprKind::Two(op, a, b) => ExprKind::Two(*op, Box::new(put_in(a, with)), Box::new(put_in(b, with))),
         ExprKind::If(t, a, b) => ExprKind::If(Box::new(put_in(t, with)), Box::new(put_in(a, with)), Box::new(put_in(b, with))),
+        ExprKind::At(a, i) => ExprKind::At(Box::new(put_in(a, with)), Box::new(put_in(i, with))),
+        ExprKind::Len(a) => ExprKind::Len(Box::new(put_in(a, with))),
+        ExprKind::Forall(names, test) => ExprKind::Forall(names.iter().map(|(n, lo, hi)| (n.clone(), put_in(lo, with), put_in(hi, with))).collect(), Box::new(put_in(test, with))),
         k => k.clone(),
     };
     Expr { pos: e.pos, kind, ty: e.ty }
@@ -78,11 +89,18 @@ fn put_in(e: &Expr, with: &HashMap<&str, Expr>) -> Expr {
 fn rename(e: &mut Expr, to: &dyn Fn(&str) -> String) {
     match &mut e.kind {
         ExprKind::Name(n) => *n = to(n),
-        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => rename(a, to),
-        ExprKind::Two(_, a, b) => { rename(a, to); rename(b, to) }
+        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) | ExprKind::Len(a) | ExprKind::Fill(a, _) => rename(a, to),
+        ExprKind::Two(_, a, b) | ExprKind::At(a, b) => { rename(a, to); rename(b, to) }
         ExprKind::If(t, a, b) => [t, a, b].into_iter().for_each(|e| rename(e, to)),
-        ExprKind::Call(_, args) => args.iter_mut().for_each(|a| rename(a, to)),
-        ExprKind::Num(_) | ExprKind::Bool(_) => {}
+        ExprKind::Call(_, args) | ExprKind::List(args) => args.iter_mut().for_each(|a| rename(a, to)),
+        ExprKind::Forall(names, e) => {
+            // Its own names can also be names of a block that has ended.
+            let own: Vec<String> = names.iter().map(|n| n.0.clone()).collect();
+            let to = |n: &str| if own.iter().any(|o| o == n) { n.into() } else { to(n) };
+            names.iter_mut().for_each(|(_, lo, hi)| { rename(lo, &to); rename(hi, &to) });
+            rename(e, &to);
+        }
+        ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Const(..) => {}
     }
 }
 
@@ -102,6 +120,13 @@ fn apart(f: &Function) -> Function {
                     seen.push((std::mem::replace(name, new.clone()), new));
                 }
                 StmtKind::Set(name, value) => {
+                    now(seen, value);
+                    if let Some(s) = seen.iter().find(|s| s.0 == *name) {
+                        *name = s.1.clone();
+                    }
+                }
+                StmtKind::Put(name, at, value) => {
+                    now(seen, at);
                     now(seen, value);
                     if let Some(s) = seen.iter().find(|s| s.0 == *name) {
                         *name = s.1.clone();
@@ -132,6 +157,38 @@ fn atoms<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
     }
 }
 
+/// Every `forall` with one name in it.
+fn foralls<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    match &e.kind {
+        ExprKind::Forall(names, _) if names.len() == 1 => out.push(e),
+        ExprKind::Not(a) => foralls(a, out),
+        ExprKind::Two(_, a, b) => { foralls(a, out); foralls(b, out) }
+        _ => {}
+    }
+}
+
+/// Gives every part of a guess the place of the guess, so that a question about any of them is one about the guess.
+fn mark(e: &mut Expr, pos: Pos) {
+    e.pos = pos;
+    match &mut e.kind {
+        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) | ExprKind::Len(a) | ExprKind::Fill(a, _) => mark(a, pos),
+        ExprKind::Two(_, a, b) | ExprKind::At(a, b) => { mark(a, pos); mark(b, pos) }
+        ExprKind::If(t, a, b) => [t, a, b].into_iter().for_each(|e| mark(e, pos)),
+        ExprKind::Call(_, all) | ExprKind::List(all) => all.iter_mut().for_each(|e| mark(e, pos)),
+        ExprKind::Forall(names, e) => { names.iter_mut().for_each(|(_, lo, hi)| { mark(lo, pos); mark(hi, pos) }); mark(e, pos) }
+        ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Const(..) => {}
+    }
+}
+
+/// A name, or `a.len`, which is in the list of names as one.
+fn named(name: &str) -> Expr {
+    let of = |n: &str| Expr { pos: Pos(0, 0), kind: ExprKind::Name(n.into()), ty: Ty::Bool };
+    match name.strip_suffix(".len") {
+        Some(a) => Expr { pos: Pos(0, 0), kind: ExprKind::Len(Box::new(of(a))), ty: Ty::Bool },
+        None => of(name),
+    }
+}
+
 struct Finder<'a> {
     f: &'a Function,
     names: Vec<(&'a str, Ty)>,
@@ -139,6 +196,8 @@ struct Finder<'a> {
     seen: Vec<Var>,
     /// What a name was last given, in names that never change. Often right, never relied on.
     start: HashMap<Var, Lin>,
+    /// Which array an array was made from.
+    copy: HashMap<Var, &'a str>,
     /// Comparisons that were true at some time before.
     before: Vec<Expr>,
     /// What the function returns.
@@ -154,8 +213,9 @@ impl<'a> Finder<'a> {
     /// The expression as a sum, when it is one.
     fn sum(&self, e: &Expr) -> Option<Lin> {
         Some(match &e.kind {
-            ExprKind::Num(n) => Lin::num(n.clone()),
-            ExprKind::Name(n) => match self.names[self.var(n)?].1 { Ty::Bool => return None, _ => Lin::var(self.var(n)?) },
+            _ if fixed(e).is_some() => Lin::num(fixed(e)?),
+            ExprKind::Name(n) => match self.names[self.var(n)?].1 { ty if !ty.is_number() => return None, _ => Lin::var(self.var(n)?) },
+            ExprKind::Len(a) => match &a.kind { ExprKind::Name(n) => Lin::var(self.var(&format!("{n}.len"))?), _ => return None },
             ExprKind::Neg(a) => self.sum(a)?.times(&Int::from(-1)),
             ExprKind::As(a, _) => self.sum(a)?,
             ExprKind::Two(Op::Add, a, b) => self.sum(a)?.add(&self.sum(b)?),
@@ -187,10 +247,10 @@ impl<'a> Finder<'a> {
     /// The values that an expression can have, from the types and from comparisons with one name in them.
     fn range(&self, e: &Expr) -> Option<Range> {
         Some(match &e.kind {
-            ExprKind::Num(n) => (n.clone(), n.clone()),
+            _ if fixed(e).is_some() => (fixed(e)?, fixed(e)?),
             ExprKind::Name(n) => {
                 let v = self.var(n)?;
-                if self.names[v].1 == Ty::Bool {
+                if !self.names[v].1.is_number() {
                     return None;
                 }
                 let (mut lo, mut hi) = self.names[v].1.range();
@@ -313,6 +373,7 @@ impl<'a> Finder<'a> {
                     inner.iter().for_each(|(v, by)| follow(&mut out, *v, by.as_ref().zip(n.as_ref()).map(|(by, n)| times(by, n))));
                 }
                 StmtKind::Return(_) => return None,
+                StmtKind::Put(n, ..) => { let v = self.var(n)?; out.insert(v, None); }
                 StmtKind::Let { .. } | StmtKind::Print(_) => {}
             }
         }
@@ -328,7 +389,7 @@ impl<'a> Finder<'a> {
         let k = sum.k.div_ceil(&g);
         let side = |sign: i32, k: Int| {
             let parts = sum.terms.iter().filter(|(_, c)| c.signum() == sign).map(|(v, c)| {
-                let name = Expr { pos: Pos(0, 0), kind: ExprKind::Name(self.names[*v].0.into()), ty: Ty::Bool };
+                let name = named(self.names[*v].0);
                 let c = c.div_rem(&g).0.abs();
                 if c == Int::ONE { name } else { two(Op::Mul, number(c), name) }
             });
@@ -359,8 +420,8 @@ impl<'a> Finder<'a> {
         let is_changed = |v: Var| steps.contains_key(&v);
         let here: HashSet<&str> = self.seen.iter().map(|v| self.names[*v].0).collect();
         let mine: Vec<Var> = steps.keys().copied().filter(|v| self.seen.contains(v)).collect();
-        let nums: Vec<Var> = mine.iter().copied().filter(|v| self.names[*v].1 != Ty::Bool).collect();
-        let name = |v: Var| Expr { pos: Pos(0, 0), kind: ExprKind::Name(self.names[v].0.into()), ty: Ty::Bool };
+        let nums: Vec<Var> = mine.iter().copied().filter(|v| self.names[*v].1.is_number()).collect();
+        let name = |v: Var| named(self.names[v].0);
         let (one, mut out) = (Lin::num(Int::ONE), Vec::new());
         // Short and likely ones first: what is not needed is taken out from the back.
         let mut say = |e: Option<Expr>| out.extend(e.into_iter().filter(|e| sayable(e, &here)));
@@ -521,7 +582,7 @@ impl<'a> Finder<'a> {
 
         // Order between a name that changes and every other.
         for x in &nums {
-            for y in self.seen.iter().filter(|y| self.names[**y].1 != Ty::Bool && *y != x && (!is_changed(**y) || x < y)) {
+            for y in self.seen.iter().filter(|y| self.names[**y].1.is_number() && *y != x && (!is_changed(**y) || x < y)) {
                 let d = Lin::var(*x).sub(&Lin::var(*y));
                 for s in [d.clone(), d.times(&Int::from(-1))] {
                     say(self.written(&s, Op::Le));
@@ -535,8 +596,73 @@ impl<'a> Finder<'a> {
             say(Some(Expr { pos: Pos(0, 0), kind: ExprKind::Not(Box::new(name(*b))), ty: Ty::Bool }));
         }
 
+        out.extend(self.about_arrays(&tests[..own], &steps, &mine).into_iter().filter(|e| sayable(e, &here)));
         let mut had = HashSet::new();
         out.retain(|e| had.insert(e.to_string()));
+        out
+    }
+
+    /// Each `forall` of the contract, for the places that the loop has done so far. And what it has not reached is still what it
+    /// was: `forall i in k..a.len: r[i] == a[i]`.
+    fn about_arrays(&self, tests: &[&Expr], steps: &Steps, mine: &[Var]) -> Vec<Expr> {
+        let mut out = Vec::new();
+        let one = |e: Expr| two(Op::Add, e, number(Int::ONE));
+        // The names that count the passes, and where what is done ends: k when it goes up, k + 1 when it goes down.
+        let mut ends = Vec::new();
+        for t in tests {
+            let ExprKind::Two(op, a, b) = &t.kind else { continue };
+            for (e, up) in [(a, matches!(op, Op::Lt | Op::Le | Op::Ne)), (b, matches!(op, Op::Gt | Op::Ge))] {
+                if let ExprKind::Name(k) = &e.kind {
+                    if self.var(k).is_some_and(|k| steps.contains_key(&k)) {
+                        ends.push(((**e).clone(), up));
+                        ends.push((one((**e).clone()), !up));
+                    }
+                }
+            }
+        }
+        let other = |n: &str| if self.names.iter().any(|m| m.0 == n) { format!("{n}_") } else { n.to_string() };
+        let say = |lo: &Expr, hi: &Expr, n: &str, test: &Expr, out: &mut Vec<Expr>| {
+            out.push(Expr { pos: Pos(0, 0), kind: ExprKind::Forall(vec![(n.into(), lo.clone(), hi.clone())], Box::new(test.clone())), ty: Ty::Bool });
+        };
+        let arrays: Vec<Var> = mine.iter().copied().filter(|v| matches!(self.names[*v].1, Ty::Array(..))).collect();
+        // `r` in the contract is what is returned, and in a `requires` the array that the changed one was made from.
+        let mut said: Vec<(&Expr, HashMap<&str, Expr>)> = Vec::new();
+        for e in &self.f.ensures {
+            let (mut all, r) = (Vec::new(), &self.f.result.as_ref().expect("it has an `ensures`").0);
+            foralls(e, &mut all);
+            for f in all {
+                self.returned.iter().for_each(|back| said.push((f, HashMap::from([(r.as_str(), back.clone())]))));
+            }
+        }
+        for e in &self.f.requires {
+            let mut all = Vec::new();
+            foralls(e, &mut all);
+            for f in all {
+                arrays.iter().filter_map(|a| self.copy.get(a).map(|from| (*from, named(self.names[*a].0)))).for_each(|w| said.push((f, HashMap::from([w]))));
+            }
+        }
+        for (f, with) in &mut said {
+            let ExprKind::Forall(names, test) = &f.kind else { unreachable!() };
+            let (n, lo, hi) = &names[0];
+            let new = other(n);
+            with.insert(n, named(&new));
+            let (lo, hi, test) = (put_in(lo, with), put_in(hi, with), put_in(test, with));
+            say(&lo, &hi, &new, &test, &mut out);
+            for (k, _) in &ends {
+                say(&lo, k, &new, &test, &mut out);
+                say(k, &hi, &new, &test, &mut out);
+            }
+        }
+        for a in &arrays {
+            let Some(from) = self.copy.get(a).filter(|f| self.var(f).is_none_or(|f| !steps.contains_key(&f))) else { continue };
+            let i = other("i");
+            let at = |a: &str| Expr { pos: Pos(0, 0), kind: ExprKind::At(Box::new(named(a)), Box::new(named(&i))), ty: Ty::Bool };
+            let test = two(Op::Eq, at(self.names[*a].0), at(from));
+            for (k, _) in &ends {
+                say(k, &named(&format!("{from}.len")), &i, &test, &mut out);
+                say(&number(Int::ZERO), k, &i, &test, &mut out);
+            }
+        }
         out
     }
 
@@ -547,6 +673,9 @@ impl<'a> Finder<'a> {
             match &s.kind {
                 StmtKind::Let { name, value, .. } => {
                     let v = self.var(name).expect("all names are listed");
+                    if let (Ty::Array(..), ExprKind::Name(from)) = (value.ty, &value.kind) {
+                        self.copy.insert(v, from);
+                    }
                     self.seen.push(v);
                     self.set(v, value);
                 }
@@ -582,6 +711,7 @@ impl<'a> Finder<'a> {
                     self.start.retain(|v, _| !steps.contains_key(v));
                     self.start.extend(after);
                 }
+                StmtKind::Put(name, ..) => { let v = self.var(name).expect("all names are listed"); self.start.remove(&v); }
                 StmtKind::Return(_) | StmtKind::Print(_) => {}
             }
         }
@@ -612,7 +742,7 @@ fn listed<'a>(block: &'a Block, names: &mut Vec<(&'a str, Ty)>, returned: &mut V
             StmtKind::If(_, a, b) => { listed(a, names, returned); listed(b, names, returned) }
             StmtKind::While { body, .. } => listed(body, names, returned),
             StmtKind::Return(e) => returned.push(put_in(e, &HashMap::new())),
-            StmtKind::Set(..) | StmtKind::Print(_) => {}
+            StmtKind::Set(..) | StmtKind::Put(..) | StmtKind::Print(_) => {}
         }
     }
 }
@@ -640,7 +770,7 @@ fn with(f: &Function, add: &[(Pos, Vec<Expr>)]) -> Function {
 fn holds(f: &Function, functions: &Functions, left: &mut Effort) -> bool {
     let mut all = true;
     questions(f, functions, &mut |q| {
-        all = q.possible || !left.over() && matches!(settle(&q.condition, &q.products, left), Settled::Proven);
+        all = q.possible || !left.over() && matches!(settle(&q, left).0, Settled::Proven);
         all
     });
     all
@@ -649,9 +779,10 @@ fn holds(f: &Function, functions: &Functions, left: &mut Effort) -> bool {
 /// Invariants that are enough to prove the function, by the place where they go. None when there are none, or it takes too long.
 pub fn invariants(f: &Function, functions: &Functions, left: &mut Effort) -> Option<Vec<(Pos, Vec<Expr>)>> {
     let f = &apart(f);
+    let lengths: Vec<String> = f.params.iter().filter(|p| matches!(p.1, Ty::Array(_, Length::Of(_)))).map(|p| format!("{}.len", p.0)).collect();
+    let names: Vec<(&str, Ty)> = f.params.iter().map(|p| (p.0.as_str(), p.1)).chain(lengths.iter().map(|l| (l.as_str(), Ty::Num(false, 64)))).collect();
     let mut finder = Finder {
-        f, names: f.params.iter().map(|p| (p.0.as_str(), p.1)).collect(), seen: (0..f.params.len()).collect(),
-        start: HashMap::new(), before: Vec::new(), returned: Vec::new(), out: Vec::new(),
+        f, seen: (0..names.len()).collect(), names, copy: HashMap::new(), start: HashMap::new(), before: Vec::new(), returned: Vec::new(), out: Vec::new(),
     };
     listed(&f.body, &mut finder.names, &mut finder.returned);
     f.requires.iter().for_each(|e| finder.learn(e));
@@ -661,12 +792,19 @@ pub fn invariants(f: &Function, functions: &Functions, left: &mut Effort) -> Opt
         return None;
     }
     let most = MOST.min(ALL / add.len());
-    add.iter_mut().for_each(|a| a.1.truncate(most));
+    for (_, all) in &mut add {
+        // Those about arrays come last, and are few.
+        let arrays = all.iter().position(|e| matches!(e.kind, ExprKind::Forall(..))).unwrap_or(all.len());
+        let last = all.split_off(arrays);
+        all.truncate(most.saturating_sub(last.len()));
+        all.extend(last);
+        all.truncate(most);
+    }
     // Each guess gets a place on line 0, where no program has anything: that tells which one a question is about.
     let mut n = 0;
     for e in add.iter_mut().flat_map(|a| &mut a.1) {
         n += 1;
-        e.pos = Pos(0, n);
+        mark(e, Pos(0, n));
     }
 
     // Leave out what is wrong, until nothing is.
@@ -689,9 +827,13 @@ pub fn invariants(f: &Function, functions: &Functions, left: &mut Effort) -> Opt
                 return true;
             }
             let quick = Effort { work: QUICK, until: left.until };
-            match left.part(quick, |e| settle(&q.condition, &q.products, e)) {
+            match left.part(quick, |e| settle(&q, e)).0 {
                 Settled::Proven => {}
-                Settled::Wrong(m) => { wrong.insert(q.problem.pos); last = Some((q.condition.facts, m)) }
+                Settled::Wrong(m) => {
+                    wrong.insert(q.problem.pos);
+                    // With arrays there can be more variables in it than the next question has.
+                    if m.len() == q.condition.vars.len() { last = Some((q.condition.facts, m)) }
+                }
                 _ => { wrong.insert(q.problem.pos); }
             }
             true

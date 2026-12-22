@@ -1,7 +1,7 @@
 # From Rust to ArcProof
 
 The goal: ArcProof is self-sustained. Its compiler, library, tests and tools are written in ArcProof, it builds itself, and it needs no other
-language, compiler or linker. Today it is 5,985 lines of Rust in 16 files
+language, compiler or linker. Today it is 10,437 lines of Rust in 24 files
 (counted on 2026-12-22), plus one library in ArcProof.
 
 `[x]` is done and in this repository. `[~]` is being built or merged. `[ ]` has not started.
@@ -22,7 +22,7 @@ take over.
 - [x] More than one file, and a library
 - [x] Products of variables
 - [x] Several errors per run, `+=`, one-line functions that contracts can call
-- [~] Arrays, constants, `forall`
+- [x] Arrays, constants, `forall`
 - [~] Structs, enums, `match`
 - [~] Operations on bits
 - [~] 128-bit numbers
@@ -91,7 +91,8 @@ GitHub calls the repository Rust because it does not know `.arcp`. When the Rust
 
 ## Next
 
-1. Merge arrays, then structs, operations on bits, 128-bit numbers and the optimiser.
+1. Merge texts and files, then arrays that are changed in place. Structs, operations on bits, 128-bit numbers and the optimiser come after the
+   compiler has built itself: its own source does not use them.
 2. The checker in ArcProof is written and gives the same answers as the Rust one on 217,000 questions. It is in `self`,
    next to a lexer and 46 small functions, and becomes part of the tests after arrays.
 3. The lexer is written too and gives the same answers. Parser, types, conditions, prover, machine code writer and command line are

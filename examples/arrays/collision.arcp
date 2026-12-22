@@ -1,0 +1,37 @@
+// Falling blocks: may a piece of 4 by 4 cells be at this place in the field?
+const WIDTH = 10;
+const HEIGHT = 20;
+
+// The left upper corner of the piece can be outside the field, as long as every filled cell is inside and free.
+// Cell c of the piece is in row c / 4 and column c % 4.
+fn fits(field: [u8; WIDTH * HEIGHT], piece: [bool; 16], x: i32, y: i32) -> (r: bool)
+  requires -4 <= x and x <= WIDTH and -4 <= y and y <= HEIGHT
+  ensures  r == forall c in 0..16: piece[c] implies
+             0 <= x + c % 4 and x + c % 4 < WIDTH and 0 <= y + c / 4 and y + c / 4 < HEIGHT
+             and field[(y + c / 4) * WIDTH + x + c % 4] == 0
+{
+  let mut c = 0;
+  while c < 16
+    invariant 0 <= c and c <= 16
+    invariant forall d in 0..c: piece[d] implies
+                0 <= x + d % 4 and x + d % 4 < WIDTH and 0 <= y + d / 4 and y + d / 4 < HEIGHT
+                and field[(y + d / 4) * WIDTH + x + d % 4] == 0
+    decreases 16 - c
+  {
+    if piece[c] {
+      let column = x + c % 4;
+      let row = y + c / 4;
+      if column < 0 or column >= WIDTH or row < 0 or row >= HEIGHT { return false; }
+      if field[row * WIDTH + column] != 0 { return false; }
+    }
+    c = c + 1;
+  }
+  return true;
+}
+
+fn main() {
+  let mut field = [0; WIDTH * HEIGHT];
+  field[19 * WIDTH + 5] = 3;
+  let bar = [false, false, false, false, true, true, true, true, false, false, false, false, false, false, false, false];
+  print(fits(field, bar, 0, 0), " ", fits(field, bar, 3, 18), " ", fits(field, bar, 7, 0), " ", fits(field, bar, 6, 18));
+}

@@ -14,6 +14,19 @@ fn text(s: &str) -> String {
     out + "\""
 }
 
+/// Arrays are vectors, and a copy is made at every place where a value goes somewhere else.
+fn ty(t: Ty) -> String {
+    match t { Ty::Array(of, _) => format!("Vec<{}>", of.ty()), t => t.to_string() }
+}
+
+fn given(e: &Expr) -> String {
+    expr(e) + if matches!(e.ty, Ty::Array(..)) { ".clone()" } else { "" }
+}
+
+fn length(n: Length) -> String {
+    match n { Length::Fixed(n) => n.to_string(), Length::Of(i) => format!("n_{i}") }
+}
+
 fn expr(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Num(n) => format!("({n}{})", e.ty),
@@ -30,8 +43,14 @@ fn expr(e: &Expr) -> String {
             };
             format!("({} {op} {})", expr(a), expr(b))
         }
-        ExprKind::Call(n, args) => format!("f_{n}({})", args.iter().map(expr).collect::<Vec<_>>().join(", ")),
-        ExprKind::If(t, a, b) => format!("(if {} {{ {} }} else {{ {} }})", expr(t), expr(a), expr(b)),
+        ExprKind::Call(n, args) => format!("f_{n}({})", args.iter().map(given).collect::<Vec<_>>().join(", ")),
+        ExprKind::If(t, a, b) => format!("(if {} {{ {} }} else {{ {} }})", expr(t), given(a), given(b)),
+        ExprKind::Const(_, v) => match v.ty { Ty::Array(..) => expr(v), _ => expr(&Expr { ty: e.ty, ..(**v).clone() }) },
+        ExprKind::At(a, i) => format!("{}[({}) as usize]", expr(a), expr(i)),
+        ExprKind::Len(a) => format!("({}.len() as {})", expr(a), e.ty),
+        ExprKind::List(all) => format!("vec![{}]", all.iter().map(expr).collect::<Vec<_>>().join(", ")),
+        ExprKind::Fill(v, n) => format!("vec![{}; {}]", expr(v), length(*n)),
+        ExprKind::Forall(..) => unreachable!("only in contracts"),
         ExprKind::As(a, ty) => format!("({} as {ty})", expr(a)),
     }
 }
@@ -41,9 +60,10 @@ fn block(b: &Block, indent: usize, out: &mut String) {
     for s in b {
         match &s.kind {
             StmtKind::Let { name, mutable, value, .. } => {
-                writeln!(out, "{pad}let {}v_{name}: {} = {};", if *mutable { "mut " } else { "" }, value.ty, expr(value))
+                writeln!(out, "{pad}let {}v_{name}: {} = {};", if *mutable { "mut " } else { "" }, ty(value.ty), given(value))
             }
-            StmtKind::Set(name, value) => writeln!(out, "{pad}v_{name} = {};", expr(value)),
+            StmtKind::Set(name, value) => writeln!(out, "{pad}v_{name} = {};", given(value)),
+            StmtKind::Put(name, i, value) => writeln!(out, "{pad}let i = ({}) as usize; v_{name}[i] = {};", expr(i), expr(value)),
             StmtKind::If(test, then, other) => {
                 writeln!(out, "{pad}if {} {{", expr(test)).unwrap();
                 block(then, indent + 1, out);
@@ -58,7 +78,7 @@ fn block(b: &Block, indent: usize, out: &mut String) {
                 block(body, indent + 1, out);
                 writeln!(out, "{pad}}}")
             }
-            StmtKind::Return(value) => writeln!(out, "{pad}return {};", expr(value)),
+            StmtKind::Return(value) => writeln!(out, "{pad}return {};", given(value)),
             StmtKind::Print(pieces) => {
                 let parts: Vec<String> = pieces.iter().map(|p| match p { Piece::Text(t) => text(t), Piece::Value(e) => expr(e) }).collect();
                 // `print!` would stop the program when nobody reads its output.
@@ -72,12 +92,15 @@ fn block(b: &Block, indent: usize, out: &mut String) {
 pub fn rust(program: &[Function]) -> String {
     let mut out = String::from("#![forbid(unsafe_code)]\n#![allow(warnings, arithmetic_overflow, unconditional_panic)]\n\n");
     for f in program {
-        let params: Vec<String> = f.params.iter().map(|(n, ty, _)| format!("v_{n}: {ty}")).collect();
+        let params: Vec<String> = f.params.iter().map(|(n, t, _)| format!("v_{n}: {}", ty(*t))).collect();
         match &f.result {
-            Some((_, ty, _)) => writeln!(out, "\nfn f_{}({}) -> {ty} {{", f.name, params.join(", ")),
+            Some((_, t, _)) => writeln!(out, "\nfn f_{}({}) -> {} {{", f.name, params.join(", "), ty(*t)),
             None => writeln!(out, "\nfn main() {{"),
         }
         .unwrap();
+        for (i, (n, t, _)) in f.params.iter().enumerate() {
+            if let Ty::Array(..) = t { writeln!(out, "    let n_{i} = v_{n}.len();").unwrap() }
+        }
         block(&f.body, 1, &mut out);
         out.push_str("}\n");
     }

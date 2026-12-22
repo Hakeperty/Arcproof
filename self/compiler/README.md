@@ -32,7 +32,7 @@ It cannot compile itself yet. That is the goal, see [TODO.md](../../TODO.md).
 
 ## Building it
 
-It needs arrays, texts and files, which are not merged into `src` yet. So the version in this repository refuses it for now. With them:
+It needs texts and files, which are not merged into `src` yet. So the version in this repository refuses it for now. With them:
 
 ```
 arcproof build main.arcp -o arc

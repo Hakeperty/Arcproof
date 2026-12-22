@@ -55,9 +55,9 @@ target/release/arcproof run examples/files/parcel.arcp 300 200 90
 
 ## What works today
 
-This is an early version. It has whole numbers of fixed sizes, `bool`, `if`, `while`, functions, contracts, `print`, inputs for `main`, programs
-of more than one file (`use "shapes.arcp";`) and a small proven library (`use math;`). It does not
-have arrays, structs or recursion yet. [TODO.md](TODO.md) lists what is left until the compiler is written in ArcProof itself. `check` works on any system that Rust supports; `build` and `run` need Linux on x86-64.
+This is an early version. It has whole numbers of fixed sizes, `bool`, `if`, `while`, functions, contracts, `print`, inputs for `main`,
+constants and arrays, programs of more than one file (`use "shapes.arcp";`) and a small proven library (`use math;`). It does not
+have structs or recursion yet. [TODO.md](TODO.md) lists what is left until the compiler is written in ArcProof itself. `check` works on any system that Rust supports; `build` and `run` need Linux on x86-64.
 
 ## What a proof does not say
 

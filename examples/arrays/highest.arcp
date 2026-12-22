@@ -1,0 +1,23 @@
+// The place of the highest element, for an array of any length.
+fn highest(a: [i32]) -> (r: u64)
+  requires a.len > 0
+  ensures  r < a.len
+  ensures  forall i in 0..a.len: a[i] <= a[r]
+{
+  let mut best = 0;
+  let mut k = 1;
+  while k < a.len
+    invariant 1 <= k and k <= a.len and best < k
+    invariant forall i in 0..k: a[i] <= a[best]
+    decreases a.len - k
+  {
+    if a[k] > a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn main() {
+  let scores = [310, 95, 870, 512];
+  print("the highest score is ", scores[highest(scores)]);
+}

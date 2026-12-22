@@ -4,6 +4,7 @@
 //! It could only take another file than you meant, or say a wrong place in an error.
 
 use crate::ast::{problem, Function, Pos, Problem, Ty, Use};
+use crate::parser::Constant;
 use crate::{help, parser, types};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -37,6 +38,7 @@ struct Part {
     /// The lines in the parts before it. A `Pos` counts them too, so it also tells which part it is in.
     before: u32,
     uses: Vec<usize>,
+    constants: Vec<Constant>,
     functions: Vec<Function>,
 }
 
@@ -52,9 +54,9 @@ pub struct Files {
 pub struct Found {
     pub functions: Vec<Function>,
     pub problems: Vec<Problem>,
-    /// Functions that are missing for a reason that is among the problems.
+    /// Functions and constants that are missing for a reason that is among the problems.
     pub lost: HashSet<String>,
-    /// What to say at a call of a function that is nowhere.
+    /// What to say at a call of a function, or at another name, that is nowhere.
     pub hints: HashMap<Pos, String>,
 }
 
@@ -93,7 +95,7 @@ fn place(folder: &[String], path: &str) -> Result<Vec<String>, (String, String)>
 impl Files {
     fn add(&mut self, key: Key, name: String, src: String, folder: Vec<String>) -> usize {
         let before = self.parts.last().map_or(0, |p| p.before + p.src.bytes().filter(|b| *b == b'\n').count() as u32 + 1);
-        self.parts.push(Part { key, name, src, folder, before, uses: Vec::new(), functions: Vec::new() });
+        self.parts.push(Part { key, name, src, folder, before, uses: Vec::new(), constants: Vec::new(), functions: Vec::new() });
         self.parts.len() - 1
     }
 
@@ -131,10 +133,10 @@ impl Files {
             return say("AP0130", format!("cannot read {shown}: it is not a file"), "");
         }
         let mut bytes = Vec::new();
-        if let Err(e) = File::open(&file).and_then(|f| f.take(parser::LONGEST as u64 + 1).read_to_end(&mut bytes)) {
+        if let Err(e) = File::open(&file).and_then(|f| f.take(parser::LARGEST as u64 + 1).read_to_end(&mut bytes)) {
             return say("AP0130", format!("cannot read {shown}: {e}"), "");
         }
-        if bytes.len() > parser::LONGEST {
+        if bytes.len() > parser::LARGEST {
             return say("AP0002", format!("{shown} is larger than 1 MB"), "split it into smaller files");
         }
         if self.parts.iter().map(|p| p.src.len()).sum::<usize>() + bytes.len() > LARGEST || self.parts.len() == MOST {
@@ -151,15 +153,12 @@ impl Files {
         let mut found = Found::default();
         // The files in which more functions may be missing than those with a known name.
         let mut unclear = HashSet::new();
+        // What reading each part gave: its problems, and the names it has lost.
+        let mut said = Vec::new();
         let mut i = 0;
         while i < self.parts.len() {
-            let part = &self.parts[i];
-            let parser::Read { uses, mut functions, problems, lost } = parser::read(&part.src, part.before);
-            // A used file can be a program too, but this one starts at its own `main`.
-            functions.retain(|f| i == 0 || f.name != "main");
-            self.parts[i].functions = functions;
-            let slips: HashSet<u32> = problems.iter().map(|p| p.pos.0).collect();
-            found.problems.extend(problems);
+            let uses = self.read_part(i, &[], &mut said);
+            let slips: HashSet<u32> = said[i].0.iter().map(|p: &Problem| p.pos.0).collect();
             for u in &uses {
                 match self.find(i, u) {
                     Ok(used) => self.parts[i].uses.push(used),
@@ -170,11 +169,15 @@ impl Files {
                     }
                 }
             }
+            i += 1;
+        }
+        self.constants(&mut said);
+        for (i, (problems, lost)) in said.into_iter().enumerate() {
+            found.problems.extend(problems.into_iter().map(|p| self.about_constants(i, p)));
             if lost.contains("") {
                 unclear.insert(i);
             }
             found.lost.extend(lost);
-            i += 1;
         }
         self.names(&mut found, &unclear);
         self.leave_out();
@@ -182,37 +185,115 @@ impl Files {
         found
     }
 
-    /// A name means one function in the whole program, and a file sees only its own and those of the files it uses.
+    /// Reads the text of a part, which can see these constants of other files.
+    fn read_part(&mut self, i: usize, known: &[Constant], said: &mut Vec<(Vec<Problem>, HashSet<String>)>) -> Vec<Use> {
+        let part = &mut self.parts[i];
+        let parser::Read { uses, mut functions, constants, problems, lost } = parser::read(&part.src, part.before, known);
+        // A used file can be a program too, but this one starts at its own `main`.
+        functions.retain(|f| i == 0 || f.name != "main");
+        (part.functions, part.constants) = (functions, constants);
+        match said.get_mut(i) { Some(s) => *s = (problems, lost), None => said.push((problems, lost)) }
+        uses
+    }
+
+    /// Constants are fixed while a file is read, so a file that uses others with constants is read again, now that they are known.
+    /// Files can use each other in a circle, so this goes on until no file sees a constant that it has not seen before.
+    fn constants(&mut self, said: &mut Vec<(Vec<Problem>, HashSet<String>)>) {
+        let mut been: Vec<HashSet<String>> = vec![HashSet::new(); self.parts.len()];
+        loop {
+            let mut more = false;
+            // What is used is mostly further down in the list.
+            for i in (0..self.parts.len()).rev() {
+                let mut known: Vec<Constant> = Vec::new();
+                for u in self.parts[i].uses.iter().filter(|u| **u != i) {
+                    known.extend(self.parts[*u].constants.iter().cloned());
+                }
+                if known.iter().fold(false, |new, c| been[i].insert(c.name.clone()) || new) {
+                    self.read_part(i, &known, said);
+                    more = true;
+                }
+            }
+            if !more {
+                return;
+            }
+        }
+    }
+
+    /// Where the constant is that this problem of a part misses.
+    fn about_constants(&self, i: usize, p: Problem) -> Problem {
+        if !["AP0101", "AP0112", "AP0113"].contains(&p.code) {
+            return p;
+        }
+        let missing = p.text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').find_map(|w| self.constant_elsewhere(i, w, p.pos));
+        Problem { hint: missing.unwrap_or(p.hint), ..p }
+    }
+
+    /// What to say when this part cannot see the constant with this name at this place, though there is one.
+    fn constant_elsewhere(&self, i: usize, name: &str, pos: Pos) -> Option<String> {
+        let (j, c) = self.parts.iter().enumerate().find_map(|(j, p)| Some((j, p.constants.iter().find(|c| c.name == name)?)))?;
+        let part = &self.parts[j];
+        if i == j {
+            return (c.pos > pos).then(|| format!("`{name}` is made further down, on line {}. A constant stands above the place where it is used", c.pos.0 - part.before));
+        }
+        (!self.parts[i].uses.contains(&j)).then(|| format!("`{name}` is a constant in {}, which this file does not use: {}", part.name, self.add_use(j)))
+    }
+
+    fn add_use(&self, j: usize) -> String {
+        match &self.parts[j].key {
+            Key::Library(l) => format!("add `use {l};` at the top"),
+            _ => "add a `use` for that file at the top".into(),
+        }
+    }
+
+    /// Everything that has a name in the whole program: its part, the name, its place, and whether it is a constant.
+    fn named(&self) -> impl Iterator<Item = (usize, &String, Pos, bool)> {
+        self.parts.iter().enumerate().flat_map(|(i, p)| {
+            p.constants.iter().map(move |c| (i, &c.name, c.pos, true)).chain(p.functions.iter().map(move |f| (i, &f.name, f.pos, false)))
+        })
+    }
+
+    /// A name means one function or constant in the whole program, and a file sees only its own and those of the files it uses.
     fn names(&mut self, found: &mut Found, unclear: &HashSet<usize>) {
-        let mut all: HashMap<&str, (usize, Pos)> = HashMap::new();
+        let mut all: HashMap<&str, (usize, Pos, bool)> = HashMap::new();
         let mut twice = HashSet::new();
-        for (i, f) in self.each() {
-            let Some((j, pos)) = all.insert(&f.name, (i, f.pos)).filter(|o| o.0 != i) else { continue };
+        for (i, name, at, constant) in self.named() {
+            let Some((j, pos, old)) = all.insert(name, (i, at, constant)).filter(|o| o.0 != i) else { continue };
             // The user can only change the place that is not in the library.
-            let ((other, there), here) = if self.is_library(i) { ((i, f.pos), pos) } else { ((j, pos), f.pos) };
+            let ((other, there, constant), here) = if self.is_library(i) { ((i, at, constant), pos) } else { ((j, pos, old), at) };
             let what = &self.parts[other];
+            let kind = if constant { "constant" } else { "function" };
             let hint = if self.is_library(other) { "a function of the library cannot be replaced: choose another name" } else { "a program has every name once, whatever file it is in: rename one of them" };
-            found.problems.push(problem("AP0102", here, format!("there is already a function called `{}`, in {} on line {}", f.name, what.name, there.0 - what.before), hint));
-            twice.insert(f.name.clone());
+            found.problems.push(problem("AP0102", here, format!("there is already a {kind} called `{name}`, in {} on line {}", what.name, there.0 - what.before), hint));
+            twice.insert(name.clone());
         }
         let mut missing = HashSet::new();
         for (i, f) in self.each() {
             let uses = &self.parts[i].uses;
             for (name, pos) in types::mentioned(f).into_iter().filter(|c| c.0 != "main" && !twice.contains(&c.0) && !found.lost.contains(&c.0)) {
                 match all.get(name.as_str()) {
-                    Some((j, _)) if *j == i || uses.contains(j) => {}
+                    // The type checker says that it is no function.
+                    Some((.., true)) => {}
+                    Some((j, ..)) if *j == i || uses.contains(j) => {}
                     // It may be in what is missing here.
                     _ if unclear.contains(&i) || uses.iter().any(|u| unclear.contains(u)) => { missing.insert(name); }
-                    Some((j, _)) => {
-                        let hint = match &self.parts[*j].key {
-                            Key::Library(l) => format!("add `use {l};` at the top"),
-                            _ => "add a `use` for that file at the top".into(),
-                        };
-                        found.problems.push(problem("AP0101", pos, format!("`{name}` is in {}, which this file does not use", self.parts[*j].name), hint));
+                    Some((j, ..)) => {
+                        found.problems.push(problem("AP0101", pos, format!("`{name}` is in {}, which this file does not use", self.parts[*j].name), self.add_use(*j)));
                     }
                     // It is reported with the types, which know more about this place. Looking for a hint takes time.
                     None if found.hints.len() < HINTS => { found.hints.insert(pos, self.not_there(i, &name)); }
                     None => {}
+                }
+            }
+        }
+        let any = self.parts.iter().any(|p| !p.constants.is_empty());
+        for (i, f) in self.each().filter(|(i, _)| any || unclear.contains(i)) {
+            let open = unclear.contains(&i) || self.parts[i].uses.iter().any(|u| unclear.contains(u));
+            for (name, pos) in types::names(f) {
+                if let Some(hint) = self.constant_elsewhere(i, &name, pos) {
+                    found.hints.insert(pos, hint);
+                } else if open && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+                    // It looks like a constant, and may be one in what is missing here.
+                    missing.insert(name);
                 }
             }
         }

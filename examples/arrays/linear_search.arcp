@@ -1,0 +1,21 @@
+// The first place of a value, or the length when it is not there.
+fn find(a: [i32], x: i32) -> (r: u64)
+  ensures r <= a.len
+  ensures r < a.len implies a[r] == x
+  ensures forall i in 0..r: a[i] != x
+{
+  let mut k = 0;
+  while k < a.len and a[k] != x
+    invariant k <= a.len
+    invariant forall i in 0..k: a[i] != x
+    decreases a.len - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn main() {
+  let a = [4, 8, 15, 16, 23, 42];
+  print(find(a, 15), " ", find(a, 5));
+}

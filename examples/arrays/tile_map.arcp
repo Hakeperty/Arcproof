@@ -1,0 +1,26 @@
+// A level of 8 by 4 tiles. What is outside of it counts as wall.
+const WIDTH = 8;
+const HEIGHT = 4;
+const WALL: u8 = 1;
+const LEVEL: [u8; WIDTH * HEIGHT] = [
+  1, 1, 1, 1, 1, 1, 1, 1,
+  1, 0, 0, 0, 2, 0, 0, 1,
+  1, 0, 1, 1, 1, 0, 0, 1,
+  1, 1, 1, 1, 1, 1, 1, 1,
+];
+
+fn tile(x: i32, y: i32) -> (r: u8)
+  ensures 0 <= x and x < WIDTH and 0 <= y and y < HEIGHT implies r == LEVEL[y * WIDTH + x]
+  ensures x < 0 or x >= WIDTH or y < 0 or y >= HEIGHT implies r == WALL
+{
+  if x < 0 or x >= WIDTH or y < 0 or y >= HEIGHT { return WALL; }
+  return LEVEL[y * WIDTH + x];
+}
+
+fn main() {
+  let mut y = 0;
+  while y < HEIGHT decreases HEIGHT - y {
+    print(tile(0, y), tile(1, y), tile(2, y), tile(3, y), tile(4, y), tile(5, y), tile(6, y), tile(7, y), tile(8, y));
+    y = y + 1;
+  }
+}

@@ -45,6 +45,10 @@ pub const PAGES: &[Page] = &[
         "use \"../../secret.arcp\"; fn main() { print(1); }", "use math; fn main() { print(max_i64(1, 2)); }"),
     page("AP0132", "The compiler has no library with this name. `use math;` without quotes is for what comes with ArcProof, and `use \"math.arcp\";` with quotes is for a file of your own.",
         "use maths; fn main() { print(max_i64(1, 2)); }", "use math; fn main() { print(max_i64(1, 2)); }"),
+    page("AP0112", "An array has 1 to 1073741824 elements, which are numbers or `bool`. `[i32]`, without a length, is only for inputs: everything else says how long it is, as in `[i32; a.len]`.",
+        "fn f(a: [i32]) -> (r: [i32]) { return a; }", "fn f(a: [i32]) -> (r: [i32; a.len]) { return a; }"),
+    page("AP0113", "A constant is made of numbers and of constants above it, so that it is known before the program runs.",
+        "const N = 1 / 0; fn f() -> (r: i32) { return N; }", "const M = 4; const N = M + 1; fn f() -> (r: i32) { return N; }"),
     page("AP0202", "A contract cannot divide by a variable, because there is no place in it to prove that it is not zero. Say it with a multiplication.",
         "fn f(a: i32, b: i32) -> (r: i32) requires b > 0 and a >= 0 ensures r == a / b { return a / b; }",
         "fn f(a: i32, b: i32) -> (r: i32) requires b > 0 and a >= 0 ensures r * b <= a and a < r * b + b { return a / b; }"),
@@ -54,6 +58,9 @@ pub const PAGES: &[Page] = &[
         "fn f(a: i32) -> (r: i32) { return f(a); }", "fn g(a: i32) -> (r: i32) { return a; } fn f(a: i32) -> (r: i32) { return g(a); }"),
     page("AP0205", "Something that is only for contracts stands in the body, or the other way round. Contracts have `implies` and no `as`. They can call only one-line functions, because of those the contract says everything: `fn f(a: i32) -> (r: i32) = a / 2;`.",
         "fn f(a: i32, b: i64) -> (r: i32) ensures r == a as i64 { return a; }", "fn f(a: i32, b: i64) -> (r: i32) ensures r == a { return a; }"),
+    page("AP0206", "In a `forall` its names can be compared, added, subtracted, multiplied or divided by a fixed number, and used as an index. One index has at most one of them in it. There is no `forall` in a `forall`: use two names.",
+        "fn f(a: [i32; 9]) -> (r: i32) requires forall i in 0..9: forall j in i..9: a[i] <= a[j] ensures r <= a[8] { return a[0]; }",
+        "fn f(a: [i32; 9]) -> (r: i32) requires forall i in 0..9, j in i..9: a[i] <= a[j] ensures r <= a[8] { return a[0]; }"),
     page("AP0301", "There is an input for which this calculation does not fit its type. Many languages would go on with a wrong number here.",
         "fn f(a: i32) -> (r: i32) { return a + 1; }", "fn f(a: i32) -> (r: i32) requires a < 1000 { return a + 1; }"),
     page("AP0302", "The function that is called wants something of its inputs that is not certain here.",
@@ -80,6 +87,8 @@ pub const PAGES: &[Page] = &[
     page("AP0310", "`invariant` also has to be true before the first pass. Here it may not be.",
         "fn f(n: u8) -> (r: u8) ensures r == n { let mut k: u8 = 0; while k < n invariant 1 <= k and k <= n decreases n - k { k = k + 1; } return k; }",
         "fn f(n: u8) -> (r: u8) ensures r == n { let mut k: u8 = 0; while k < n invariant k <= n decreases n - k { k = k + 1; } return k; }"),
+    page("AP0311", "There is an input for which this index is below 0 or not below the length. The last element of `a` is `a[a.len - 1]`, and an array of any length can also have none. In a contract the places have to be inside too.",
+        "fn f(a: [i32]) -> (r: i32) { return a[0]; }", "fn f(a: [i32]) -> (r: i32) requires a.len > 0 { return a[0]; }"),
     page("AP0392", "This multiplies or divides two variables, and neither a proof nor a real example was found. It is often enough to prove one step at a time in a function of its own: what its `ensures` says is known after the call, whatever the function gives back. Tighter limits in `requires` help too, and so does an `if` that treats a hard case apart.",
         "fn fewer(total: u8, few: u8, more: u8) -> (ok: bool) requires 0 < few and few <= more ensures ok { let part = total / more; return part <= total / few; }",
         "fn grows(a: u8, b: u8, c: u8) -> (ok: bool) requires a <= b ensures a * c <= b * c { return true; } fn fewer(total: u8, few: u8, more: u8) -> (ok: bool) requires 0 < few and few <= more ensures ok { let part = total / more; let step = grows(few, more, part); return part <= total / few; }"),
@@ -95,11 +104,15 @@ pub const REMARKS: &[Page] = &[
         "fn f(a: u8) -> (r: u8) ensures r <= a { if a > 254 { return 254; } return a; }"),
     page("AP0403", "This is a remark, not an error. A caller knows only what the `ensures` says, and it says nothing about this result. So it is also not proven that the function does what you want.",
         "fn half(a: i32) -> (r: i32) { return a / 2; }", "fn half(a: i32) -> (r: i32) = a / 2;"),
+    page("AP0404", "This is a remark, not an error. A function that starts with `let mut r = a;` and returns `r` can change the array in its place, so that `x = f(x)` copies nothing. That is not possible when `a` is used after that line, because then both arrays are needed. In a loop, and with a large array, the copies can take most of the time.",
+        "fn f(a: [i32]) -> (r: [i32; a.len]) requires a.len > 1 ensures r[1] == a[0] { let mut r = a; r[1] = a[0]; return r; }",
+        "fn f(a: [i32]) -> (r: [i32; a.len]) requires a.len > 1 ensures r[1] == a[0] { let mut r = a; r[1] = r[0]; return r; }"),
 ];
 
 pub const OTHER: &[(&str, &str)] = &[
     ("AP0002", "The file is larger than 1 MB, or has more than 100 parts inside each other. Give parts a name with `let`, or make more functions. It is also said of a contract that calls one-line functions which call others, more than 1000 in all: write one of them with a body between `{` and `}`."),
     ("AP0390", "The proof took more work than the limit allows, so nothing is known. Split the function, and give each part a contract: a caller only looks at the contract, which makes every proof small."),
+    ("AP0393", "This depends on a `forall`, and neither a proof nor a real example was found. It can help to say what matters about one certain place, as in `a[k] == 0`, next to the `forall`, or to put a part of the function in one of its own. That an array is in order is best said for every pair, `forall i in 0..a.len, j in i..a.len: a[i] <= a[j]`, and not only for neighbours."),
     ("AP0391", "The checker refused what the prover found. That is a mistake in ArcProof, not in your program. Please report it with the file."),
 ];
 
