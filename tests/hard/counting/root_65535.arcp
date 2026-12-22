@@ -1,0 +1,14 @@
+// The whole square root, by counting up. The contract allows only one answer.
+// Up to 65535.
+// expect: proven
+fn root(n: u32) -> (r: u32)
+  requires n <= 65535
+  ensures r * r <= n and n < (r + 1) * (r + 1)
+{
+  let mut r: u32 = 0;
+  while (r + 1) * (r + 1) <= n
+    invariant r * r <= n and r <= 40000
+    decreases n - r
+  { r = r + 1; }
+  return r;
+}

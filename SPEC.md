@@ -154,8 +154,7 @@ A program has at most 1000 files and 16 MB, and one file at most 1 MB (AP0002).
 
 The contracts of the last three allow more than one answer, because a contract cannot say "divides" or "and so on" yet. For `power` it is
 exact up to exponent 2. For `gcd` it says that the result is not above any of the two that is not 0. For `digit_sum` it says that the result is at most x, and has the
-same rest as x when divided by 9. That they give the right answer is tested, not proven. All others allow one answer only,
-although `arcproof contract` cannot find that out for `root`. `arcproof library math` shows the source, with every contract.
+same rest as x when divided by 9. That they give the right answer is tested, not proven. All others allow one answer only. `arcproof library math` shows the source, with every contract.
 
 The library is an ArcProof program (`library/math.arcp`) and is not trusted. What a program uses of it is proven again with that program, which
 takes a few thousandths of a second. What it does not use is left out.

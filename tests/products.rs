@@ -31,6 +31,11 @@ fn known_answers() {
         (None, f("b > 0", "true", "a / b")),
         (None, f("b > 0", "-b < r and r < b", "a % b")),
         (None, f("b > 0 and a >= 0", "r * b <= a", "a / b")),
+        // Equal factors, and factors in the same order.
+        (None, f("a == b and 0 <= a and a <= 1000000", "r == b * b", "a * a")),
+        (None, f("a == b and -1000000 <= a and a <= 1000000", "r == b * b", "a * a")),
+        (None, f("0 <= a and a <= b and b <= 1000000", "r <= b * b", "a * a")),
+        (Some("AP0303"), f("-1000 <= a and a <= b and b <= 1000", "r <= b * b", "a * a")),
         (None, f("0 <= a and a <= b and 0 < b and b <= 1000000", "0 <= r and r <= 100", "a * 100 / b")),
         (Some("AP0303"), f("0 <= a and a <= b and 0 < b and b <= 1000000", "0 <= r and r < 100", "a * 100 / b")),
     ] {

@@ -1,0 +1,9 @@
+// The place of a cell in a grid that is stored row by row: y * width + x stays inside.
+// Up to 65535.
+// expect: proven
+fn cell(width: i64, height: i64, x: i64, y: i64) -> (at: i64)
+  requires 1 <= width and width <= 65535 and 1 <= height and height <= 65535
+  requires 0 <= x and x < width and 0 <= y and y < height
+  ensures 0 <= at and at < width * height
+  ensures at == y * width + x
+{ return y * width + x; }

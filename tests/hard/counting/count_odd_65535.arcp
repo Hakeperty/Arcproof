@@ -1,0 +1,19 @@
+// The first n odd numbers add up to n * n.
+// Up to 65535.
+// expect: proven
+fn odd(n: u32) -> (r: u32)
+  requires n <= 65535
+  ensures r == n * n
+{
+  let mut i: u32 = 0;
+  let mut s: u32 = 0;
+  while i < n
+    invariant i <= n
+    invariant s == i * i
+    decreases n - i
+  {
+    s = s + 2 * i + 1;
+    i = i + 1;
+  }
+  return s;
+}

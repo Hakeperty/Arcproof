@@ -1,0 +1,19 @@
+// 1 + 2 + ... + n, against the formula. The first loop in most courses about proofs.
+// Up to 65535.
+// expect: proven
+fn sum(n: i64) -> (r: i64)
+  requires 0 <= n and n <= 65535
+  ensures r * 2 == n * (n + 1)
+{
+  let mut i = 0;
+  let mut s = 0;
+  while i < n
+    invariant 0 <= i and i <= n
+    invariant s * 2 == i * (i + 1)
+    decreases n - i
+  {
+    i = i + 1;
+    s = s + i;
+  }
+  return s;
+}

@@ -1,0 +1,8 @@
+// Height and width mixed up, which is only right in a square.
+// expect: refused AP0303
+fn cell(width: i64, height: i64, x: i64, y: i64) -> (at: i64)
+  requires 1 <= width and width <= 1000 and 1 <= height and height <= 1000
+  requires 0 <= x and x < width and 0 <= y and y < height
+  ensures 0 <= at and at < width * height
+  ensures at == y * width + x
+{ return y * height + x; }

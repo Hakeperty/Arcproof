@@ -1,0 +1,19 @@
+// 1*1 + 2*2 + ... + n*n, against the formula with three factors.
+// Up to 65535.
+// expect: proven
+fn squares(n: i64) -> (r: i64)
+  requires 0 <= n and n <= 65535
+  ensures r * 6 == n * (n + 1) * (2 * n + 1)
+{
+  let mut i = 0;
+  let mut s = 0;
+  while i < n
+    invariant 0 <= i and i <= n
+    invariant s * 6 == i * (i + 1) * (2 * i + 1)
+    decreases n - i
+  {
+    i = i + 1;
+    s = s + i * i;
+  }
+  return s;
+}

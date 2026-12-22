@@ -1,0 +1,27 @@
+// Two loops inside each other see every cell of a grid once.
+// Up to 65535.
+// expect: proven
+fn cells(width: i64, height: i64) -> (seen: i64)
+  requires 1 <= width and width <= 65535 and 1 <= height and height <= 65535
+  ensures seen == width * height
+{
+  let mut y = 0;
+  let mut seen = 0;
+  while y < height
+    invariant 0 <= y and y <= height
+    invariant seen == y * width
+    decreases height - y
+  {
+    let mut x = 0;
+    while x < width
+      invariant 0 <= x and x <= width and 0 <= y and y < height
+      invariant seen == y * width + x
+      decreases width - x
+    {
+      seen = seen + 1;
+      x = x + 1;
+    }
+    y = y + 1;
+  }
+  return seen;
+}

@@ -1,7 +1,8 @@
 //! Multiplying two variables. The conditions know only sums, so a product is a variable of its own, and this file says what is
 //! known about it.
 //!
-//! Trusted here: `corner`, `real`, `each_value` and the differences made in `settle`. All the rest only picks numbers to use `corner` with, and any numbers are right.
+//! Trusted here: `corner`, `pair`, `real`, `each_value` and the differences made in `settle`. All the rest only picks numbers to use
+//! `corner` with and products to use `pair` with, and any of them are right.
 
 use crate::bigint::Int;
 use crate::kernel;
@@ -47,6 +48,16 @@ fn corner(p: &Product, c: &Int, d: &Int) -> [Formula; 4] {
         when(le(&p.x, &c), le(&p.y, &d), le(&zero, &e)),
         when(le(&c, &p.x), le(&p.y, &d), le(&e, &zero)),
         when(le(&p.x, &c), le(&d, &p.y), le(&e, &zero)),
+    ]
+}
+
+/// Two products side by side. Equal factors give equal products, for all numbers. And with factors from 0 up, larger factors
+/// do not give a smaller product: 0 <= a <= c and 0 <= b <= d gives a*b <= c*b <= c*d.
+fn pair(p: &Product, q: &Product) -> [Formula; 2] {
+    let zero = Lin::num(Int::ZERO);
+    [
+        implies(Formula::And(vec![eq(&p.x, &q.x), eq(&p.y, &q.y)]), eq(&p.value, &q.value)),
+        implies(Formula::And(vec![le(&zero, &p.x), le(&p.x, &q.x), le(&zero, &p.y), le(&p.y, &q.y)]), le(&p.value, &q.value)),
     ]
 }
 
@@ -319,6 +330,12 @@ pub fn settle(condition: &Condition, products: &[Product], time: Duration) -> Se
             }
         }
         // Otherwise rule these values out, and look again.
+        for p in &mine {
+            let turned = Product { value: p.value.clone(), x: p.y.clone(), y: p.x.clone() };
+            for (p, q) in mine.iter().filter(|q| *q != p).flat_map(|q| [(p, q), (&turned, q)]) {
+                pair(p, q).into_iter().filter(|f| !f.eval(&m)).for_each(|f| add(&mut c, f));
+            }
+        }
         for p in mine.iter().filter(|p| p.value.eval(&m) != &p.x.eval(&m) * &p.y.eval(&m)) {
             corner(p, &p.x.eval(&m), &p.y.eval(&m)).into_iter().for_each(|f| add(&mut c, f));
         }
@@ -329,6 +346,22 @@ pub fn settle(condition: &Condition, products: &[Product], time: Duration) -> Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairs_are_true_for_every_number() {
+        let p = Product { value: Lin::var(4), x: Lin::var(0), y: Lin::var(1) };
+        let q = Product { value: Lin::var(5), x: Lin::var(2), y: Lin::var(3) };
+        let all = -4i128..=4;
+        for (a, b, c, d) in all.clone().flat_map(|a| all.clone().map(move |b| (a, b))).flat_map(|(a, b)| (-4..=4).flat_map(move |c| (-4..=4).map(move |d| (a, b, c, d)))) {
+            let m = [a, b, c, d, a * b, c * d].map(Int::from);
+            assert!(pair(&p, &q).iter().all(|f| f.eval(&m)), "{a} {b} {c} {d}");
+            // And they do say something: with equal factors, no other result is left.
+            if (a, b) == (c, d) {
+                let m = [a, b, c, d, a * b, c * d + 1].map(Int::from);
+                assert!(!pair(&p, &q)[0].eval(&m));
+            }
+        }
+    }
 
     #[test]
     fn corners_are_true_for_every_number() {

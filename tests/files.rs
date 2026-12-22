@@ -220,10 +220,8 @@ fn the_library_is_proven() {
     assert_eq!(program.len(), 56);
     for (name, promise) in promises(&program) {
         let (what, ty) = name.rsplit_once('_').unwrap();
-        // The square root has one answer too, but the prover cannot tell: r * r <= x < (r + 1) * (r + 1) for only one r.
         match what {
             "power" | "gcd" | "digit_sum" => assert!(matches!(promise, Promise::More { .. }), "{name}"),
-            "root" => assert!(promise != Promise::One, "say so in SPEC.md: {name}"),
             _ => assert_eq!(promise, Promise::One, "{name}"),
         }
         let f = program.iter().find(|f| f.name == name).unwrap();
