@@ -44,6 +44,8 @@ pub struct Question {
     pub names: Names,
     /// For what a whole pass of a loop does: `names` is from its start, and this is what it changed.
     pub after: Names,
+    /// The calls before it, with their results.
+    pub called: Vec<(String, Val)>,
     /// Asks for an example instead of a proof: is there an input that meets the `requires`?
     pub possible: bool,
 }
@@ -54,8 +56,8 @@ struct State {
     facts: Vec<Formula>,
     /// A loop has been here, so more values are possible than the program really has.
     unsure: bool,
-    /// The functions that were called on the way here, of which only the contract is known.
-    called: Vec<String>,
+    /// The results of the calls on the way here, of which only the contract is known.
+    called: Vec<(String, Val)>,
 }
 
 struct Generator<'a> {
@@ -123,17 +125,12 @@ impl Generator<'_> {
             return;
         }
         problem.unsure = st.unsure;
-        if !st.called.is_empty() {
-            let names = st.called.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
-            let also = format!("Of {names} only the `ensures` is known here. If it never gives what the example says, add an `ensures` that tells so");
-            problem.hint = if problem.hint.is_empty() { also } else { format!("{}. {also}", problem.hint) };
-        }
         let condition = Condition { vars: self.vars.clone(), facts: st.facts.clone(), goal: goal.clone() };
         let (names, after) = match start {
             None => (st.names.clone(), Vec::new()),
             Some(start) => (start.clone(), st.names.iter().zip(start).filter(|(e, s)| e.2 != s.2).map(|(e, _)| e.clone()).collect()),
         };
-        self.stopped = !(self.out)(Question { condition, products: self.products.clone(), problem, names, after, possible: false });
+        self.stopped = !(self.out)(Question { condition, products: self.products.clone(), problem, names, after, called: st.called.clone(), possible: false });
         st.facts.push(goal);
     }
 
@@ -432,8 +429,8 @@ impl Generator<'_> {
                         new
                     }
                 };
-                if !st.called.contains(n) {
-                    st.called.push(n.clone());
+                if !st.called.iter().any(|c| c.1 == result) {
+                    st.called.push((n.clone(), result.clone()));
                 }
                 names.push((r.clone(), *ty, result.clone()));
                 for x in &g.ensures {
@@ -583,6 +580,35 @@ impl Generator<'_> {
     }
 }
 
+impl Question {
+    /// The called functions whose result this question is about, directly or through what is known about other values.
+    pub fn relies_on(&self) -> Vec<&str> {
+        let mut seen = vec![false; self.condition.vars.len()];
+        self.condition.goal.each_var(&mut |v| seen[v] = true);
+        let facts: Vec<Vec<Var>> = self.condition.facts.iter().map(|f| { let mut all = Vec::new(); f.each_var(&mut |v| all.push(v)); all }).collect();
+        // A plain comparison such as `a < b` does not make a about b. Only used for a message, so it need not be exact.
+        loop {
+            let mut more = false;
+            for (f, vars) in self.condition.facts.iter().zip(&facts) {
+                if !matches!(f, Formula::Le(_) | Formula::Not(_)) && vars.iter().any(|v| seen[*v]) {
+                    vars.iter().for_each(|v| more |= !std::mem::replace(&mut seen[*v], true));
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        let mut out: Vec<&str> = Vec::new();
+        for (n, v) in &self.called {
+            let var = match v { Val::Num(e) => e.terms.keys().next().copied(), Val::Bool(Formula::Bool(v)) => Some(*v), _ => None };
+            if var.is_some_and(|v| seen[v]) && !out.contains(&n.as_str()) {
+                out.push(n);
+            }
+        }
+        out
+    }
+}
+
 pub fn questions(f: &Function, functions: &HashMap<&str, &Function>, out: &mut dyn FnMut(Question) -> bool) {
     let mut g = Generator { functions, f, vars: Vec::new(), products: Vec::new(), parts: Vec::new(), divisions: Vec::new(), calls: Vec::new(), out, stopped: false };
     let mut st = State::default();
@@ -597,7 +623,7 @@ pub fn questions(f: &Function, functions: &HashMap<&str, &Function>, out: &mut d
     if let Some(first) = f.requires.first() {
         let condition = Condition { vars: g.vars.clone(), facts: st.facts.clone(), goal: Formula::False };
         let problem = problem("AP0304", first.pos, format!("no input can meet the `requires` of `{}`, so it could never be called", f.name), "one of them is wrong, or two contradict each other");
-        g.stopped = !(g.out)(Question { condition, products: g.products.clone(), problem, names: st.names.clone(), after: Vec::new(), possible: true });
+        g.stopped = !(g.out)(Question { condition, products: g.products.clone(), problem, names: st.names.clone(), after: Vec::new(), called: Vec::new(), possible: true });
     }
     if !g.stopped {
         g.block(&f.body, st);
@@ -637,5 +663,5 @@ pub fn only_answer(f: &Function, functions: &HashMap<&str, &Function>) -> Option
         (a, b) => iff(a.yes_no(), b.yes_no()),
     };
     let condition = Condition { vars: g.vars, facts: st.facts, goal };
-    Some(Question { condition, products: g.products, problem: problem("", f.pos, "", ""), names: st.names, after: Vec::new(), possible: false })
+    Some(Question { condition, products: g.products, problem: problem("", f.pos, "", ""), names: st.names, after: Vec::new(), called: Vec::new(), possible: false })
 }

@@ -53,6 +53,8 @@ fn wrong_programs_are_refused() {
         ("AP0001", 4, f("a: i32", "", "return a && 1;")),
         ("AP0001", 4, f("a: i32", "", "if 0 < a < 5 { return 1; } return 2;")),
         ("AP0001", 4, f("", "", "return 1.5;")),
+        ("AP0001", 4, f("", "", "return 1_;")),
+        ("AP0001", 4, f("", "", "return 1__0;")),
         ("AP0111", 4, f("", "", "while true { }")),
         ("AP0001", 1, "".into()),
         ("AP0001", 1, "// nothing".into()),
@@ -152,6 +154,11 @@ fn the_same_call_gives_the_same_answer() {
     assert_eq!(first(&format!("{g}fn h(a: i32) -> (r: i32) {{ if a > 0 {{ return g(a); }} return g(a); }}")).map(|p| p.0), Some("AP0302"));
     let p = check(&format!("{g}fn h(a: i32) -> (r: i32) requires a > 0 ensures r >= 0 {{ return g(a); }}")).unwrap_err();
     assert!(p[0].hint.contains("Of `g` only the `ensures` is known"), "{p:?}");
+    // Not when the call has nothing to do with it.
+    let p = check(&format!("{g}fn h(a: i32, b: i32) -> (r: i32) requires a > 0 {{ let x = g(a); return b + 1; }}")).unwrap_err();
+    assert!(!p[0].hint.contains("Of `g`"), "{p:?}");
+    let p = check(&format!("{g}fn h(a: i32) -> (r: u8) requires a > 0 {{ let mut x = g(a); if a > 5 {{ x = x + 0; }} return x as u8; }}")).unwrap_err();
+    assert!(p[0].hint.contains("Of `g`"), "{p:?}");
 }
 
 /// Every condition of a long function has thousands of facts, so they cannot all be kept at once.

@@ -84,6 +84,16 @@ pub fn iff(a: Formula, b: Formula) -> Formula {
 }
 
 impl Formula {
+    pub fn each_var(&self, out: &mut dyn FnMut(Var)) {
+        match self {
+            True | False => {}
+            Le(e) => e.terms.keys().for_each(|v| out(*v)),
+            Bool(v) => out(*v),
+            Not(f) => f.each_var(out),
+            And(fs) | Or(fs) => fs.iter().for_each(|f| f.each_var(out)),
+        }
+    }
+
     /// Yes/no variables are 1 or 0 in the model.
     pub fn eval(&self, model: &[Int]) -> bool {
         match self {

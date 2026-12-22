@@ -86,7 +86,7 @@ fn on_deep_stack(src: &str) -> Result<Vec<Function>, Vec<Problem>> {
     for f in &program {
         let before = problems.len();
         vcgen::questions(f, &functions, &mut |q| {
-            let mut p = q.problem;
+            let mut p = q.problem.clone();
             let left = ALL.saturating_sub(start.elapsed());
             if left.is_zero() {
                 problems.push(problem("AP0390", p.pos, "this file took longer than a minute in all, so nothing is known from here on", "split it into smaller files"));
@@ -101,6 +101,11 @@ fn on_deep_stack(src: &str) -> Result<Vec<Function>, Vec<Problem>> {
                 }
                 Settled::Wrong(_) if q.possible => {}
                 Settled::Wrong(model) => {
+                    let calls = q.relies_on().iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+                    if !calls.is_empty() {
+                        let also = format!("Of {calls} only the `ensures` is known here. If it never gives what the example says, add an `ensures` that tells so");
+                        p.hint = if p.hint.is_empty() { also } else { format!("{}. {also}", p.hint) };
+                    }
                     (p.values, p.after) = (shown(&q.names, &model), shown(&q.after, &model));
                     problems.push(p);
                 }
