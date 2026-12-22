@@ -80,6 +80,9 @@ type Found = (Step, BTreeSet<usize>);
 
 type Form = BTreeMap<Var, Int>;
 
+/// How many lemmas the search looks at, to begin with.
+const ROOM: usize = 250;
+
 /// How many cuts may be inside each other before variables with few values go first, and what few is.
 const CUTS: usize = 100;
 const FEW: i128 = 1000;
@@ -148,9 +151,17 @@ struct Prover<'a> {
     index: HashMap<Node, usize>,
     /// How many contradictions there were when this "or" was last needed for one.
     needed: Vec<usize>,
+    /// The formulas of the question and those made from them, without the lemmas.
+    shown: Vec<usize>,
+    /// For those: what is clear about each now, and whether it is true for the values found.
+    clear: Vec<Option<bool>>,
+    now: Vec<bool>,
     contradictions: usize,
     facts: Vec<Fact>,
     lemmas: Vec<Lemma>,
+    /// The lemmas that the search looks at, as facts, and how many of them there may be.
+    useful: Vec<usize>,
+    room: usize,
     /// How many of the lemmas `settle` has seen.
     settled: usize,
     /// With this many contradictions, the search stops to try something else.
@@ -172,10 +183,17 @@ impl Prover<'_> {
         if let Some(i) = self.index.get(&n) {
             return *i;
         }
-        self.nodes.push(n.clone());
+        self.index.insert(n.clone(), self.nodes.len());
+        self.shown.push(self.nodes.len());
+        self.new_node(n)
+    }
+
+    fn new_node(&mut self, n: Node) -> usize {
+        self.nodes.push(n);
         self.needed.push(0);
         self.held.push(None);
-        self.index.insert(n, self.nodes.len() - 1);
+        self.clear.push(None);
+        self.now.push(false);
         self.nodes.len() - 1
     }
 
@@ -311,10 +329,24 @@ impl Prover<'_> {
         let never: Vec<usize> = core.iter().copied().collect();
         let lits: Vec<Lit> = never.iter().map(|i| self.facts[*i].lit).collect();
         let settled = lits.len() == 1 && !matches!(self.nodes[lits[0].0], Node::And(_));
-        let lit = if settled { opposite(lits[0]) } else { (self.node(Node::And(lits)), false) };
+        let lit = if settled { opposite(lits[0]) } else { (self.new_node(Node::And(lits)), false) };
         self.lemmas.push(Lemma { id: self.facts.len(), never, why });
         self.facts.push(Fact { lit, always: true, lemma: Some(self.lemmas.len() - 1) });
-        if settled { Err(Stop::Again) } else { Ok(Step::Known(self.lemmas.len() - 1)) }
+        if settled {
+            return Err(Stop::Again);
+        }
+        self.useful.push(self.facts.len() - 1);
+        if self.useful.len() > self.room {
+            // Looking at all of them would cost more and more. Short ones say the most; of the others, keep those needed last.
+            let (short, mut long): (Vec<usize>, Vec<usize>) = self.useful.iter().partition(|i| self.lemmas[self.facts[**i].lemma.unwrap()].never.len() <= 2);
+            long.sort_by_key(|i| (usize::MAX - self.needed[self.facts[*i].lit.0], usize::MAX - i));
+            long.truncate(self.room / 2);
+            self.useful = short;
+            self.useful.extend(long);
+            self.useful.sort();
+            self.room = (self.room + self.room / 50).max(self.useful.len() * 2);
+        }
+        Ok(Step::Known(self.lemmas.len() - 1))
     }
 
     /// Most questions are easy. When this one is not, find out what follows from each "or" and search again with that known:
@@ -417,12 +449,12 @@ impl Prover<'_> {
         let whole = values.iter().all(Rat::is_whole);
         let model: Vec<Int> = values.iter().map(|r| r.n.clone()).collect();
 
-        // What is clear about each formula, and whether it is true for the values found. Parts come before what they are in.
-        let mut clear: Vec<Option<bool>> = Vec::with_capacity(self.nodes.len());
-        let mut now: Vec<bool> = Vec::with_capacity(self.nodes.len());
-        for (n, node) in self.nodes.iter().enumerate() {
+        // Parts come before what they are in.
+        for i in 0..self.shown.len() {
+            let n = self.shown[i];
             let mut is = self.known((n, true));
-            if let Node::And(parts) = node {
+            let (clear, now) = (&self.clear, &self.now);
+            if let Node::And(parts) = &self.nodes[n] {
                 // What the parts say comes first: in a case that cannot be, the "and" may be held false with all parts true.
                 if parts.iter().any(|(p, yes)| clear[*p].is_some_and(|x| x != *yes)) {
                     is = Some(false);
@@ -430,28 +462,29 @@ impl Prover<'_> {
                     is = Some(true);
                 }
             }
-            clear.push(is);
-            now.push(whole && match node {
+            let now = whole && match &self.nodes[n] {
                 Node::True => true,
                 Node::Le(c, most) => self.simplex.form(*c).iter().fold(Int::ZERO, |n, (v, by)| &n + &(by * &model[*v])) <= *most,
                 Node::Bool(v) => !model[*v].is_zero(),
                 Node::And(parts) => parts.iter().all(|(p, yes)| now[*p] == *yes),
-            });
+            };
+            (self.clear[n], self.now[n]) = (is, now);
         }
+        let clear = &self.clear;
 
         // The "or" with the fewest parts that can still be true, and of those the one that was needed last, or else the last
         // one: that is closest to the goal. When no part can be true, the one that is inside the others: then each step has a
         // smaller one to look at, and this ends. With one part left there is nothing to choose, so it is always taken; with
         // more it can wait while the values found make it true.
         let mut best: Option<((usize, usize), usize)> = None;
-        for i in self.ors.iter().copied().chain(self.lemmas.iter().map(|l| l.id)) {
+        for i in self.ors.iter().copied().chain(self.useful.iter().copied()) {
             let n = self.facts[i].lit.0;
             let Node::And(parts) = &self.nodes[n] else { continue };
             if parts.iter().any(|(p, yes)| clear[*p].is_some_and(|is| is != *yes)) {
                 continue;
             }
             let open = parts.iter().filter(|(p, _)| clear[*p].is_none()).count();
-            if open > 1 && whole && !now[n] {
+            if open > 1 && whole && !parts.iter().all(|(p, yes)| self.now[*p] == *yes) {
                 continue;
             }
             let rank = (open, if open == 0 { n } else { usize::MAX - self.needed[n] });
@@ -703,8 +736,8 @@ impl Prover<'_> {
 }
 
 /// Do these equations rule out whole numbers? Then some sum of variables is whole for whole variables, but the equations
-/// give it a value between `at` and `at + 1`. Returns that sum and `at`, unless it has a
-/// factor of `limit` or more. (As in "Cuts from proofs", 2009.)
+/// give it a value between `at` and `at + 1`. Returns that sum and `at`, unless it has a factor of `limit` or more. (As in
+/// "Cuts from proofs", 2009.)
 ///
 /// Column steps turn the equations into a triangle; `basis` undoes them, so its rows are the sums that are solved for.
 fn whole_sum(equations: &[(Form, Int)], limit: &Int) -> Option<(Form, Int)> {
@@ -756,9 +789,14 @@ pub fn prove(condition: &Condition, limit: Duration) -> Answer {
         nodes: Vec::new(),
         index: HashMap::new(),
         needed: Vec::new(),
+        shown: Vec::new(),
+        clear: Vec::new(),
+        now: Vec::new(),
         contradictions: 0,
         facts: Vec::new(),
         lemmas: Vec::new(),
+        useful: Vec::new(),
+        room: ROOM,
         settled: 0,
         enough: 0,
         ors: Vec::new(),

@@ -44,6 +44,9 @@ impl Rat {
 impl Add for &Rat {
     type Output = Rat;
     fn add(self, o: &Rat) -> Rat {
+        if self.d == o.d {
+            return Rat::new(&self.n + &o.n, self.d.clone());
+        }
         Rat::new(&(&self.n * &o.d) + &(&o.n * &self.d), &self.d * &o.d)
     }
 }
@@ -56,6 +59,9 @@ impl Sub for &Rat {
 impl Mul for &Rat {
     type Output = Rat;
     fn mul(self, o: &Rat) -> Rat {
+        if self.is_whole() && o.is_whole() {
+            return Rat { n: &self.n * &o.n, d: Int::ONE };
+        }
         Rat::new(&self.n * &o.n, &self.d * &o.d)
     }
 }
@@ -74,7 +80,7 @@ struct Column {
     form: BTreeMap<Var, Int>,
     /// The same with columns instead of variables.
     parts: Vec<(usize, Int)>,
-    /// Sums that were never limited take no part in the calculation, and their value here means nothing.
+    /// Sums without a limit take no part in the calculation, and their value here means nothing.
     awake: bool,
     value: Rat,
     low: Limit,
@@ -102,7 +108,12 @@ impl Simplex {
     pub fn back_to(&mut self, mark: usize) {
         while self.trail.len() > mark {
             let (c, high, old) = self.trail.pop().unwrap();
-            if high { self.columns[c].high = old } else { self.columns[c].low = old }
+            let col = &mut self.columns[c];
+            if high { col.high = old } else { col.low = old }
+            // A sum without limits only costs time. `require` makes its row again.
+            if col.low.is_none() && col.high.is_none() && !col.parts.is_empty() && self.rows.remove(&c).is_some() {
+                col.awake = false;
+            }
         }
     }
 
