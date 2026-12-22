@@ -1,6 +1,7 @@
 # From Rust to ArcProof
 
-The goal: the ArcProof compiler is written in ArcProof and builds itself. Today it is 5,985 lines of Rust in 16 files
+The goal: ArcProof is self-sustained. Its compiler, library, tests and tools are written in ArcProof, it builds itself, and it needs no other
+language, compiler or linker. Today it is 5,985 lines of Rust in 16 files
 (counted on 2026-12-22), plus one library in ArcProof.
 
 `[x]` is done and in this repository. `[~]` is being built or merged. `[ ]` has not started.
