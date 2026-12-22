@@ -74,27 +74,61 @@ fn put_in(e: &Expr, with: &HashMap<&str, Expr>) -> Expr {
     Expr { pos: e.pos, kind, ty: e.ty }
 }
 
+/// Give every name in an expression another one.
+fn rename(e: &mut Expr, to: &dyn Fn(&str) -> String) {
+    match &mut e.kind {
+        ExprKind::Name(n) => *n = to(n),
+        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => rename(a, to),
+        ExprKind::Two(_, a, b) => { rename(a, to); rename(b, to) }
+        ExprKind::If(t, a, b) => [t, a, b].into_iter().for_each(|e| rename(e, to)),
+        ExprKind::Call(_, args) => args.iter_mut().for_each(|a| rename(a, to)),
+        ExprKind::Num(_) | ExprKind::Bool(_) => {}
+    }
+}
+
+/// The same function, where a name that was used before in a block that has ended is a new one, `x#2`: here every name of the
+/// function is in one list.
+fn apart(f: &Function) -> Function {
+    fn go(b: &mut Block, seen: &mut Vec<(String, String)>, had: &mut HashMap<String, usize>) {
+        let outside = seen.len();
+        for s in b {
+            let now = |seen: &[(String, String)], e: &mut Expr| rename(e, &|n| seen.iter().find(|s| s.0 == n).map_or(n.into(), |s| s.1.clone()));
+            match &mut s.kind {
+                StmtKind::Let { name, value, .. } => {
+                    now(seen, value);
+                    let times = had.entry(name.clone()).or_default();
+                    *times += 1;
+                    let new = if *times == 1 { name.clone() } else { format!("{name}#{times}") };
+                    seen.push((std::mem::replace(name, new.clone()), new));
+                }
+                StmtKind::Set(name, value) => {
+                    now(seen, value);
+                    if let Some(s) = seen.iter().find(|s| s.0 == *name) {
+                        *name = s.1.clone();
+                    }
+                }
+                StmtKind::If(test, then, other) => { now(seen, test); go(then, seen, had); go(other, seen, had) }
+                StmtKind::While { test, invariants, decreases, body, .. } => {
+                    invariants.iter_mut().chain([test, decreases]).for_each(|e| now(seen, e));
+                    go(body, seen, had);
+                }
+                StmtKind::Return(e) => now(seen, e),
+                StmtKind::Print(all) => all.iter_mut().for_each(|p| if let Piece::Value(e) = p { now(seen, e) }),
+            }
+        }
+        seen.truncate(outside);
+    }
+    let mut f = f.clone();
+    go(&mut f.body, &mut Vec::new(), &mut HashMap::new());
+    f
+}
+
 /// The comparisons in a condition, and the yes/no parts that are none.
 fn atoms<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
     match &e.kind {
         ExprKind::Two(Op::And | Op::Or, a, b) => { atoms(a, out); atoms(b, out) }
         ExprKind::Not(a) => atoms(a, out),
         _ => out.push(e),
-    }
-}
-
-/// The guess as source text. Sums and products need no parentheses in a comparison.
-pub fn text(e: &Expr) -> String {
-    match &e.kind {
-        ExprKind::Two(op @ (Op::Eq | Op::Lt | Op::Le | Op::Add), a, b) if !matches!(b.kind, ExprKind::Two(Op::Add | Op::Sub, ..)) || *op != Op::Add => {
-            let side = |e: &Expr| match &e.kind {
-                ExprKind::Two(Op::Add | Op::Mul | Op::Rem, ..) => text(e),
-                ExprKind::Two(..) | ExprKind::Not(_) | ExprKind::If(..) => format!("({e})"),
-                _ => e.to_string(),
-            };
-            format!("{} {} {}", side(a), op.text(), side(b))
-        }
-        _ => e.to_string(),
     }
 }
 
@@ -614,6 +648,7 @@ fn holds(f: &Function, functions: &Functions, left: &mut Effort) -> bool {
 
 /// Invariants that are enough to prove the function, by the place where they go. None when there are none, or it takes too long.
 pub fn invariants(f: &Function, functions: &Functions, left: &mut Effort) -> Option<Vec<(Pos, Vec<Expr>)>> {
+    let f = &apart(f);
     let mut finder = Finder {
         f, names: f.params.iter().map(|p| (p.0.as_str(), p.1)).collect(), seen: (0..f.params.len()).collect(),
         start: HashMap::new(), before: Vec::new(), returned: Vec::new(), out: Vec::new(),
@@ -683,5 +718,6 @@ pub fn invariants(f: &Function, functions: &Functions, left: &mut Effort) -> Opt
         }
     }
     add.retain(|a| !a.1.is_empty());
+    add.iter_mut().flat_map(|a| &mut a.1).for_each(|e| rename(e, &|n| n.split('#').next().unwrap_or(n).into()));
     Some(add)
 }

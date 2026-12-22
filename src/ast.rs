@@ -4,7 +4,7 @@ use crate::bigint::Int;
 use std::fmt;
 
 /// Line and column, from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Pos(pub u32, pub u32);
 
 /// Something to tell the user. The first digit after "AP" says what kind it is: 0 to 2 this is not ArcProof, 3 not proven.
@@ -13,6 +13,8 @@ pub struct Problem {
     pub code: &'static str,
     /// The file it is in, as the user would write it. Empty when the program is only a text.
     pub file: String,
+    /// That line of the file, and a mark for the place below it. Both are filled in last, together with the file.
+    pub source: (String, String),
     pub pos: Pos,
     pub text: String,
     /// Values that make it go wrong, by name. When a whole pass of a loop goes wrong: the values at its start.
@@ -27,7 +29,7 @@ pub struct Problem {
 }
 
 pub fn problem(code: &'static str, pos: Pos, text: impl Into<String>, hint: impl Into<String>) -> Problem {
-    Problem { code, file: String::new(), pos, text: text.into(), values: Vec::new(), after: Vec::new(), unsure: false, hint: hint.into(), add: Vec::new() }
+    Problem { code, file: String::new(), source: Default::default(), pos, text: text.into(), values: Vec::new(), after: Vec::new(), unsure: false, hint: hint.into(), add: Vec::new() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,25 +153,70 @@ pub struct Function {
     pub requires: Vec<Expr>,
     pub ensures: Vec<Expr>,
     pub body: Block,
+    /// Where its body ends.
+    pub end: Pos,
+    /// Written as `= value;`. Then the first of `ensures` is `result == value`, and the body only returns the value.
+    pub short: bool,
+}
+
+impl Function {
+    /// What a one-line function calculates, as its contract says it.
+    pub fn one_line(&self) -> Option<&Expr> {
+        match self.ensures.first().map(|e| &e.kind) {
+            Some(ExprKind::Two(Op::Eq, _, value)) if self.short => Some(value),
+            _ => None,
+        }
+    }
+}
+
+impl Expr {
+    /// How tightly it holds together, as in the grammar: a part of something tighter needs parentheses.
+    fn level(&self) -> u8 {
+        match &self.kind {
+            ExprKind::Two(op, ..) => op.level(),
+            ExprKind::Not(_) => 4,
+            ExprKind::As(..) => 8,
+            ExprKind::Neg(_) => 9,
+            ExprKind::Num(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Call(..) | ExprKind::If(..) => 10,
+        }
+    }
+}
+
+impl Op {
+    fn level(self) -> u8 {
+        match self {
+            Op::Implies => 1,
+            Op::Or => 2,
+            Op::And => 3,
+            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => 5,
+            Op::Add | Op::Sub => 6,
+            Op::Mul | Op::Div | Op::Rem => 7,
+        }
+    }
 }
 
 impl fmt::Display for Expr {
-    /// The expression as source text, with parentheses only around parts of parts.
+    /// The expression as source text, with only the parentheses that it needs. Read again it is the same tree, except that the
+    /// type at the end of a number, as in `5u8`, is left out.
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let part = |e: &Expr| match e.kind {
-            ExprKind::Two(..) | ExprKind::As(..) | ExprKind::Not(_) | ExprKind::If(..) => format!("({e})"),
-            _ => e.to_string(),
-        };
+        let part = |e: &Expr, level: u8| if e.level() < level { format!("({e})") } else { e.to_string() };
         match &self.kind {
             ExprKind::Num(n) => write!(f, "{n}"),
             ExprKind::Bool(b) => write!(f, "{b}"),
             ExprKind::Name(n) => write!(f, "{n}"),
-            ExprKind::Neg(e) => write!(f, "-{}", part(e)),
-            ExprKind::Not(e) => write!(f, "not {}", part(e)),
-            ExprKind::Two(op, a, b) => write!(f, "{} {} {}", part(a), op.text(), part(b)),
+            ExprKind::Neg(e) => write!(f, "-{}", part(e, 9)),
+            ExprKind::Not(e) => write!(f, "not {}", part(e, 4)),
+            ExprKind::Two(op, a, b) => {
+                // Most group to the left, `implies` to the right, and comparisons not at all.
+                let (x, y) = match op { Op::Implies => (2, 1), _ if op.level() == 5 => (6, 6), _ => (op.level(), op.level() + 1) };
+                write!(f, "{} {} {}", part(a, x), op.text(), part(b, y))
+            }
             ExprKind::Call(n, args) => write!(f, "{n}({})", args.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ")),
-            ExprKind::If(t, a, b) => write!(f, "if {t} {{ {a} }} else {{ {b} }}"),
-            ExprKind::As(e, ty) => write!(f, "{} as {ty}", part(e)),
+            ExprKind::If(t, a, b) => match b.kind {
+                ExprKind::If(..) => write!(f, "if {t} {{ {a} }} else {b}"),
+                _ => write!(f, "if {t} {{ {a} }} else {{ {b} }}"),
+            },
+            ExprKind::As(e, ty) => write!(f, "{} as {ty}", part(e, 8)),
         }
     }
 }

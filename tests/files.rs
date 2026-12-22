@@ -77,12 +77,167 @@ fn an_error_says_its_file_and_line() {
     assert_eq!(wrong(&dir, "form.arcp"), ("AP0001", "form2.arcp".into(), 4));
     assert_eq!(wrong(&dir, "sign.arcp"), ("AP0001", "sign2.arcp".into(), 2));
     assert_eq!(wrong(&dir, "type.arcp"), ("AP0103", "type2.arcp".into(), 5));
-    assert_eq!(wrong(&dir, "last.arcp"), ("AP0001", "last2.arcp".into(), 4));
+    assert_eq!(wrong(&dir, "last.arcp"), ("AP0001", "last2.arcp".into(), 3));
     assert_eq!(wrong(&dir, "deep.arcp"), ("AP0130", "deep2.arcp".into(), 2));
     // The lines that an error offers have the place in their own file too.
     let p = first(&dir, "loop.arcp");
     assert!(p.file.ends_with("loop2.arcp"), "{p:?}");
     assert!(!p.add.is_empty() && p.add.iter().all(|a| a.0.0 == 5), "{p:?}");
+}
+
+/// Code, file, line and shown line of all problems.
+fn every(dir: &Path, main: &str) -> Vec<(&'static str, String, u32, String)> {
+    check_file(&dir.join(main)).expect_err("this has to be refused").into_iter()
+        .map(|p| (p.code, p.file.strip_prefix(&format!("{}/", dir.display())).unwrap_or(&p.file).to_string(), p.pos.0, p.source.0)).collect()
+}
+
+fn list(all: &[(&'static str, &str, u32, &str)]) -> Vec<(&'static str, String, u32, String)> {
+    all.iter().map(|p| (p.0, p.1.to_string(), p.2, p.3.to_string())).collect()
+}
+
+#[test]
+fn errors_in_several_files_come_in_one_run() {
+    let dir = folder("several", &[
+        // A slip, a name and a type in three files, and a call of what could not be read, which is no error of its own.
+        ("a.arcp", "use \"b.arcp\";\nuse \"c.arcp\";\nfn main() {\n  if true && true { print(lost(1)); }\n  print(nothing);\n}"),
+        ("b.arcp", "\nfn lost(a: i64) -> (r: i64) {\n  return a +;\n}\nfn b() -> (r: i64) {\n  return 1\n}"),
+        ("c.arcp", "fn c(a: u8) -> (r: bool) {\n\n  return a; }"),
+        // One wrong `use` does not hide the next, and what is missing because of it is not reported.
+        ("uses.arcp", "use \"none.arcp\";\nuse maths;\nuse \"c.arcp\" as c;\nuse \"b2.arcp\"\nuse \"d.arcp\";\nfn main() { print(gone(1), d());\n print(x); }"),
+        ("b2.arcp", "fn b2() -> (r: i64) { return hidden(); }"),
+        ("d.arcp", "fn d() -> (r: i64) { return 1; }"),
+        ("both.arcp", "use \"d.arcp\"; use \"d2.arcp\";\nfn main() { print(d());\n print(y); }"),
+        ("d2.arcp", "\nfn d() -> (r: bool) { return true; }"),
+        ("brace.arcp", "use \"d.arcp\"; use \"brace2.arcp\";"),
+        ("brace2.arcp", "\nfn f(a: i64) -> (r: i64) {\n  if a > 0 {\n  return 1;\n"),
+        ("far.arcp", "use \"none.arcp\"; use \"far2.arcp\";\nfn main() { print(d()); }"),
+        ("far2.arcp", "use \"d.arcp\";"),
+    ]);
+    assert_eq!(every(&dir, "a.arcp"), list(&[
+        ("AP0001", "a.arcp", 4, "  if true && true { print(lost(1)); }"), ("AP0101", "a.arcp", 5, "  print(nothing);"),
+        ("AP0001", "b.arcp", 3, "  return a +;"), ("AP0001", "b.arcp", 6, "  return 1"), ("AP0103", "c.arcp", 3, "  return a; }"),
+    ]));
+    assert_eq!(every(&dir, "uses.arcp"), list(&[
+        ("AP0130", "uses.arcp", 1, "use \"none.arcp\";"), ("AP0132", "uses.arcp", 2, "use maths;"), ("AP0001", "uses.arcp", 3, "use \"c.arcp\" as c;"),
+        ("AP0001", "uses.arcp", 4, "use \"b2.arcp\""), ("AP0101", "uses.arcp", 7, " print(x); }"), ("AP0101", "b2.arcp", 1, "fn b2() -> (r: i64) { return hidden(); }"),
+    ]));
+    assert_eq!(every(&dir, "both.arcp"), list(&[("AP0101", "both.arcp", 3, " print(y); }"), ("AP0102", "d2.arcp", 2, "fn d() -> (r: bool) { return true; }")]));
+    // A line that is named in a text is one of that file.
+    let p = first(&dir, "brace.arcp");
+    assert!(p.pos.0 == 4 && p.hint.contains("line 3"), "{p:?}");
+    // `d` may be meant to come from the file that is missing.
+    assert_eq!(every(&dir, "far.arcp").iter().map(|p| p.0).collect::<Vec<_>>(), ["AP0130"]);
+    // At most 20, also when they are in many files, and those of the first file first.
+    let many: String = (0..15).map(|i| format!("fn f{i}() -> (r: i64) {{ return x; }}\n")).collect();
+    fs::write(dir.join("m1.arcp"), format!("use \"m2.arcp\";\n{many}")).unwrap();
+    fs::write(dir.join("m2.arcp"), many.replace("fn f", "fn g")).unwrap();
+    let all = every(&dir, "m1.arcp");
+    assert!(all.len() == 20 && all[14].1 == "m1.arcp" && all[15].1 == "m2.arcp" && all[19].2 == 5, "{all:?}");
+}
+
+/// A contract can call a one-line function of a file that is used, and of no other.
+#[test]
+fn contracts_call_functions_of_other_files() {
+    let twice = "fn twice(a: i64) -> (r: i64) requires -100 <= a <= 100 = a * 2;";
+    let dir = folder("contracts", &[
+        ("twice.arcp", twice),
+        ("right.arcp", "use \"twice.arcp\";\nfn f(a: i64) -> (r: i64)\n  requires 0 <= twice(a) <= 10\n  ensures r == twice(a)\n{ return a + a; }"),
+        ("loop.arcp", "use \"twice.arcp\"; fn f() -> (r: i64) ensures r == twice(5) { let mut k = 0; let mut s = 0;\n while k < 5 invariant s == twice(k) and k <= 5 decreases twice(5) - k { k += 1; s += 2; } return s; }"),
+        ("false.arcp", "use \"twice.arcp\";\nfn f(a: i64) -> (r: i64)\n  requires 0 <= a <= 10\n  ensures r == twice(a)\n{\n  return a * 3; }"),
+        ("through.arcp", "use \"right.arcp\";\nfn g(a: i64) -> (r: bool)\n  ensures r implies twice(a) == 4\n{ return false; }"),
+        ("loop2.arcp", "use \"right.arcp\"; fn g() -> (r: i64) { let mut k = 3; while k > 0\n decreases twice(k) { k -= 1; } return k; }"),
+        ("body.arcp", "use \"body2.arcp\";\nfn g(a: i64) -> (r: bool)\n  ensures r implies more(a) == 4\n{ return false; }"),
+        ("body2.arcp", "fn more(a: i64) -> (r: i64) requires a < 9 { return a + 1; }"),
+        ("near.arcp", "use \"twice.arcp\"; fn g(a: i64) -> (r: bool) ensures r implies twise(a) == 4 { return false; }"),
+        ("value.arcp", "use \"twice.arcp\"; fn four(a: i64) -> (r: i64) requires a == 1 = twice(twice(a)); fn g() -> (r: i64) ensures r == four(1) { return 4; }"),
+    ]);
+    for main in ["right.arcp", "loop.arcp", "value.arcp"] {
+        check_file(&dir.join(main)).unwrap_or_else(|p| panic!("{main}: {p:?}"));
+    }
+    assert_eq!(wrong(&dir, "false.arcp"), ("AP0303", "false.arcp".into(), 6));
+    assert_eq!(wrong(&dir, "through.arcp"), ("AP0101", "through.arcp".into(), 3));
+    assert_eq!(wrong(&dir, "loop2.arcp"), ("AP0101", "loop2.arcp".into(), 2));
+    assert_eq!(wrong(&dir, "body.arcp"), ("AP0205", "body.arcp".into(), 3));
+    assert_eq!(first(&dir, "near.arcp").hint, "did you mean `twice`?");
+    // Said once, also where the call is in the tree twice.
+    for text in ["fn g(a: i64) -> (r: i64) = twice(a);", "fn g(a: i64) -> (r: bool) requires 0 <= twice(a) <= 4 { return true; }"] {
+        fs::write(dir.join("once.arcp"), format!("use \"right.arcp\"; {text}")).unwrap();
+        assert_eq!(every(&dir, "once.arcp").len(), 1, "{text}");
+    }
+    // A name of the library that only a contract calls is there: it has the wrong form, and is not unknown.
+    let p = check("use math;\nfn f(a: i64) -> (r: i64)\n  requires max_i64(a, 1) == a\n{ return a; }").unwrap_err().remove(0);
+    assert!(p.code == "AP0205" && p.pos.0 == 3, "{p:?}");
+}
+
+/// Everything here would be accepted if two files, a contract and the proof of what it calls were mixed up.
+#[test]
+fn nothing_false_is_proven_across_files() {
+    let bad = "use \"value.arcp\"; fn f(a: i64) -> (r: i64) requires 0 <= a <= 9 ensures r == value(a) { return a + 2; }";
+    let dir = folder("attacks", &[
+        // The same name with another value, in every order.
+        ("value.arcp", "fn value(a: i64) -> (r: i64) requires 0 <= a <= 9 = a + 1;"),
+        ("other.arcp", "fn value(a: i64) -> (r: i64) requires 0 <= a <= 9 = a + 2;"),
+        ("bad.arcp", bad),
+        ("same1.arcp", "use \"value.arcp\"; use \"other.arcp\"; use \"bad.arcp\"; fn main() { }"),
+        ("same2.arcp", "use \"other.arcp\"; use \"bad.arcp\"; fn main() { }"),
+        ("same3.arcp", "use \"bad.arcp\"; fn value(a: i64) -> (r: i64) requires 0 <= a <= 9 = a + 2;"),
+        ("unused.arcp", "use \"bad.arcp\"; fn main() { }"),
+        // A value that needs itself.
+        ("c1.arcp", "use \"c2.arcp\"; fn one(a: i64) -> (r: i64) = two(a);"),
+        ("c2.arcp", "use \"c1.arcp\"; fn two(a: i64) -> (r: i64) = one(a);"),
+        ("c3.arcp", "use \"c1.arcp\"; fn f(a: i64) -> (r: i64) ensures r == one(a) and r != one(a) { }"),
+        // The contract of f calls g, and the value of g calls f.
+        ("d1.arcp", "use \"d2.arcp\"; fn f(a: i64) -> (r: i64) ensures r == g(a) { return g(a); }"),
+        ("d2.arcp", "use \"d1.arcp\"; fn g(a: i64) -> (r: i64) = f(a);"),
+        ("d3.arcp", "use \"d4.arcp\"; fn f(a: i64) -> (r: i64) ensures r == g(a) = 1;"),
+        ("d4.arcp", "use \"d3.arcp\"; fn g(a: i64) -> (r: i64) = f(a);"),
+        ("d5.arcp", "use \"d6.arcp\"; fn f(a: i64) -> (r: i64) ensures r == g(a) + 1 = 1;"),
+        ("d6.arcp", "use \"d5.arcp\"; fn g(a: i64) -> (r: i64) = f(a);"),
+        // Only contracts call each other. That is no circle, because a value never needs a contract; but what is false stays false.
+        ("e1.arcp", "use \"e2.arcp\"; fn f(a: i64) -> (r: i64) ensures r == g(a) = 1;"),
+        ("e2.arcp", "use \"e1.arcp\"; fn g(a: i64) -> (r: i64) ensures r == f(a) = 2;"),
+        ("e3.arcp", "use \"e4.arcp\"; fn f(a: i64) -> (r: i64) ensures r == g(a) = 1;"),
+        ("e4.arcp", "use \"e3.arcp\"; fn g(a: i64) -> (r: i64) ensures r == f(a) = 1;"),
+        ("e5.arcp", "use \"e6.arcp\"; fn f(a: i64) -> (r: i64) requires g(a) == 1 = 1;"),
+        ("e6.arcp", "use \"e5.arcp\"; fn g(a: i64) -> (r: i64) requires f(a) == 2 = 2;"),
+        // The value is what is false about the inputs that are not allowed: nothing follows from the `requires`.
+        ("h1.arcp", "use \"value.arcp\"; fn f(a: i64) -> (r: bool) requires value(a) < 100 ensures a >= 0 { return true; }"),
+        // Slips that are put right, and then the rest is right.
+        ("s1.arcp", "use \"s2.arcp\"; fn main() { print(s()); }"),
+        ("s2.arcp", "fn s() -> (r: i64) ensures r == 1 { return 1 }"),
+        ("s3.arcp", "use \"value.arcp\"; use \"s4.arcp\"; fn main() { }"),
+        ("s4.arcp", "fn t(a: bool) -> (r: bool) = a && a;"),
+        ("s5.arcp", "import \"value.arcp\"; fn main() { print(value(1)); }"),
+        ("s6.arcp", "use \"value.arcp\" fn main() { print(value(1)); }"),
+        ("s7.arcp", "use \"s8.arcp\"; fn main() { }"),
+        ("s8.arcp", "fn main() { print(1) }"),
+        ("s9.arcp", "fn main() { } use \"value.arcp\";"),
+    ]);
+    for (main, codes) in [
+        ("same1.arcp", vec!["AP0102"]), ("same2.arcp", vec!["AP0102"]), ("same3.arcp", vec!["AP0102"]), ("unused.arcp", vec!["AP0303"]),
+        ("c1.arcp", vec!["AP0204"]), ("c2.arcp", vec!["AP0204"]), ("c3.arcp", vec!["AP0106", "AP0204"]), ("d1.arcp", vec!["AP0205"]), ("d3.arcp", vec![]), ("d5.arcp", vec!["AP0303"]),
+        ("e1.arcp", vec!["AP0303", "AP0303"]), ("e3.arcp", vec![]), ("e5.arcp", vec!["AP0304", "AP0304"]), ("h1.arcp", vec!["AP0303"]),
+        ("s1.arcp", vec!["AP0001"]), ("s3.arcp", vec!["AP0001"]), ("s5.arcp", vec!["AP0001"]), ("s6.arcp", vec!["AP0001"]), ("s7.arcp", vec!["AP0001"]), ("s9.arcp", vec!["AP0001"]),
+    ] {
+        let found: Vec<_> = check_file(&dir.join(main)).map_or_else(|p| p.iter().map(|p| p.code).collect(), |_| Vec::new());
+        assert_eq!(found, codes, "{main}");
+    }
+}
+
+#[test]
+fn a_name_is_free_again_in_a_used_file_too() {
+    let dir = folder("again", &[
+        ("main.arcp", "use \"used.arcp\"; fn main() { let k = 1; print(sum(3), k); }"),
+        ("used.arcp", "fn sum(n: u8) -> (r: i64) ensures r == n + 3 {\n  if n > 1 { let k: i64 = n as i64 + 3; return k; }\n  let k = n as i64 + 1;\n  return k + 2;\n}"),
+        ("wrong.arcp", "use \"wrong2.arcp\"; fn main() { }"),
+        ("wrong2.arcp", "fn f(n: u8) -> (r: u8) {\n  if n > 1 { let k = 1; }\n  return k;\n}"),
+    ]);
+    let program = check_file(&dir.join("main.arcp")).unwrap();
+    let mut machine = interp::Machine::new(&program);
+    let f = program.iter().find(|f| f.name == "sum").unwrap();
+    machine.passes = 100;
+    assert_eq!((machine.call(f, &[0]), machine.call(f, &[7])), (Ok(3), Ok(10)));
+    assert_eq!(wrong(&dir, "wrong.arcp"), ("AP0101", "wrong2.arcp".into(), 3));
 }
 
 #[test]

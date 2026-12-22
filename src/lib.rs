@@ -5,11 +5,13 @@ pub mod ast;
 pub mod bigint;
 pub mod explain;
 pub mod files;
+pub mod help;
 pub mod kernel;
 pub mod logic;
 pub mod parser;
 pub mod products;
 pub mod prove;
+pub mod remarks;
 mod simplex;
 pub mod suggest;
 pub mod types;
@@ -19,13 +21,17 @@ pub mod x86;
 use ast::{problem, Function, Pos, Problem};
 use products::{settle, Settled};
 use prove::Effort;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
 /// What one condition may take, and a whole program. The time is far more than that work takes on a normal computer.
 const ONE: (u64, Duration) = (1_500_000_000, Duration::from_secs(120));
 const ALL: (u64, Duration) = (6 * ONE.0, Duration::from_secs(600));
+/// So many errors about the text and the types of a program are shown. Seldom are more of them of any use.
+const MOST: usize = 20;
+/// Offered when something about a product cannot be settled. In a contract of a function it is known to whoever calls it.
+const STEP: &str = "fn grows(a: u32, b: u32, c: u32) -> (ok: bool) requires a <= b ensures a * c <= b * c { return true; }";
 /// To look for invariants that would help. Only a message depends on it, never whether a program is proven.
 const LOOK: (u64, Duration) = (ONE.0 / 5, Duration::from_secs(60));
 
@@ -41,19 +47,27 @@ fn deep<T: Send>(f: impl FnOnce() -> T + Send) -> T {
 
 /// The program, when all of it is proven. It can use the library, but no files.
 pub fn check(src: &str) -> Result<Vec<Function>, Vec<Problem>> {
-    deep(|| whole(files::of_text(src)))
+    deep(|| whole(files::of_text(src))).map(|p| p.0)
 }
 
 /// The same for a file and all the files it uses.
 pub fn check_file(path: &Path) -> Result<Vec<Function>, Vec<Problem>> {
+    check_files(path).map(|p| p.0)
+}
+
+/// Also gives the files, for `remarks_in`.
+pub fn check_files(path: &Path) -> Result<(Vec<Function>, files::Files), Vec<Problem>> {
     deep(|| whole(files::of_file(path)))
 }
 
-fn whole((program, files): (Result<Vec<Function>, Problem>, files::Files)) -> Result<Vec<Function>, Vec<Problem>> {
-    program.map_err(|p| vec![p]).and_then(|p| on_deep_stack(p, &files)).map_err(|mut all| {
-        files.locate(&mut all);
-        all
-    })
+fn whole((found, files): (files::Found, files::Files)) -> Result<(Vec<Function>, files::Files), Vec<Problem>> {
+    match on_deep_stack(found, &files) {
+        Ok(program) => Ok((program, files)),
+        Err(mut all) => {
+            files.locate(&mut all);
+            Err(all)
+        }
+    }
 }
 
 /// What a contract says about the answer. This is information, not an error: a loose contract can be what you want.
@@ -87,15 +101,42 @@ pub fn promises(program: &[Function]) -> Vec<(String, Promise)> {
     })
 }
 
-fn shown(names: &[(String, ast::Ty, vcgen::Val)], model: &[bigint::Int]) -> Vec<(String, String)> {
+/// What is allowed in a proven program, but probably not meant. It changes nothing about what is proven.
+pub fn remarks(program: &[Function]) -> Vec<Problem> {
+    remarks_in(program, &files::Files::default())
+}
+
+/// The same with the file and line of each, and nothing about the library, where the user can change nothing.
+pub fn remarks_in(program: &[Function], files: &files::Files) -> Vec<Problem> {
+    let mut all = deep(|| remarks::remarks(program, |f| !files.in_library(f.pos)));
+    files.locate(&mut all);
+    all
+}
+
+pub(crate) fn shown(names: &[(String, ast::Ty, vcgen::Val)], model: &[bigint::Int]) -> Vec<(String, String)> {
     names.iter().map(|(n, _, v)| (n.clone(), match v {
         vcgen::Val::Num(e) => e.eval(model).to_string(),
         vcgen::Val::Bool(b) => b.eval(model).to_string(),
     })).collect()
 }
 
-fn on_deep_stack(mut program: Vec<Function>, files: &files::Files) -> Result<Vec<Function>, Vec<Problem>> {
-    types::check(&mut program).map_err(|p| vec![p])?;
+fn on_deep_stack(found: files::Found, files: &files::Files) -> Result<Vec<Function>, Vec<Problem>> {
+    let files::Found { functions: mut program, problems: mut wrong, lost, hints } = found;
+    // On a line that could not be read, nothing else is certain.
+    let read: HashSet<u32> = wrong.iter().map(|p| p.pos.0).collect();
+    wrong.extend(types::all(&mut program, &lost, &hints).into_iter().filter(|p| !read.contains(&p.pos.0)));
+    if wrong.iter().any(|p| !p.code.is_empty()) {
+        wrong.retain(|p| !p.code.is_empty());
+        wrong.sort_by_key(|p| p.pos);
+        if lost.is_empty() {
+            remarks::who_gets_to_the_end(&mut wrong, &program);
+        }
+        wrong.truncate(MOST);
+        return Err(wrong);
+    }
+    if !wrong.is_empty() || !lost.is_empty() {
+        return Err(vec![problem("AP0103", Pos(1, 1), "something in this program is wrong, but the compiler cannot say what", "this is a mistake in ArcProof; please report it")]);
+    }
     if program.is_empty() {
         return Err(vec![problem("AP0001", Pos(1, 1), "this file has no functions", "add `fn main() { ... }`. The `main` of a file that it uses does not count")]);
     }
@@ -128,12 +169,19 @@ fn on_deep_stack(mut program: Vec<Function>, files: &files::Files) -> Result<Vec
                         p.hint = if p.hint.is_empty() { also } else { format!("{}. {also}", p.hint) };
                     }
                     (p.values, p.after) = (shown(&q.names, &model), shown(&q.after, &model));
+                    if p.code == "AP0302" {
+                        if let Some(which) = help::broken_rule(&p, f, &functions) {
+                            p.hint = format!("{which}. {}", p.hint.replacen("check it", "Check it", 1));
+                        }
+                    }
                     problems.push(p);
                 }
                 Settled::Refused(why) => problems.push(problem("AP0391", p.pos, format!("the checker refused the prover's answer: {why}"), "this is a mistake in ArcProof; please report it")),
-                Settled::GaveUp => problems.push(Problem { unsure: p.unsure, ..problem("AP0390", p.pos, format!("gave up at the limit. This is not known to be right or wrong: {}", p.text), "split the function into smaller ones with contracts") }),
+                Settled::GaveUp => problems.push(Problem { unsure: p.unsure, ..problem("AP0390", p.pos, format!("gave up at the limit. This is not known to be right or wrong: {}", p.text),
+                    if p.code == "AP0301" { p.hint } else { "split the function into smaller ones with contracts".into() }) }),
                 Settled::Unsettled => problems.push(Problem { unsure: p.unsure, ..problem("AP0392", p.pos, format!("could not settle this. It is not known to be right or wrong: {}", p.text),
-                    "it multiplies or divides two variables, which cannot always be proven. Tighter limits in `requires` often help") }),
+                    // For a product that may not fit there is advice already.
+                    if p.code == "AP0301" { format!("it multiplies or divides two variables, which cannot always be proven. {}", p.hint) } else { format!("it multiplies or divides two variables, which cannot always be proven. Prove one step at a time in a function of its own, such as `{STEP}`, and call it before this line, as in `let step = grows(w1, w2, h);`. Then `w1 * h <= w2 * h` is known") }) }),
             }
             true
         });
@@ -141,7 +189,7 @@ fn on_deep_stack(mut program: Vec<Function>, files: &files::Files) -> Result<Vec
         let loops = problems[before..].iter().all(|p| p.unsure);
         if let Some(first) = problems.get_mut(before).filter(|_| loops) {
             if let Some(found) = left.part(effort(LOOK), |e| suggest::invariants(f, &functions, e)) {
-                first.add = found.into_iter().flat_map(|(at, all)| all.into_iter().map(move |e| (at, format!("invariant {}", suggest::text(&e))))).collect();
+                first.add = found.into_iter().flat_map(|(at, all)| all.into_iter().map(move |e| (at, format!("invariant {}", e)))).collect();
             }
         }
         if left.over() && !problems.is_empty() {

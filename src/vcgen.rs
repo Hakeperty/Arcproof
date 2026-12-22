@@ -5,6 +5,7 @@
 
 use crate::ast::*;
 use crate::bigint::Int;
+use crate::help;
 use crate::logic::{eq, iff, implies, le, not, Condition, Formula, Kind, Lin, Var};
 use crate::products::Product;
 use crate::types::fixed;
@@ -71,6 +72,8 @@ struct Generator<'a> {
     divisions: Vec<(Lin, Lin, Lin, Lin, Vec<Formula>)>,
     /// Each call so far: of what, with which inputs, and the result.
     calls: Vec<(String, Vec<Val>, Val)>,
+    /// Each call in a contract so far: of what, with which inputs, the value, and what is known about it.
+    written_out: Vec<(String, Vec<Val>, Val, Vec<Formula>)>,
     /// Takes each question as soon as it is there, because all of them together can need more memory than there is. False: stop.
     out: &'a mut dyn FnMut(Question) -> bool,
     stopped: bool,
@@ -136,8 +139,8 @@ impl Generator<'_> {
 
     fn ask_fits(&mut self, st: &mut State, e: &Expr, value: &Lin, ty: Ty, code: &'static str) {
         let (lo, hi) = ty.range();
-        let goal = Formula::And(vec![at_least(value, lo.clone()), at_most(value, hi.clone())]);
-        let hint = format!("{ty} goes from {lo} to {hi}. Add a `requires` or an `if` that keeps it inside, or use a larger type");
+        let goal = Formula::And(vec![at_least(value, lo), at_most(value, hi)]);
+        let hint = match &e.kind { ExprKind::As(a, _) => help::may_change(a, ty), _ => help::does_not_fit(e) };
         self.ask(st, goal, problem(code, e.pos, format!("`{e}` may not fit {ty}"), hint));
     }
 
@@ -287,6 +290,32 @@ impl Generator<'_> {
         v
     }
 
+    /// A call in a contract is only another way to write what the one-line function calculates, with these inputs in it. So
+    /// nothing has to be proven or believed here: no limits of its types, and not its `requires`. It ends, because no function
+    /// calls itself.
+    fn write_out(&mut self, g: &Function, names: &Names, facts: &mut Vec<Formula>) -> Val {
+        let inputs: Vec<Val> = names.iter().map(|x| x.2.clone()).collect();
+        let (v, known) = match self.written_out.iter().find(|c| c.0 == g.name && c.1 == inputs) {
+            Some(c) => (c.2.clone(), c.3.clone()),
+            None => {
+                // This only gives names to parts, such as the rest of a division, which exist for all inputs.
+                let mut known = Vec::new();
+                let v = match self.meaning(g.one_line().expect("the type checker lets only one-line functions through here"), names, &mut known) {
+                    Val::Bool(f) => Val::Bool(self.short(&mut known, f)),
+                    v => v,
+                };
+                self.written_out.push((g.name.clone(), inputs, v.clone(), known.clone()));
+                (v, known)
+            }
+        };
+        for f in known {
+            if !facts.contains(&f) {
+                facts.push(f);
+            }
+        }
+        v
+    }
+
     fn value(&mut self, st: &mut State, e: &Expr, contract: bool) -> Val {
         match &e.kind {
             ExprKind::Num(n) => Val::Num(Lin::num(n.clone())),
@@ -411,6 +440,9 @@ impl Generator<'_> {
                     let v = self.value(st, a, contract);
                     let v = self.stored(st, v);
                     names.push((p.clone(), *ty, v));
+                }
+                if contract {
+                    return self.write_out(g, &names, &mut st.facts);
                 }
                 for r in &g.requires {
                     let goal = self.meaning(r, &names, &mut st.facts).yes_no();
@@ -610,7 +642,7 @@ impl Question {
 }
 
 pub fn questions(f: &Function, functions: &HashMap<&str, &Function>, out: &mut dyn FnMut(Question) -> bool) {
-    let mut g = Generator { functions, f, vars: Vec::new(), products: Vec::new(), parts: Vec::new(), divisions: Vec::new(), calls: Vec::new(), out, stopped: false };
+    let mut g = Generator { functions, f, vars: Vec::new(), products: Vec::new(), parts: Vec::new(), divisions: Vec::new(), calls: Vec::new(), written_out: Vec::new(), out, stopped: false };
     let mut st = State::default();
     for (n, ty, _) in &f.params {
         let v = g.fresh(*ty);
@@ -637,7 +669,7 @@ pub fn only_answer(f: &Function, functions: &HashMap<&str, &Function>) -> Option
     let (r, ty, _) = f.result.as_ref()?;
     // A contract alone asks nothing.
     let mut none = |_| true;
-    let mut g = Generator { functions, f, vars: Vec::new(), products: Vec::new(), parts: Vec::new(), divisions: Vec::new(), calls: Vec::new(), out: &mut none, stopped: false };
+    let mut g = Generator { functions, f, vars: Vec::new(), products: Vec::new(), parts: Vec::new(), divisions: Vec::new(), calls: Vec::new(), written_out: Vec::new(), out: &mut none, stopped: false };
     let mut st = State::default();
     for (n, ty, _) in &f.params {
         let v = g.fresh(*ty);

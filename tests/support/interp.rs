@@ -54,6 +54,8 @@ impl<'a> Machine<'a> {
             ExprKind::Neg(a) => sized(-self.eval(a, names, contract)?)?,
             ExprKind::Not(a) => 1 - self.eval(a, names, contract)?,
             ExprKind::If(t, a, b) => { let way = if self.eval(t, names, contract)? == 1 { a } else { b }; self.eval(way, names, contract)? }
+            // Only from a one-line function that a contract calls: its numbers have no size there.
+            ExprKind::As(a, _) if contract => self.eval(a, names, true)?,
             ExprKind::As(a, ty) => fits(self.eval(a, names, contract)?, *ty, "AP0305", e.pos)?,
             ExprKind::Two(op, a, b) => {
                 let x = self.eval(a, names, contract)?;
@@ -80,8 +82,13 @@ impl<'a> Machine<'a> {
                 }
             }
             ExprKind::Call(n, args) => {
-                let values = args.iter().map(|a| self.eval(a, names, false)).collect::<Result<Vec<_>, _>>()?;
+                let values = args.iter().map(|a| self.eval(a, names, contract)).collect::<Result<Vec<_>, _>>()?;
                 let g = self.functions[n.as_str()];
+                if contract {
+                    let [Stmt { kind: StmtKind::Return(value), .. }] = &g.body[..] else { panic!("{n} is not one line") };
+                    let inputs: Names = g.params.iter().map(|p| p.0.clone()).zip(values).collect();
+                    return self.eval(value, &inputs, true);
+                }
                 if !self.allows(g, &values) {
                     return Err(("AP0302", e.pos));
                 }

@@ -57,6 +57,44 @@ fn json_is_whole_whatever_the_text_is() {
 }
 
 #[test]
+fn the_option_for_tools_can_stand_anywhere() {
+    let dir = folder("option");
+    fs::write(dir.join("a.arcp"), WRONG).unwrap();
+    let want = arcproof(&dir, &["check", "a.arcp", "--json"]).stdout;
+    for args in [["check", "--json", "a.arcp"], ["--json", "check", "a.arcp"]] {
+        let out = arcproof(&dir, &args);
+        assert_eq!((out.status.code(), &out.stdout), (Some(1), &want));
+    }
+    assert!(String::from_utf8(want).unwrap().contains("\"source\":\"fn f(a: i32) -> (r: i32) { return a + 1; }\"}],\"remarks\":[]}"));
+    assert_eq!(code(&dir, &["build", "--json", "a.arcp"]), 2);
+    assert_eq!(code(&dir, &["check", "--json"]), 2);
+}
+
+/// Some editors put a mark in front of a text.
+#[test]
+fn a_mark_at_the_start_is_skipped() {
+    let dir = folder("mark");
+    fs::write(dir.join("a.arcp"), "\u{feff}fn main() { }").unwrap();
+    assert_eq!(code(&dir, &["check", "a.arcp"]), 0);
+    fs::write(dir.join("b.arcp"), "\u{feff}fn main() { x }").unwrap();
+    let text = String::from_utf8(arcproof(&dir, &["check", "b.arcp"]).stderr).unwrap();
+    assert!(text.contains("b.arcp:1:13: ") && text.contains("     1 | fn main() { x }\n       |             ^\n"), "{text}");
+}
+
+#[test]
+fn remarks_change_nothing_else() {
+    let dir = folder("remarks");
+    fs::write(dir.join("a.arcp"), "fn f(a: u8) -> (r: u8) ensures r <= a {\n  if a > 255 { return 9; }\n  return a;\n}\nfn main() { print(f(2)); }").unwrap();
+    let out = arcproof(&dir, &["check", "a.arcp"]);
+    assert_eq!((out.status.code(), &out.stdout[..]), (Some(0), &b"proven\n"[..]));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert!(text.starts_with("a.arcp:2:3: remark AP0402 this branch never runs") && text.contains("\n     2 |   if a > 255 { return 9; }\n       |   ^^\n"), "{text}");
+    let out = arcproof(&dir, &["check", "a.arcp", "--json"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.code() == Some(0) && text.contains("\"proven\":true,\"problems\":[],\"remarks\":[{\"code\":\"AP0402\",\"line\":2,"), "{text}");
+}
+
+#[test]
 fn an_unproven_program_leaves_nothing_behind() {
     let dir = folder("unproven");
     fs::write(dir.join("wrong.arcp"), WRONG).unwrap();
@@ -106,7 +144,7 @@ fn problems_say_their_file() {
     let text = String::from_utf8(arcproof(&dir, &["check", "a.arcp"]).stderr).unwrap();
     assert!(text.starts_with("lib/b.arcp:2:37: AP0301 "), "{text}");
     let text = String::from_utf8(arcproof(&dir, &["check", "a.arcp", "--json"]).stdout).unwrap();
-    assert!(text.starts_with("{\"file\":\"a.arcp\",\"proven\":false,\"problems\":[{\"code\":\"AP0301\",\"line\":2,\"column\":37,") && text.ends_with("\"file\":\"lib/b.arcp\"}]}\n"), "{text}");
+    assert!(text.starts_with("{\"file\":\"a.arcp\",\"proven\":false,\"problems\":[{\"code\":\"AP0301\",\"line\":2,\"column\":37,") && text.ends_with("\"file\":\"lib/b.arcp\",\"source\":\"fn f(a: i32) -> (r: i32) { return a + 1; }\"}],\"remarks\":[]}\n"), "{text}");
     assert_eq!(code(&dir, &["build", "a.arcp", "-o", "out"]), 1);
     assert!(!dir.join("out").exists());
     let out = arcproof(&dir, &["check", "none.arcp", "--json"]);
@@ -114,6 +152,12 @@ fn problems_say_their_file() {
     assert!(out.stdout.starts_with(b"{\"file\":\"none.arcp\",\"proven\":false,\"problems\":[{\"code\":\"AP0130\","));
     fs::write(dir.join("c.arcp"), "use \"none.arcp\";\nfn main() { }").unwrap();
     assert_eq!(code(&dir, &["check", "c.arcp"]), 2);
+    // The line comes from the library when the place is there, and remarks are about the user's own files only.
+    fs::write(dir.join("d.arcp"), "use math;\nuse \"lib/e.arcp\";\nfn main() { print(e(abs_i64(3))); }").unwrap();
+    fs::write(dir.join("lib/e.arcp"), "\nfn e(a: i64) -> (r: i64) { return a; }").unwrap();
+    let text = String::from_utf8(arcproof(&dir, &["check", "d.arcp", "--json"]).stdout).unwrap();
+    assert!(text.contains("\"proven\":true,\"problems\":[],\"remarks\":[{\"code\":\"AP0403\",\"line\":2,") && text.matches("\"code\"").count() == 1, "{text}");
+    assert!(text.ends_with("\"file\":\"lib/e.arcp\",\"source\":\"fn e(a: i64) -> (r: i64) { return a; }\"}]}\n"), "{text}");
     let library = arcproof(&dir, &["library", "math"]).stdout;
     fs::write(dir.join("math.arcp"), library).unwrap();
     assert_eq!(code(&dir, &["check", "math.arcp"]), 0);

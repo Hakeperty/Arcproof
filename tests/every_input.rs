@@ -22,7 +22,7 @@ impl T {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum E {
     Num(i128),
     Bool(bool),
@@ -43,9 +43,9 @@ enum S {
     Print(Vec<(E, T)>),
 }
 
-/// Names are numbers: parameters first, then the result, then locals.
+/// Names are numbers: parameters first, then the result, then locals. `short` is written as `= value;`, and contracts can call it.
 #[derive(Clone, Debug)]
-struct F { name: String, params: Vec<T>, result: Option<T>, requires: Vec<E>, ensures: Vec<E>, body: Vec<S>, names: usize }
+struct F { short: bool, name: String, params: Vec<T>, result: Option<T>, requires: Vec<E>, ensures: Vec<E>, body: Vec<S>, names: usize }
 
 struct Dice(u64);
 impl Dice {
@@ -81,6 +81,10 @@ fn text(e: &E, least: u32, fs: &[F], d: &mut Dice, out: &mut String) {
         out.push(')');
         return;
     }
+    if let Some((all, last)) = chained(e).filter(|_| d.roll(4) > 0) {
+        for (a, op) in all { text(a, 5, fs, d, out); write!(out, " {op} ").unwrap(); }
+        return text(last, 5, fs, d, out);
+    }
     match e {
         E::Num(n) => write!(out, "{n}").unwrap(),
         E::Bool(b) => write!(out, "{b}").unwrap(),
@@ -105,14 +109,41 @@ fn text(e: &E, least: u32, fs: &[F], d: &mut Dice, out: &mut String) {
     }
 }
 
+/// `a < b and b <= c` can be written as `a < b <= c`.
+fn chained(e: &E) -> Option<(Vec<(&E, &'static str)>, &E)> {
+    let up = |op| match op { "<" | "<=" => Some(true), ">" | ">=" => Some(false), _ => None };
+    match e {
+        E::Two(op, a, b) => match (*op, b.as_ref()) {
+            ("and", E::Two(op, b, c)) => {
+                let (mut all, last) = chained(a)?;
+                if last != b.as_ref() || up(op)? != up(all[0].1)? { return None; }
+                all.push((last, op));
+                Some((all, c))
+            }
+            (op, b) if up(op).is_some() => Some((vec![(a, op)], b)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn block_text(b: &[S], fs: &[F], d: &mut Dice, out: &mut String) {
     for s in b {
         match s {
             S::Let(v, t, typed, e) => {
                 write!(out, "let mut v{v}").unwrap();
+                if let (E::Num(n), true) = (e, *typed && d.roll(2) == 0) {
+                    writeln!(out, " = {n}{};", t.text()).unwrap();
+                    continue;
+                }
                 if *typed { write!(out, ": {}", t.text()).unwrap(); }
                 out.push_str(" = ");
                 text(e, 0, fs, d, out);
+                out.push_str(";\n");
+            }
+            S::Set(v, _, E::Two(op @ ("+" | "-" | "*"), a, b)) if **a == E::Var(*v) && d.roll(4) > 0 => {
+                write!(out, "v{v} {op}= ").unwrap();
+                text(b, 0, fs, d, out);
                 out.push_str(";\n");
             }
             S::Set(v, _, e) => { write!(out, "v{v} = ").unwrap(); text(e, 0, fs, d, out); out.push_str(";\n") }
@@ -146,6 +177,11 @@ fn f_text(f: &F, fs: &[F], d: &mut Dice) -> String {
     if let Some(r) = f.result { write!(out, " -> (v{}: {})", f.params.len(), r.text()).unwrap(); }
     for (word, all) in [("requires", &f.requires), ("ensures", &f.ensures)] {
         for e in all { write!(out, "\n  {word} ").unwrap(); text(e, 0, fs, d, &mut out); }
+    }
+    if let (true, [S::Return(e)]) = (f.short, &f.body[..]) {
+        out.push_str("\n  = ");
+        text(e, 0, fs, d, &mut out);
+        return out + ";\n";
     }
     out.push_str("\n{\n");
     block_text(&f.body, fs, d, &mut out);
@@ -181,7 +217,7 @@ fn eval(e: &E, t: T, names: &[i128], types: &[T], fs: &[F], contract: bool) -> R
         E::Var(v) => names[*v],
         E::Neg(a) => fit(-go(a, t)?, t, contract, "AP0301")?,
         E::Not(a) => 1 - go(a, T::B)?,
-        E::As(a, from, to) => fit(go(a, *from)?, *to, false, "AP0305")?,
+        E::As(a, from, to) => fit(go(a, *from)?, *to, contract, "AP0305")?,
         E::Two("and", a, b) => if go(a, T::B)? == 0 { 0 } else { go(b, T::B)? },
         E::Two("or", a, b) => if go(a, T::B)? == 1 { 1 } else { go(b, T::B)? },
         E::Two("implies", a, b) => if go(a, T::B)? == 0 { 1 } else { go(b, T::B)? },
@@ -210,6 +246,11 @@ fn eval(e: &E, t: T, names: &[i128], types: &[T], fs: &[F], contract: bool) -> R
             let g = &fs[*f];
             let mut given = Vec::new();
             for (a, t) in args.iter().zip(&g.params) { given.push(go(a, *t)?); }
+            if let (true, [S::Return(value)]) = (contract, &g.body[..]) {
+                // In a contract it only stands for its value, without limits and without its `requires`.
+                assert!(g.short);
+                return eval(value, g.result.unwrap(), &given, &g.params, fs, true);
+            }
             run(g, &given, fs)?.unwrap()
         }
     })
@@ -281,7 +322,7 @@ fn inputs(params: &[T]) -> Vec<Vec<i128>> {
 
 // ---- making programs ----
 
-struct Maker { d: Dice, seen: Vec<(usize, T, bool)>, names: usize, fs: Vec<F>, calls: bool }
+struct Maker { d: Dice, seen: Vec<(usize, T, bool)>, names: usize, inputs: usize, fs: Vec<F>, calls: bool, only_short: bool }
 
 impl Maker {
     fn var(&mut self, t: T) -> Option<E> {
@@ -336,7 +377,8 @@ impl Maker {
                 two(op, self.number(t, depth - 1, contract), self.fixed(t, contract, false).0)
             }
             8 => match self.number(t, depth - 1, contract) { E::Num(n) => E::Num(n), e => E::Neg(Box::new(e)) },
-            9 | 10 if contract => {
+            9 if contract => match self.call_in_contract(t) { Some(e) => e, None => self.number(t, depth - 1, true) },
+            10 if contract => {
                 // Numbers of different types go together in a contract.
                 let other = self.d.pick(&[I8, U8]);
                 let op = self.d.pick(&["+", "-"]);
@@ -353,8 +395,17 @@ impl Maker {
         }
     }
 
+    /// Exactly what it means is known, so unlike a call in the body it is no excuse for an answer that is not right.
+    fn call_in_contract(&mut self, t: T) -> Option<E> {
+        let all: Vec<usize> = (0..self.fs.len()).filter(|f| self.fs[*f].short && (self.fs[*f].result == Some(t) || t != T::B && self.fs[*f].result != Some(T::B))).collect();
+        if all.is_empty() { return None; }
+        let f = self.d.pick(&all);
+        let ps = self.fs[f].params.clone();
+        Some(E::Call(f, ps.iter().map(|p| if *p == T::B { self.yes_no(0, true) } else { let depth = self.d.roll(2) as u32; self.number(*p, depth, true) }).collect()))
+    }
+
     fn call(&mut self, t: T) -> Option<E> {
-        let all: Vec<usize> = (0..self.fs.len()).filter(|f| self.fs[*f].result == Some(t)).collect();
+        let all: Vec<usize> = (0..self.fs.len()).filter(|f| self.fs[*f].result == Some(t) && (self.fs[*f].short || !self.only_short)).collect();
         if all.is_empty() { return None; }
         let f = self.d.pick(&all);
         self.calls = true;
@@ -374,6 +425,20 @@ impl Maker {
                 4 => return E::Not(Box::new(self.yes_no(depth - 1, contract))),
                 5 => { let op = self.d.pick(&["==", "!="]); return two(op, self.yes_no(depth - 1, contract), self.yes_no(depth - 1, contract)) }
                 6 if !contract => if let Some(e) = self.call(T::B) { return e },
+                6 => if let Some(e) = self.call_in_contract(T::B) { return e },
+                7 => {
+                    let t = self.d.pick(&[I8, U8, T::N(true, 16)]);
+                    let ops = self.d.pick(&[["<", "<="], [">", ">="]]);
+                    let mut left = self.number(t, 1, contract);
+                    let mut all: Option<E> = None;
+                    for _ in 0..2 + self.d.roll(2) {
+                        let (op, right) = (self.d.pick(&ops), self.number(t, 1, contract));
+                        let one = two(op, left, right.clone());
+                        all = Some(match all { Some(e) => two("and", e, one), None => one });
+                        left = right;
+                    }
+                    return all.unwrap();
+                }
                 _ => {}
             }
         }
@@ -394,16 +459,23 @@ impl Maker {
                     let t = self.d.pick(&[I8, U8, T::B, T::N(true, 16), T::N(true, 32)]);
                     let e = self.value(t, 2);
                     let typed = t != T::B && !anchored(&e) || self.d.roll(2) == 0;
-                    out.push(S::Let(self.names, t, typed, e));
-                    self.seen.push((self.names, t, true));
-                    self.names += 1;
+                    // Names of blocks that have ended are free again, and so is the name of the result.
+                    let free: Vec<usize> = (result.map_or(0, |_| self.inputs)..self.names).filter(|v| self.seen.iter().all(|s| s.0 != *v)).collect();
+                    let name = if !free.is_empty() && self.d.roll(2) == 0 { self.d.pick(&free) } else { self.names += 1; self.names - 1 };
+                    out.push(S::Let(name, t, typed, e));
+                    self.seen.push((name, t, true));
                 }
                 2..=4 => {
                     let all: Vec<_> = self.seen.iter().filter(|s| s.2).cloned().collect();
                     if all.is_empty() { continue; }
                     let (v, t, _) = self.d.pick(&all);
                     let depth = 1 + self.d.roll(2) as u32;
-                    out.push(S::Set(v, t, self.value(t, depth)));
+                    let e = if t != T::B && self.d.roll(3) == 0 {
+                        E::Two(self.d.pick(&["+", "-", "*"]), Box::new(E::Var(v)), Box::new(self.fixed(t, false, true).0))
+                    } else {
+                        self.value(t, depth)
+                    };
+                    out.push(S::Set(v, t, e));
                 }
                 n => {
                     if n == 5 && result.is_none() {
@@ -440,6 +512,13 @@ impl Maker {
         let result = self.d.pick(&[I8, U8, T::B, I8, U8, T::N(true, 16)]);
         self.seen = params.iter().enumerate().map(|(i, t)| (i, *t, false)).collect();
         self.names = params.len() + 1;
+        self.inputs = params.len();
+        if self.d.roll(3) == 0 {
+            self.only_short = true;
+            let value = self.value(result, 2);
+            self.only_short = false;
+            return F { short: true, name: name.into(), params, result: Some(result), requires: vec![], ensures: vec![], body: vec![S::Return(value)], names: self.names };
+        }
         let count = 1 + self.d.roll(5);
         let mut body = self.top(count, result);
         if self.d.roll(3) == 0 {
@@ -449,7 +528,7 @@ impl Maker {
         } else {
             body.push(S::Return(self.value(result, 2)));
         }
-        F { name: name.into(), params, result: Some(result), requires: vec![], ensures: vec![], body, names: self.names }
+        F { short: false, name: name.into(), params, result: Some(result), requires: vec![], ensures: vec![], body, names: self.names }
     }
 
     /// Statements whose names stay seen, for the body itself.
@@ -523,7 +602,7 @@ fn returns(b: &[S]) -> bool {
 }
 
 fn try_one(seed: u64, count: &mut BTreeMap<String, usize>) {
-    let mut m = Maker { d: Dice(seed.wrapping_mul(0xD1342543DE82EF95)), seen: vec![], names: 0, fs: vec![], calls: false };
+    let mut m = Maker { d: Dice(seed.wrapping_mul(0xD1342543DE82EF95)), seen: vec![], names: 0, inputs: 0, fs: vec![], calls: false, only_short: false };
     let mut src = String::new();
     let mut more = |k: &str| *count.entry(k.into()).or_default() += 1;
     for i in 0..4 {
@@ -533,6 +612,7 @@ fn try_one(seed: u64, count: &mut BTreeMap<String, usize>) {
         m.contract(&mut f, &all);
         let own = f_text(&f, &m.fs, &mut m.d);
         let whole = src.clone() + &own;
+        let in_contract = format!("{:?}{:?}", f.requires, f.ensures).contains("Call(");
         let allowed: Vec<&Vec<i128>> = all.iter().filter(|a| holds(&f.requires, a, &f.params, &m.fs)).collect();
         let wrong = allowed.iter().find_map(|a| run(&f, a, &m.fs).err().map(|e| (a, e)));
         let right = !allowed.is_empty() && wrong.is_none();
@@ -540,6 +620,7 @@ fn try_one(seed: u64, count: &mut BTreeMap<String, usize>) {
             Ok(_) => {
                 assert!(right, "seed {seed}: WRONG THING PROVEN, fails with {wrong:?} ({} inputs allowed)\n{whole}", allowed.len());
                 more(if m.calls { "proven, with calls" } else { "proven" });
+                if in_contract { more("proven, with a call in the contract"); }
                 src = whole;
                 m.fs.push(f);
             }
@@ -558,7 +639,7 @@ fn try_one(seed: u64, count: &mut BTreeMap<String, usize>) {
     m.calls = false;
     let n = 2 + m.d.roll(4);
     let body_ = m.statements(n, 2, None);
-    let main = F { name: "main".into(), params: vec![], result: None, requires: vec![], ensures: vec![], body: body_, names: m.names };
+    let main = F { short: false, name: "main".into(), params: vec![], result: None, requires: vec![], ensures: vec![], body: body_, names: m.names };
     let whole = src + &f_text(&main, &m.fs, &mut m.d);
     let ran = body(&main, &[], &m.fs);
     match arcproof::check(&whole) {
@@ -586,5 +667,5 @@ fn every_input_agrees() {
     let mut sum = BTreeMap::<String, usize>::new();
     counts.into_iter().flatten().for_each(|(k, n)| *sum.entry(k).or_default() += n);
     println!("{sum:#?}");
-    assert!(sum["proven"] > 100 && sum["proven, with calls"] > 20);
+    assert!(sum["proven"] > 100 && sum["proven, with calls"] > 20 && sum["proven, with a call in the contract"] > 10);
 }

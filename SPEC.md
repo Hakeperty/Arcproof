@@ -38,8 +38,9 @@ It does not mean that the contract says what you wanted. These parts are trusted
 `kernel.rs` (the checker), `lib.rs` (sees to it that every condition was checked) and `x86.rs` (writes the machine code). So are
 the Rust compiler that builds ArcProof itself, the operating system and the processor.
 The prover (`prove.rs` and `simplex.rs`) is not trusted: its answer counts only when the checker accepts it. The search for missing invariants
-(`suggest.rs`) is not trusted either: it only offers text. `files.rs` finds the files of a program. Everything it finds is proven and nothing else
-is compiled, so a mistake there cannot make something false count as proven, but it could take another file than you meant.
+(`suggest.rs`), the hints (`help.rs`) and the remarks (`remarks.rs`) are not trusted either: they only offer text. `files.rs` finds the
+files of a program. Everything it finds is proven and nothing else is compiled, so a mistake there cannot make something false count as
+proven, but it could take another file than you meant.
 
 ## What `build` makes
 
@@ -59,13 +60,15 @@ written. `arcproof run` ends with the same number, or with
 
 ```
 file      = { "use" ( name | text ) ";" } { function }
-function  = "fn" name "(" [ param { "," param } [ "," ] ] ")" [ "->" "(" name ":" type ")" ]
-            { "requires" expr | "ensures" expr } block
+function  = "fn" name "(" [ params ] ")" "->" "(" name ":" type ")"
+            { "requires" expr | "ensures" expr } ( block | "=" expr ";" )
+          | "fn" "main" "(" [ params ] ")" { "requires" expr } block
+params    = param { "," param } [ "," ]
 param     = name ":" type
 type      = "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
 block     = "{" { statement } "}"
 statement = "let" [ "mut" ] name [ ":" type ] "=" expr ";"
-          | name "=" expr ";"
+          | name ( "=" | "+=" | "-=" | "*=" ) expr ";"
           | "if" expr block [ "else" ( block | if ) ]
           | "while" expr { "invariant" expr } "decreases" expr block
           | "return" expr ";"
@@ -73,10 +76,14 @@ statement = "let" [ "mut" ] name [ ":" type ] "=" expr ";"
 ```
 
 Expressions, from the loosest to the tightest: `implies` (contracts only, groups to the right), `or`, `and`, `not`,
-one of `== != < <= > >=`, `+ -`, `* / %`, `as type`, unary `-`, then numbers, `true`, `false`, names, calls,
+comparisons `== != < <= > >=`, `+ -`, `* / %`, `as type`, unary `-`, then numbers, `true`, `false`, names, calls,
 parentheses and `if test { a } else { b }`, which gives a value and needs both sides. Comments start with `//`.
-A number is written in digits, with single `_` between them where that helps: `1_000_000`. `forall`, `match`, `struct` and `enum`
-cannot be names, because later versions need them. Texts know the escapes `\n`, `\t`, `\"` and `\\`.
+A number is written in digits, with single `_` between them where that helps: `1_000_000`. Its type can stand behind it: `5u8`.
+`forall`, `match`, `struct` and `enum` cannot be names, because later versions need them. Texts know the escapes `\n`, `\t`, `\"` and `\\`.
+
+Comparisons can follow each other when all of them go the same way, only `<` and `<=` or only `>` and `>=`: `0 <= x < 10` is
+`0 <= x and x < 10`. Others cannot: `a == b == c` is refused. `x += y;` is `x = x + y;`, and `-=` and `*=` work in the same way.
+A mark for the order of bytes at the start of a file, which some editors put there, is skipped.
 
 ## Meaning
 
@@ -86,11 +93,13 @@ cannot be names, because later versions need them. Texts know the escapes `\n`, 
 - `as` changes the type and must keep the value.
 - `and` and `or` look at the right side only when the left side does not settle it.
 - In contracts, numbers have no size limit: `ensures r == a + b` means the true sum.
-- Parameters cannot be changed. A name cannot be used twice in one function, except that the body may use the
-  name of the result: `let r = ...; return r;`.
-- A number whose type nothing else decides is an `i64`.
+- Parameters cannot be changed. A name that can be seen cannot be made again. A name made in a block is gone when that block
+  ends, and from there on it can be made again. The body may also use the name of the result: `let r = ...; return r;`.
+- A number whose type nothing else decides is an `i64`, or a `u64` when it is too large for that. After `let x = ` such a large
+  number is always a `u64`. A number that is written with its type, as in `5u8`, has exactly that type.
 - After a call, the caller knows only what the called function's `ensures` says.
-- `invariant` and `decreases` are contracts too: numbers have no size limit there, and they cannot call functions or use `as`.
+- `invariant` and `decreases` are contracts too: numbers have no size limit there, and they cannot use `as`. Contracts can call
+  only one-line functions.
 - `main` returns nothing and has no `ensures`. Only `main` can print. It can take inputs, see below.
 
 ## Inputs of a program
@@ -110,6 +119,38 @@ the proof can count on the `requires`, whoever starts the program.
 Because the program itself works out what `main` requires, that is code and not a contract: numbers there have the size of
 their type, calculations are proven to fit (AP0301), functions and `as` can be used, and `implies` cannot. Each `requires` can
 count on the ones before it. A `main` without inputs has no `requires`, and does not look at what it is started with.
+
+## One-line functions
+
+```
+fn is_leap(year: u32) -> (leap: bool) = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0);
+
+fn month_days(year: u32, month: u32) -> (days: u32)
+  requires 1 <= month <= 12
+  = if month == 2 { if is_leap(year) { 29 } else { 28 } } else if month == 4 or month == 6 or month == 9 or month == 11 { 30 } else { 31 };
+
+fn day_after(year: u32, month: u32, day: u32) -> (next: u32)
+  requires 1 <= month <= 12 and 1 <= day <= month_days(year, month)
+  ensures  1 <= next <= month_days(year, month)
+{ if day == month_days(year, month) { return 1; } return day + 1; }
+```
+
+`fn f(x: i32) -> (r: i32) = value;` is the same as `fn f(x: i32) -> (r: i32) ensures r == value { return value; }`. In the
+contract an `as` is left out, because numbers have no size there. The body is proven like every other one: it stays in range, and
+other `requires` and `ensures` hold.
+
+So the contract of a one-line function says everything about it, and other contracts can call it. Such a call stands for the
+value, with the inputs filled in, and for nothing else:
+
+- Numbers have no size limit, as everywhere in a contract. With `fn twice(a: u8) -> (r: u8) requires a < 100 = a * 2;`, the
+  contract `ensures r == twice(x)` means `r == x * 2`, also for x = 1000.
+- The `requires` of the called function is not asked for and not assumed. It is about whether the function can run, and nothing
+  runs here.
+- Nothing is learned from it either: a call in a contract cannot make something else provable. Where the same call stands in a body
+  its `requires` is proven, and then the body gives exactly that value, because its first `ensures` says so.
+- A one-line function can call other one-line functions. There is no recursion, so filling in ends. More than 1000 calls
+  inside each other for one contract are refused (AP0002).
+- The function can be in another file, or in a library, that this file uses.
 
 ## More than one file
 
@@ -243,7 +284,7 @@ the compiler gives up and says so (AP0390). Whatever is not settled counts as no
 | AP0202 | Dividing by a variable in a contract |
 | AP0203 | Dividing by zero |
 | AP0204 | Recursion (not there yet) |
-| AP0205 | A call or `as` in a contract, or `implies` outside one |
+| AP0205 | A call in a contract of a function that is not one line, `as` in a contract, or `implies` outside one |
 | AP0301 | A calculation may not fit its type |
 | AP0302 | A call may not meet a `requires` |
 | AP0303 | An `ensures` may be false |
@@ -261,14 +302,36 @@ the compiler gives up and says so (AP0390). Whatever is not settled counts as no
 `arcproof explain AP0303` says more about a code, with a wrong and a right program. `arcproof check file.arcp --json` prints the same
 errors for tools.
 
+Under each error stands the line of the source with a mark under the place. One run reports several errors, up to 20 about the
+text and the types of all files together. What is missing because a file was not found or not read whole is not reported again. The compiler says only what does not depend on an earlier error: about a line that could not be read it says
+one thing, about a name whose `let` is wrong it says nothing more, and proofs are looked at when everything else is right.
+What a hint has between backquotes is ArcProof. `help.rs` writes the hints and is not trusted: a file with any error is refused,
+whatever a hint says.
+
+### Remarks
+
+A program that is proven can still not be what was meant. `check` then also writes remarks. They do not change the exit code, and
+`build` and `run` do not show them.
+
+| Code | Meaning |
+|---|---|
+| AP0401 | An `ensures` says nothing, because the condition in front of its `implies` is never true |
+| AP0402 | One side of an `if`, or a loop, never runs, because the condition is always the same |
+| AP0403 | The contract of a function promises nothing about its result |
+
+A remark is itself proven, with the same checker, so it is never a guess. The compiler looks for them for at most 2 seconds, and
+says nothing when it did not find a proof. As with every proof, only the `ensures` of a called function counts, and only the
+invariants after a loop. `remarks.rs` is not trusted: it only offers text.
+
 The example shown with an error is always possible as far as the compiler knows. When a loop or a call came before it, that may
 be more than the program really does: the invariants, or the `ensures` of the called function, allow it, but maybe no run gets
 there. The message says so. Then either the program is wrong, or an invariant or an `ensures` is missing.
 
-`check --json` prints one line: `file`, `proven` and `problems`. A problem has `code`, `line`, `column`, `text`, `example` (values by
+`check --json` prints one line: `file`, `proven`, `problems` and `remarks`. The option can stand in any place. A problem has `code`, `line`, `column`, `text`, `example` (values by
 name), `after` (what a whole pass of a loop made of them, when that is what goes wrong), `certain` (false when a loop came before it,
-so that maybe no run gets there), `hint`, and `add` (invariants that are enough to prove the function, each with the `line` and
-`column` where it goes), and `file` (the file it is in, as seen from where the command runs; `<math>` is the library). The `file` in front
-of `proven` is the main file.
+so that maybe no run gets there), `hint`, `add` (invariants that are enough to prove the function, each with the `line` and
+`column` where it goes), `file` (the file it is in, as seen from where the command runs; `<math>` is the library), and `source` (that
+line of the file). Remarks have the same fields, and are only about your own files, not about the library. The `file` in front of
+`proven` is the main file.
 
 Exit codes: 0 proven, 1 not proven, 2 not valid ArcProof, 3 not settled (AP0390 or AP0392), 4 proven but not built.

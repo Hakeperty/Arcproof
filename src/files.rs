@@ -3,8 +3,8 @@
 //! Every function in that list is proven and only that list is compiled, so a mistake here cannot get something false proven.
 //! It could only take another file than you meant, or say a wrong place in an error.
 
-use crate::ast::{problem, Function, Pos, Problem, Stmt, StmtKind, Ty, Use};
-use crate::{parser, types};
+use crate::ast::{problem, Function, Pos, Problem, Ty, Use};
+use crate::{help, parser, types};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
@@ -15,6 +15,8 @@ const LIBRARY: [(&str, &str); 1] = [("math", include_str!("../library/math.arcp"
 /// All files of a program together, in bytes. One file can have as much as the parser takes.
 const LARGEST: usize = 16 << 20;
 const MOST: usize = 1000;
+/// More than anybody is shown.
+const HINTS: usize = 100;
 
 /// What makes two files the same.
 #[derive(PartialEq)]
@@ -43,6 +45,17 @@ pub struct Files {
     parts: Vec<Part>,
     /// The folder of the main file: as it was written, and without links. None when the program is only a text.
     root: Option<(PathBuf, PathBuf)>,
+}
+
+/// What was found of a program. When there are problems, or something is lost, it is refused.
+#[derive(Default)]
+pub struct Found {
+    pub functions: Vec<Function>,
+    pub problems: Vec<Problem>,
+    /// Functions that are missing for a reason that is among the problems.
+    pub lost: HashSet<String>,
+    /// What to say at a call of a function that is nowhere.
+    pub hints: HashMap<Pos, String>,
 }
 
 pub fn library(name: &str) -> Option<&'static str> {
@@ -133,62 +146,93 @@ impl Files {
         Ok(self.add(Key::File(file.clone()), shown, src, folder.unwrap_or_default()))
     }
 
-    /// All functions of the program, with the main file first.
-    fn functions(&mut self) -> Result<Vec<Function>, Problem> {
+    /// Everything that could be read, with the main file first. A mistake in one file does not hide those in another.
+    fn read(&mut self) -> Found {
+        let mut found = Found::default();
+        // The files in which more functions may be missing than those with a known name.
+        let mut unclear = HashSet::new();
         let mut i = 0;
         while i < self.parts.len() {
-            let (uses, mut functions) = parser::file(&self.parts[i].src, self.parts[i].before)?;
+            let part = &self.parts[i];
+            let parser::Read { uses, mut functions, problems, lost } = parser::read(&part.src, part.before);
             // A used file can be a program too, but this one starts at its own `main`.
             functions.retain(|f| i == 0 || f.name != "main");
             self.parts[i].functions = functions;
+            let slips: HashSet<u32> = problems.iter().map(|p| p.pos.0).collect();
+            found.problems.extend(problems);
             for u in &uses {
-                let used = self.find(i, u)?;
-                self.parts[i].uses.push(used);
+                match self.find(i, u) {
+                    Ok(used) => self.parts[i].uses.push(used),
+                    Err(p) => {
+                        unclear.insert(i);
+                        // One slip makes others on the same line look wrong.
+                        found.problems.extend(Some(p).filter(|p| !slips.contains(&p.pos.0)));
+                    }
+                }
             }
+            if lost.contains("") {
+                unclear.insert(i);
+            }
+            found.lost.extend(lost);
             i += 1;
         }
-        self.names()?;
+        self.names(&mut found, &unclear);
         self.leave_out();
-        Ok(self.parts.iter_mut().flat_map(|p| std::mem::take(&mut p.functions)).collect())
+        found.functions = self.parts.iter_mut().flat_map(|p| std::mem::take(&mut p.functions)).collect();
+        found
     }
 
     /// A name means one function in the whole program, and a file sees only its own and those of the files it uses.
-    fn names(&self) -> Result<(), Problem> {
+    fn names(&mut self, found: &mut Found, unclear: &HashSet<usize>) {
         let mut all: HashMap<&str, (usize, Pos)> = HashMap::new();
+        let mut twice = HashSet::new();
         for (i, f) in self.each() {
             let Some((j, pos)) = all.insert(&f.name, (i, f.pos)).filter(|o| o.0 != i) else { continue };
             // The user can only change the place that is not in the library.
             let ((other, there), here) = if self.is_library(i) { ((i, f.pos), pos) } else { ((j, pos), f.pos) };
             let what = &self.parts[other];
             let hint = if self.is_library(other) { "a function of the library cannot be replaced: choose another name" } else { "a program has every name once, whatever file it is in: rename one of them" };
-            return Err(problem("AP0102", here, format!("there is already a function called `{}`, in {} on line {}", f.name, what.name, there.0 - what.before), hint));
+            found.problems.push(problem("AP0102", here, format!("there is already a function called `{}`, in {} on line {}", f.name, what.name, there.0 - what.before), hint));
+            twice.insert(f.name.clone());
         }
+        let mut missing = HashSet::new();
         for (i, f) in self.each() {
-            for (name, pos) in called(f).iter().filter(|c| c.0 != "main") {
+            let uses = &self.parts[i].uses;
+            for (name, pos) in types::mentioned(f).into_iter().filter(|c| c.0 != "main" && !twice.contains(&c.0) && !found.lost.contains(&c.0)) {
                 match all.get(name.as_str()) {
-                    Some((j, _)) if *j == i || self.parts[i].uses.contains(j) => {}
+                    Some((j, _)) if *j == i || uses.contains(j) => {}
+                    // It may be in what is missing here.
+                    _ if unclear.contains(&i) || uses.iter().any(|u| unclear.contains(u)) => { missing.insert(name); }
                     Some((j, _)) => {
                         let hint = match &self.parts[*j].key {
                             Key::Library(l) => format!("add `use {l};` at the top"),
                             _ => "add a `use` for that file at the top".into(),
                         };
-                        return Err(problem("AP0101", *pos, format!("`{name}` is in {}, which this file does not use", self.parts[*j].name), hint));
+                        found.problems.push(problem("AP0101", pos, format!("`{name}` is in {}, which this file does not use", self.parts[*j].name), hint));
                     }
-                    None => {
-                        let uses = |l| self.parts[i].uses.iter().any(|u| self.parts[*u].key == Key::Library(l));
-                        let hint = match known(name) {
-                            Some((library, has)) => format!("the library has {has}{}", if uses(library) { String::new() } else { format!(": add `use {library};` at the top") }),
-                            None => match LIBRARY.iter().find(|l| uses(l.0)) {
-                                Some(l) => format!("write it yourself, or see what the library has with `arcproof library {}`", l.0),
-                                None => continue,
-                            },
-                        };
-                        return Err(problem("AP0101", *pos, format!("there is no function called `{name}`"), hint));
-                    }
+                    // It is reported with the types, which know more about this place. Looking for a hint takes time.
+                    None if found.hints.len() < HINTS => { found.hints.insert(pos, self.not_there(i, &name)); }
+                    None => {}
                 }
             }
         }
-        Ok(())
+        // Which of the two a call means is not known, so nothing more is said about them.
+        self.parts.iter_mut().for_each(|p| p.functions.retain(|f| !twice.contains(&f.name)));
+        found.lost.extend(twice.into_iter().chain(missing));
+    }
+
+    /// What to say in this part about a function that no part has.
+    fn not_there(&self, i: usize, name: &str) -> String {
+        let uses = &self.parts[i].uses;
+        let has = |l| uses.iter().any(|u| self.parts[*u].key == Key::Library(l));
+        if let Some((library, names)) = known(name) {
+            return format!("the library has {names}{}", if has(library) { String::new() } else { format!(": add `use {library};` at the top") });
+        }
+        let seen = self.each().filter(|(j, _)| *j == i || uses.contains(j)).map(|(_, f)| f.name.as_str()).filter(|n| *n != "main");
+        if let Some(near) = help::nearest(name, seen) {
+            return format!("did you mean `{near}`?");
+        }
+        LIBRARY.iter().find(|l| has(l.0)).map_or(String::new(), |l| format!("write it yourself, or see what the library has with `arcproof library {}`", l.0))
     }
 
     fn each(&self) -> impl Iterator<Item = (usize, &Function)> {
@@ -199,13 +243,13 @@ impl Files {
         matches!(self.parts[i].key, Key::Library(_))
     }
 
-    /// Takes away what nothing calls in the library. The rest of it is proven like everything else.
+    /// Takes away what nothing calls in the library, not even a contract. The rest of it is proven like everything else.
     fn leave_out(&mut self) {
         let all: HashMap<&str, &Function> = self.each().map(|(_, f)| (f.name.as_str(), f)).collect();
         let mut left: Vec<&Function> = self.each().filter(|(i, _)| !self.is_library(*i)).map(|(_, f)| f).collect();
         let mut needed: HashSet<String> = HashSet::new();
         while let Some(f) = left.pop() {
-            for (name, _) in called(f) {
+            for (name, _) in types::mentioned(f) {
                 if let Some(g) = all.get(name.as_str()) {
                     if needed.insert(name) {
                         left.push(g);
@@ -223,25 +267,16 @@ impl Files {
         self.parts.iter().rposition(|x| x.before < pos.0).is_some_and(|i| self.is_library(i))
     }
 
-    /// Say which file each problem is in, with the lines of that file.
+    /// Say which file each problem is in, with the lines of that file, and show the line.
     pub fn locate(&self, problems: &mut [Problem]) {
         for p in problems {
             let Some(part) = self.parts.iter().rev().find(|x| x.before < p.pos.0) else { continue };
             p.file = part.name.clone();
             p.pos.0 -= part.before;
+            p.source = help::shown(&part.src, p.pos).unwrap_or_default();
             p.add.iter_mut().for_each(|a| a.0.0 -= part.before);
         }
     }
-}
-
-/// The functions that this one calls. Only `main` can do it in a `requires`; anywhere else in a contract that is an error of its own.
-fn called(f: &Function) -> Vec<(String, Pos)> {
-    let mut out = Vec::new();
-    if f.name == "main" {
-        types::calls(&f.requires.iter().map(|e| Stmt { pos: e.pos, kind: StmtKind::Return(e.clone()) }).collect(), &mut out);
-    }
-    types::calls(&f.body, &mut out);
-    out
 }
 
 /// For a name that is nowhere: which library has it, or has it for other types? With the names that it has.
@@ -269,14 +304,14 @@ fn known(name: &str) -> Option<(&'static str, String)> {
 }
 
 /// A program that is only a text. It can use the library, but no files.
-pub fn of_text(src: &str) -> (Result<Vec<Function>, Problem>, Files) {
+pub fn of_text(src: &str) -> (Found, Files) {
     let mut files = Files::default();
     files.add(Key::Text, String::new(), src.into(), Vec::new());
-    (files.functions(), files)
+    (files.read(), files)
 }
 
 /// The program that starts with this file.
-pub fn of_file(path: &Path) -> (Result<Vec<Function>, Problem>, Files) {
+pub fn of_file(path: &Path) -> (Found, Files) {
     let mut files = Files::default();
     let name = path.display().to_string();
     let src = match fs::read(path).map(String::from_utf8) {
@@ -291,7 +326,7 @@ pub fn of_file(path: &Path) -> (Result<Vec<Function>, Problem>, Files) {
     let (src, wrong) = match src { Ok(s) => (s, None), Err(e) => (String::new(), Some(e)) };
     files.add(key, name, src, Vec::new());
     match wrong {
-        Some(e) => (Err(problem("AP0130", Pos(1, 1), e, "")), files),
-        None => (files.functions(), files),
+        Some(e) => (Found { problems: vec![problem("AP0130", Pos(1, 1), e, "")], ..Found::default() }, files),
+        None => (files.read(), files),
     }
 }

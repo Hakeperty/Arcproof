@@ -84,6 +84,8 @@ struct Writer<'a> {
     functions: HashMap<&'a str, Label>,
     /// Where each name of the function is, from rbp.
     places: HashMap<&'a str, i32>,
+    /// How many places below rbp are taken.
+    taken: i32,
     stop: Label,
     refuse: Label,
     append: Label,
@@ -249,8 +251,9 @@ impl<'a> Writer<'a> {
             match &s.kind {
                 StmtKind::Let { name, value, .. } => {
                     self.expr(value);
-                    // A name is used once in a function, so each has a place of its own.
-                    let at = -8 * (self.places.values().filter(|p| **p < 0).count() as i32 + 1);
+                    // Each `let` has a place of its own, also when a block that has ended had the same name.
+                    self.taken += 1;
+                    let at = -8 * self.taken;
                     self.places.insert(name, at);
                     self.c.put32(&[0x48, 0x89, 0x85], at); // mov [rbp + at], rax
                 }
@@ -334,6 +337,7 @@ impl<'a> Writer<'a> {
                 _ => 0,
             }).sum()
         }
+        self.taken = 0;
         self.places = f.params.iter().enumerate().map(|(i, p)| (p.0.as_str(), 16 + 8 * i as i32)).collect();
         self.c.here(self.functions[f.name.as_str()]);
         self.c.put32(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC], 8 * count(&f.body)); // push rbp; mov rbp, rsp; sub rsp, n
@@ -561,7 +565,7 @@ pub fn linux(program: &[Function]) -> Vec<u8> {
     let [stop, refuse, append, print_number, print_negative, flush] = [(); 6].map(|_| c.label());
     let main = program.iter().find(|f| f.name == "main").expect("a program starts at `main`");
     let usage = usage(main);
-    let mut w = Writer { c, functions, places: HashMap::new(), stop, refuse, append, print_number, print_negative, flush, texts: Vec::new() };
+    let mut w = Writer { c, functions, places: HashMap::new(), taken: 0, stop, refuse, append, print_number, print_negative, flush, texts: Vec::new() };
     w.runtime(main, usage.as_bytes());
     program.iter().for_each(|f| w.function(f));
     for (l, t) in std::mem::take(&mut w.texts) {

@@ -27,8 +27,10 @@ And this is what happens to a wrong one:
 ```
 $ arcproof check examples/wrong.arcp
 examples/wrong.arcp:5:13: AP0301 `a + b` may not fit i32
+     5 |   return (a + b) / 2;
+       |             ^
     for example when a = -2147483648, b = -1
-    i32 goes from -2147483648 to 2147483647. Add a `requires` or an `if` that keeps it inside, or use a larger type
+    i32 goes from -2147483648 to 2147483647. Write `a as i64 + b as i64` to calculate in i64
 not proven
 ```
 

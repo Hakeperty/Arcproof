@@ -17,7 +17,7 @@ pub const PAGES: &[Page] = &[
         "fn f(a: i32) -> (r: i32) { return a }", "fn f(a: i32) -> (r: i32) { return a; }"),
     page("AP0101", "This name was never made, or only inside a block that has ended. The name of the result can be used in `ensures`, but not in the body. A function of another file or of the library needs a `use` at the top of this file.",
         "fn f(a: i32) -> (r: i32) { return b; }", "fn f(a: i32) -> (r: i32) { return a; }"),
-    page("AP0102", "A name can be used once in a function. That includes the inputs, so that a name never means two things. Functions have one name in the whole program, whatever file or library they are in.",
+    page("AP0102", "A name that can be seen here cannot be made again, and inputs count too, so that a name never means two things. After the block it was made in has ended, a name is free again. To change a value, make it with `let mut`. Functions have one name in the whole program, whatever file or library they are in.",
         "fn f(a: i32) -> (r: i32) { let b = 1; let b = 2; return b; }", "fn f(a: i32) -> (r: i32) { let mut b = 1; b = 2; return b; }"),
     page("AP0103", "A value has another type than its place needs. Types never change by themselves; `as` changes them, and has to be proven to keep the value.",
         "fn f(a: u8) -> (r: i32) { return a; }", "fn f(a: u8) -> (r: i32) { return a as i32; }"),
@@ -25,7 +25,7 @@ pub const PAGES: &[Page] = &[
         "fn f(a: i32) -> (r: i32) { a = 1; return a; }", "fn f(a: i32) -> (r: i32) { let mut b = a; b = 1; return b; }"),
     page("AP0105", "A number written in the program is outside the range of its type.",
         "fn f() -> (r: u8) { return 256; }", "fn f() -> (r: u16) { return 256; }"),
-    page("AP0106", "There is a way to the end of the function without a `return`.",
+    page("AP0106", "There is a way to the end of the function without a `return`. The example shows inputs that go there.",
         "fn f(a: i32) -> (r: i32) { if a > 0 { return 1; } }", "fn f(a: i32) -> (r: i32) { if a > 0 { return 1; } return 0; }"),
     page("AP0107", "Every way to this line has already returned, so it never runs. It is often a sign of a mistake above it.",
         "fn f() -> (r: i32) { return 1; return 2; }", "fn f() -> (r: i32) { return 1; }"),
@@ -52,7 +52,7 @@ pub const PAGES: &[Page] = &[
         "fn f(a: i32) -> (r: i32) { return a / 0; }", "fn f(a: i32) -> (r: i32) { return a / 2; }"),
     page("AP0204", "This version has no recursion. A function cannot call itself, also not through another function.",
         "fn f(a: i32) -> (r: i32) { return f(a); }", "fn g(a: i32) -> (r: i32) { return a; } fn f(a: i32) -> (r: i32) { return g(a); }"),
-    page("AP0205", "Something that is only for contracts stands in the body, or the other way round. Contracts have `implies`, and no calls or `as`.",
+    page("AP0205", "Something that is only for contracts stands in the body, or the other way round. Contracts have `implies` and no `as`. They can call only one-line functions, because of those the contract says everything: `fn f(a: i32) -> (r: i32) = a / 2;`.",
         "fn f(a: i32, b: i64) -> (r: i32) ensures r == a as i64 { return a; }", "fn f(a: i32, b: i64) -> (r: i32) ensures r == a { return a; }"),
     page("AP0301", "There is an input for which this calculation does not fit its type. Many languages would go on with a wrong number here.",
         "fn f(a: i32) -> (r: i32) { return a + 1; }", "fn f(a: i32) -> (r: i32) requires a < 1000 { return a + 1; }"),
@@ -80,12 +80,26 @@ pub const PAGES: &[Page] = &[
     page("AP0310", "`invariant` also has to be true before the first pass. Here it may not be.",
         "fn f(n: u8) -> (r: u8) ensures r == n { let mut k: u8 = 0; while k < n invariant 1 <= k and k <= n decreases n - k { k = k + 1; } return k; }",
         "fn f(n: u8) -> (r: u8) ensures r == n { let mut k: u8 = 0; while k < n invariant k <= n decreases n - k { k = k + 1; } return k; }"),
+    page("AP0392", "This multiplies or divides two variables, and neither a proof nor a real example was found. It is often enough to prove one step at a time in a function of its own: what its `ensures` says is known after the call, whatever the function gives back. Tighter limits in `requires` help too, and so does an `if` that treats a hard case apart.",
+        "fn fewer(total: u8, few: u8, more: u8) -> (ok: bool) requires 0 < few and few <= more ensures ok { let part = total / more; return part <= total / few; }",
+        "fn grows(a: u8, b: u8, c: u8) -> (ok: bool) requires a <= b ensures a * c <= b * c { return true; } fn fewer(total: u8, few: u8, more: u8) -> (ok: bool) requires 0 < few and few <= more ensures ok { let part = total / more; let step = grows(few, more, part); return part <= total / few; }"),
+];
+
+/// Remarks on programs that are proven: both programs are, and only the first gets the remark.
+pub const REMARKS: &[Page] = &[
+    page("AP0401", "This is a remark, not an error. The condition in front of `implies` is never true, so this `ensures` says nothing. Often the condition is wrong.",
+        "fn f(a: i32) -> (r: i32) requires a > 0 ensures a < 0 implies r == 0 ensures r <= a { return 0; }",
+        "fn f(a: i32) -> (r: i32) requires a >= 0 ensures a == 0 implies r == 0 ensures r <= a { return 0; }"),
+    page("AP0402", "This is a remark, not an error. The condition always comes out the same here, so one side never runs. Often the condition is wrong.",
+        "fn f(a: u8) -> (r: u8) ensures r <= a { if a > 255 { return 255; } return a; }",
+        "fn f(a: u8) -> (r: u8) ensures r <= a { if a > 254 { return 254; } return a; }"),
+    page("AP0403", "This is a remark, not an error. A caller knows only what the `ensures` says, and it says nothing about this result. So it is also not proven that the function does what you want.",
+        "fn half(a: i32) -> (r: i32) { return a / 2; }", "fn half(a: i32) -> (r: i32) = a / 2;"),
 ];
 
 pub const OTHER: &[(&str, &str)] = &[
-    ("AP0002", "The file is larger than 1 MB, or has more than 100 parts inside each other. Give parts a name with `let`, or make more functions."),
+    ("AP0002", "The file is larger than 1 MB, or has more than 100 parts inside each other. Give parts a name with `let`, or make more functions. It is also said of a contract that calls one-line functions which call others, more than 1000 in all: write one of them with a body between `{` and `}`."),
     ("AP0390", "The proof took more work than the limit allows, so nothing is known. Split the function, and give each part a contract: a caller only looks at the contract, which makes every proof small."),
-    ("AP0392", "This multiplies or divides two variables, and neither a proof nor a real example was found. Tighter limits in `requires` often help, and so does an `if` that treats a hard case apart."),
     ("AP0391", "The checker refused what the prover found. That is a mistake in ArcProof, not in your program. Please report it with the file."),
 ];
 
@@ -93,7 +107,7 @@ pub fn explain(code: &str) -> Option<String> {
     if let Some((c, text)) = OTHER.iter().find(|p| p.0.eq_ignore_ascii_case(code)) {
         return Some(format!("{c}\n\n{text}\n"));
     }
-    let p = PAGES.iter().find(|p| p.code.eq_ignore_ascii_case(code))?;
+    let p = PAGES.iter().chain(REMARKS).find(|p| p.code.eq_ignore_ascii_case(code))?;
     Some(format!("{}\n\n{}\n\nWrong:\n\n  {}\n\nRight:\n\n  {}\n", p.code, p.text, p.wrong.replace("} fn", "}\n  fn").replace("; fn", ";\n  fn"), p.right.replace("} fn", "}\n  fn").replace("; fn", ";\n  fn")))
 }
 
@@ -106,6 +120,11 @@ mod tests {
         for p in PAGES {
             assert_eq!(crate::check(p.wrong).err().map(|e| e[0].code), Some(p.code), "{}", p.wrong);
             assert!(crate::check(p.right).is_ok(), "{}", p.right);
+        }
+        for p in REMARKS {
+            let codes = |src: &str| crate::remarks(&crate::check(src).unwrap()).iter().map(|r| r.code).collect::<Vec<_>>();
+            assert_eq!(codes(p.wrong), [p.code], "{}", p.wrong);
+            assert!(codes(p.right).is_empty(), "{}", p.right);
         }
     }
 

@@ -21,7 +21,7 @@ take over.
 - [x] Inputs for `main`
 - [x] More than one file, and a library
 - [x] Products of variables
-- [~] Several errors per run, `+=`, one-line functions that contracts can call
+- [x] Several errors per run, `+=`, one-line functions that contracts can call
 - [~] Arrays, constants, `forall`
 - [~] Structs, enums, `match`
 - [~] Operations on bits
@@ -36,6 +36,9 @@ take over.
 - [ ] Printing to the error output
 - [ ] Recursion with `decreases`, if the stacks in arrays turn out hard to read
 - [ ] Private functions, so that files do not get in each other's way
+- [ ] Products of three factors settle fast: `y *= y * b` with values from -3 to 3 takes up to two minutes
+- [ ] A `forall` over a large array after many branches settles fast
+- [ ] No silent copies of whole arrays, or a remark that says where one is made
 
 ## 2. Library parts, written and proven in ArcProof
 
@@ -86,6 +89,7 @@ GitHub calls the repository Rust because it does not know `.arcp`. When the Rust
 
 ## Next
 
-1. Merge messages and syntax, then arrays.
-2. The checker in ArcProof, started on the arrays copy.
+1. Merge arrays, then structs, operations on bits, 128-bit numbers and the optimiser.
+2. The checker in ArcProof is written and gives the same answers as the Rust one on 217,000 questions. It goes in after arrays.
+   46 small functions for the library and the lexer are written and proven too.
 3. Reading files and texts, then the lexer.

@@ -2,7 +2,7 @@
 
 use arcproof::ast::{problem, Function, Pos, Problem};
 use arcproof::explain::explain;
-use arcproof::{check_file, exit_code, files, promises, x86, Promise};
+use arcproof::{check_files, exit_code, files, promises, remarks_in, x86, Promise};
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -31,14 +31,14 @@ fn quoted(s: &str) -> String {
     out + "\""
 }
 
-fn json(file: &str, problems: &[Problem]) -> String {
-    let list: Vec<String> = problems.iter().map(|p| {
+fn json(file: &str, problems: &[Problem], remarks: &[Problem]) -> String {
+    let list = |all: &[Problem]| all.iter().map(|p| {
         let values = |all: &[(String, String)]| all.iter().map(|(n, v)| format!("{}:{}", quoted(n), quoted(v))).collect::<Vec<_>>().join(",");
         let add: Vec<String> = p.add.iter().map(|(at, t)| format!("{{\"line\":{},\"column\":{},\"text\":{}}}", at.0, at.1, quoted(t))).collect();
-        format!("{{\"code\":{},\"line\":{},\"column\":{},\"text\":{},\"example\":{{{}}},\"after\":{{{}}},\"certain\":{},\"hint\":{},\"add\":[{}],\"file\":{}}}",
-            quoted(p.code), p.pos.0, p.pos.1, quoted(&p.text), values(&p.values), values(&p.after), !p.unsure, quoted(&p.hint), add.join(","), quoted(&p.file))
-    }).collect();
-    format!("{{\"file\":{},\"proven\":{},\"problems\":[{}]}}", quoted(file), problems.is_empty(), list.join(","))
+        format!("{{\"code\":{},\"line\":{},\"column\":{},\"text\":{},\"example\":{{{}}},\"after\":{{{}}},\"certain\":{},\"hint\":{},\"add\":[{}],\"file\":{},\"source\":{}}}",
+            quoted(p.code), p.pos.0, p.pos.1, quoted(&p.text), values(&p.values), values(&p.after), !p.unsure, quoted(&p.hint), add.join(","), quoted(&p.file), quoted(&p.source.0))
+    }).collect::<Vec<_>>().join(",");
+    format!("{{\"file\":{},\"proven\":{},\"problems\":[{}],\"remarks\":[{}]}}", quoted(file), problems.is_empty(), list(problems), list(remarks))
 }
 
 fn contract(program: &[Function]) {
@@ -55,8 +55,11 @@ fn contract(program: &[Function]) {
     }
 }
 
-fn show(p: &Problem) {
-    eprintln!("{}:{}:{}: {} {}", p.file, p.pos.0, p.pos.1, p.code, p.text);
+fn show(p: &Problem, kind: &str) {
+    eprintln!("{}:{}:{}: {kind}{} {}", p.file, p.pos.0, p.pos.1, p.code, p.text);
+    if !p.source.0.is_empty() {
+        eprintln!("{:>6} | {}\n       | {}", p.pos.0, p.source.0, p.source.1);
+    }
     if !p.values.is_empty() {
         let list = |all: &[(String, String)]| all.iter().map(|(n, v)| format!("{n} = {v}")).collect::<Vec<_>>().join(", ");
         match p.after.is_empty() {
@@ -139,8 +142,12 @@ fn stopped_by(_: &std::process::ExitStatus) -> i32 {
 
 /// `given` is what follows the file of `run`: it is for the program, whatever it looks like.
 fn compile(args: &[String], given: &[OsString]) -> i32 {
-    let mut as_json = false;
-    let (command, file, out) = match args {
+    // Everywhere else the option can stand in any place, but only `check` has it.
+    let run = args.first().is_some_and(|c| c == "run");
+    let as_json = !run && args.iter().any(|a| a == "--json");
+    let args: Vec<String> = args.iter().filter(|a| run || *a != "--json").cloned().collect();
+    let (command, file, out) = match &args[..] {
+        [c, ..] if as_json && c != "check" => { eprintln!("{USAGE}"); return 2 }
         [c, code] if c == "explain" => match explain(code) {
             Some(text) => { print!("{text}"); return 0 }
             None => { eprintln!("there is no error with the code {code:?}"); return 2 }
@@ -149,7 +156,6 @@ fn compile(args: &[String], given: &[OsString]) -> i32 {
             Some(text) => { print!("{text}"); return 0 }
             None => { eprintln!("there is no library called {name:?}"); return 2 }
         },
-        [c, f, j] if c == "check" && j == "--json" => { as_json = true; (c.as_str(), f, None) }
         [c, f] if ["check", "build", "run", "contract"].contains(&c.as_str()) => (c.as_str(), f, None),
         [c, f, o, out] if c == "build" && o == "-o" => (c.as_str(), f, Some(out.as_str())),
         _ => {
@@ -157,20 +163,20 @@ fn compile(args: &[String], given: &[OsString]) -> i32 {
             return 2;
         }
     };
-    let program = match check_file(Path::new(file)) {
+    let (program, files) = match check_files(Path::new(file)) {
         Ok(p) => p,
         Err(problems) if as_json => {
-            println!("{}", json(file, &problems));
+            println!("{}", json(file, &problems, &[]));
             return exit_code(&problems);
         }
         Err(problems) => {
-            problems.iter().for_each(show);
+            problems.iter().for_each(|p| show(p, ""));
             eprintln!("not proven. `arcproof explain {}` says more", problems[0].code);
             return exit_code(&problems);
         }
     };
     if as_json {
-        println!("{}", json(file, &[]));
+        println!("{}", json(file, &[], &remarks_in(&program, &files)));
         return 0;
     }
     if command == "contract" {
@@ -179,10 +185,11 @@ fn compile(args: &[String], given: &[OsString]) -> i32 {
     }
     if command == "check" {
         println!("proven");
+        remarks_in(&program, &files).iter().for_each(|p| show(p, "remark "));
         return 0;
     }
     if !program.iter().any(|f| f.name == "main") {
-        show(&Problem { file: file.clone(), ..problem("AP0109", Pos(1, 1), "it is proven, but there is no `main` to start", "add `fn main() { ... }`. The `main` of a file that it uses does not count") });
+        show(&Problem { file: file.clone(), ..problem("AP0109", Pos(1, 1), "it is proven, but there is no `main` to start", "add `fn main() { ... }`. The `main` of a file that it uses does not count") }, "");
         return 4;
     }
     match build(file, &program, out) {

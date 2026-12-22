@@ -39,6 +39,7 @@ fn right_programs_are_proven() {
         f("a: i32, b: i32", "", "let c = if b > 0 { a / b } else { 0 }; return c;"),
         f("a: u8, b: u8", "ensures r == a + b", "return if a > b { a as i32 + b as i32 } else { b as i32 + a as i32 };"),
         "fn main() { }".into(),
+        f("a: i32", "", "if 0 < a < 5 { return 1; } return 2;"),
     ] {
         assert_eq!(first(&src), None, "{src}");
     }
@@ -49,9 +50,10 @@ fn wrong_programs_are_refused() {
     let deep = format!("return {}1{};", "(".repeat(200), ")".repeat(200));
     let long = format!("return 1{};", " + 1".repeat(200));
     for (code, line, src) in [
-        ("AP0001", 5, f("", "", "return 1")),
+        // At the end of the line where the `;` is missing.
+        ("AP0001", 4, f("", "", "return 1")),
         ("AP0001", 4, f("a: i32", "", "return a && 1;")),
-        ("AP0001", 4, f("a: i32", "", "if 0 < a < 5 { return 1; } return 2;")),
+        ("AP0001", 4, f("a: i32", "", "if 0 < a > 5 { return 1; } return 2;")),
         ("AP0001", 4, f("", "", "return 1.5;")),
         ("AP0001", 4, f("", "", "return 1_;")),
         ("AP0001", 4, f("", "", "return 1__0;")),
@@ -86,7 +88,8 @@ fn wrong_programs_are_refused() {
         ("AP0105", 4, f("", "", "let a: u8 = 256; return 1;")),
         ("AP0105", 4, f("", "", "let a: u8 = -1; return 1;")),
         ("AP0105", 4, f("", "", &format!("return {};", "9".repeat(50)))),
-        ("AP0106", 1, f("a: i32", "", "if a > 0 { return 1; }")),
+        // At the `}` that is reached.
+        ("AP0106", 5, f("a: i32", "", "if a > 0 { return 1; }")),
         ("AP0107", 4, f("", "", "return 1; return 2;")),
         ("AP0108", 2, "fn g(a: i32) -> (r: i32) { return a; }\nfn h() -> (r: i32) { return g(1, 2); }".into()),
         ("AP0109", 1, "fn main(a: i32) -> (r: i32) { return a; }".into()),
@@ -244,7 +247,7 @@ fn wrong_loops_are_refused() {
         ("AP0102", 4, f("a: i32", "", "while false decreases 0 { let a = 1; } return 1;")),
         ("AP0104", 4, f("a: i32", "", "while a > 0 decreases a { a = a - 1; } return a;")),
         // The loop may run zero times.
-        ("AP0106", 1, f("", "", "while true decreases 0 { return 1; }")),
+        ("AP0106", 5, f("", "", "while true decreases 0 { return 1; }")),
         ("AP0107", 4, f("", "", "while true decreases 0 { return 1; return 2; } return 3;")),
         ("AP0110", 4, f("", "", "while false decreases 0 { print(1); } return 1;")),
         ("AP0204", 4, f("a: i32", "", "while f(a) > 0 decreases 0 { return 1; } return 1;")),
