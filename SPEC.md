@@ -101,7 +101,8 @@ fn main(cents: u32, express: bool)
 `arcproof run post.arcp 250 true`, or the built program with `250 true` after its name, gives `main` these values. When the
 program starts it checks them: as many as `main` takes, each a whole number in digits (with a `-` in front where the type has a
 sign) that fits its type, or `true` or `false`, and every `requires` of `main` true. If not, nothing of `main` runs: the program
-says on the error output what it needs, and ends with 64. So the proof can count on the `requires`, whoever starts the program.
+says on the error output what it needs, and ends with 64 (or, as with any output, by a signal when nobody reads it any more). So
+the proof can count on the `requires`, whoever starts the program.
 
 Because the program itself works out what `main` requires, that is code and not a contract: numbers there have the size of
 their type, calculations are proven to fit (AP0301), functions and `as` can be used, and `implies` cannot. Each `requires` can

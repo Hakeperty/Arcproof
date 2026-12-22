@@ -251,6 +251,12 @@ mod builds {
         assert_eq!(run(&["9", "1", "true"]), 0);
         assert_eq!(run(&["9", "1", "--json"]), 64);
         assert_eq!(run(&[]), 64);
+        // What is not text is a wrong input, not a crash.
+        use std::os::unix::ffi::OsStrExt;
+        let bytes = std::ffi::OsStr::from_bytes(b"\xff");
+        let compiler = |args: &[&std::ffi::OsStr]| Command::new(env!("CARGO_BIN_EXE_arcproof")).args(args).current_dir(&dir).env("ARCFLARE_HOME", dir.join("home")).output().unwrap().status.code();
+        assert_eq!(compiler(&["run".as_ref(), "a.arcp".as_ref(), bytes, "1".as_ref(), "true".as_ref()]), Some(64));
+        assert_eq!(compiler(&["check".as_ref(), bytes]), Some(2));
         // A main without inputs does not look.
         fs::write(dir.join("b.arcp"), "fn main() { print(1); }").unwrap();
         assert_eq!(code(&dir, &["run", "b.arcp", "anything"]), 0);

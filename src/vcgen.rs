@@ -623,7 +623,7 @@ pub fn questions(f: &Function, functions: &HashMap<&str, &Function>, out: &mut d
     }
     if let Some(first) = f.requires.first().filter(|_| !g.stopped) {
         let condition = Condition { vars: g.vars.clone(), facts: st.facts.clone(), goal: Formula::False };
-        let problem = problem("AP0304", first.pos, format!("no input can meet the `requires` of `{}`, so it could never be called", f.name), "one of them is wrong, or two contradict each other");
+        let problem = problem("AP0304", first.pos, format!("no input can meet the `requires` of `{}`, so it could never {}", f.name, if f.name == "main" { "start" } else { "be called" }), "one of them is wrong, or two contradict each other");
         g.stopped = !(g.out)(Question { condition, products: g.products.clone(), problem, names: st.names.clone(), after: Vec::new(), called: Vec::new(), possible: true });
     }
     if !g.stopped {

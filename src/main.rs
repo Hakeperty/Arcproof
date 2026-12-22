@@ -3,6 +3,7 @@
 use arcproof::ast::{problem, Function, Pos, Problem};
 use arcproof::explain::explain;
 use arcproof::{check, exit_code, promises, x86, Promise};
+use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
@@ -135,18 +136,16 @@ fn stopped_by(_: &std::process::ExitStatus) -> i32 {
     0
 }
 
-fn compile(args: &[String]) -> i32 {
+/// `given` is what follows the file of `run`: it is for the program, whatever it looks like.
+fn compile(args: &[String], given: &[OsString]) -> i32 {
     let mut as_json = false;
-    let mut given: &[String] = &[];
     let (command, file, out) = match args {
         [c, code] if c == "explain" => match explain(code) {
             Some(text) => { print!("{text}"); return 0 }
             None => { eprintln!("there is no error with the code {code:?}"); return 2 }
         },
         [c, f, j] if c == "check" && j == "--json" => { as_json = true; (c.as_str(), f, None) }
-        // Everything after the file is for the program, whatever it looks like.
-        [c, f, inputs @ ..] if c == "run" => { given = inputs; (c.as_str(), f, None) }
-        [c, f] if ["check", "build", "contract"].contains(&c.as_str()) => (c.as_str(), f, None),
+        [c, f] if ["check", "build", "run", "contract"].contains(&c.as_str()) => (c.as_str(), f, None),
         [c, f, o, out] if c == "build" && o == "-o" => (c.as_str(), f, Some(out.as_str())),
         _ => {
             eprintln!("{USAGE}");
@@ -201,6 +200,11 @@ fn compile(args: &[String]) -> i32 {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
-    std::process::exit(compile(&args));
+    let mut args: Vec<OsString> = env::args_os().skip(1).collect();
+    let given = if args.first().is_some_and(|a| a == "run") && args.len() > 2 { args.split_off(2) } else { Vec::new() };
+    let args: Result<Vec<String>, OsString> = args.into_iter().map(OsString::into_string).collect();
+    std::process::exit(match args {
+        Ok(args) => compile(&args, &given),
+        Err(a) => { eprintln!("{} is not text", a.to_string_lossy()); 2 }
+    });
 }
