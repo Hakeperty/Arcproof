@@ -11,6 +11,8 @@ pub struct Pos(pub u32, pub u32);
 #[derive(Clone, Debug)]
 pub struct Problem {
     pub code: &'static str,
+    /// The file it is in, as the user would write it. Empty when the program is only a text.
+    pub file: String,
     pub pos: Pos,
     pub text: String,
     /// Values that make it go wrong, by name. When a whole pass of a loop goes wrong: the values at its start.
@@ -25,7 +27,7 @@ pub struct Problem {
 }
 
 pub fn problem(code: &'static str, pos: Pos, text: impl Into<String>, hint: impl Into<String>) -> Problem {
-    Problem { code, pos, text: text.into(), values: Vec::new(), after: Vec::new(), unsure: false, hint: hint.into(), add: Vec::new() }
+    Problem { code, file: String::new(), pos, text: text.into(), values: Vec::new(), after: Vec::new(), unsure: false, hint: hint.into(), add: Vec::new() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +132,13 @@ pub enum StmtKind {
 pub enum Piece {
     Text(String),
     Value(Expr),
+}
+
+/// `use math;` or `use "shapes.arcp";`
+pub struct Use {
+    pub pos: Pos,
+    pub name: String,
+    pub library: bool,
 }
 
 #[derive(Clone, Debug)]

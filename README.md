@@ -41,6 +41,7 @@ cargo build --release
 target/release/arcproof check examples/clamp.arcp
 target/release/arcproof run examples/clamp.arcp
 target/release/arcproof run examples/change.arcp 287
+target/release/arcproof run examples/files/parcel.arcp 300 200 90
 ```
 
 | Command | What it does |
@@ -48,10 +49,12 @@ target/release/arcproof run examples/change.arcp 287
 | `arcproof check file.arcp` | Proves the program, or says what is wrong |
 | `arcproof build file.arcp -o program` | Also makes an executable |
 | `arcproof run file.arcp 1 2` | Also starts it, here with 1 and 2 as the inputs of `main` |
+| `arcproof library math` | Shows the library that comes with it |
 
 ## What works today
 
-This is an early version. It has whole numbers of fixed sizes, `bool`, `if`, `while`, functions, contracts, `print` and inputs for `main`. It does not
+This is an early version. It has whole numbers of fixed sizes, `bool`, `if`, `while`, functions, contracts, `print`, inputs for `main`, programs
+of more than one file (`use "shapes.arcp";`) and a small proven library (`use math;`). It does not
 have arrays, structs or recursion yet. `check` works on any system that Rust supports; `build` and `run` need Linux on x86-64.
 
 ## What a proof does not say

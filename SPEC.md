@@ -19,6 +19,8 @@ fn main() {
 }
 ```
 
+A program can have more files, and a small library comes with the compiler: see "More than one file".
+
 `arcproof check file.arcp` proves it, `arcproof build` also makes a program, and `arcproof run` starts that program.
 
 ## What a proof means
@@ -36,7 +38,8 @@ It does not mean that the contract says what you wanted. These parts are trusted
 `kernel.rs` (the checker), `lib.rs` (sees to it that every condition was checked) and `x86.rs` (writes the machine code). So are
 the Rust compiler that builds ArcProof itself, the operating system and the processor.
 The prover (`prove.rs` and `simplex.rs`) is not trusted: its answer counts only when the checker accepts it. The search for missing invariants
-(`suggest.rs`) is not trusted either: it only offers text.
+(`suggest.rs`) is not trusted either: it only offers text. `files.rs` finds the files of a program. Everything it finds is proven and nothing else
+is compiled, so a mistake there cannot make something false count as proven, but it could take another file than you meant.
 
 ## What `build` makes
 
@@ -55,7 +58,7 @@ written. `arcproof run` ends with the same number, or with
 ## Grammar
 
 ```
-file      = { function }
+file      = { "use" ( name | text ) ";" } { function }
 function  = "fn" name "(" [ param { "," param } [ "," ] ] ")" [ "->" "(" name ":" type ")" ]
             { "requires" expr | "ensures" expr } block
 param     = name ":" type
@@ -107,6 +110,55 @@ the proof can count on the `requires`, whoever starts the program.
 Because the program itself works out what `main` requires, that is code and not a contract: numbers there have the size of
 their type, calculations are proven to fit (AP0301), functions and `as` can be used, and `implies` cannot. Each `requires` can
 count on the ones before it. A `main` without inputs has no `requires`, and does not look at what it is started with.
+
+## More than one file
+
+```
+use math;               // the library that comes with ArcProof
+use "lib/shapes.arcp";  // a file of your own
+
+fn main() { print(area(3, max_u32(4, 5))); }
+```
+
+`use` goes at the top. Then the functions of that library or file can be called as if they stood here, by their own name and nothing
+in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
+
+- A name means one function in the whole program. Two files with a function of the same name do not go together (AP0102), also when
+  one of the two is the library, so nothing is ever replaced silently.
+- A file sees its own functions and those of what it uses itself. What a used file uses has to be used here too to be called here.
+- The path starts at the folder of the file that says it, has `/` between folders and ends in `.arcp`. It has only letters, digits,
+  spaces, `.`, `_` and `-`. `..` goes one folder up, but never out of the folder of the main file, which is the one that the command names.
+  A link that leads out of there is refused too (AP0131).
+- Every file is read once, whoever uses it and how often. Two files can use each other; functions cannot call each other in a circle (AP0204).
+- The `main` of a used file does not belong to the program and is not looked at. So a file can also be started by itself.
+- Everything in all files is proven, each function by itself. A caller knows only the `ensures`, whatever file the function is in.
+
+A program has at most 1000 files and 16 MB, and one file at most 1 MB (AP0002).
+
+### The library
+
+`use math;` gives these. Every name ends in a type, which is the type of all its inputs and of its result: `max_u32(a, b)`.
+
+| Function | For | What it gives | Requires |
+|---|---|---|---|
+| `min(a, b)`, `max(a, b)` | all types | the smaller, the larger | |
+| `clamp(x, low, high)` | all types | what is nearest to x from low to high | `low <= high` |
+| `abs(x)` | `i8` to `i64` | how far x is from 0 | x is not the lowest number of the type |
+| `sign(x)` | `i8` to `i64` | -1, 0 or 1 | |
+| `divide_up(a, b)` | `i32 i64 u32 u64` | a / b, rounded up | `a >= 0 and b > 0` |
+| `root(x)` | `i32 i64 u32 u64` | the square root, rounded down | `x >= 0` |
+| `digit_count(x)` | `i32 i64 u32 u64` | how many digits x has | `x >= 0` |
+| `power(base, exponent)` | `i32 i64 u32 u64` | base to the power, or the highest number of the type when that does not fit | both `>= 0` |
+| `gcd(a, b)` | `i32 i64 u32 u64` | the greatest number that divides both | both `>= 0` |
+| `digit_sum(x)` | `i32 i64 u32 u64` | the digits added up | `x >= 0` |
+
+The contracts of the last three allow more than one answer, because a contract cannot say "divides" or "and so on" yet. For `power` it is
+exact up to exponent 2. For `gcd` it says that the result is not above a or b. For `digit_sum` it says that the result is at most x, and has the
+same rest as x when divided by 9. That they give the right answer is tested, not proven. All others allow one answer only,
+although `arcproof contract` cannot find that out for `root`. `arcproof library math` shows the source, with every contract.
+
+The library is an ArcProof program (`library/math.arcp`) and is not trusted. What a program uses of it is proven again with that program, which
+takes a few thousandths of a second. What it does not use is left out.
 
 ## Loops
 
@@ -164,7 +216,7 @@ product: for any fixed c and d, (x - c) * (y - d) is at least 0 when x and y are
 they are not. When a proof fails at values where the product is wrong, it adds these facts for exactly those values and looks
 again, up to 24 times. So the answer is a proof, an example that really fails, or "could not settle this" (AP0392).
 
-Finding an answer can take long. After 10 seconds for one condition, or a minute for the whole file, the compiler gives up and
+Finding an answer can take long. After 10 seconds for one condition, or a minute for the whole program, the compiler gives up and
 says so (AP0390). Whatever is not settled counts as not proven.
 
 ## Errors
@@ -184,6 +236,9 @@ says so (AP0390). Whatever is not settled counts as not proven.
 | AP0109 | `main` has the wrong shape, or is missing in a build |
 | AP0110 | `print` outside `main` |
 | AP0111 | A loop without `decreases` |
+| AP0130 | A file cannot be read |
+| AP0131 | A `use` with a wrong path, or one that leads out of the folder of the program |
+| AP0132 | There is no library with this name |
 | AP0202 | Dividing by a variable in a contract |
 | AP0203 | Dividing by zero |
 | AP0204 | Recursion (not there yet) |
@@ -212,6 +267,7 @@ there. The message says so. Then either the program is wrong, or an invariant or
 `check --json` prints one line: `file`, `proven` and `problems`. A problem has `code`, `line`, `column`, `text`, `example` (values by
 name), `after` (what a whole pass of a loop made of them, when that is what goes wrong), `certain` (false when a loop came before it,
 so that maybe no run gets there), `hint`, and `add` (invariants that are enough to prove the function, each with the `line` and
-`column` where it goes).
+`column` where it goes), and `file` (the file it is in, as seen from where the command runs; `<math>` is the library). The `file` in front
+of `proven` is the main file.
 
 Exit codes: 0 proven, 1 not proven, 2 not valid ArcProof, 3 not settled (AP0390 or AP0392), 4 proven but not built.

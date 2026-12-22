@@ -1,0 +1,273 @@
+//! The files of a program: finds what each `use` names, and makes one list of functions of them.
+//!
+//! Every function in that list is proven and only that list is compiled, so a mistake here cannot get something false proven.
+//! It could only take another file than you meant, or say a wrong place in an error.
+
+use crate::ast::{problem, Function, Pos, Problem, Stmt, StmtKind, Use};
+use crate::{parser, types};
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// Comes with the compiler. In an error its name is in `<` and `>`, because it is no file.
+const LIBRARY: [(&str, &str); 1] = [("math", include_str!("../library/math.arcp"))];
+/// All files of a program together, in bytes. One file can have as much as the parser takes.
+const LARGEST: usize = 16 << 20;
+const MOST: usize = 1000;
+
+/// What makes two files the same.
+#[derive(PartialEq)]
+enum Key {
+    /// The program itself, when it has no place of its own.
+    Text,
+    /// Without links, so that two ways to one file are the same.
+    File(PathBuf),
+    Library(&'static str),
+}
+
+struct Part {
+    key: Key,
+    name: String,
+    src: String,
+    /// The folder it is in, seen from the folder of the main file.
+    folder: Vec<String>,
+    /// The lines in the parts before it. A `Pos` counts them too, so it also tells which part it is in.
+    before: u32,
+    uses: Vec<usize>,
+    functions: Vec<Function>,
+}
+
+#[derive(Default)]
+pub struct Files {
+    parts: Vec<Part>,
+    /// The folder of the main file: as it was written, and without links. None when the program is only a text.
+    root: Option<(PathBuf, PathBuf)>,
+}
+
+pub fn library(name: &str) -> Option<&'static str> {
+    LIBRARY.iter().find(|l| l.0 == name).map(|l| l.1)
+}
+
+/// Where a path leads, seen from the folder of the main file. The path was written in a file that is in `folder`.
+fn place(folder: &[String], path: &str) -> Result<Vec<String>, (String, String)> {
+    let wrong = |why: &str, hint: String| Err((format!("{path:?} {why}"), hint));
+    if path.contains('\\') {
+        return wrong("has a `\\` in it", "write `/` between folders, on every system".into());
+    }
+    if path.starts_with('/') || path.contains(':') {
+        return wrong("does not start at this file", "write how to get there from the folder of this file, as in `use \"lib/shapes.arcp\";`".into());
+    }
+    if let Some(c) = path.chars().find(|c| !c.is_alphanumeric() && !" ._-/".contains(*c)) {
+        return wrong(&format!("has {c:?} in it"), "the name of a used file has only letters, digits, spaces, `.`, `_` and `-`".into());
+    }
+    if !path.ends_with(".arcp") {
+        let hint = if library(path).is_some() { format!("the library is `use {path};`, and a file is `use \"{path}.arcp\";`") } else { format!("write `use \"{path}.arcp\";`") };
+        return wrong("does not end in `.arcp`", hint);
+    }
+    let mut out = folder.to_vec();
+    for part in path.split('/') {
+        match part {
+            "" | "." => return wrong("has a part that says nothing", "write it without `./` and `//`".into()),
+            ".." if out.pop().is_none() => return wrong("leads out of the folder of the main file", "a program can only use files in the folder of its main file, or in folders in there".into()),
+            ".." => {}
+            name => out.push(name.into()),
+        }
+    }
+    Ok(out)
+}
+
+impl Files {
+    fn add(&mut self, key: Key, name: String, src: String, folder: Vec<String>) -> usize {
+        let before = self.parts.last().map_or(0, |p| p.before + p.src.bytes().filter(|b| *b == b'\n').count() as u32 + 1);
+        self.parts.push(Part { key, name, src, folder, before, uses: Vec::new(), functions: Vec::new() });
+        self.parts.len() - 1
+    }
+
+    /// The number of the part that is used. It is read when nothing used it before.
+    fn find(&mut self, from: usize, wanted: &Use) -> Result<usize, Problem> {
+        let say = |code, text: String, hint: &str| Err(problem(code, wanted.pos, text, hint));
+        let name = &wanted.name;
+        if wanted.library {
+            let Some((name, src)) = LIBRARY.iter().find(|l| l.0 == name) else {
+                return say("AP0132", format!("there is no library called `{name}`"), &format!("there is `math`. A file of your own is `use \"{name}.arcp\";`"));
+            };
+            let key = Key::Library(name);
+            return match self.parts.iter().position(|p| p.key == key) {
+                Some(i) => Ok(i),
+                None => Ok(self.add(key, format!("<{name}>"), src.to_string(), Vec::new())),
+            };
+        }
+        let mut at = place(&self.parts[from].folder, name).map_err(|(text, hint)| problem("AP0131", wanted.pos, text, hint))?;
+        let Some((written, root)) = &self.root else {
+            return say("AP0130", format!("cannot read {name:?}: this program is only a text, and not in a folder"), "put it in a file");
+        };
+        let shown = at.iter().fold(written.clone(), |p, part| p.join(part)).display().to_string();
+        let file = match fs::canonicalize(at.iter().fold(root.clone(), |p, part| p.join(part))) {
+            Ok(f) => f,
+            Err(e) => return say("AP0130", format!("cannot read {shown}: {e}"), "the path starts at the folder of the file that says `use`"),
+        };
+        if let Some(i) = self.parts.iter().position(|p| matches!(&p.key, Key::File(f) if *f == file)) {
+            return Ok(i);
+        }
+        if !file.starts_with(root) || file.extension().is_none_or(|e| e != "arcp") {
+            return say("AP0131", format!("{shown} is a link that leads out of the folder of the main file, or to something else than ArcProof"), "put the file itself there");
+        }
+        // Not only a check for folders: opening something else, such as a pipe, can wait forever.
+        if !fs::metadata(&file).is_ok_and(|m| m.is_file()) {
+            return say("AP0130", format!("cannot read {shown}: it is not a file"), "");
+        }
+        let mut bytes = Vec::new();
+        if let Err(e) = File::open(&file).and_then(|f| f.take(parser::LONGEST as u64 + 1).read_to_end(&mut bytes)) {
+            return say("AP0130", format!("cannot read {shown}: {e}"), "");
+        }
+        if bytes.len() > parser::LONGEST {
+            return say("AP0002", format!("{shown} is larger than 1 MB"), "split it into smaller files");
+        }
+        if self.parts.iter().map(|p| p.src.len()).sum::<usize>() + bytes.len() > LARGEST || self.parts.len() == MOST {
+            return say("AP0002", format!("this program has more than {MOST} files, or more than 16 MB in all of them"), "");
+        }
+        let Ok(src) = String::from_utf8(bytes) else { return say("AP0130", format!("cannot read {shown}: it is not a text file"), "") };
+        at.pop();
+        Ok(self.add(Key::File(file), shown, src, at))
+    }
+
+    /// All functions of the program, with the main file first.
+    fn functions(&mut self) -> Result<Vec<Function>, Problem> {
+        let mut i = 0;
+        while i < self.parts.len() {
+            let (uses, mut functions) = parser::file(&self.parts[i].src, self.parts[i].before)?;
+            // A used file can be a program too, but this one starts at its own `main`.
+            functions.retain(|f| i == 0 || f.name != "main");
+            self.parts[i].functions = functions;
+            for u in &uses {
+                let used = self.find(i, u)?;
+                self.parts[i].uses.push(used);
+            }
+            i += 1;
+        }
+        self.names()?;
+        self.leave_out();
+        Ok(self.parts.iter_mut().flat_map(|p| std::mem::take(&mut p.functions)).collect())
+    }
+
+    /// A name means one function in the whole program, and a file sees only its own and those of the files it uses.
+    fn names(&self) -> Result<(), Problem> {
+        let mut all: HashMap<&str, (usize, Pos)> = HashMap::new();
+        for (i, f) in self.each() {
+            let Some((j, pos)) = all.insert(&f.name, (i, f.pos)).filter(|o| o.0 != i) else { continue };
+            // The user can only change the place that is not in the library.
+            let ((other, there), here) = if self.is_library(i) { ((i, f.pos), pos) } else { ((j, pos), f.pos) };
+            let what = &self.parts[other];
+            let hint = if self.is_library(other) { "a function of the library cannot be replaced: choose another name" } else { "a program has every name once, whatever file it is in: rename one of them" };
+            return Err(problem("AP0102", here, format!("there is already a function called `{}`, in {} on line {}", f.name, what.name, there.0 - what.before), hint));
+        }
+        for (i, f) in self.each() {
+            for (name, pos) in called(f).iter().filter(|c| c.0 != "main") {
+                match all.get(name.as_str()) {
+                    Some((j, _)) if *j == i || self.parts[i].uses.contains(j) => {}
+                    Some((j, _)) => {
+                        let hint = match &self.parts[*j].key {
+                            Key::Library(l) => format!("add `use {l};` at the top"),
+                            _ => "add a `use` for that file at the top".into(),
+                        };
+                        return Err(problem("AP0101", *pos, format!("`{name}` is in {}, which this file does not use", self.parts[*j].name), hint));
+                    }
+                    None => if let Some((library, has)) = known(name) {
+                        let there = self.parts[i].uses.iter().any(|u| self.parts[*u].key == Key::Library(library));
+                        let hint = format!("the library has {has}{}", if there { String::new() } else { format!(": add `use {library};` at the top") });
+                        return Err(problem("AP0101", *pos, format!("there is no function called `{name}`"), hint));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn each(&self) -> impl Iterator<Item = (usize, &Function)> {
+        self.parts.iter().enumerate().flat_map(|(i, p)| p.functions.iter().map(move |f| (i, f)))
+    }
+
+    fn is_library(&self, i: usize) -> bool {
+        matches!(self.parts[i].key, Key::Library(_))
+    }
+
+    /// Takes away what nothing calls in the library. The rest of it is proven like everything else.
+    fn leave_out(&mut self) {
+        let all: HashMap<&str, &Function> = self.each().map(|(_, f)| (f.name.as_str(), f)).collect();
+        let mut left: Vec<&Function> = self.each().filter(|(i, _)| !self.is_library(*i)).map(|(_, f)| f).collect();
+        let mut needed: HashSet<String> = HashSet::new();
+        while let Some(f) = left.pop() {
+            for (name, _) in called(f) {
+                if let Some(g) = all.get(name.as_str()) {
+                    if needed.insert(name) {
+                        left.push(g);
+                    }
+                }
+            }
+        }
+        for p in self.parts.iter_mut().filter(|p| matches!(p.key, Key::Library(_))) {
+            p.functions.retain(|f| needed.contains(&f.name));
+        }
+    }
+
+    /// Say which file each problem is in, with the lines of that file.
+    pub fn locate(&self, problems: &mut [Problem]) {
+        for p in problems {
+            let Some(part) = self.parts.iter().rev().find(|x| x.before < p.pos.0) else { continue };
+            p.file = part.name.clone();
+            p.pos.0 -= part.before;
+            p.add.iter_mut().for_each(|a| a.0.0 -= part.before);
+        }
+    }
+}
+
+/// The functions that this one calls. Only `main` can do it in a `requires`; anywhere else in a contract that is an error of its own.
+fn called(f: &Function) -> Vec<(String, Pos)> {
+    let mut out = Vec::new();
+    if f.name == "main" {
+        types::calls(&f.requires.iter().map(|e| Stmt { pos: e.pos, kind: StmtKind::Return(e.clone()) }).collect(), &mut out);
+    }
+    types::calls(&f.body, &mut out);
+    out
+}
+
+/// For a name that is nowhere: which library has it, or has it for some types? With the names that it has.
+fn known(name: &str) -> Option<(&'static str, String)> {
+    for (library, src) in LIBRARY {
+        let has: Vec<String> = parser::parse(src).ok()?.into_iter().map(|f| f.name).filter(|n| n == name || n.rsplit_once('_').is_some_and(|n| n.0 == name))
+            .map(|n| format!("`{n}`")).collect();
+        if !has.is_empty() {
+            return Some((library, has.join(", ")));
+        }
+    }
+    None
+}
+
+/// A program that is only a text. It can use the library, but no files.
+pub fn of_text(src: &str) -> (Result<Vec<Function>, Problem>, Files) {
+    let mut files = Files::default();
+    files.add(Key::Text, String::new(), src.into(), Vec::new());
+    (files.functions(), files)
+}
+
+/// The program that starts with this file.
+pub fn of_file(path: &Path) -> (Result<Vec<Function>, Problem>, Files) {
+    let mut files = Files::default();
+    let name = path.display().to_string();
+    let src = match fs::read(path).map(String::from_utf8) {
+        Ok(Ok(s)) => Ok(s),
+        Ok(Err(_)) => Err(format!("{name} is not a text file")),
+        Err(e) => Err(format!("cannot read {name}: {e}")),
+    };
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let root = fs::canonicalize(if folder.as_os_str().is_empty() { Path::new(".") } else { folder });
+    files.root = root.ok().map(|r| (folder.into(), r));
+    let key = fs::canonicalize(path).map_or(Key::Text, Key::File);
+    let (src, wrong) = match src { Ok(s) => (s, None), Err(e) => (String::new(), Some(e)) };
+    files.add(key, name, src, Vec::new());
+    match wrong {
+        Some(e) => (Err(problem("AP0130", Pos(1, 1), e, "")), files),
+        None => (files.functions(), files),
+    }
+}

@@ -96,6 +96,30 @@ fn an_error_in_a_loop_shows_the_pass_and_offers_what_is_missing() {
     assert!(text.contains("\"example\":{\"k\":\"4\"},\"after\":{\"k\":\"6\"},\"certain\":false"), "{text}");
 }
 
+/// Every problem says its file, in the text and for tools, and what was there before keeps its place.
+#[test]
+fn problems_say_their_file() {
+    let dir = folder("files");
+    fs::create_dir(dir.join("lib")).unwrap();
+    fs::write(dir.join("a.arcp"), "use \"lib/b.arcp\";\nfn main() { print(f(1)); }").unwrap();
+    fs::write(dir.join("lib/b.arcp"), "// b\nfn f(a: i32) -> (r: i32) { return a + 1; }").unwrap();
+    let text = String::from_utf8(arcproof(&dir, &["check", "a.arcp"]).stderr).unwrap();
+    assert!(text.starts_with("lib/b.arcp:2:37: AP0301 "), "{text}");
+    let text = String::from_utf8(arcproof(&dir, &["check", "a.arcp", "--json"]).stdout).unwrap();
+    assert!(text.starts_with("{\"file\":\"a.arcp\",\"proven\":false,\"problems\":[{\"code\":\"AP0301\",\"line\":2,\"column\":37,") && text.ends_with("\"file\":\"lib/b.arcp\"}]}\n"), "{text}");
+    assert_eq!(code(&dir, &["build", "a.arcp", "-o", "out"]), 1);
+    assert!(!dir.join("out").exists());
+    let out = arcproof(&dir, &["check", "none.arcp", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.starts_with(b"{\"file\":\"none.arcp\",\"proven\":false,\"problems\":[{\"code\":\"AP0130\","));
+    fs::write(dir.join("c.arcp"), "use \"none.arcp\";\nfn main() { }").unwrap();
+    assert_eq!(code(&dir, &["check", "c.arcp"]), 2);
+    let library = arcproof(&dir, &["library", "math"]).stdout;
+    fs::write(dir.join("math.arcp"), library).unwrap();
+    assert_eq!(code(&dir, &["check", "math.arcp"]), 0);
+    assert_eq!(code(&dir, &["library", "maths"]), 2);
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod builds {
     use super::*;
@@ -130,6 +154,20 @@ mod builds {
         let out = arcproof(&dir, &["run", "a.arcp"]);
         assert_eq!(out.status.code(), Some(0));
         assert_eq!(String::from_utf8(out.stdout).unwrap(), "10 50 20 0\n10 50 20 7\n11 50 20 0\n11 50 20 7\n12 51 20 0\n12 51 20 7\n");
+    }
+
+    /// What is compiled is what was proven, from every file, with the `main` of the file that was asked for.
+    #[test]
+    fn a_program_of_two_files_runs() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/files");
+        let dir = folder("two");
+        let run = |file: &str, inputs: &[&str]| {
+            let out = arcproof(&dir, &[&["run", example.join(file).to_str().unwrap()], inputs].concat());
+            (out.status.code(), String::from_utf8(out.stdout).unwrap())
+        };
+        assert_eq!(run("parcel.arcp", &["300", "201", "90"]), (Some(0), "label:   60300 square millimetres\npostage: 450 cents\n".into()));
+        assert_eq!(run("parcel.arcp", &["2001", "1", "1"]).0, Some(64));
+        assert_eq!(run("lib/shapes.arcp", &[]), (Some(0), "a page is 62370 square millimetres\n".into()));
     }
 
     #[test]

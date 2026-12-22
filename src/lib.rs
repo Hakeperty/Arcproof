@@ -4,6 +4,7 @@
 pub mod ast;
 pub mod bigint;
 pub mod explain;
+pub mod files;
 pub mod kernel;
 pub mod logic;
 pub mod parser;
@@ -18,6 +19,7 @@ pub mod x86;
 use ast::{problem, Function, Pos, Problem};
 use products::{settle, Settled};
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 const ONE: Duration = Duration::from_secs(10);
@@ -31,9 +33,21 @@ fn deep<T: Send>(f: impl FnOnce() -> T + Send) -> T {
         .unwrap_or_else(|p| std::panic::resume_unwind(p))
 }
 
-/// The program, when all of it is proven.
+/// The program, when all of it is proven. It can use the library, but no files.
 pub fn check(src: &str) -> Result<Vec<Function>, Vec<Problem>> {
-    deep(|| on_deep_stack(src))
+    deep(|| whole(files::of_text(src)))
+}
+
+/// The same for a file and all the files it uses.
+pub fn check_file(path: &Path) -> Result<Vec<Function>, Vec<Problem>> {
+    deep(|| whole(files::of_file(path)))
+}
+
+fn whole((program, files): (Result<Vec<Function>, Problem>, files::Files)) -> Result<Vec<Function>, Vec<Problem>> {
+    program.map_err(|p| vec![p]).and_then(on_deep_stack).map_err(|mut all| {
+        files.locate(&mut all);
+        all
+    })
 }
 
 /// What a contract says about the answer. This is information, not an error: a loose contract can be what you want.
@@ -74,8 +88,7 @@ fn shown(names: &[(String, ast::Ty, vcgen::Val)], model: &[bigint::Int]) -> Vec<
     })).collect()
 }
 
-fn on_deep_stack(src: &str) -> Result<Vec<Function>, Vec<Problem>> {
-    let mut program = parser::parse(src).map_err(|p| vec![p])?;
+fn on_deep_stack(mut program: Vec<Function>) -> Result<Vec<Function>, Vec<Problem>> {
     types::check(&mut program).map_err(|p| vec![p])?;
     if program.is_empty() {
         return Err(vec![problem("AP0001", Pos(1, 1), "this file has no functions", "")]);
@@ -89,7 +102,7 @@ fn on_deep_stack(src: &str) -> Result<Vec<Function>, Vec<Problem>> {
             let mut p = q.problem.clone();
             let left = ALL.saturating_sub(start.elapsed());
             if left.is_zero() {
-                problems.push(problem("AP0390", p.pos, "this file took longer than a minute in all, so nothing is known from here on", "split it into smaller files"));
+                problems.push(problem("AP0390", p.pos, "this program took longer than a minute in all, so nothing is known from here on", "check its files one by one, or split a file into smaller ones that can be checked alone"));
                 return false;
             }
             match settle(&q.condition, &q.products, ONE.min(left)) {

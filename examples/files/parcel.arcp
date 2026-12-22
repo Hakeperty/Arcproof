@@ -1,0 +1,21 @@
+// A program of two files and a library: arcproof run examples/files/parcel.arcp 300 200 90
+use "lib/shapes.arcp";
+use math;
+
+// Cents to send a box, by its longest side. Every started 100 millimetres costs 150.
+fn postage(width: u32, height: u32, depth: u32) -> (cents: u32)
+  requires width <= 2000 and height <= 2000 and depth <= 2000
+  ensures  cents % 150 == 0
+  ensures  cents * 2 >= width * 3 and cents * 2 >= height * 3 and cents * 2 >= depth * 3
+  ensures  cents * 2 < width * 3 + 300 or cents * 2 < height * 3 + 300 or cents * 2 < depth * 3 + 300
+{
+  let side = longest(width, height, depth);
+  return divide_up_u32(side, 100) * 150;
+}
+
+fn main(width: u32, height: u32, depth: u32)
+  requires width <= 2000 and height <= 2000 and depth <= 2000
+{
+  print("label:   ", area(width, height), " square millimetres");
+  print("postage: ", postage(width, height, depth), " cents");
+}

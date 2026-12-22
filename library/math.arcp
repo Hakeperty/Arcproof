@@ -1,0 +1,800 @@
+// The library `math`. Every name ends in the type that its inputs and its result have: `min_i32` is for i32.
+// Like any program it is proven, not trusted. Where one answer is not all that a contract allows, a comment says what is left open.
+
+// The smaller of two numbers.
+fn min_i8(a: i8, b: i8) -> (r: i8)
+  ensures r <= a and r <= b and (r == a or r == b)
+{
+  return if a < b { a } else { b };
+}
+
+fn min_i16(a: i16, b: i16) -> (r: i16)
+  ensures r <= a and r <= b and (r == a or r == b)
+{
+  return if a < b { a } else { b };
+}
+
+fn min_i32(a: i32, b: i32) -> (r: i32)
+  ensures r <= a and r <= b and (r == a or r == b)
+{
+  return if a < b { a } else { b };
+}
+
+fn min_i64(a: i64, b: i64) -> (r: i64)
+  ensures r <= a and r <= b and (r == a or r == b)
+{
+  return if a < b { a } else { b };
+}
+
+fn min_u8(a: u8, b: u8) -> (r: u8)
+  ensures r <= a and r <= b and (r == a or r == b)
+{
+  return if a < b { a } else { b };
+}
+
+fn min_u16(a: u16, b: u16) -> (r: u16)
+  ensures r <= a and r <= b and (r == a or r == b)
+{
+  return if a < b { a } else { b };
+}
+
+fn min_u32(a: u32, b: u32) -> (r: u32)
+  ensures r <= a and r <= b and (r == a or r == b)
+{
+  return if a < b { a } else { b };
+}
+
+fn min_u64(a: u64, b: u64) -> (r: u64)
+  ensures r <= a and r <= b and (r == a or r == b)
+{
+  return if a < b { a } else { b };
+}
+
+// The larger of two numbers.
+fn max_i8(a: i8, b: i8) -> (r: i8)
+  ensures r >= a and r >= b and (r == a or r == b)
+{
+  return if a > b { a } else { b };
+}
+
+fn max_i16(a: i16, b: i16) -> (r: i16)
+  ensures r >= a and r >= b and (r == a or r == b)
+{
+  return if a > b { a } else { b };
+}
+
+fn max_i32(a: i32, b: i32) -> (r: i32)
+  ensures r >= a and r >= b and (r == a or r == b)
+{
+  return if a > b { a } else { b };
+}
+
+fn max_i64(a: i64, b: i64) -> (r: i64)
+  ensures r >= a and r >= b and (r == a or r == b)
+{
+  return if a > b { a } else { b };
+}
+
+fn max_u8(a: u8, b: u8) -> (r: u8)
+  ensures r >= a and r >= b and (r == a or r == b)
+{
+  return if a > b { a } else { b };
+}
+
+fn max_u16(a: u16, b: u16) -> (r: u16)
+  ensures r >= a and r >= b and (r == a or r == b)
+{
+  return if a > b { a } else { b };
+}
+
+fn max_u32(a: u32, b: u32) -> (r: u32)
+  ensures r >= a and r >= b and (r == a or r == b)
+{
+  return if a > b { a } else { b };
+}
+
+fn max_u64(a: u64, b: u64) -> (r: u64)
+  ensures r >= a and r >= b and (r == a or r == b)
+{
+  return if a > b { a } else { b };
+}
+
+// The number from `low` to `high` that is nearest to x.
+fn clamp_i8(x: i8, low: i8, high: i8) -> (r: i8)
+  requires low <= high
+  ensures x < low implies r == low
+  ensures x > high implies r == high
+  ensures (low <= x and x <= high) implies r == x
+{
+  return if x < low { low } else if x > high { high } else { x };
+}
+
+fn clamp_i16(x: i16, low: i16, high: i16) -> (r: i16)
+  requires low <= high
+  ensures x < low implies r == low
+  ensures x > high implies r == high
+  ensures (low <= x and x <= high) implies r == x
+{
+  return if x < low { low } else if x > high { high } else { x };
+}
+
+fn clamp_i32(x: i32, low: i32, high: i32) -> (r: i32)
+  requires low <= high
+  ensures x < low implies r == low
+  ensures x > high implies r == high
+  ensures (low <= x and x <= high) implies r == x
+{
+  return if x < low { low } else if x > high { high } else { x };
+}
+
+fn clamp_i64(x: i64, low: i64, high: i64) -> (r: i64)
+  requires low <= high
+  ensures x < low implies r == low
+  ensures x > high implies r == high
+  ensures (low <= x and x <= high) implies r == x
+{
+  return if x < low { low } else if x > high { high } else { x };
+}
+
+fn clamp_u8(x: u8, low: u8, high: u8) -> (r: u8)
+  requires low <= high
+  ensures x < low implies r == low
+  ensures x > high implies r == high
+  ensures (low <= x and x <= high) implies r == x
+{
+  return if x < low { low } else if x > high { high } else { x };
+}
+
+fn clamp_u16(x: u16, low: u16, high: u16) -> (r: u16)
+  requires low <= high
+  ensures x < low implies r == low
+  ensures x > high implies r == high
+  ensures (low <= x and x <= high) implies r == x
+{
+  return if x < low { low } else if x > high { high } else { x };
+}
+
+fn clamp_u32(x: u32, low: u32, high: u32) -> (r: u32)
+  requires low <= high
+  ensures x < low implies r == low
+  ensures x > high implies r == high
+  ensures (low <= x and x <= high) implies r == x
+{
+  return if x < low { low } else if x > high { high } else { x };
+}
+
+fn clamp_u64(x: u64, low: u64, high: u64) -> (r: u64)
+  requires low <= high
+  ensures x < low implies r == low
+  ensures x > high implies r == high
+  ensures (low <= x and x <= high) implies r == x
+{
+  return if x < low { low } else if x > high { high } else { x };
+}
+
+// How far x is from 0. The lowest number of a type has no partner above 0, so it is not allowed.
+fn abs_i8(x: i8) -> (r: i8)
+  requires x > -128
+  ensures r >= 0 and (r == x or r == -x)
+{
+  return if x < 0 { -x } else { x };
+}
+
+fn abs_i16(x: i16) -> (r: i16)
+  requires x > -32768
+  ensures r >= 0 and (r == x or r == -x)
+{
+  return if x < 0 { -x } else { x };
+}
+
+fn abs_i32(x: i32) -> (r: i32)
+  requires x > -2147483648
+  ensures r >= 0 and (r == x or r == -x)
+{
+  return if x < 0 { -x } else { x };
+}
+
+fn abs_i64(x: i64) -> (r: i64)
+  requires x > -9223372036854775808
+  ensures r >= 0 and (r == x or r == -x)
+{
+  return if x < 0 { -x } else { x };
+}
+
+// -1 below 0, 0 at 0, and 1 above 0.
+fn sign_i8(x: i8) -> (r: i8)
+  ensures x < 0 implies r == -1
+  ensures x == 0 implies r == 0
+  ensures x > 0 implies r == 1
+{
+  return if x < 0 { -1 } else if x > 0 { 1 } else { 0 };
+}
+
+fn sign_i16(x: i16) -> (r: i16)
+  ensures x < 0 implies r == -1
+  ensures x == 0 implies r == 0
+  ensures x > 0 implies r == 1
+{
+  return if x < 0 { -1 } else if x > 0 { 1 } else { 0 };
+}
+
+fn sign_i32(x: i32) -> (r: i32)
+  ensures x < 0 implies r == -1
+  ensures x == 0 implies r == 0
+  ensures x > 0 implies r == 1
+{
+  return if x < 0 { -1 } else if x > 0 { 1 } else { 0 };
+}
+
+fn sign_i64(x: i64) -> (r: i64)
+  ensures x < 0 implies r == -1
+  ensures x == 0 implies r == 0
+  ensures x > 0 implies r == 1
+{
+  return if x < 0 { -1 } else if x > 0 { 1 } else { 0 };
+}
+
+// a / b, rounded up: how many boxes of b are needed for a things.
+fn divide_up_i32(a: i32, b: i32) -> (r: i32)
+  requires a >= 0 and b > 0
+  ensures r * b >= a and r * b < a + b
+{
+  if a % b == 0 { return a / b; }
+  return a / b + 1;
+}
+
+fn divide_up_i64(a: i64, b: i64) -> (r: i64)
+  requires a >= 0 and b > 0
+  ensures r * b >= a and r * b < a + b
+{
+  if a % b == 0 { return a / b; }
+  return a / b + 1;
+}
+
+fn divide_up_u32(a: u32, b: u32) -> (r: u32)
+  requires b > 0
+  ensures r * b >= a and r * b < a + b
+{
+  if a % b == 0 { return a / b; }
+  return a / b + 1;
+}
+
+fn divide_up_u64(a: u64, b: u64) -> (r: u64)
+  requires b > 0
+  ensures r * b >= a and r * b < a + b
+{
+  if a % b == 0 { return a / b; }
+  return a / b + 1;
+}
+
+// The square root, rounded down.
+fn root_i32(x: i32) -> (r: i32)
+  requires x >= 0
+  ensures r >= 0 and r * r <= x and x < (r + 1) * (r + 1)
+{
+  let mut r: i32 = 0;
+  let mut step: i32 = 32768;
+  while step > 1
+    invariant 0 <= r and r <= 46340 and r * r <= x and step <= 32768
+    decreases step
+  {
+    let mut next = r + step;
+    while next <= 46340 and next * next <= x
+      invariant 0 <= r and r <= 46340 and r * r <= x and next == r + step
+      decreases 46340 - r
+    {
+      r = next;
+      next = next + step;
+    }
+    step = step / 2;
+  }
+  while r < 46340 and (r + 1) * (r + 1) <= x
+    invariant 0 <= r and r <= 46340 and r * r <= x
+    decreases 46340 - r
+  { r = r + 1; }
+  return r;
+}
+
+fn root_i64(x: i64) -> (r: i64)
+  requires x >= 0
+  ensures r >= 0 and r * r <= x and x < (r + 1) * (r + 1)
+{
+  let mut r: i64 = 0;
+  let mut step: i64 = 2147483648;
+  while step > 1
+    invariant 0 <= r and r <= 3037000499 and r * r <= x and step <= 2147483648
+    decreases step
+  {
+    let mut next = r + step;
+    while next <= 3037000499 and next * next <= x
+      invariant 0 <= r and r <= 3037000499 and r * r <= x and next == r + step
+      decreases 3037000499 - r
+    {
+      r = next;
+      next = next + step;
+    }
+    step = step / 2;
+  }
+  while r < 3037000499 and (r + 1) * (r + 1) <= x
+    invariant 0 <= r and r <= 3037000499 and r * r <= x
+    decreases 3037000499 - r
+  { r = r + 1; }
+  return r;
+}
+
+fn root_u32(x: u32) -> (r: u32)
+  ensures r * r <= x and x < (r + 1) * (r + 1)
+{
+  let mut r: u32 = 0;
+  let mut step: u32 = 32768;
+  while step > 1
+    invariant 0 <= r and r <= 65535 and r * r <= x and step <= 32768
+    decreases step
+  {
+    let mut next = r + step;
+    while next <= 65535 and next * next <= x
+      invariant 0 <= r and r <= 65535 and r * r <= x and next == r + step
+      decreases 65535 - r
+    {
+      r = next;
+      next = next + step;
+    }
+    step = step / 2;
+  }
+  while r < 65535 and (r + 1) * (r + 1) <= x
+    invariant 0 <= r and r <= 65535 and r * r <= x
+    decreases 65535 - r
+  { r = r + 1; }
+  return r;
+}
+
+fn root_u64(x: u64) -> (r: u64)
+  ensures r * r <= x and x < (r + 1) * (r + 1)
+{
+  let mut r: u64 = 0;
+  let mut step: u64 = 2147483648;
+  while step > 1
+    invariant 0 <= r and r <= 4294967295 and r * r <= x and step <= 2147483648
+    decreases step
+  {
+    let mut next = r + step;
+    while next <= 4294967295 and next * next <= x
+      invariant 0 <= r and r <= 4294967295 and r * r <= x and next == r + step
+      decreases 4294967295 - r
+    {
+      r = next;
+      next = next + step;
+    }
+    step = step / 2;
+  }
+  while r < 4294967295 and (r + 1) * (r + 1) <= x
+    invariant 0 <= r and r <= 4294967295 and r * r <= x
+    decreases 4294967295 - r
+  { r = r + 1; }
+  return r;
+}
+
+// base * base * ... with `exponent` factors. When that does not fit, it is the highest number of the type.
+// The contract says exactly what comes out up to exponent 2, and only that it is not below base for a larger one.
+fn power_i32(base: i32, exponent: i32) -> (r: i32)
+  requires base >= 0 and exponent >= 0
+  ensures exponent == 0 implies r == 1
+  ensures exponent == 1 implies r == base
+  ensures (exponent == 2 and base * base <= 2147483647) implies r == base * base
+  ensures (exponent == 2 and base * base > 2147483647) implies r == 2147483647
+  ensures (exponent > 0 and base <= 1) implies r == base
+  ensures exponent > 0 implies r >= base
+{
+  if exponent == 0 { return 1; }
+  if base <= 1 { return base; }
+  let mut r = base;
+  let mut k: i32 = 1;
+  while k < exponent
+    invariant 1 <= k and k <= exponent and r >= base
+    invariant k == 1 implies r == base
+    invariant k == 2 implies r == base * base
+    decreases exponent - k
+  {
+    if r > 2147483647 / base { return 2147483647; }
+    r = r * base;
+    k = k + 1;
+  }
+  return r;
+}
+
+fn power_i64(base: i64, exponent: i64) -> (r: i64)
+  requires base >= 0 and exponent >= 0
+  ensures exponent == 0 implies r == 1
+  ensures exponent == 1 implies r == base
+  ensures (exponent == 2 and base * base <= 9223372036854775807) implies r == base * base
+  ensures (exponent == 2 and base * base > 9223372036854775807) implies r == 9223372036854775807
+  ensures (exponent > 0 and base <= 1) implies r == base
+  ensures exponent > 0 implies r >= base
+{
+  if exponent == 0 { return 1; }
+  if base <= 1 { return base; }
+  let mut r = base;
+  let mut k: i64 = 1;
+  while k < exponent
+    invariant 1 <= k and k <= exponent and r >= base
+    invariant k == 1 implies r == base
+    invariant k == 2 implies r == base * base
+    decreases exponent - k
+  {
+    if r > 9223372036854775807 / base { return 9223372036854775807; }
+    r = r * base;
+    k = k + 1;
+  }
+  return r;
+}
+
+fn power_u32(base: u32, exponent: u32) -> (r: u32)
+  ensures exponent == 0 implies r == 1
+  ensures exponent == 1 implies r == base
+  ensures (exponent == 2 and base * base <= 4294967295) implies r == base * base
+  ensures (exponent == 2 and base * base > 4294967295) implies r == 4294967295
+  ensures (exponent > 0 and base <= 1) implies r == base
+  ensures exponent > 0 implies r >= base
+{
+  if exponent == 0 { return 1; }
+  if base <= 1 { return base; }
+  let mut r = base;
+  let mut k: u32 = 1;
+  while k < exponent
+    invariant 1 <= k and k <= exponent and r >= base
+    invariant k == 1 implies r == base
+    invariant k == 2 implies r == base * base
+    decreases exponent - k
+  {
+    if r > 4294967295 / base { return 4294967295; }
+    r = r * base;
+    k = k + 1;
+  }
+  return r;
+}
+
+fn power_u64(base: u64, exponent: u64) -> (r: u64)
+  ensures exponent == 0 implies r == 1
+  ensures exponent == 1 implies r == base
+  ensures (exponent == 2 and base * base <= 18446744073709551615) implies r == base * base
+  ensures (exponent == 2 and base * base > 18446744073709551615) implies r == 18446744073709551615
+  ensures (exponent > 0 and base <= 1) implies r == base
+  ensures exponent > 0 implies r >= base
+{
+  if exponent == 0 { return 1; }
+  if base <= 1 { return base; }
+  let mut r = base;
+  let mut k: u64 = 1;
+  while k < exponent
+    invariant 1 <= k and k <= exponent and r >= base
+    invariant k == 1 implies r == base
+    invariant k == 2 implies r == base * base
+    decreases exponent - k
+  {
+    if r > 18446744073709551615 / base { return 18446744073709551615; }
+    r = r * base;
+    k = k + 1;
+  }
+  return r;
+}
+
+// The greatest number that divides both a and b. gcd of 0 and b is b.
+// A contract cannot say "divides", so this one says only how large the result can be. The program can look: `a % r == 0`.
+fn gcd_i32(a: i32, b: i32) -> (r: i32)
+  requires a >= 0 and b >= 0
+  ensures a == 0 implies r == b
+  ensures b == 0 implies r == a
+  ensures a == b implies r == a
+  ensures a > 0 implies 1 <= r and r <= a
+  ensures b > 0 implies 1 <= r and r <= b
+{
+  if a == 0 { return b; }
+  if b == 0 { return a; }
+  let low = if a < b { a } else { b };
+  let mut x = if a < b { b } else { a };
+  let mut y = low;
+  while y > 0
+    invariant 0 <= y and y <= x and y <= low and (y > 0 or 1 <= x and x <= low)
+    invariant a == b implies x == a and (y == a or y == 0)
+    decreases y
+  {
+    let rest = x % y;
+    x = y;
+    y = rest;
+  }
+  return x;
+}
+
+fn gcd_i64(a: i64, b: i64) -> (r: i64)
+  requires a >= 0 and b >= 0
+  ensures a == 0 implies r == b
+  ensures b == 0 implies r == a
+  ensures a == b implies r == a
+  ensures a > 0 implies 1 <= r and r <= a
+  ensures b > 0 implies 1 <= r and r <= b
+{
+  if a == 0 { return b; }
+  if b == 0 { return a; }
+  let low = if a < b { a } else { b };
+  let mut x = if a < b { b } else { a };
+  let mut y = low;
+  while y > 0
+    invariant 0 <= y and y <= x and y <= low and (y > 0 or 1 <= x and x <= low)
+    invariant a == b implies x == a and (y == a or y == 0)
+    decreases y
+  {
+    let rest = x % y;
+    x = y;
+    y = rest;
+  }
+  return x;
+}
+
+fn gcd_u32(a: u32, b: u32) -> (r: u32)
+  ensures a == 0 implies r == b
+  ensures b == 0 implies r == a
+  ensures a == b implies r == a
+  ensures a > 0 implies 1 <= r and r <= a
+  ensures b > 0 implies 1 <= r and r <= b
+{
+  if a == 0 { return b; }
+  if b == 0 { return a; }
+  let low = if a < b { a } else { b };
+  let mut x = if a < b { b } else { a };
+  let mut y = low;
+  while y > 0
+    invariant 0 <= y and y <= x and y <= low and (y > 0 or 1 <= x and x <= low)
+    invariant a == b implies x == a and (y == a or y == 0)
+    decreases y
+  {
+    let rest = x % y;
+    x = y;
+    y = rest;
+  }
+  return x;
+}
+
+fn gcd_u64(a: u64, b: u64) -> (r: u64)
+  ensures a == 0 implies r == b
+  ensures b == 0 implies r == a
+  ensures a == b implies r == a
+  ensures a > 0 implies 1 <= r and r <= a
+  ensures b > 0 implies 1 <= r and r <= b
+{
+  if a == 0 { return b; }
+  if b == 0 { return a; }
+  let low = if a < b { a } else { b };
+  let mut x = if a < b { b } else { a };
+  let mut y = low;
+  while y > 0
+    invariant 0 <= y and y <= x and y <= low and (y > 0 or 1 <= x and x <= low)
+    invariant a == b implies x == a and (y == a or y == 0)
+    decreases y
+  {
+    let rest = x % y;
+    x = y;
+    y = rest;
+  }
+  return x;
+}
+
+// The digits of x added up: 287 gives 17.
+// Above 9 the contract leaves open which number it is: one from 1 to x, with the same rest as x when divided by 9.
+fn digit_sum_i32(x: i32) -> (r: i32)
+  requires x >= 0
+  ensures x < 10 implies r == x
+  ensures x > 0 implies r > 0
+  ensures r >= 0 and r <= x and (x - r) % 9 == 0
+{
+  let mut left = x;
+  let mut r: i32 = 0;
+  while left > 0
+    invariant 0 <= left and 0 <= r and r + left <= x and (x - r - left) % 9 == 0
+    invariant x > 0 implies r + left > 0
+    invariant (x < 10 and left > 0) implies left == x and r == 0
+    invariant (x < 10 and left == 0) implies r == x
+    decreases left
+  {
+    r = r + left % 10;
+    left = left / 10;
+  }
+  return r;
+}
+
+fn digit_sum_i64(x: i64) -> (r: i64)
+  requires x >= 0
+  ensures x < 10 implies r == x
+  ensures x > 0 implies r > 0
+  ensures r >= 0 and r <= x and (x - r) % 9 == 0
+{
+  let mut left = x;
+  let mut r: i64 = 0;
+  while left > 0
+    invariant 0 <= left and 0 <= r and r + left <= x and (x - r - left) % 9 == 0
+    invariant x > 0 implies r + left > 0
+    invariant (x < 10 and left > 0) implies left == x and r == 0
+    invariant (x < 10 and left == 0) implies r == x
+    decreases left
+  {
+    r = r + left % 10;
+    left = left / 10;
+  }
+  return r;
+}
+
+fn digit_sum_u32(x: u32) -> (r: u32)
+  ensures x < 10 implies r == x
+  ensures x > 0 implies r > 0
+  ensures r <= x and (x - r) % 9 == 0
+{
+  let mut left = x;
+  let mut r: u32 = 0;
+  while left > 0
+    invariant 0 <= left and 0 <= r and r + left <= x and (x - r - left) % 9 == 0
+    invariant x > 0 implies r + left > 0
+    invariant (x < 10 and left > 0) implies left == x and r == 0
+    invariant (x < 10 and left == 0) implies r == x
+    decreases left
+  {
+    r = r + left % 10;
+    left = left / 10;
+  }
+  return r;
+}
+
+fn digit_sum_u64(x: u64) -> (r: u64)
+  ensures x < 10 implies r == x
+  ensures x > 0 implies r > 0
+  ensures r <= x and (x - r) % 9 == 0
+{
+  let mut left = x;
+  let mut r: u64 = 0;
+  while left > 0
+    invariant 0 <= left and 0 <= r and r + left <= x and (x - r - left) % 9 == 0
+    invariant x > 0 implies r + left > 0
+    invariant (x < 10 and left > 0) implies left == x and r == 0
+    invariant (x < 10 and left == 0) implies r == x
+    decreases left
+  {
+    r = r + left % 10;
+    left = left / 10;
+  }
+  return r;
+}
+
+// How many digits x is written with: 1 for 0 to 9.
+fn digit_count_i32(x: i32) -> (r: i32)
+  requires x >= 0
+  ensures x < 10 implies r == 1
+  ensures (10 <= x and x < 100) implies r == 2
+  ensures (100 <= x and x < 1000) implies r == 3
+  ensures (1000 <= x and x < 10000) implies r == 4
+  ensures (10000 <= x and x < 100000) implies r == 5
+  ensures (100000 <= x and x < 1000000) implies r == 6
+  ensures (1000000 <= x and x < 10000000) implies r == 7
+  ensures (10000000 <= x and x < 100000000) implies r == 8
+  ensures (100000000 <= x and x < 1000000000) implies r == 9
+  ensures x >= 1000000000 implies r == 10
+{
+  if x < 10 { return 1; }
+  if x < 100 { return 2; }
+  if x < 1000 { return 3; }
+  if x < 10000 { return 4; }
+  if x < 100000 { return 5; }
+  if x < 1000000 { return 6; }
+  if x < 10000000 { return 7; }
+  if x < 100000000 { return 8; }
+  if x < 1000000000 { return 9; }
+  return 10;
+}
+
+fn digit_count_i64(x: i64) -> (r: i64)
+  requires x >= 0
+  ensures x < 10 implies r == 1
+  ensures (10 <= x and x < 100) implies r == 2
+  ensures (100 <= x and x < 1000) implies r == 3
+  ensures (1000 <= x and x < 10000) implies r == 4
+  ensures (10000 <= x and x < 100000) implies r == 5
+  ensures (100000 <= x and x < 1000000) implies r == 6
+  ensures (1000000 <= x and x < 10000000) implies r == 7
+  ensures (10000000 <= x and x < 100000000) implies r == 8
+  ensures (100000000 <= x and x < 1000000000) implies r == 9
+  ensures (1000000000 <= x and x < 10000000000) implies r == 10
+  ensures (10000000000 <= x and x < 100000000000) implies r == 11
+  ensures (100000000000 <= x and x < 1000000000000) implies r == 12
+  ensures (1000000000000 <= x and x < 10000000000000) implies r == 13
+  ensures (10000000000000 <= x and x < 100000000000000) implies r == 14
+  ensures (100000000000000 <= x and x < 1000000000000000) implies r == 15
+  ensures (1000000000000000 <= x and x < 10000000000000000) implies r == 16
+  ensures (10000000000000000 <= x and x < 100000000000000000) implies r == 17
+  ensures (100000000000000000 <= x and x < 1000000000000000000) implies r == 18
+  ensures x >= 1000000000000000000 implies r == 19
+{
+  if x < 10 { return 1; }
+  if x < 100 { return 2; }
+  if x < 1000 { return 3; }
+  if x < 10000 { return 4; }
+  if x < 100000 { return 5; }
+  if x < 1000000 { return 6; }
+  if x < 10000000 { return 7; }
+  if x < 100000000 { return 8; }
+  if x < 1000000000 { return 9; }
+  if x < 10000000000 { return 10; }
+  if x < 100000000000 { return 11; }
+  if x < 1000000000000 { return 12; }
+  if x < 10000000000000 { return 13; }
+  if x < 100000000000000 { return 14; }
+  if x < 1000000000000000 { return 15; }
+  if x < 10000000000000000 { return 16; }
+  if x < 100000000000000000 { return 17; }
+  if x < 1000000000000000000 { return 18; }
+  return 19;
+}
+
+fn digit_count_u32(x: u32) -> (r: u32)
+  ensures x < 10 implies r == 1
+  ensures (10 <= x and x < 100) implies r == 2
+  ensures (100 <= x and x < 1000) implies r == 3
+  ensures (1000 <= x and x < 10000) implies r == 4
+  ensures (10000 <= x and x < 100000) implies r == 5
+  ensures (100000 <= x and x < 1000000) implies r == 6
+  ensures (1000000 <= x and x < 10000000) implies r == 7
+  ensures (10000000 <= x and x < 100000000) implies r == 8
+  ensures (100000000 <= x and x < 1000000000) implies r == 9
+  ensures x >= 1000000000 implies r == 10
+{
+  if x < 10 { return 1; }
+  if x < 100 { return 2; }
+  if x < 1000 { return 3; }
+  if x < 10000 { return 4; }
+  if x < 100000 { return 5; }
+  if x < 1000000 { return 6; }
+  if x < 10000000 { return 7; }
+  if x < 100000000 { return 8; }
+  if x < 1000000000 { return 9; }
+  return 10;
+}
+
+fn digit_count_u64(x: u64) -> (r: u64)
+  ensures x < 10 implies r == 1
+  ensures (10 <= x and x < 100) implies r == 2
+  ensures (100 <= x and x < 1000) implies r == 3
+  ensures (1000 <= x and x < 10000) implies r == 4
+  ensures (10000 <= x and x < 100000) implies r == 5
+  ensures (100000 <= x and x < 1000000) implies r == 6
+  ensures (1000000 <= x and x < 10000000) implies r == 7
+  ensures (10000000 <= x and x < 100000000) implies r == 8
+  ensures (100000000 <= x and x < 1000000000) implies r == 9
+  ensures (1000000000 <= x and x < 10000000000) implies r == 10
+  ensures (10000000000 <= x and x < 100000000000) implies r == 11
+  ensures (100000000000 <= x and x < 1000000000000) implies r == 12
+  ensures (1000000000000 <= x and x < 10000000000000) implies r == 13
+  ensures (10000000000000 <= x and x < 100000000000000) implies r == 14
+  ensures (100000000000000 <= x and x < 1000000000000000) implies r == 15
+  ensures (1000000000000000 <= x and x < 10000000000000000) implies r == 16
+  ensures (10000000000000000 <= x and x < 100000000000000000) implies r == 17
+  ensures (100000000000000000 <= x and x < 1000000000000000000) implies r == 18
+  ensures (1000000000000000000 <= x and x < 10000000000000000000) implies r == 19
+  ensures x >= 10000000000000000000 implies r == 20
+{
+  if x < 10 { return 1; }
+  if x < 100 { return 2; }
+  if x < 1000 { return 3; }
+  if x < 10000 { return 4; }
+  if x < 100000 { return 5; }
+  if x < 1000000 { return 6; }
+  if x < 10000000 { return 7; }
+  if x < 100000000 { return 8; }
+  if x < 1000000000 { return 9; }
+  if x < 10000000000 { return 10; }
+  if x < 100000000000 { return 11; }
+  if x < 1000000000000 { return 12; }
+  if x < 10000000000000 { return 13; }
+  if x < 100000000000000 { return 14; }
+  if x < 1000000000000000 { return 15; }
+  if x < 10000000000000000 { return 16; }
+  if x < 100000000000000000 { return 17; }
+  if x < 1000000000000000000 { return 18; }
+  if x < 10000000000000000000 { return 19; }
+  return 20;
+}

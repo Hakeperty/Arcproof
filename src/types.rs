@@ -332,7 +332,7 @@ fn function(f: &mut Function, shapes: &HashMap<String, Shape>) -> Checked<()> {
     c.close_block(&mut f.body)
 }
 
-fn calls(block: &Block, out: &mut Vec<(String, Pos)>) {
+pub fn calls(block: &Block, out: &mut Vec<(String, Pos)>) {
     fn expr(e: &Expr, out: &mut Vec<(String, Pos)>) {
         match &e.kind {
             ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::As(a, _) => expr(a, out),

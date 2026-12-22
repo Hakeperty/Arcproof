@@ -5,7 +5,7 @@ use crate::bigint::Int;
 
 /// Enough for any program written by a person, and little enough that the compiler's own recursion stays small.
 const DEEPEST: u32 = 100;
-const LONGEST: usize = 1 << 20;
+pub const LONGEST: usize = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
@@ -92,7 +92,11 @@ fn tokens(src: &str) -> Result<Vec<(Token, Pos)>, Problem> {
             out.push((Token::Sign(s), pos));
             i += s.len();
         } else {
-            let hint = if c == '?' { "write `if test { a } else { b }`" } else { "" };
+            let hint = match c {
+                '?' => "write `if test { a } else { b }`",
+                '.' => "a function of a library or another file is written without the name of that file, and the path of a file goes in quotes",
+                _ => "",
+            };
             return Err(problem("AP0001", pos, format!("unexpected character {c:?}"), hint));
         }
     }
@@ -479,11 +483,34 @@ fn counts_down(test: &Expr) -> Option<Expr> {
     }
 }
 
-pub fn parse(src: &str) -> Result<Vec<Function>, Problem> {
-    let mut p = Parser { tokens: tokens(src)?, at: 0, depth: 0 };
-    let mut out = Vec::new();
+/// A file: what it uses, and then its functions. Its places count on from `before` lines, see files.rs.
+pub fn file(src: &str, before: u32) -> Result<(Vec<Use>, Vec<Function>), Problem> {
+    let mut tokens = tokens(src).map_err(|p| Problem { pos: Pos(p.pos.0 + before, p.pos.1), ..p })?;
+    tokens.iter_mut().for_each(|t| t.1.0 += before);
+    let mut p = Parser { tokens, at: 0, depth: 0 };
+    let (mut uses, mut functions) = (Vec::new(), Vec::new());
     while *p.peek() != Token::End {
-        out.push(p.function()?);
+        let pos = p.pos();
+        if !p.take("use") {
+            functions.push(p.function()?);
+            continue;
+        }
+        if !functions.is_empty() {
+            return Err(problem("AP0001", pos, "`use` goes at the top of the file, in front of the first function", ""));
+        }
+        let (name, library) = match p.peek().clone() {
+            Token::Text(path) => (path, false),
+            Token::Word(name) => (name, true),
+            _ => return p.wrong("a library, as in `use math;`, or a file, as in `use \"shapes.arcp\";`"),
+        };
+        p.next();
+        p.expect(";")?;
+        uses.push(Use { pos, name, library });
     }
-    Ok(out)
+    Ok((uses, functions))
+}
+
+/// Only the functions, for tests and tools.
+pub fn parse(src: &str) -> Result<Vec<Function>, Problem> {
+    file(src, 0).map(|f| f.1)
 }

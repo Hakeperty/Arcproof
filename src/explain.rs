@@ -15,9 +15,9 @@ const fn page(code: &'static str, text: &'static str, wrong: &'static str, right
 pub const PAGES: &[Page] = &[
     page("AP0001", "The text does not follow the grammar of ArcProof. The message says what was expected at that place.",
         "fn f(a: i32) -> (r: i32) { return a }", "fn f(a: i32) -> (r: i32) { return a; }"),
-    page("AP0101", "This name was never made, or only inside a block that has ended. The name of the result can be used in `ensures`, but not in the body.",
+    page("AP0101", "This name was never made, or only inside a block that has ended. The name of the result can be used in `ensures`, but not in the body. A function of another file or of the library needs a `use` at the top of this file.",
         "fn f(a: i32) -> (r: i32) { return b; }", "fn f(a: i32) -> (r: i32) { return a; }"),
-    page("AP0102", "A name can be used once in a function. That includes the inputs, so that a name never means two things.",
+    page("AP0102", "A name can be used once in a function. That includes the inputs, so that a name never means two things. Functions have one name in the whole program, whatever file or library they are in.",
         "fn f(a: i32) -> (r: i32) { let b = 1; let b = 2; return b; }", "fn f(a: i32) -> (r: i32) { let mut b = 1; b = 2; return b; }"),
     page("AP0103", "A value has another type than its place needs. Types never change by themselves; `as` changes them, and has to be proven to keep the value.",
         "fn f(a: u8) -> (r: i32) { return a; }", "fn f(a: u8) -> (r: i32) { return a as i32; }"),
@@ -39,6 +39,12 @@ pub const PAGES: &[Page] = &[
     page("AP0111", "A loop needs `decreases`: a number that gets smaller in every pass and never goes below 0. That proves that the loop ends.",
         "fn f(n: u8) -> (r: u8) ensures r == n { let mut k: u8 = 0; while k < n invariant k <= n { k = k + 1; } return k; }",
         "fn f(n: u8) -> (r: u8) ensures r == n { let mut k: u8 = 0; while k < n invariant k <= n decreases n - k { k = k + 1; } return k; }"),
+    page("AP0130", "A file that a `use` names cannot be read: it is not there, is not a text, or may not be opened. The path starts at the folder of the file that says `use`. The same error is there when the main file cannot be read.",
+        "use \"no_such_file.arcp\"; fn main() { print(1); }", "use math; fn main() { print(max_i64(1, 2)); }"),
+    page("AP0131", "The path in a `use` has another form than it needs. It ends in `.arcp`, has `/` between folders, starts at the folder of the file that says it, and stays in the folder of the main file. A link that leads out of there is refused too.",
+        "use \"../../secret.arcp\"; fn main() { print(1); }", "use math; fn main() { print(max_i64(1, 2)); }"),
+    page("AP0132", "The compiler has no library with this name. `use math;` without quotes is for what comes with ArcProof, and `use \"math.arcp\";` with quotes is for a file of your own.",
+        "use maths; fn main() { print(max_i64(1, 2)); }", "use math; fn main() { print(max_i64(1, 2)); }"),
     page("AP0202", "A contract cannot divide by a variable, because there is no place in it to prove that it is not zero. Say it with a multiplication.",
         "fn f(a: i32, b: i32) -> (r: i32) requires b > 0 and a >= 0 ensures r == a / b { return a / b; }",
         "fn f(a: i32, b: i32) -> (r: i32) requires b > 0 and a >= 0 ensures r * b <= a and a < r * b + b { return a / b; }"),
@@ -88,7 +94,7 @@ pub fn explain(code: &str) -> Option<String> {
         return Some(format!("{c}\n\n{text}\n"));
     }
     let p = PAGES.iter().find(|p| p.code.eq_ignore_ascii_case(code))?;
-    Some(format!("{}\n\n{}\n\nWrong:\n\n  {}\n\nRight:\n\n  {}\n", p.code, p.text, p.wrong.replace("} fn", "}\n  fn"), p.right.replace("} fn", "}\n  fn")))
+    Some(format!("{}\n\n{}\n\nWrong:\n\n  {}\n\nRight:\n\n  {}\n", p.code, p.text, p.wrong.replace("} fn", "}\n  fn").replace("; fn", ";\n  fn"), p.right.replace("} fn", "}\n  fn").replace("; fn", ";\n  fn")))
 }
 
 #[cfg(test)]

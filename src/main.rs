@@ -2,7 +2,7 @@
 
 use arcproof::ast::{problem, Function, Pos, Problem};
 use arcproof::explain::explain;
-use arcproof::{check, exit_code, promises, x86, Promise};
+use arcproof::{check_file, exit_code, files, promises, x86, Promise};
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -15,6 +15,7 @@ const USAGE: &str = "usage: arcproof check <file.arcp> [--json]
        arcproof build <file.arcp> [-o <program>]
        arcproof run <file.arcp> [inputs of main]
        arcproof contract <file.arcp>    shows where a contract allows more than one answer
+       arcproof library <name>          shows a library, as in `arcproof library math`
        arcproof explain <code>          explains an error, as in `arcproof explain AP0303`";
 
 /// Text as JSON, for tools and models.
@@ -34,8 +35,8 @@ fn json(file: &str, problems: &[Problem]) -> String {
     let list: Vec<String> = problems.iter().map(|p| {
         let values = |all: &[(String, String)]| all.iter().map(|(n, v)| format!("{}:{}", quoted(n), quoted(v))).collect::<Vec<_>>().join(",");
         let add: Vec<String> = p.add.iter().map(|(at, t)| format!("{{\"line\":{},\"column\":{},\"text\":{}}}", at.0, at.1, quoted(t))).collect();
-        format!("{{\"code\":{},\"line\":{},\"column\":{},\"text\":{},\"example\":{{{}}},\"after\":{{{}}},\"certain\":{},\"hint\":{},\"add\":[{}]}}",
-            quoted(p.code), p.pos.0, p.pos.1, quoted(&p.text), values(&p.values), values(&p.after), !p.unsure, quoted(&p.hint), add.join(","))
+        format!("{{\"code\":{},\"line\":{},\"column\":{},\"text\":{},\"example\":{{{}}},\"after\":{{{}}},\"certain\":{},\"hint\":{},\"add\":[{}],\"file\":{}}}",
+            quoted(p.code), p.pos.0, p.pos.1, quoted(&p.text), values(&p.values), values(&p.after), !p.unsure, quoted(&p.hint), add.join(","), quoted(&p.file))
     }).collect();
     format!("{{\"file\":{},\"proven\":{},\"problems\":[{}]}}", quoted(file), problems.is_empty(), list.join(","))
 }
@@ -54,8 +55,8 @@ fn contract(program: &[Function]) {
     }
 }
 
-fn show(file: &str, p: &Problem) {
-    eprintln!("{file}:{}:{}: {} {}", p.pos.0, p.pos.1, p.code, p.text);
+fn show(p: &Problem) {
+    eprintln!("{}:{}:{}: {} {}", p.file, p.pos.0, p.pos.1, p.code, p.text);
     if !p.values.is_empty() {
         let list = |all: &[(String, String)]| all.iter().map(|(n, v)| format!("{n} = {v}")).collect::<Vec<_>>().join(", ");
         match p.after.is_empty() {
@@ -144,6 +145,10 @@ fn compile(args: &[String], given: &[OsString]) -> i32 {
             Some(text) => { print!("{text}"); return 0 }
             None => { eprintln!("there is no error with the code {code:?}"); return 2 }
         },
+        [c, name] if c == "library" => match files::library(name) {
+            Some(text) => { print!("{text}"); return 0 }
+            None => { eprintln!("there is no library called {name:?}"); return 2 }
+        },
         [c, f, j] if c == "check" && j == "--json" => { as_json = true; (c.as_str(), f, None) }
         [c, f] if ["check", "build", "run", "contract"].contains(&c.as_str()) => (c.as_str(), f, None),
         [c, f, o, out] if c == "build" && o == "-o" => (c.as_str(), f, Some(out.as_str())),
@@ -152,19 +157,14 @@ fn compile(args: &[String], given: &[OsString]) -> i32 {
             return 2;
         }
     };
-    let src = match fs::read(file).map(String::from_utf8) {
-        Ok(Ok(s)) => s,
-        Ok(Err(_)) => { eprintln!("{file} is not a text file"); return 2 }
-        Err(e) => { eprintln!("cannot read {file}: {e}"); return 2 }
-    };
-    let program = match check(&src) {
+    let program = match check_file(Path::new(file)) {
         Ok(p) => p,
         Err(problems) if as_json => {
             println!("{}", json(file, &problems));
             return exit_code(&problems);
         }
         Err(problems) => {
-            problems.iter().for_each(|p| show(file, p));
+            problems.iter().for_each(show);
             eprintln!("not proven. `arcproof explain {}` says more", problems[0].code);
             return exit_code(&problems);
         }
@@ -182,7 +182,7 @@ fn compile(args: &[String], given: &[OsString]) -> i32 {
         return 0;
     }
     if !program.iter().any(|f| f.name == "main") {
-        show(file, &problem("AP0109", Pos(1, 1), "it is proven, but there is no `main` to start", "add `fn main() { ... }`"));
+        show(&Problem { file: file.clone(), ..problem("AP0109", Pos(1, 1), "it is proven, but there is no `main` to start", "add `fn main() { ... }`") });
         return 4;
     }
     match build(file, &program, out) {

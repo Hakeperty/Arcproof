@@ -1,0 +1,22 @@
+// Sizes of things in millimetres. `files/parcel.arcp` uses this file.
+use math;
+
+fn area(width: u32, height: u32) -> (r: u32)
+  requires width <= 10_000 and height <= 10_000
+  ensures  r == width * height
+{
+  return width * height;
+}
+
+// The longest side of a box.
+fn longest(a: u32, b: u32, c: u32) -> (r: u32)
+  ensures r >= a and r >= b and r >= c
+  ensures r == a or r == b or r == c
+{
+  return max_u32(a, max_u32(b, c));
+}
+
+// Only runs when this file is started by itself: `arcproof run examples/files/lib/shapes.arcp`
+fn main() {
+  print("a page is ", area(210, 297), " square millimetres");
+}
