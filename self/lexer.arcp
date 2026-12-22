@@ -1,0 +1,242 @@
+// The lexer of ArcProof, written in ArcProof.
+fn tokens(t: [u8], old: [u64]) -> (r: [u64; old.len])
+  requires t.len <= 1000000 and old.len == 3 * t.len + 3
+  ensures forall i in 0..r.len: r[i] <= t.len + 6
+  ensures 1 <= r[0] and r[0] <= 6
+{
+  let mut r = [0; old.len];
+  let mut n: u64 = 0;
+  let mut at = skip_all(t, 0);
+  while at < t.len
+    invariant n <= at and at <= t.len
+    invariant forall i in 0..r.len: r[i] <= t.len + 6
+    invariant n > 0 implies (1 <= r[0] and r[0] <= 5)
+    decreases t.len - at
+  {
+    let kind = token_kind(t, at);
+    let end = token_end(t, at);
+    r[3 * n] = kind;
+    r[3 * n + 1] = at;
+    r[3 * n + 2] = end;
+    n = n + 1;
+    at = skip_all(t, end);
+  }
+  r[3 * n] = 6;
+  r[3 * n + 1] = t.len;
+  r[3 * n + 2] = t.len;
+  return r;
+}
+
+fn skip_all(t: [u8], from: u64) -> (r: u64)
+  requires from <= t.len
+  ensures from <= r and r <= t.len
+  ensures r < t.len implies (t[r] != 32 and t[r] != 9 and t[r] != 10 and t[r] != 13)
+  ensures r + 1 < t.len implies not (t[r] == 47 and t[r + 1] == 47)
+{
+  let mut k = from;
+  let mut going = true;
+  while going and k < t.len
+    invariant from <= k and k <= t.len
+    invariant not going implies ((k + 1 < t.len implies not (t[k] == 47 and t[k + 1] == 47)) and (k < t.len implies (t[k] != 32 and t[k] != 9 and t[k] != 10 and t[k] != 13)))
+    decreases ((t.len - k) * 2 + (if going { 1 } else { 0 }))
+  {
+    if t[k] == 47 and k + 1 < t.len and t[k + 1] == 47 {
+      let mut j = k + 2;
+      while j < t.len and t[j] != 10
+        invariant k <= j and j <= t.len
+        decreases t.len - j
+      {
+        j = j + 1;
+      }
+      if j < t.len {
+        k = j + 1;
+      } else {
+        going = false;
+        k = t.len;
+      }
+    } else if t[k] == 32 or t[k] == 9 or t[k] == 10 or t[k] == 13 {
+      k = k + 1;
+    } else {
+      going = false;
+    }
+  }
+  return k;
+}
+
+fn end_of_digits(t: [u8], from: u64) -> (r: u64)
+  requires from <= t.len
+  ensures from <= r and r <= t.len
+  ensures forall i in from..r: 48 <= t[i] and t[i] <= 57
+  ensures r < t.len implies (t[r] < 48 or t[r] > 57)
+{
+  let mut k = from;
+  while k < t.len and 48 <= t[k] and t[k] <= 57
+    invariant from <= k and k <= t.len
+    invariant forall i in from..k: 48 <= t[i] and t[i] <= 57
+    decreases t.len - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn one_sign(c: u8) -> (r: bool)
+  ensures r == (c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 59 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37 or c == 33 or c == 38 or c == 91 or c == 93)
+{
+  if c == 40 { return true; }
+  if c == 41 { return true; }
+  if c == 123 { return true; }
+  if c == 125 { return true; }
+  if c == 44 { return true; }
+  if c == 59 { return true; }
+  if c == 58 { return true; }
+  if c == 61 { return true; }
+  if c == 60 { return true; }
+  if c == 62 { return true; }
+  if c == 43 { return true; }
+  if c == 45 { return true; }
+  if c == 42 { return true; }
+  if c == 47 { return true; }
+  if c == 37 { return true; }
+  if c == 33 { return true; }
+  if c == 38 { return true; }
+  if c == 91 { return true; }
+  if c == 93 { return true; }
+  return false;
+}
+
+fn two_sign(a: u8, b: u8) -> (r: bool)
+  ensures r implies (b == 61 or b == 62 or a == b)
+  ensures (b == 61 and (a == 43 or a == 45 or a == 42 or a == 47 or a == 37 or a == 61 or a == 33 or a == 60 or a == 62)) implies r
+  ensures (b == 62 and (a == 61 or a == 45)) implies r
+  ensures (a == b and (a == 58 or a == 43 or a == 38 or a == 124)) implies r
+  ensures (b == 62 and a != 61 and a != 45) implies not r
+  ensures (a == b and a != 58 and a != 43 and a != 38 and a != 124 and a != 61) implies not r
+  ensures (b == 61 and a != 43 and a != 45 and a != 42 and a != 47 and a != 37 and a != 61 and a != 33 and a != 60 and a != 62) implies not r
+{
+  if b == 61 {
+    return (a == 43 or a == 45 or a == 42 or a == 47 or a == 37 or a == 61 or a == 33 or a == 60 or a == 62);
+  }
+  if b == 62 {
+    return (a == 61 or a == 45);
+  }
+  if a == b {
+    return (a == 58 or a == 43 or a == 38 or a == 124);
+  }
+  return false;
+}
+
+fn sign_size(t: [u8], at: u64) -> (r: u64)
+  requires at < t.len
+  ensures r <= 2 and at + r <= t.len
+  ensures (t[at] == 40 or t[at] == 41 or t[at] == 123 or t[at] == 125 or t[at] == 44 or t[at] == 59) implies r == 1
+{
+  let c = t[at];
+  if at + 1 < t.len {
+    let d = t[at + 1];
+    if two_sign(c, d) { return 2; }
+  }
+  if one_sign(c) { return 1; }
+  return 0;
+}
+
+fn starts_name(c: u8) -> (r: bool)
+  ensures r == ((97 <= c and c <= 122) or (65 <= c and c <= 90) or c == 95)
+{
+  if (97 <= c and c <= 122) { return true; }
+  if (65 <= c and c <= 90) { return true; }
+  if c == 95 { return true; }
+  return false;
+}
+
+fn text_stop(t: [u8], from: u64) -> (r: u64)
+  requires from < t.len and t[from] == 34
+  ensures from < r and r <= t.len
+  ensures r < t.len implies (t[r] == 34 or t[r] == 10)
+{
+  let mut k = from + 1;
+  while k < t.len and t[k] != 34 and t[k] != 10
+    invariant from + 1 <= k and k <= t.len
+    decreases t.len - k
+  {
+    if t[k] == 92 and k + 1 < t.len and t[k + 1] != 10 {
+      k = k + 2;
+    } else {
+      k = k + 1;
+    }
+  }
+  return k;
+}
+
+fn token_kind(t: [u8], at: u64) -> (r: u64)
+  requires at < t.len
+  ensures 1 <= r and r <= 5
+  ensures ((97 <= t[at] and t[at] <= 122) or (65 <= t[at] and t[at] <= 90) or t[at] == 95) implies r == 1
+  ensures (48 <= t[at] and t[at] <= 57) implies (r == 2 or r == 5)
+  ensures t[at] == 34 implies (r == 3 or r == 5)
+{
+  let c = t[at];
+
+  // ---- name token ----
+  if starts_name(c) { return 1; }
+
+  // ---- number token ----
+  if 48 <= c and c <= 57 {
+    let dend = end_of_digits(t, at);
+    if dend - at > 40 { return 5; }
+    return 2;
+  }
+
+  // ---- text (string) token ----
+  if c == 34 {
+    let stop = text_stop(t, at);
+    if stop < t.len and t[stop] == 34 { return 3; }
+    return 5;
+  }
+
+  // ---- sign token ----
+  let ssz = sign_size(t, at);
+  if ssz == 1 { return 4; }
+
+  // ---- broken ----
+  return 5;
+}
+
+fn name_end(t: [u8], from: u64) -> (r: u64)
+  requires from <= t.len
+  ensures from <= r and r <= t.len
+  ensures forall i in from..r: (97 <= t[i] and t[i] <= 122) or (65 <= t[i] and t[i] <= 90) or (48 <= t[i] and t[i] <= 57) or t[i] == 95
+  ensures r < t.len implies not ((97 <= t[r] and t[r] <= 122) or (65 <= t[r] and t[r] <= 90) or (48 <= t[r] and t[r] <= 57) or t[r] == 95)
+{
+  let mut k = from;
+  while k < t.len and ((97 <= t[k] and t[k] <= 122) or (65 <= t[k] and t[k] <= 90) or (48 <= t[k] and t[k] <= 57) or t[k] == 95)
+    invariant from <= k and k <= t.len
+    invariant forall i in from..k: (97 <= t[i] and t[i] <= 122) or (65 <= t[i] and t[i] <= 90) or (48 <= t[i] and t[i] <= 57) or t[i] == 95
+    decreases t.len - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn token_end(t: [u8], at: u64) -> (r: u64)
+  requires at < t.len
+  ensures at < r and r <= t.len
+{
+  let c = t[at];
+
+  if starts_name(c) or (48 <= c and c <= 57) {
+    return name_end(t, at + 1);
+  }
+
+  if c == 34 {
+    return text_stop(t, at);
+  }
+
+  let s = sign_size(t, at);
+  if s > 0 {
+    return at + s;
+  }
+
+  return at + 1;
+}

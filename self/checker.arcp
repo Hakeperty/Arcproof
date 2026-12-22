@@ -1,0 +1,1039 @@
+// The proof checker of ArcProof (kernel.rs), in ArcProof.
+//
+// A condition and its proof stand in one array, from the front to the back, one number after the other:
+//
+//   question = W  variables  formulas  formula(the goal)  proof
+//   variables = how many, then for each:  0 (yes/no)  |  1 low high (a whole number in this range)
+//   formulas  = how many, then each of them
+//   formula  = 0 (true)  |  1 (false)  |  2 how-many k { variable factor }   k + the sum of factor * variable is at most 0
+//            | 3 variable  |  4 formula (not)  |  5 formulas (and)  |  6 formulas (or)
+//   proof    = 0 fact (it is false)  |  1 fact fact (opposites)  |  2 how-many { fact times } (the sum is a contradiction)
+//            | 3 fact how-many { proof } (one for each part of an "or")  |  4 formula proof proof (it is true, it is false)
+//
+// low, high, k, factor and times are long numbers: W digits in base 2^31, the lowest first. A digit can be negative, and each
+// is smaller than 2^31 in size. So a number is 0 only when all its digits are, and has the sign of its highest digit that is
+// not 0. The variables of a sum go up and no factor is 0. `fact` is a place on the list of facts, as in kernel.rs.
+//
+// All that changes is in one array, `m`. Every number in it is smaller than BASE in size: that is what every function keeps.
+const BASE = 2147483648;
+const WIDEST = 31;
+
+const FINE = 0;   // 1, or 0 as soon as something is wrong
+const COUNT = 1;  // facts on the list
+const TOP = 2;    // where the sums of the facts end
+const NEXT = 3;   // where the part of the data that was read last ends; after `next_bit` whether the divisor fitted
+const KNOWN = 4;   // how many variables there are
+const FIXED = 5;
+
+// What the sum of the comparisons has for each variable, STRIDE digits each. In front of them what it has without a variable.
+const VARS = 2000;
+const STRIDE = 64;
+const SUM = FIXED;
+const SUM_END = SUM + (VARS + 1) * STRIDE;
+// The facts: kind, a, b, c.
+const FACTS = 100_000;
+const LIST = SUM_END;
+const LIST_END = LIST + FACTS * 4;
+const NO = 0;     // false
+const SMALL = 1;  // a = where its sum is: how-many k { variable factor }
+const YES_NO = 2; // a = the variable, b = 1 or 0
+const OR = 3;     // a = where its parts are in the data, b = how many, c = 1 when they are taken as they are
+// What `add` still has to do: how many formulas, and 1 when they are taken as they are.
+const WALK = LIST_END;
+const WALK_END = WALK + 400;
+// The open parts of the proof: where the next formula is, how many are left, how it is taken, and COUNT and TOP from before.
+const OPEN = WALK_END;
+const OPEN_END = OPEN + 1_000_000;
+const SUMS = OPEN_END;
+const LONG = SUMS + 4_000_000;
+const SIZE = LONG + 3 * STRIDE;
+// Three long numbers, for a common divisor with more than one digit.
+const G = LONG;
+const X = G + STRIDE;
+const LEFT = X + STRIDE;
+
+// One digit of a product, with what was there before.
+fn step(old: i64, by: i64, digit: i64, carry: i64) -> (t: i64)
+  requires -BASE < old and old < BASE and -BASE < by and by < BASE and -BASE < digit and digit < BASE and -BASE < carry and carry < BASE
+  ensures  t == old + by * digit + carry and -BASE * BASE < t and t < BASE * BASE
+{
+  return old + by * digit + carry;
+}
+
+// Adds by * the number at `from` to the digits from `at` on. What does not fit before `end` is wrong.
+fn add_row(m: [i64; SIZE], at: i64, end: i64, from: i64, w: i64, by: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 1 <= w and SUM <= at and at + w <= end and end <= SUM_END and SUMS <= from and from + w <= SIZE
+  requires -BASE < by and by < BASE
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let mut j = 0;
+  let mut carry = 0;
+  while j < w
+    invariant 0 <= j and j <= w and -BASE < carry and carry < BASE
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant r[FINE] == m[FINE]
+    decreases w - j
+  {
+    let t = step(r[at + j], by, r[from + j], carry);
+    r[at + j] = t % BASE;
+    carry = t / BASE;
+    j = j + 1;
+  }
+  while carry != 0 and at + j < end
+    invariant w <= j and at + j <= end and -BASE < carry and carry < BASE
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant r[FINE] == m[FINE]
+    decreases end - at - j
+  {
+    let s = r[at + j] + carry;
+    r[at + j] = s % BASE;
+    carry = s / BASE;
+    j = j + 1;
+  }
+  if carry != 0 { r[FINE] = 0; }
+  return r;
+}
+
+// ---- numbers ----
+
+// Is the number at `p` below 0, 0, or above?
+fn sign(a: [i64], p: i64, w: i64) -> (s: i64)
+  requires 0 <= p and 0 <= w and w <= STRIDE and p + w <= a.len
+  ensures  -1 <= s and s <= 1
+  ensures  s == 0 implies forall x in p..p + w: a[x] == 0
+{
+  let mut j = w;
+  while j > 0
+    invariant 0 <= j and j <= w
+    invariant forall x in p + j..p + w: a[x] == 0
+    decreases j
+  {
+    j = j - 1;
+    if a[p + j] > 0 { return 1; }
+    if a[p + j] < 0 { return -1; }
+  }
+  return 0;
+}
+
+// Is every digit small enough?
+fn is_number(a: [i64], p: i64, w: i64) -> (r: bool)
+  requires 0 <= p and 0 <= w and p + w <= a.len
+  ensures  r == forall x in p..p + w: -BASE < a[x] and a[x] < BASE
+{
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in p..p + j: -BASE < a[x] and a[x] < BASE
+    decreases w - j
+  {
+    if a[p + j] <= -BASE or a[p + j] >= BASE { return false; }
+    j = j + 1;
+  }
+  return true;
+}
+
+// The size of a number with one digit. BASE when there are more digits.
+fn one_digit(m: [i64; SIZE], at: i64, w: i64) -> (d: i64)
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires SUMS <= at and 1 <= w and w <= WIDEST and at + w <= SIZE
+  ensures  0 <= d and d <= BASE
+  ensures  d < BASE implies forall x in at + 1..at + w: m[x] == 0
+  ensures  d < BASE implies m[at] == d or m[at] == -d
+{
+  let mut j = 1;
+  while j < w
+    invariant 1 <= j and j <= w
+    invariant forall x in at + 1..at + j: m[x] == 0
+    decreases w - j
+  {
+    if m[at + j] != 0 { return BASE; }
+    j = j + 1;
+  }
+  if m[at] < 0 { return -m[at]; }
+  return m[at];
+}
+
+fn divisor(x: i64, y: i64) -> (r: i64)
+  requires 1 <= x and x < BASE and 0 <= y and y < BASE
+  ensures  1 <= r and r <= x
+{
+  let mut a = x;
+  let mut b = y % x;
+  while b != 0
+    invariant 0 <= b and b < a and a <= x
+    decreases b
+  {
+    let c = a % b;
+    a = b;
+    b = c;
+  }
+  return a;
+}
+
+// What is left of the number at `at` when it is divided by g.
+fn rest(m: [i64; SIZE], at: i64, w: i64, g: i64) -> (r: i64)
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires SUMS <= at and 1 <= w and w <= WIDEST and at + w <= LONG and 1 <= g and g < BASE
+  ensures  -g < r and r < g
+{
+  let mut r = 0;
+  let mut j = w;
+  while j > 0
+    invariant 0 <= j and j <= w and -g < r and r < g
+    decreases j
+  {
+    j = j - 1;
+    r = (r * BASE + m[at + j]) % g;
+  }
+  return r;
+}
+
+fn share(t: i64, g: i64) -> (q: i64)
+  requires 1 <= g and g < BASE and -g * BASE < t and t < g * BASE
+  ensures  -BASE < q and q < BASE
+{
+  return t / g;
+}
+
+// Divides the number at `at` by g, rounded towards 0.
+fn divide(m: [i64; SIZE], at: i64, w: i64, g: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires SUMS <= at and 1 <= w and w <= WIDEST and at + w <= LONG and 1 <= g and g < BASE
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let mut left = 0;
+  let mut j = w;
+  while j > 0
+    invariant 0 <= j and j <= w and -g < left and left < g
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases j
+  {
+    j = j - 1;
+    let t = left * BASE + r[at + j];
+    r[at + j] = share(t, g);
+    left = t % g;
+  }
+  return r;
+}
+
+fn plus_one(m: [i64; SIZE], at: i64, w: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires SUMS <= at and 1 <= w and w <= WIDEST and at + w <= LONG
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases w - j
+  {
+    if r[at + j] < BASE - 1 {
+      r[at + j] = r[at + j] + 1;
+      return r;
+    }
+    r[at + j] = 0;
+    j = j + 1;
+  }
+  r[FINE] = 0; return r;
+}
+
+// Copies a number from the data, or its opposite.
+fn copy(m: [i64; SIZE], data: [i64], p: i64, to: i64, w: i64, yes: bool) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= p and 1 <= w and p + w <= data.len and SUMS <= to and to + w <= LONG
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases w - j
+  {
+    let d = data[p + j];
+    if d <= -BASE or d >= BASE { r[FINE] = 0; return r; }
+    r[to + j] = if yes { d } else { -d };
+    j = j + 1;
+  }
+  return r;
+}
+
+// ---- numbers with more than one digit as a divisor. This is rare, so it goes bit by bit ----
+
+fn move(m: [i64; SIZE], from: i64, to: i64, n: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires SUMS <= from and SUMS <= to and 0 <= n and from + n <= SIZE and to + n <= SIZE
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let mut j = 0;
+  while j < n
+    invariant 0 <= j and j <= n
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases n - j
+  {
+    r[to + j] = r[from + j];
+    j = j + 1;
+  }
+  return r;
+}
+
+// Puts the size of a number at `to`, with no digit below 0, and one more digit that is 0.
+fn size(m: [i64; SIZE], from: i64, to: i64, w: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires SUMS <= from and 1 <= w and w <= WIDEST and from + w <= SIZE and LONG <= to and to + w < SIZE
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let below = sign(r, from, w) < 0;
+  let mut borrow = 0;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w and 0 <= borrow and borrow <= 1
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases w - j
+  {
+    let d = (if below { -r[from + j] } else { r[from + j] }) - borrow;
+    borrow = if d < 0 { 1 } else { 0 };
+    // A 0 with a borrow, or a digit below 0, takes one from the next digit.
+    r[to + j] = if d < 0 { d + BASE } else { d };
+    j = j + 1;
+  }
+  r[to + w] = 0;
+  return r;
+}
+
+// One step of a division: twice what is left, plus a bit, and minus the divisor when that fits. NEXT tells whether it did.
+fn next_bit(m: [i64; SIZE], w: i64, bit: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 1 <= w and w <= WIDEST and 0 <= bit and bit <= 1
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let mut carry = bit;
+  let mut j = 0;
+  while j <= w
+    invariant 0 <= j and 0 <= carry and carry <= 1
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases w - j
+  {
+    let d = r[LEFT + j];
+    if d < 0 { r[FINE] = 0; return r; }
+    let twice = 2 * d + carry;
+    carry = if twice >= BASE { 1 } else { 0 };
+    r[LEFT + j] = twice % BASE;
+    j = j + 1;
+  }
+  let mut i = w;
+  while i > 0 and r[LEFT + i] == r[G + i]
+    invariant 0 <= i and i <= w
+    decreases i
+  { i = i - 1; }
+  r[NEXT] = 0;
+  if r[LEFT + i] >= r[G + i] {
+    r[NEXT] = 1;
+    let mut borrow = 0;
+    let mut k = 0;
+    while k <= w
+      invariant 0 <= k and 0 <= borrow and borrow <= 1
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+      decreases w - k
+    {
+      let d2 = r[LEFT + k] - r[G + k] - borrow;
+      borrow = if d2 < 0 { 1 } else { 0 };
+      let digit = if d2 < 0 { d2 + BASE } else { d2 };
+      if digit <= -BASE or digit >= BASE { r[FINE] = 0; return r; }
+      r[LEFT + k] = digit;
+      k = k + 1;
+    }
+  }
+  return r;
+}
+
+// Divides the number at X by the one at G. What is left is at LEFT.
+fn divide_x(m: [i64; SIZE], w: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 1 <= w and w <= WIDEST
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let mut k = 0;
+  while k < STRIDE
+    invariant 0 <= k
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases STRIDE - k
+  {
+    r[LEFT + k] = 0;
+    k = k + 1;
+  }
+  let mut j = w;
+  while j > 0
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases j
+  {
+    j = j - 1;
+    let mut d = r[X + j];
+    let mut q = 0;
+    let mut bits = 31;
+    while bits > 0
+      invariant 0 <= bits and -BASE < d and d < BASE and 0 <= q and q < BASE
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+      decreases bits
+    {
+      bits = bits - 1;
+      d = 2 * d;
+      let bit = if d >= BASE { 1 } else { 0 };
+      if d <= -BASE or 2 * q + 1 >= BASE { r[FINE] = 0; return r; }
+      if bit == 1 { d = d - BASE; }
+      r = next_bit(r, w, bit);
+      q = 2 * q + (if r[NEXT] == 1 { 1 } else { 0 });
+    }
+    r[X + j] = q;
+  }
+  return r;
+}
+
+// Divides the number at `at` by the one at G, rounded towards 0.
+fn divide_long(m: [i64; SIZE], at: i64, w: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires SUMS <= at and 1 <= w and w <= WIDEST and at + w <= LONG
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let below = sign(r, at, w) < 0;
+  r = size(r, at, X, w);
+  r = divide_x(r, w);
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases w - j
+  {
+    r[at + j] = if below { -r[X + j] } else { r[X + j] };
+    j = j + 1;
+  }
+  return r;
+}
+
+// The greatest common divisor of the factors that stand from `first` to `end`, at G.
+fn common(m: [i64; SIZE], first: i64, end: i64, w: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires SUMS <= first and first <= end and end <= LONG and 1 <= w and w <= WIDEST
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  if first + 1 + w > end { r[FINE] = 0; return r; }
+  r = size(r, first + 1, G, w);
+  let mut h = first + 1 + w;
+  while h + 1 + w <= end
+    invariant first <= h and h <= end
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases end - h
+  {
+    r = size(r, h + 1, X, w);
+    // Each two steps make a number less than half as large, so this is always enough.
+    let mut steps = 64 * w;
+    let mut go = true;
+    while go and steps > 0
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+      decreases steps
+    {
+      steps = steps - 1;
+      r = divide_x(r, w);
+      go = sign(r, LEFT, w + 1) != 0;
+      if go {
+        r = move(r, G, X, w + 1);
+        r = move(r, LEFT, G, w + 1);
+      }
+    }
+    if go { r[FINE] = 0; return r; }
+    h = h + 1 + w;
+  }
+  return r;
+}
+
+// ---- the list of facts ----
+
+fn put(m: [i64; SIZE], kind: i64, a: i64, b: i64, c: bool) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= kind and kind <= OR and 0 <= a and a < BASE and 0 <= b and b < BASE
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let n = r[COUNT];
+  if n < 0 or n >= FACTS { r[FINE] = 0; return r; }
+  r[LIST + 4 * n] = kind;
+  r[LIST + 4 * n + 1] = a;
+  r[LIST + 4 * n + 2] = b;
+  r[LIST + 4 * n + 3] = if c { 1 } else { 0 };
+  r[COUNT] = n + 1;
+  return r;
+}
+
+// The kind of fact i, or -1 when it is not there.
+fn kind(m: [i64; SIZE], i: i64) -> (k: i64)
+  ensures k != -1 implies 0 <= i and i < FACTS and i < m[COUNT] and k == m[LIST + 4 * i]
+{
+  if i < 0 or i >= FACTS or i >= m[COUNT] { return -1; }
+  return m[LIST + 4 * i];
+}
+
+// The low or the high end of the range of variable v.
+fn put_end(m: [i64; SIZE], data: [i64], p: i64, w: i64, v: i64, low: bool) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= p and 1 <= w and w <= WIDEST and p + w <= data.len and 0 <= v and v < VARS
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let start = r[TOP];
+  if start < SUMS or start + 2 + 2 * w > LONG { r[FINE] = 0; return r; }
+  r = copy(r, data, p, start + 1, w, low);
+  r[start] = 1;
+  let at = start + 1 + w;
+  r[at] = v;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases w - j
+  {
+    r[at + 1 + j] = 0;
+    j = j + 1;
+  }
+  r[at + 1] = if low { -1 } else { 1 };
+  r[TOP] = at + 1 + w;
+  // From a variable without any value everything would follow: low - high is summed up in SUM, and must not be above 0.
+  r = add_row(r, SUM, SUM + 2 * w + 1, start + 1, w, 1);
+  if not low {
+    if sign(r, SUM, STRIDE) > 0 { r[FINE] = 0; return r; }
+    r = clear(r, 0);
+  }
+  r = put(r, SMALL, start, 0, false);
+  return r;
+}
+
+// The sums of the first `count` variables, and in front of them the one without a variable.
+fn clear(m: [i64; SIZE], count: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= count and count <= VARS
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+  ensures  forall x in SUM..SUM + STRIDE * (count + 1): r[x] == 0
+  ensures  forall x in 0..SUM: r[x] == m[x]
+{
+  let mut r = m;
+  let mut j = SUM;
+  while j < SUM + STRIDE * (count + 1)
+    invariant SUM <= j and j <= SUM + STRIDE * (count + 1)
+    invariant forall x in SUM..j: r[x] == 0
+    invariant forall x in 0..SUM: r[x] == m[x]
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases SUM + STRIDE * (count + 1) - j
+  {
+    r[j] = 0;
+    j = j + 1;
+  }
+  return r;
+}
+
+// A comparison, or its opposite: 1 - k - the rest is at most 0. Whole numbers let "2x + 4y <= 7" be read as "x + 2y <= 3".
+fn put_small(m: [i64; SIZE], data: [i64], p: i64, w: i64, yes: bool) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= p and p <= data.len and 1 <= w and w <= WIDEST
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let start = r[TOP];
+  if start < SUMS or start + 1 + w > LONG or p + 1 + w > data.len as i64 { r[FINE] = 0; return r; }
+  let n = data[p];
+  if n < 0 or n > VARS { r[FINE] = 0; return r; }
+  r[start] = n;
+  r = copy(r, data, p + 1, start + 1, w, yes);
+  let first = start + 1 + w;
+  let mut q = p + 1 + w;
+  let mut h = first;
+  let mut k = 0;
+  let known = r[KNOWN];
+  let mut last = -1;
+  let mut g = 0;
+  while k < n
+    invariant 0 <= k and p < q and q <= data.len and first <= h and h <= LONG and -1 <= last and 0 <= g and g <= BASE
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases n - k
+  {
+    if q + 1 + w > data.len as i64 or h + 1 + w > LONG { r[FINE] = 0; return r; }
+    let v = data[q];
+    if v <= last or v >= VARS or v >= known { r[FINE] = 0; return r; }
+    r[h] = v;
+    r = copy(r, data, q + 1, h + 1, w, yes);
+    let d = one_digit(r, h + 1, w);
+    if d == 0 { r[FINE] = 0; return r; }
+    if k == 0 or d < g { g = d; }
+    last = v;
+    q = q + 1 + w;
+    h = h + 1 + w;
+    k = k + 1;
+  }
+  let mut long = g == BASE;
+  if long {
+    r = common(r, first, h, w);
+    g = one_digit(r, G, w);
+    long = g == BASE;
+  }
+  if g == 0 or long { g = 1; }
+  let mut a = first;
+  while g > 1 and a + 1 + w <= h
+    invariant first <= a and a <= h and 1 <= g and g < BASE
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases h - a
+  {
+    let left = rest(r, a + 1, w, g);
+    g = divisor(g, if left < 0 { -left } else { left });
+    a = a + 1 + w;
+  }
+  let mut over = rest(r, start + 1, w, g);
+  if long {
+    let below = sign(r, start + 1, w);
+    r = divide_long(r, start + 1, w);
+    over = if sign(r, LEFT, w + 1) == 0 { 0 } else { below };
+    let mut c = first;
+    while c + 1 + w <= h
+      invariant first <= c and c <= h
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+      decreases h - c
+    {
+      r = divide_long(r, c + 1, w);
+      c = c + 1 + w;
+    }
+  } else if g > 1 {
+    r = divide(r, start + 1, w, g);
+    let mut b = first;
+    while b + 1 + w <= h
+      invariant first <= b and b <= h
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+      decreases h - b
+    {
+      r = divide(r, b + 1, w, g);
+      b = b + 1 + w;
+    }
+  }
+  if over > 0 or over == 0 and not yes { r = plus_one(r, start + 1, w); }
+  r[TOP] = h;
+  r[NEXT] = q;
+  r = put(r, SMALL, start, 0, false);
+  return r;
+}
+
+// Where the `count` formulas from p on end, or -1 when they are not right.
+fn skip(data: [i64], p: i64, count: i64, w: i64) -> (q: i64)
+  requires 0 <= p and p <= data.len and 0 <= count and count <= data.len and 1 <= w and w <= WIDEST
+  ensures  q == -1 or p <= q and q <= data.len
+{
+  let mut q = p;
+  let mut todo = count;
+  while todo > 0
+    invariant p <= q and q <= data.len and 0 <= todo and todo <= BASE
+    decreases data.len - q
+  {
+    if q >= data.len as i64 { return -1; }
+    let tag = data[q];
+    todo = todo - 1;
+    q = q + 1;
+    if tag == 0 or tag == 1 {
+    } else if tag == 4 {
+      todo = todo + 1;
+    } else {
+      if q >= data.len as i64 { return -1; }
+      let n = data[q];
+      q = q + 1;
+      if n < 0 { return -1; }
+      if tag == 5 or tag == 6 {
+        if n > data.len as i64 or todo + n > BASE { return -1; }
+        todo = todo + n;
+      } else if tag == 2 {
+        if q + w > data.len as i64 { return -1; }
+        if not is_number(data, q, w) { return -1; }
+        q = q + w;
+        let mut k = 0;
+        let mut last = -1;
+        let before = q;
+        while k < n
+          invariant 0 <= k and before <= q and q <= data.len and -1 <= last
+          decreases n - k
+        {
+          if q + 1 + w > data.len as i64 { return -1; }
+          if data[q] <= last or not is_number(data, q + 1, w) { return -1; }
+          if sign(data, q + 1, w) == 0 { return -1; }
+          last = data[q];
+          q = q + 1 + w;
+          k = k + 1;
+        }
+      } else if tag != 3 { return -1; }
+    }
+  }
+  return q;
+}
+
+// Puts one formula, or its opposite, on the list of facts. What is inside a "not" or an "and" is left to do: how many
+// formulas, and 1 when they are taken as they are, go to `at`.
+fn add_one(m: [i64; SIZE], data: [i64], q: i64, w: i64, at: i64, yes: bool) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= q and q < data.len and 1 <= w and w <= WIDEST and WALK <= at and at + 2 <= WALK_END
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+  ensures  r[FINE] == 0 or q < r[NEXT] and r[NEXT] <= data.len
+{
+  let mut r = m;
+  r[at] = 0;
+  let tag = data[q];
+  r[NEXT] = q + 1;
+  if tag == 0 or tag == 1 {
+    if yes == (tag == 1) {
+      r = put(r, NO, 0, 0, false);
+      r[NEXT] = q + 1;
+    }
+    return r;
+  }
+  if tag == 2 {
+    r = put_small(r, data, q + 1, w, yes);
+    if r[NEXT] <= q or r[NEXT] > data.len as i64 { r[FINE] = 0; }
+    return r;
+  }
+  if tag == 4 {
+    r[at] = 1;
+    r[at + 1] = if yes { 0 } else { 1 };
+    return r;
+  }
+  if q + 2 > data.len as i64 { r[FINE] = 0; return r; }
+  let n = data[q + 1];
+  if n < 0 or n >= BASE { r[FINE] = 0; return r; }
+  if tag == 3 {
+    r = put(r, YES_NO, n, 0, yes);
+    r[NEXT] = q + 2;
+    return r;
+  }
+  if tag != 5 and tag != 6 or n > data.len as i64 { r[FINE] = 0; return r; }
+  if yes == (tag == 5) {
+    r[at] = n;
+    r[at + 1] = if yes { 1 } else { 0 };
+    r[NEXT] = q + 2;
+    return r;
+  }
+  r = put(r, OR, q + 2, n, yes);
+  let end = skip(data, q + 2, n, w);
+  if end < 0 { r[FINE] = 0; return r; }
+  r[NEXT] = end;
+  return r;
+}
+
+// Puts a formula, or its opposite, on the list of facts. An "and" goes there as its parts.
+fn add(m: [i64; SIZE], data: [i64], p: i64, w: i64, yes: bool) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= p and p <= data.len and 1 <= w and w <= WIDEST
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+  ensures  r[FINE] == 0 or p <= r[NEXT] and r[NEXT] <= data.len
+{
+  let mut r = m;
+  let mut q = p;
+  let mut deep = 1;
+  r[WALK] = 1;
+  r[WALK + 1] = if yes { 1 } else { 0 };
+  while deep > 0
+    invariant p <= q and q <= data.len and 0 <= deep and WALK + 2 * deep <= WALK_END
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases 2 * (data.len - q) + deep
+  {
+    let at = WALK + 2 * deep - 2;
+    if r[at] <= 0 {
+      deep = deep - 1;
+    } else {
+      if q >= data.len as i64 or at + 4 > WALK_END { r[FINE] = 0; return r; }
+      r[at] = r[at] - 1;
+      r = add_one(r, data, q, w, at + 2, r[at + 1] == 1);
+      if r[FINE] == 0 { return r; }
+      q = r[NEXT];
+      deep = deep + 1;
+    }
+  }
+  r[NEXT] = q;
+  return r;
+}
+
+// ---- the proof ----
+
+// Adds a number from the data times the one at `from` to the sum of one variable.
+fn add_product(m: [i64; SIZE], data: [i64], p: i64, at: i64, from: i64, w: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= p and 1 <= w and w <= WIDEST and p + w <= data.len and SUM <= at and at + STRIDE <= SUM_END and SUMS <= from and from + w <= LONG
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let mut i = 0;
+  while i < w
+    invariant 0 <= i and i <= w
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases w - i
+  {
+    let by = data[p + i];
+    if by <= -BASE or by >= BASE { r[FINE] = 0; return r; }
+    if by != 0 { r = add_row(r, at + i, at + 2 * w + 1, from, w, by); }
+    i = i + 1;
+  }
+  return r;
+}
+
+// Do the comparisons, each times a number that is not negative, add up to "a number above 0 is at most 0"?
+fn sum(m: [i64; SIZE], data: [i64], p: i64, w: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= p and p < data.len and 1 <= w and w <= WIDEST
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  let n = data[p];
+  if n < 0 or n > data.len as i64 { r[FINE] = 0; return r; }
+  // First all is added, then every variable that was there has to be gone.
+  let mut adding = true;
+  let mut q = p + 1;
+  let mut k = 0;
+  while k < n or adding
+    invariant 0 <= k and k <= n and p < q and q <= data.len
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+    decreases if adding { 2 * n + 1 - k } else { n - k }
+  {
+    if k == n {
+      adding = false;
+      k = 0;
+      q = p + 1;
+    } else {
+      if q + 1 + w > data.len as i64 { r[FINE] = 0; return r; }
+      let i = data[q];
+      if kind(r, i) != SMALL { r[FINE] = 0; return r; }
+      let start = r[LIST + 4 * i + 1];
+      if start < SUMS or start + 1 + w > LONG { r[FINE] = 0; return r; }
+      if adding {
+        if sign(data, q + 1, w) < 0 { r[FINE] = 0; return r; }
+        r = add_product(r, data, q + 1, SUM, start + 1, w);
+      }
+      let terms = r[start];
+      let mut h = start + 1 + w;
+      let mut j = 0;
+      while j < terms
+        invariant 0 <= j and SUMS <= h and h <= LONG
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    invariant m[FINE] == 0 implies r[FINE] == 0
+        decreases terms - j
+      {
+        if h + 1 + w > LONG { r[FINE] = 0; return r; }
+        let v = r[h];
+        if v < 0 or v >= VARS { r[FINE] = 0; return r; }
+        let at = SUM + STRIDE * (v + 1);
+        if adding {
+          r = add_product(r, data, q + 1, at, h + 1, w);
+        } else if sign(r, at, 2 * w + 1) != 0 { r[FINE] = 0; return r; }
+        h = h + 1 + w;
+        j = j + 1;
+      }
+      q = q + 1 + w;
+      k = k + 1;
+    }
+  }
+  if sign(r, SUM, 2 * w + 1) <= 0 { r[FINE] = 0; return r; }
+  r = clear(r, 0);
+  r[NEXT] = q;
+  return r;
+}
+
+// Opens a part of the proof: `left` formulas from `next` on, each with a proof of its own.
+fn open(m: [i64; SIZE], deep: i64, next: i64, left: i64, yes: bool) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= deep and 0 <= next and next < BASE and 0 <= left and left < BASE
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+  ensures  m[FINE] == 0 implies r[FINE] == 0
+{
+  let mut r = m;
+  if deep >= (OPEN_END - OPEN) / 5 { r[FINE] = 0; return r; }
+  let at = OPEN + 5 * deep;
+  r[at] = next;
+  r[at + 1] = left;
+  r[at + 2] = if yes { 1 } else { 0 };
+  r[at + 3] = r[COUNT];
+  r[at + 4] = r[TOP];
+  return r;
+}
+
+// The variables, the facts and the opposite of the goal.
+fn begin(m: [i64; SIZE], data: [i64], start: i64, w: i64) -> (r: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+  requires 0 <= start and start < data.len and 1 <= w and w <= WIDEST
+  ensures  forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+{
+  let mut r = m;
+  let vars = data[start];
+  if vars < 0 or vars > VARS { r[FINE] = 0; return r; }
+  r = clear(r, vars);
+  r[FINE] = 1;
+  r[COUNT] = 0;
+  r[TOP] = SUMS;
+  r[KNOWN] = vars;
+  let mut p = start + 1;
+  let mut v = 0;
+  while v < vars
+    invariant 0 <= v and start < p and p <= data.len
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    decreases vars - v
+  {
+    if p >= data.len as i64 { r[FINE] = 0; return r; }
+    if data[p] == 1 {
+      if p + 1 + 2 * w > data.len as i64 { r[FINE] = 0; return r; }
+      r = put_end(r, data, p + 1, w, v, true);
+      r = put_end(r, data, p + 1 + w, w, v, false);
+      p = p + 1 + 2 * w;
+    } else if data[p] == 0 {
+      p = p + 1;
+    } else { r[FINE] = 0; return r; }
+    v = v + 1;
+  }
+  if p >= data.len as i64 { r[FINE] = 0; return r; }
+  let facts = data[p];
+  if facts < 0 or facts > data.len as i64 { r[FINE] = 0; return r; }
+  p = p + 1;
+  let mut k = 0;
+  while k <= facts and r[FINE] == 1
+    invariant 0 <= k and start < p and p <= data.len
+    invariant forall x in 0..SIZE: -BASE < r[x] and r[x] < BASE
+    decreases facts - k
+  {
+    r = add(r, data, p, w, k < facts);
+    if r[FINE] == 0 { return r; }
+    p = r[NEXT];
+    k = k + 1;
+  }
+  r[NEXT] = p;
+  return r;
+}
+
+// Does the proof that stands at `start` show that its condition holds?
+// `old` is only memory: what is in it does not matter. The answer is in FINE.
+fn check(old: [i64; SIZE], data: [i64], start: i64) -> (m: [i64; SIZE])
+  requires forall x in 0..SIZE: -BASE < old[x] and old[x] < BASE
+  ensures  forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+{
+  let mut m = old;
+  if start < 0 or start >= data.len as i64 { m[FINE] = 0; return m; }
+  let w = data[start];
+  if w < 1 or w > WIDEST or start + 1 >= data.len as i64 { m[FINE] = 0; return m; }
+  m = begin(m, data, start + 1, w);
+  let mut p = m[NEXT];
+  if p < 0 { m[FINE] = 0; return m; }
+  let mut deep = 0;
+  while m[FINE] == 1 and p < data.len as i64
+    invariant 0 <= deep and deep <= p
+    invariant forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+    decreases data.len - p
+  {
+    let now = p;
+    let tag = data[p];
+    if p + 3 > data.len as i64 and (tag != 0 or p + 2 > data.len as i64) { m[FINE] = 0; return m; }
+    let i = data[p + 1];
+    let mut waiting = true;
+    if tag == 0 {
+      if kind(m, i) != NO { m[FINE] = 0; return m; }
+      p = p + 2;
+    } else if tag == 1 {
+      let j = data[p + 2];
+      if kind(m, i) != YES_NO or kind(m, j) != YES_NO { m[FINE] = 0; return m; }
+      if m[LIST + 4 * i + 1] != m[LIST + 4 * j + 1] or m[LIST + 4 * i + 3] == m[LIST + 4 * j + 3] { m[FINE] = 0; return m; }
+      p = p + 3;
+    } else if tag == 2 {
+      m = sum(m, data, p + 1, w);
+      p = m[NEXT];
+    } else if tag == 3 {
+      if kind(m, i) != OR { m[FINE] = 0; return m; }
+      let next = m[LIST + 4 * i + 1];
+      let left = data[p + 2];
+      if left != m[LIST + 4 * i + 2] or left < 0 or next < 0 { m[FINE] = 0; return m; }
+      m = open(m, deep, next, left, m[LIST + 4 * i + 3] == 1);
+      deep = deep + 1;
+      p = p + 3;
+    } else if tag == 4 {
+      m = open(m, deep, p + 1, 1, false);
+      deep = deep + 1;
+      m = add(m, data, p + 1, w, true);
+      p = m[NEXT];
+      waiting = false;
+    } else { m[FINE] = 0; return m; }
+    if m[FINE] == 0 or p <= now or p > data.len as i64 { m[FINE] = 0; return m; }
+    // This part is shown. Go on with the next formula of the innermost part that still has one.
+    while waiting
+      invariant 0 <= deep and deep <= p
+      invariant forall x in 0..SIZE: -BASE < m[x] and m[x] < BASE
+      decreases if waiting { deep + 1 } else { 0 }
+    {
+      if deep == 0 { return m; }
+      let at = OPEN + 5 * deep - 5;
+      if at + 5 > OPEN_END { m[FINE] = 0; return m; }
+      m[COUNT] = m[at + 3];
+      m[TOP] = m[at + 4];
+      if m[at + 1] > 0 {
+        m[at + 1] = m[at + 1] - 1;
+        let from = m[at];
+        if from < 0 or from > data.len as i64 { m[FINE] = 0; return m; }
+        m = add(m, data, from, w, m[at + 2] == 1);
+        m[at] = m[NEXT];
+        waiting = false;
+      } else {
+        deep = deep - 1;
+      }
+    }
+  }
+  m[FINE] = 0; return m;
+}
+
+fn accepts(data: [i64], start: i64) -> (r: bool)
+{
+  let m = check([0; SIZE], data, start);
+  return m[FINE] == 1;
+}

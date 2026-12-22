@@ -42,18 +42,20 @@ take over.
 
 ## 2. Library parts, written and proven in ArcProof
 
-- [ ] Whole numbers of any size, in an array (`bigint.rs`, 338 lines)
-- [ ] A table that finds a name (replaces `HashMap`)
+- [~] Whole numbers of any size, in an array (`bigint.rs`, 338 lines)
+- [~] A table that finds a name (replaces `HashMap`)
 - [ ] Sorted sums: variables with factors (`Lin` in `logic.rs`)
-- [ ] Sorting
+- [x] Sorting: in order is proven, that it keeps the same elements cannot be said yet
 - [ ] A list of texts, for names and messages
 
 ## 3. The compiler, part by part
 
+What is written so far is in [self](self/README.md).
+
 | | Part | Rust lines | Trusted | Needs from above | Finished when |
 |---|---|---|---|---|---|
 | [~] | Checker (`kernel.rs`) | 124 | yes | arrays | it agrees on every proof in the tests, and on thousands of damaged ones |
-| [ ] | Lexer (first half of `parser.rs`) | about 130 | yes | arrays, reading files, texts | same tokens for every test program and for random text |
+| [~] | Lexer (first half of `parser.rs`) | about 130 | yes | arrays, reading files, texts | same tokens for every test program and for random text |
 | [ ] | Parser | about 400 | yes | structs, name table | same tree, same errors at the same place |
 | [ ] | Types (`types.rs`) | 396 | yes | name table | same answer for every program that is right or wrong |
 | [ ] | Condition generator (`vcgen.rs`, `products.rs`, `logic.rs`) | 1,190 | yes | sums, any size of number | same conditions, one by one |
@@ -90,6 +92,6 @@ GitHub calls the repository Rust because it does not know `.arcp`. When the Rust
 ## Next
 
 1. Merge arrays, then structs, operations on bits, 128-bit numbers and the optimiser.
-2. The checker in ArcProof is written and gives the same answers as the Rust one on 217,000 questions. It goes in after arrays.
-   46 small functions for the library and the lexer are written and proven too.
+2. The checker in ArcProof is written and gives the same answers as the Rust one on 217,000 questions. It is in `self`,
+   next to a lexer and 46 small functions, and becomes part of the tests after arrays.
 3. Reading files and texts, then the lexer.

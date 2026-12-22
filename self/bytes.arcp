@@ -1,0 +1,90 @@
+// Numbers in arrays of bytes, the lowest byte first.
+
+// Read four bytes at place `at` as a number, the lowest byte first.
+fn get_u32(a: [u8], at: u64) -> (r: u32)
+  requires at + 4 <= a.len
+  ensures r == a[at] + 256 * a[at + 1] + 65536 * a[at + 2] + 16777216 * a[at + 3]
+{
+  let b0 = a[at] as u32;
+  let b1 = a[at + 1] as u32;
+  let b2 = a[at + 2] as u32;
+  let b3 = a[at + 3] as u32;
+  let r: u32 = b0
+    + (256 as u32) * b1
+    + (65536 as u32) * b2
+    + (16777216 as u32) * b3;
+  return r;
+}
+
+// Write v as four bytes at place `at`, the lowest byte first.
+fn put_u32(a: [u8], at: u64, v: u32) -> (r: [u8; a.len])
+  requires at + 4 <= a.len
+  ensures v == r[at] + 256 * r[at + 1] + 65536 * r[at + 2] + 16777216 * r[at + 3]
+  ensures forall i in 0..at: r[i] == a[i]
+  ensures forall i in at + 4..a.len: r[i] == a[i]
+{
+  let mut r = a;
+  let byte0 = v % 256;
+  let byte1 = (v / 256) % 256;
+  let byte2 = (v / 65536) % 256;
+  let byte3 = (v / 16777216) % 256;
+  r[at] = byte0 as u8;
+  r[at + 1] = byte1 as u8;
+  r[at + 2] = byte2 as u8;
+  r[at + 3] = byte3 as u8;
+  return r;
+}
+
+// Write v as four bytes at place `at`, the lowest byte first. A negative number is written as v + 4294967296.
+fn put_i32(a: [u8], at: u64, v: i32) -> (r: [u8; a.len])
+  requires at + 4 <= a.len
+  ensures v >= 0 implies v == r[at] + 256 * r[at + 1] + 65536 * r[at + 2] + 16777216 * r[at + 3]
+  ensures v < 0 implies v + 4294967296 == r[at] + 256 * r[at + 1] + 65536 * r[at + 2] + 16777216 * r[at + 3]
+  ensures forall i in 0..at: r[i] == a[i]
+  ensures forall i in at + 4..a.len: r[i] == a[i]
+{
+  let mut r = a;
+
+  // Compute the unsigned representation u of v.
+  // When v >= 0, u = v as u64 (in range 0..2147483647).
+  // When v < 0, u = v + 4294967296 (in range 1..4294967295).
+  let u: u64 = if v >= 0 { v as u64 } else { ((v as i64) + 4294967296) as u64 };
+
+  // Extract bytes, lowest first. Each value is in 0..256 so the cast to u8 is safe.
+  let b0 = u % 256;
+  let b1 = (u / 256) % 256;
+  let b2 = (u / 65536) % 256;
+  let b3 = (u / 16777216) % 256;
+
+  r[at]     = b0 as u8;
+  r[at + 1] = b1 as u8;
+  r[at + 2] = b2 as u8;
+  r[at + 3] = b3 as u8;
+
+  return r;
+}
+
+// Write v as eight bytes at place `at`, the lowest byte first. Take v % 256 and v / 256 again and again.
+fn put_u64(a: [u8], at: u64, v: u64) -> (r: [u8; a.len])
+  requires at + 8 <= a.len
+  ensures r[at] == v % 256
+  ensures forall i in 0..at: r[i] == a[i]
+  ensures forall i in at + 8..a.len: r[i] == a[i]
+{
+  let mut r = a;
+  let mut rest = v;
+  let mut k: u64 = 0;
+  while k < 8
+    invariant k <= 8
+    invariant k == 0 implies rest == v
+    invariant k > 0 implies r[at] == v % 256
+    invariant forall i in 0..at: r[i] == a[i]
+    invariant forall i in at + 8..a.len: r[i] == a[i]
+    decreases 8 - k
+  {
+    r[at + k] = (rest % 256) as u8;
+    rest = rest / 256;
+    k = k + 1;
+  }
+  return r;
+}

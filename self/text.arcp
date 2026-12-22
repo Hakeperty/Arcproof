@@ -1,0 +1,300 @@
+// Texts as arrays of bytes.
+
+// Can this byte stand in a name: a to z (97 to 122), A to Z (65 to 90), 0 to 9 (48 to 57) or _ (95)?
+fn is_name_byte(c: u8) -> (r: bool)
+  ensures r == ((97 <= c and c <= 122) or (65 <= c and c <= 90) or (48 <= c and c <= 57) or c == 95)
+{
+  if (97 <= c and c <= 122) or (65 <= c and c <= 90) or (48 <= c and c <= 57) or c == 95 {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// The place of the next line feed (10) from `from` on, or the length.
+fn end_of_line(t: [u8], from: u64) -> (r: u64)
+  requires from <= t.len
+  ensures from <= r and r <= t.len
+  ensures forall i in from..r: t[i] != 10
+  ensures r < t.len implies t[r] == 10
+{
+  let mut k = from;
+  while k < t.len and t[k] != 10
+    invariant from <= k and k <= t.len
+    invariant forall i in from..k: t[i] != 10
+    decreases t.len - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// Are these two texts the same: equally long, and every byte equal?
+fn same_bytes(a: [u8], b: [u8]) -> (r: bool)
+  ensures r implies a.len == b.len
+  ensures (r and a.len == b.len) implies forall i in 0..a.len: a[i] == b[i]
+  ensures (not r and a.len == b.len) implies not forall i in 0..a.len: a[i] == b[i]
+{
+  if a.len != b.len { return false; }
+  let mut k = 0;
+  while k < a.len
+    invariant k <= a.len
+    invariant forall i in 0..k: a[i] == b[i]
+    decreases a.len - k
+  {
+    if a[k] != b[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// `from` is the place behind the first " (34) of a text. Give the place of the " that closes it, or the length. After a backslash (92) the next byte does not count.
+fn end_of_text(t: [u8], from: u64) -> (r: u64)
+  requires from <= t.len
+  ensures from <= r and r <= t.len
+  ensures r < t.len implies t[r] == 34
+  ensures (from < t.len and t[from] == 34) implies r == from
+{
+  let mut k = from;
+  while k < t.len and t[k] != 34
+    invariant from <= k and k <= t.len
+    invariant (from < t.len and t[from] == 34) implies k == from
+    decreases t.len - k
+  {
+    if t[k] == 92 {
+      if k + 1 < t.len { k = k + 2; } else { k = t.len; }
+    } else {
+      k = k + 1;
+    }
+  }
+  return k;
+}
+
+// Does the word w stand in the text t at place `at`?
+fn stands_at(t: [u8], at: u64, w: [u8]) -> (r: bool)
+  requires at <= t.len
+  ensures r implies at + w.len <= t.len
+  ensures (r and at + w.len <= t.len) implies forall i in 0..w.len: t[at + i] == w[i]
+  ensures (not r and at + w.len <= t.len) implies not forall i in 0..w.len: t[at + i] == w[i]
+{
+  if at + w.len > t.len { return false; }
+  
+  let mut k = 0;
+  while k < w.len
+    invariant k <= w.len
+    invariant forall i in 0..k: t[at + i] == w[i]
+    decreases w.len - k
+  {
+    if t[at + k] != w[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// A number made from all bytes, for a table of names: start with 5381, and for each byte h = (h * 33 + byte) % 1000003.
+fn text_hash(t: [u8]) -> (r: u64)
+  ensures r < 1000003
+  ensures t.len == 0 implies r == 5381
+{
+  let mut h: u64 = 5381;
+  let mut k: u64 = 0;
+  while k < t.len
+    invariant k <= t.len
+    invariant h < 1000003
+    invariant (t.len == 0) implies (h == 5381)
+    decreases t.len - k
+  {
+    h = (h * 33 + t[k] as u64) % 1000003;
+    k = k + 1;
+  }
+  return h;
+}
+
+// Does text a come before text b in a dictionary? Compare byte by byte; a text that is the start of a longer one comes first.
+fn text_before(a: [u8], b: [u8]) -> (r: bool)
+  ensures a.len == 0 implies r == (b.len > 0)
+  ensures b.len == 0 implies not r
+  ensures (a.len > 0 and b.len > 0) implies (a[0] < b[0] implies r)
+  ensures (a.len > 0 and b.len > 0) implies (a[0] > b[0] implies not r)
+  ensures (a.len == b.len and (forall i in 0..a.len: a[i] == b[i])) implies not r
+{
+  if a.len == 0 { return b.len > 0; }
+  if b.len == 0 { return false; }
+
+  let mut k: u64 = 0;
+  while k < a.len and k < b.len and a[k] == b[k]
+    invariant k <= a.len
+    invariant k <= b.len
+    invariant forall i in 0..k: a[i] == b[i]
+    decreases (a.len - k) + (b.len - k)
+  {
+    k = k + 1;
+  }
+
+  if k < a.len and k < b.len { return a[k] < b[k]; }
+  if k >= a.len { return k < b.len; }
+  return false;
+}
+
+// Is the text plain ASCII that a program can hold: every byte is 9, 10, 13 or from 32 to 126?
+fn valid_text(t: [u8]) -> (r: bool)
+  ensures r == forall i in 0..t.len: t[i] == 9 or t[i] == 10 or t[i] == 13 or (32 <= t[i] and t[i] <= 126)
+{
+  let mut k = 0;
+  while k < t.len
+    invariant k <= t.len
+    invariant forall i in 0..k: t[i] == 9 or t[i] == 10 or t[i] == 13 or (32 <= t[i] and t[i] <= 126)
+    decreases t.len - k
+  {
+    if not (t[k] == 9 or t[k] == 10 or t[k] == 13 or (32 <= t[k] and t[k] <= 126)) { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// On which line is place `to`? The first line is 1, and each line feed (10) in front of `to` adds one.
+fn count_lines(t: [u8], to: u64) -> (r: u64)
+  requires to <= t.len
+  ensures 1 <= r and r <= to + 1
+  ensures (forall i in 0..to: t[i] != 10) implies r == 1
+{
+  let mut k = 0;
+  let mut count = 1;
+  while k < to
+    invariant k <= to
+    invariant 1 <= count and count <= k + 1
+    invariant (forall i in 0..to: t[i] != 10) implies (count == 1)
+    decreases to - k
+  {
+    if t[k] == 10 { count = count + 1; }
+    k = k + 1;
+  }
+  return count;
+}
+
+// In which column is place `at`: how far it is from the last line feed (10) in front of it, or from the start plus 1. Go back from `at`.
+fn column_of(t: [u8], at: u64) -> (r: u64)
+  requires at <= t.len
+  ensures 1 <= r and r <= at + 1
+  ensures forall i in at + 1 - r..at: t[i] != 10
+  ensures r <= at implies t[at - r] == 10
+{
+  let mut k = at;
+  while k > 0 and t[k - 1] != 10
+    invariant k <= at
+    invariant forall i in k..at: t[i] != 10
+    decreases k
+  {
+    k = k - 1;
+  }
+  return at + 1 - k;
+}
+
+// The value of the digits t[from] to t[to - 1], or 1000000000000000000 when it is that large or larger.
+fn number_value(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  requires forall i in from..to: 48 <= t[i] and t[i] <= 57
+  ensures r <= 1000000000000000000
+  ensures from == to implies r == 0
+  ensures to == from + 1 implies r == t[from] - 48
+{
+  let mut k = from;
+  let mut result: u64 = 0;
+  while k < to
+    invariant from <= k and k <= to
+    invariant result < 1000000000000000000
+    invariant k == from implies result == 0
+    invariant k == from + 1 implies result == t[from] - 48
+    invariant k <= from + 1 implies result <= 9
+    decreases to - k
+  {
+    if result >= 100000000000000000 { return 1000000000000000000; }
+    let digit = t[k] as u64 - 48;
+    result = result * 10 + digit;
+    k = k + 1;
+  }
+  return result;
+}
+
+// How many bytes has the sign at place `at`: 2 for -> == != <= >= (45 62, 61 61, 33 61, 60 61, 62 61), 1 for any other byte, 0 at the end.
+fn sign_length(t: [u8], at: u64) -> (r: u64)
+  requires at <= t.len
+  ensures at + r <= t.len
+  ensures r == 0 implies at == t.len
+  ensures r <= 2
+  ensures at + 1 < t.len implies (r == 2) == ((t[at] == 45 and t[at + 1] == 62) or (t[at + 1] == 61 and (t[at] == 61 or t[at] == 33 or t[at] == 60 or t[at] == 62)))
+{
+  if at >= t.len { return 0; }
+  if at + 1 < t.len {
+    let c = t[at];
+    if (c == 61 and t[at + 1] == 61) or (c == 33 and t[at + 1] == 61) or (c == 60 and t[at + 1] == 61) or (c == 62 and t[at + 1] == 61) {
+      return 2;
+    }
+    if c == 45 and t[at + 1] == 62 { return 2; }
+  }
+  return 1;
+}
+
+// How many digits does v have when it is written? 0 has one.
+fn digit_count(v: u64) -> (r: u64)
+  ensures 1 <= r and r <= 20
+  ensures v < 10 implies r == 1
+  ensures (10 <= v and v < 100) implies r == 2
+{
+  let mut k = 1;
+  let mut rest = v;
+  while rest >= 10 and k < 20
+    invariant 1 <= k and k <= 20
+    invariant k == 1 implies rest == v
+    invariant (k == 2) implies (v >= 10 and rest == v / 10)
+    invariant (k > 2) implies v >= 100
+    decreases rest
+  {
+    rest = rest / 10;
+    k = k + 1;
+  }
+  return k;
+}
+
+// Write v in digits (48 to 57) into `a` so that the last digit is at place `end` - 1. The digits are made from the last to the first. Nothing else changes: not from `end` on and not in front of `end` - 20.
+fn write_number(a: [u8], end: u64, v: u64) -> (r: [u8; a.len])
+  requires 20 <= end and end <= a.len
+  ensures r[end - 1] == 48 + v % 10
+  ensures forall i in end..a.len: r[i] == a[i]
+  ensures forall i in 0..end - 20: r[i] == a[i]
+{
+  let mut r = a;
+  let mut rest = v;
+  let mut j: u64 = 0;
+  while j < 20 and (j == 0 or rest > 0)
+    invariant j <= 20
+    invariant j == 0 implies rest == v
+    invariant j > 0 implies r[end - 1] == 48 + v % 10
+    invariant forall i in end..a.len: r[i] == a[i]
+    invariant forall i in 0..end - 20: r[i] == a[i]
+    decreases 20 - j
+  {
+    r[end - 1 - j] = (48 + rest % 10) as u8;
+    rest = rest / 10;
+    j = j + 1;
+  }
+  return r;
+}
+
+// The first place from `from` on that is not a space (32), tab (9), line feed (10) or carriage return (13), or the length.
+fn skip_spaces(t: [u8], from: u64) -> (r: u64)
+  requires from <= t.len
+  ensures from <= r and r <= t.len
+  ensures forall i in from..r: t[i] == 32 or t[i] == 9 or t[i] == 10 or t[i] == 13
+  ensures r < t.len implies (t[r] != 32 and t[r] != 9 and t[r] != 10 and t[r] != 13)
+{
+  let mut k = from;
+  while k < t.len and (t[k] == 32 or t[k] == 9 or t[k] == 10 or t[k] == 13)
+    invariant from <= k and k <= t.len
+    invariant forall i in from..k: t[i] == 32 or t[i] == 9 or t[i] == 10 or t[i] == 13
+    decreases t.len - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
