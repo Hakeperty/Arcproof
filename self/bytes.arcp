@@ -45,16 +45,14 @@ fn put_i32(a: [u8], at: u64, v: i32) -> (r: [u8; a.len])
 {
   let mut r = a;
 
-  // Compute the unsigned representation u of v.
-  // When v >= 0, u = v as u64 (in range 0..2147483647).
-  // When v < 0, u = v + 4294967296 (in range 1..4294967295).
-  let u: u64 = if v >= 0 { v as u64 } else { ((v as i64) + 4294967296) as u64 };
-
-  // Extract bytes, lowest first. Each value is in 0..256 so the cast to u8 is safe.
+  // A negative number is written as if it were 2^32 larger.
+  let u: u64 = if v >= 0 { v as u64 } else { (v as i64 + 4294967296) as u64 };
   let b0 = u % 256;
-  let b1 = (u / 256) % 256;
-  let b2 = (u / 65536) % 256;
-  let b3 = (u / 16777216) % 256;
+  let rest1 = u / 256;
+  let b1 = rest1 % 256;
+  let rest2 = rest1 / 256;
+  let b2 = rest2 % 256;
+  let b3 = rest2 / 256;
 
   r[at]     = b0 as u8;
   r[at + 1] = b1 as u8;
