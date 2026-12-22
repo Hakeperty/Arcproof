@@ -46,7 +46,8 @@ program needs no libraries. Other systems can `check`, but not `build` yet. Noth
 The calculations are proven to fit, and the program checks them again while it runs. If one ever fails, which would be a mistake
 in ArcProof, the program stops instead of going on with a wrong number.
 
-A program ends with 0, or with 74 when something it printed could not be written. `arcproof run` ends with the same number, or with
+A program ends with 0, with 64 when it did not get the inputs that `main` asks for, or with 74 when something it printed could not be
+written. `arcproof run` ends with the same number, or with
 128 plus the number of the signal when the program was stopped.
 
 `-o` replaces a file only when that file is a program that ArcProof made.
@@ -87,7 +88,24 @@ cannot be names, because later versions need them. Texts know the escapes `\n`, 
 - A number whose type nothing else decides is an `i64`.
 - After a call, the caller knows only what the called function's `ensures` says.
 - `invariant` and `decreases` are contracts too: numbers have no size limit there, and they cannot call functions or use `as`.
-- `main` takes nothing, returns nothing and has no contract. Only `main` can print.
+- `main` returns nothing and has no `ensures`. Only `main` can print. It can take inputs, see below.
+
+## Inputs of a program
+
+```
+fn main(cents: u32, express: bool)
+  requires cents <= 100_000
+{ ... }
+```
+
+`arcproof run post.arcp 250 true`, or the built program with `250 true` after its name, gives `main` these values. When the
+program starts it checks them: as many as `main` takes, each a whole number in digits (with a `-` in front where the type has a
+sign) that fits its type, or `true` or `false`, and every `requires` of `main` true. If not, nothing of `main` runs: the program
+says on the error output what it needs, and ends with 64. So the proof can count on the `requires`, whoever starts the program.
+
+Because the program itself works out what `main` requires, that is code and not a contract: numbers there have the size of
+their type, calculations are proven to fit (AP0301), functions and `as` can be used, and `implies` cannot. Each `requires` can
+count on the ones before it. A `main` without inputs has no `requires`, and does not look at what it is started with.
 
 ## Loops
 

@@ -617,10 +617,11 @@ pub fn questions(f: &Function, functions: &HashMap<&str, &Function>, out: &mut d
         st.names.push((n.clone(), *ty, v));
     }
     for r in &f.requires {
-        let fact = g.meaning(r, &st.names, &mut st.facts).yes_no();
+        // What `main` requires is worked out when the program starts, so like any calculation it has to fit.
+        let fact = if f.name == "main" { g.value(&mut st, r, false).yes_no() } else { g.meaning(r, &st.names, &mut st.facts).yes_no() };
         st.facts.push(fact);
     }
-    if let Some(first) = f.requires.first() {
+    if let Some(first) = f.requires.first().filter(|_| !g.stopped) {
         let condition = Condition { vars: g.vars.clone(), facts: st.facts.clone(), goal: Formula::False };
         let problem = problem("AP0304", first.pos, format!("no input can meet the `requires` of `{}`, so it could never be called", f.name), "one of them is wrong, or two contradict each other");
         g.stopped = !(g.out)(Question { condition, products: g.products.clone(), problem, names: st.names.clone(), after: Vec::new(), called: Vec::new(), possible: true });

@@ -89,7 +89,14 @@ fn wrong_programs_are_refused() {
         ("AP0106", 1, f("a: i32", "", "if a > 0 { return 1; }")),
         ("AP0107", 4, f("", "", "return 1; return 2;")),
         ("AP0108", 2, "fn g(a: i32) -> (r: i32) { return a; }\nfn h() -> (r: i32) { return g(1, 2); }".into()),
-        ("AP0109", 1, "fn main(a: i32) { }".into()),
+        ("AP0109", 1, "fn main(a: i32) -> (r: i32) { return a; }".into()),
+        ("AP0109", 1, "fn main(a: i32) ensures true { }".into()),
+        // What `main` requires is code: the program works it out.
+        ("AP0205", 1, "fn main(a: bool) requires a implies a { }".into()),
+        ("AP0103", 1, "fn main(a: u8, b: i64) requires a < b { }".into()),
+        ("AP0105", 1, "fn main(a: u8) requires a < 300 { }".into()),
+        ("AP0101", 1, "fn main(a: u8) requires b < 3 { }".into()),
+        ("AP0109", 1, "fn f() -> (r: i32) { return main(1); }\nfn main(a: i32) { }".into()),
         ("AP0109", 1, "fn main() requires true { }".into()),
         ("AP0109", 1, "fn g() { }".into()),
         ("AP0110", 4, f("", "", "print(1); return 1;")),
@@ -113,6 +120,11 @@ fn unproven_programs_are_refused() {
         // Each of these is one off from something that is right.
         ("AP0301", 4, f("a: i32", "requires a <= 2147483647", "return a + 1;")),
         ("AP0301", 4, f("a: i32", "", "return -a;")),
+        // What `main` requires is worked out by the program: here that does not fit, or divides by zero.
+        ("AP0301", 1, "fn main(a: u8, b: u8) requires a + b < 100 { }".into()),
+        ("AP0306", 1, "fn main(a: u8, b: u8) requires a / b < 100 { }".into()),
+        ("AP0304", 1, "fn main(a: u8) requires a < 3 and a > 5 { }".into()),
+        ("AP0301", 1, "fn main(a: u8) requires a <= 200 { print(a + 100); }".into()),
         ("AP0301", 4, f("a: i32", "", "return a / -1;")),
         ("AP0301", 4, f("a: i32", "", "if a % -1 == 0 { return 1; } return 0;")),
         ("AP0301", 4, f("a: i32", "requires a <= 1073741824 and a >= 0", "return a * 2;")),
@@ -204,6 +216,9 @@ fn right_loops_are_proven() {
         f("p: i32", "requires p / 3 > p % 7 ensures p / 3 > p % 7", "let mut k = 9; while k > 0 invariant p / 3 > p % 7 decreases k { k = k - 1; } return k;"),
         // Yes/no values that a loop changes.
         f("n: i32", "requires n > 0 ensures r == n", "let mut on = true; let mut k = 0; while on invariant k <= n and (on or k == n) and (on implies k < n) decreases n - k { k = k + 1; on = k < n; } return k;"),
+        "fn main(a: u8, b: u8) requires a < 100 requires b != 0 and b < 100 requires a + b < 150 and a / b < 9 { print(a + b + 100); }".into(),
+        "fn half(a: i32) -> (r: i32) ensures r == a / 2 { return a / 2; }
+         fn main(a: i32, on: bool) requires half(a) > 5 or on requires a as i64 < 100 { if not on { print(100 / (a - 11)); } }".into(),
         "fn main() { let mut k = 3; while k > 0 decreases k { print(k); k = k - 1; } print(\"go\"); }".into(),
         "fn g(a: i32) -> (r: i32) requires a > 0 ensures 0 <= r and r < a { return a / 2; }
          fn h(a: i32) -> (r: i32) { let mut x = a; while x > 0 decreases x { x = g(x); } return x; }".into(),

@@ -12,7 +12,7 @@ use std::{env, fs};
 
 const USAGE: &str = "usage: arcproof check <file.arcp> [--json]
        arcproof build <file.arcp> [-o <program>]
-       arcproof run <file.arcp>
+       arcproof run <file.arcp> [inputs of main]
        arcproof contract <file.arcp>    shows where a contract allows more than one answer
        arcproof explain <code>          explains an error, as in `arcproof explain AP0303`";
 
@@ -137,13 +137,16 @@ fn stopped_by(_: &std::process::ExitStatus) -> i32 {
 
 fn compile(args: &[String]) -> i32 {
     let mut as_json = false;
+    let mut given: &[String] = &[];
     let (command, file, out) = match args {
         [c, code] if c == "explain" => match explain(code) {
             Some(text) => { print!("{text}"); return 0 }
             None => { eprintln!("there is no error with the code {code:?}"); return 2 }
         },
         [c, f, j] if c == "check" && j == "--json" => { as_json = true; (c.as_str(), f, None) }
-        [c, f] if ["check", "build", "run", "contract"].contains(&c.as_str()) => (c.as_str(), f, None),
+        // Everything after the file is for the program, whatever it looks like.
+        [c, f, inputs @ ..] if c == "run" => { given = inputs; (c.as_str(), f, None) }
+        [c, f] if ["check", "build", "contract"].contains(&c.as_str()) => (c.as_str(), f, None),
         [c, f, o, out] if c == "build" && o == "-o" => (c.as_str(), f, Some(out.as_str())),
         _ => {
             eprintln!("{USAGE}");
@@ -186,7 +189,7 @@ fn compile(args: &[String]) -> i32 {
     match build(file, &program, out) {
         Err(e) => { eprintln!("{e}"); 4 }
         Ok(path) if command == "build" => { println!("proven and built: {}", path.display()); 0 }
-        Ok(path) => match Command::new(&path).status() {
+        Ok(path) => match Command::new(&path).args(given).status() {
             Ok(s) => s.code().unwrap_or_else(|| {
                 // 1 would say "not proven". This is what a shell gives.
                 eprintln!("the program was stopped: {s}");

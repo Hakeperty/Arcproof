@@ -6,6 +6,7 @@
 //! again and stops at once if it does, because a mistake in ArcProof should not turn into a wrong answer.
 //!
 //! rbx holds how much is waiting to be printed and r12 where, and r13 is what the program ends with; nothing else uses them.
+//! r14 is only used while the program starts.
 
 use crate::ast::*;
 use std::collections::HashMap;
@@ -16,6 +17,9 @@ pub const MARK: &str = "made by the ArcProof compiler";
 
 /// What a program ends with when something it printed could not be written.
 const NOT_WRITTEN: i32 = 74;
+
+/// What a program ends with when it does not get the inputs that `main` asks for.
+const WRONG_INPUTS: i32 = 64;
 
 /// Space for what is waiting to be printed. Texts go into it in parts of at most half of it.
 const BUFFER: i32 = 8192;
@@ -81,6 +85,7 @@ struct Writer<'a> {
     /// Where each name of the function is, from rbp.
     places: HashMap<&'a str, i32>,
     stop: Label,
+    refuse: Label,
     append: Label,
     print_number: Label,
     print_negative: Label,
@@ -332,18 +337,122 @@ impl<'a> Writer<'a> {
         self.places = f.params.iter().enumerate().map(|(i, p)| (p.0.as_str(), 16 + 8 * i as i32)).collect();
         self.c.here(self.functions[f.name.as_str()]);
         self.c.put32(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC], 8 * count(&f.body)); // push rbp; mov rbp, rsp; sub rsp, n
+        if f.name == "main" {
+            for r in &f.requires {
+                self.expr(r);
+                self.c.put(TEST_RAX);
+                self.c.to(JUMP_IF_ZERO, self.refuse);
+            }
+        }
         self.block(&f.body);
         if f.result.is_none() {
             self.c.put(&[0xC9, 0xC3]);
         }
     }
 
+    /// Give `main` the texts that the program was started with, as the values it asks for, or end the program.
+    fn inputs(&mut self, main: &'a Function, usage: &'a [u8]) {
+        let digits = self.c.label();
+        self.c.put32(&[0x49, 0x81, 0x3E], main.params.len() as i32 + 1); // cmp qword [r14], n: the name of the program counts too
+        self.c.to(JUMP_IF_NOT_ZERO, self.refuse);
+        // The last one first, as for every call.
+        for (i, (_, ty, _)) in main.params.iter().enumerate().rev() {
+            self.c.put32(&[0x49, 0x8B, 0xB6], 16 + 8 * i as i32); // mov rsi, [r14 + n]
+            let end = self.c.label();
+            match ty {
+                Ty::Bool => {
+                    let no = self.c.label();
+                    self.c.put(&[0x81, 0x3E, b't', b'r', b'u', b'e']); // cmp dword [rsi], "true"
+                    self.c.to(JUMP_IF_NOT_ZERO, no);
+                    self.c.put(&[0x80, 0x7E, 4, 0]); // cmp byte [rsi + 4], 0
+                    self.c.to(JUMP_IF_NOT_ZERO, self.refuse);
+                    self.c.put32(&[0xB8], 1);
+                    self.c.to(JUMP, end);
+                    self.c.here(no);
+                    self.c.put(&[0x81, 0x3E, b'f', b'a', b'l', b's']);
+                    self.c.to(JUMP_IF_NOT_ZERO, self.refuse);
+                    self.c.put(&[0x66, 0x81, 0x7E, 4, b'e', 0]); // cmp word [rsi + 4], "e" and the end
+                    self.c.to(JUMP_IF_NOT_ZERO, self.refuse);
+                    self.c.put(&[0x31, 0xC0]); // xor eax, eax
+                }
+                Ty::Num(signed, _) => {
+                    let (plus, fits) = (self.c.label(), self.c.label());
+                    if *signed {
+                        self.c.put(&[0x80, 0x3E, b'-']); // cmp byte [rsi], '-'
+                        self.c.to(JUMP_IF_NOT_ZERO, plus);
+                        self.c.put(&[0x48, 0xFF, 0xC6]); // inc rsi
+                        self.c.to(CALL, digits);
+                        self.c.put(&[0x48, 0xF7, 0xD8, 0x48, 0x85, 0xC0]); // neg rax; test rax, rax
+                        self.c.to(&[0x0F, 0x8F], self.refuse); // jg: it was more than 2^63
+                        self.c.to(JUMP, fits);
+                    }
+                    self.c.here(plus);
+                    self.c.to(CALL, digits);
+                    if *signed {
+                        self.c.put(TEST_RAX);
+                        self.c.to(&[0x0F, 0x88], self.refuse); // js: 2^63 or more
+                    }
+                    self.c.here(fits);
+                    let stop = std::mem::replace(&mut self.stop, self.refuse);
+                    self.in_type(*ty, false);
+                    self.stop = stop;
+                }
+                Ty::Open(_) => unreachable!("inputs have a type"),
+            }
+            self.c.here(end);
+            self.c.put(PUSH_RAX);
+        }
+        let started = self.c.label();
+        self.c.to(JUMP, started);
+
+        // The digits at rsi, up to the end of the text, as a number in rax. There has to be at least one.
+        self.c.here(digits);
+        let (next, done) = (self.c.label(), self.c.label());
+        self.c.put(&[0x31, 0xC0, 0x41, 0xB8, 10, 0, 0, 0]); // xor eax, eax; mov r8d, 10
+        self.c.put(&[0x80, 0x3E, 0]); // cmp byte [rsi], 0
+        self.c.to(JUMP_IF_ZERO, self.refuse);
+        self.c.here(next);
+        self.c.put(&[0x0F, 0xB6, 0x0E, 0x85, 0xC9]); // movzx ecx, byte [rsi]; test ecx, ecx
+        self.c.to(JUMP_IF_ZERO, done);
+        self.c.put(&[0x83, 0xE9, b'0', 0x83, 0xF9, 9]); // sub ecx, '0'; cmp ecx, 9
+        self.c.to(&[0x0F, 0x87], self.refuse); // ja
+        self.c.put(&[0x49, 0xF7, 0xE0]); // mul r8
+        self.c.to(&[0x0F, 0x82], self.refuse); // jc
+        self.c.put(&[0x48, 0x01, 0xC8]); // add rax, rcx
+        self.c.to(&[0x0F, 0x82], self.refuse); // jc
+        self.c.put(&[0x48, 0xFF, 0xC6]); // inc rsi
+        self.c.to(JUMP, next);
+        self.c.here(done);
+        self.c.put(&[0xC3]); // ret
+
+        // Say on the error output what is needed, and end.
+        self.c.here(self.refuse);
+        let text = self.c.label();
+        self.texts.push((text, usage));
+        self.c.to(&[0x48, 0x8D, 0x35], text); // lea rsi, [text]
+        self.c.put32(&[0xBA], usage.len() as i32); // mov edx, length
+        self.c.put32(&[0xBF], 2); // to the error output
+        self.c.put32(&[0xB8], 1); // write
+        self.c.put(SYSCALL);
+        self.c.put32(&[0xBF], WRONG_INPUTS); // mov edi, n
+        self.c.put32(&[0xB8], 231); // exit_group
+        self.c.put(SYSCALL);
+        self.c.here(started);
+    }
+
     /// The parts that every program has: starting, printing and stopping.
-    fn runtime(&mut self) {
+    fn runtime(&mut self, main: &'a Function, usage: &'a [u8]) {
         let c = &mut self.c;
         // Start: make the print buffer on the stack, run main, and end with 0 when everything was written.
+        if !main.params.is_empty() {
+            c.put(&[0x49, 0x89, 0xE6]); // mov r14, rsp: how many texts the program was started with, and then where each is
+        }
         c.put32(&[0x31, 0xED, 0x48, 0x81, 0xEC], BUFFER); // xor ebp, ebp; sub rsp, n
         c.put(&[0x49, 0x89, 0xE4, 0x31, 0xDB, 0x45, 0x31, 0xED]); // mov r12, rsp; xor ebx, ebx; xor r13d, r13d
+        if !main.params.is_empty() {
+            self.inputs(main, usage);
+        }
+        let c = &mut self.c;
         c.to(CALL, self.functions["main"]);
         c.put(&[0x44, 0x89, 0xEF]); // mov edi, r13d
         c.put32(&[0xB8], 231); // exit_group
@@ -431,13 +540,29 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// What to say to someone who starts the program with other inputs than it asks for.
+fn usage(main: &Function) -> String {
+    let mut out = String::from("this program needs:");
+    main.params.iter().for_each(|p| out += &format!(" <{}>", p.0));
+    for (n, ty, _) in &main.params {
+        out += &match ty {
+            Ty::Bool => format!("\n    {n}: true or false"),
+            _ => format!("\n    {n}: a whole number from {} to {}", ty.range().0, ty.range().1),
+        };
+    }
+    main.requires.iter().for_each(|r| out += &format!("\n    and {r}"));
+    out + "\n"
+}
+
 /// The program file. It can be loaded anywhere in memory, and no part of it can be both written and run.
 pub fn linux(program: &[Function]) -> Vec<u8> {
     let mut c = Code::default();
     let functions = program.iter().map(|f| (f.name.as_str(), c.label())).collect();
-    let [stop, append, print_number, print_negative, flush] = [(); 5].map(|_| c.label());
-    let mut w = Writer { c, functions, places: HashMap::new(), stop, append, print_number, print_negative, flush, texts: Vec::new() };
-    w.runtime();
+    let [stop, refuse, append, print_number, print_negative, flush] = [(); 6].map(|_| c.label());
+    let main = program.iter().find(|f| f.name == "main").expect("a program starts at `main`");
+    let usage = usage(main);
+    let mut w = Writer { c, functions, places: HashMap::new(), stop, refuse, append, print_number, print_negative, flush, texts: Vec::new() };
+    w.runtime(main, usage.as_bytes());
     program.iter().for_each(|f| w.function(f));
     for (l, t) in std::mem::take(&mut w.texts) {
         w.c.here(l);

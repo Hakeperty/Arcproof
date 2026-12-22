@@ -189,4 +189,70 @@ mod builds {
         drop(run.stdout.take());
         assert_eq!(run.wait().unwrap().code(), Some(141));
     }
+
+    /// What `main` gets is what was written, or the program ends before `main` does anything.
+    #[test]
+    fn inputs_are_checked() {
+        let dir = folder("inputs");
+        let texts = ["", "0", "-0", "1", "-1", "+1", "007", " 1", "1 ", "1_0", "0x1", "1.5", "a", "-", "--1", "/", ":", "127", "128", "-128", "-129", "255", "256", "32767",
+            "32768", "-32768", "-32769", "65535", "65536", "2147483647", "2147483648", "-2147483648", "-2147483649", "4294967295", "4294967296",
+            "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809", "18446744073709551615", "18446744073709551616",
+            "-18446744073709551615", "-18446744073709551616", "18446744073709551620", "99999999999999999999", "184467440737095516150",
+            "340282366920938463463374607431768211456", "true", "false", "True", "tru", "truee", "t", "fals", "falsee", "falze", "\u{661}"];
+        for ty in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool"] {
+            let file = format!("{ty}.arcp");
+            fs::write(dir.join(&file), format!("fn main(before: u8, a: {ty}, after: i64) {{ print(before, \" \", a, \" \", after); }}")).unwrap();
+            assert_eq!(code(&dir, &["build", &file, "-o", ty]), 0);
+            for t in texts {
+                // Rust reads "+1" too; here a number has one way to be written, apart from zeros in front.
+                let digits = t.strip_prefix('-').unwrap_or(t);
+                let number = t.parse::<i128>().ok().filter(|_| !t.starts_with('+') && !digits.is_empty());
+                let fits = |bits: u32, signed: bool| number.filter(|n| match signed {
+                    true => (-(1i128 << (bits - 1))..1 << (bits - 1)).contains(n),
+                    false => !t.starts_with('-') && (0..1 << bits).contains(n),
+                }).map(|n| n.to_string());
+                let want = match ty {
+                    "bool" => Some(t.to_string()).filter(|t| t == "true" || t == "false"),
+                    _ => fits(ty[1..].parse().unwrap(), ty.starts_with('i')),
+                };
+                let out = Command::new(dir.join(ty)).args(["7", t, "-9"]).output().unwrap();
+                match want {
+                    Some(v) => assert_eq!((out.status.code(), String::from_utf8(out.stdout).unwrap()), (Some(0), format!("7 {v} -9\n")), "{ty} {t:?}"),
+                    None => assert!(out.status.code() == Some(64) && out.stdout.is_empty() && out.stderr.starts_with(b"this program needs: <before> <a> <after>\n"), "{ty} {t:?}"),
+                }
+            }
+            for args in [&[][..], &["1"], &["1", "1"], &["1", "1", "1", "1"]] {
+                assert_eq!(Command::new(dir.join(ty)).args(args).output().unwrap().status.code(), Some(64));
+            }
+        }
+    }
+
+    #[test]
+    fn what_main_requires_is_checked() {
+        let dir = folder("requires");
+        fs::write(dir.join("a.arcp"), "fn small(n: u8) -> (r: bool) ensures r == (n < 50) { return n < 50; }
+            fn main(a: u8, b: u8, on: bool)
+              requires a <= 100 and b <= 100 requires a + b > 5 or on
+              requires small(a) and 5 < 7 requires 1 + b != 1 requires a / b <= 9 and -1 < (if on { 0 } else { 2 - 1 })
+            { print(\"ran \", 90 / b, on); }").unwrap();
+        assert_eq!(code(&dir, &["build", "a.arcp", "-o", "a"]), 0);
+        for a in [0u32, 1, 3, 9, 10, 49, 50, 100, 101, 255] {
+            for b in [0u32, 1, 2, 4, 5, 100, 101, 255] {
+                for on in [true, false] {
+                    let right = a <= 100 && b <= 100 && (a + b > 5 || on) && a < 50 && b != 0 && a / b <= 9;
+                    let out = Command::new(dir.join("a")).args([a.to_string(), b.to_string(), on.to_string()]).output().unwrap();
+                    let want = if right { (Some(0), format!("ran {}{on}\n", 90 / b)) } else { (Some(64), String::new()) };
+                    assert_eq!((out.status.code(), String::from_utf8(out.stdout).unwrap()), want, "{a} {b} {on}");
+                }
+            }
+        }
+        // `run` hands on everything after the file, also what looks like an option.
+        let run = |args: &[&str]| code(&dir, &[&["run", "a.arcp"], args].concat());
+        assert_eq!(run(&["9", "1", "true"]), 0);
+        assert_eq!(run(&["9", "1", "--json"]), 64);
+        assert_eq!(run(&[]), 64);
+        // A main without inputs does not look.
+        fs::write(dir.join("b.arcp"), "fn main() { print(1); }").unwrap();
+        assert_eq!(code(&dir, &["run", "b.arcp", "anything"]), 0);
+    }
 }

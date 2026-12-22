@@ -1,0 +1,24 @@
+// How many coins give this amount? Start it with an amount in cents:
+//   arcproof run examples/change.arcp 287
+
+fn coins(cents: u32) -> (r: u32)
+  ensures r <= cents
+{
+  let mut left = cents;
+  let mut count = 0;
+  while left > 0
+    invariant count + left <= cents
+    decreases left
+  {
+    let coin = if left >= 100 { 100 } else if left >= 25 { 25 } else if left >= 10 { 10 } else if left >= 5 { 5 } else { 1 };
+    left = left - coin;
+    count = count + 1;
+  }
+  return count;
+}
+
+fn main(cents: u32)
+  requires cents <= 1_000_000
+{
+  print(cents, " cents: ", coins(cents), " coins");
+}

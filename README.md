@@ -40,17 +40,18 @@ You need [Rust](https://rustup.rs) to build ArcProof itself. Programs written in
 cargo build --release
 target/release/arcproof check examples/clamp.arcp
 target/release/arcproof run examples/clamp.arcp
+target/release/arcproof run examples/change.arcp 287
 ```
 
 | Command | What it does |
 |---|---|
 | `arcproof check file.arcp` | Proves the program, or says what is wrong |
 | `arcproof build file.arcp -o program` | Also makes an executable |
-| `arcproof run file.arcp` | Also starts it |
+| `arcproof run file.arcp 1 2` | Also starts it, here with 1 and 2 as the inputs of `main` |
 
 ## What works today
 
-This is an early version. It has whole numbers of fixed sizes, `bool`, `if`, `while`, functions, contracts and `print`. It does not
+This is an early version. It has whole numbers of fixed sizes, `bool`, `if`, `while`, functions, contracts, `print` and inputs for `main`. It does not
 have arrays, structs or recursion yet. `check` works on any system that Rust supports; `build` and `run` need Linux on x86-64.
 
 ## What a proof does not say

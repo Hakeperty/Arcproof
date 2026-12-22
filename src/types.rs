@@ -105,7 +105,7 @@ impl Checker<'_> {
             ExprKind::Two(op, a, b) => match op {
                 Op::And | Op::Or | Op::Implies => {
                     if *op == Op::Implies && !self.contract {
-                        return Err(problem("AP0205", pos, "`implies` is only for contracts", "write `not a or b`"));
+                        return Err(problem("AP0205", pos, "`implies` is only for contracts, not for what a program works out", "write `not a or b`"));
                     }
                     self.yes_no(a)?;
                     self.yes_no(b)?;
@@ -296,18 +296,22 @@ impl Checker<'_> {
 
 fn function(f: &mut Function, shapes: &HashMap<String, Shape>) -> Checked<()> {
     let main = f.name == "main";
-    if main && (!f.params.is_empty() || f.result.is_some() || !f.requires.is_empty() || !f.ensures.is_empty()) {
-        return Err(problem("AP0109", f.pos, "`main` takes nothing, returns nothing and has no contract", "write `fn main() { ... }`"));
+    if main && (f.result.is_some() || !f.ensures.is_empty()) {
+        return Err(problem("AP0109", f.pos, "`main` returns nothing, so it has no `->` and no `ensures`", "write `fn main() { ... }`, and print the result"));
+    }
+    if main && f.params.is_empty() && !f.requires.is_empty() {
+        return Err(problem("AP0109", f.pos, "this `main` takes nothing, so there is nothing to require", "remove the `requires`"));
     }
     if !main && f.result.is_none() {
         return Err(problem("AP0109", f.pos, format!("`{}` returns nothing, and only `main` can do that", f.name), "add a result, as in `-> (r: i32)`"));
     }
     let mut c = Checker {
-        shapes, seen: Vec::new(), all: HashSet::new(), open: Vec::new(), in_main: main, contract: true, result: f.result.as_ref().map(|r| r.1),
+        shapes, seen: Vec::new(), all: HashSet::new(), open: Vec::new(), in_main: main, contract: !main, result: f.result.as_ref().map(|r| r.1),
     };
     for (n, ty, pos) in &f.params {
         c.declare(n, *ty, false, *pos)?;
     }
+    // The program itself looks at what `main` requires, when it starts. So that is code, with numbers that have a size.
     f.requires.iter_mut().try_for_each(|e| c.yes_no(e))?;
     if let Some((n, ty, pos)) = &f.result {
         c.declare(n, *ty, false, *pos)?;
@@ -321,6 +325,9 @@ fn function(f: &mut Function, shapes: &HashMap<String, Shape>) -> Checked<()> {
     c.contract = false;
     if !c.block(&mut f.body)? && !main {
         return Err(problem("AP0106", f.pos, format!("`{}` can reach its end without a `return`", f.name), ""));
+    }
+    if main {
+        f.requires.iter_mut().try_for_each(|e| c.close(e))?;
     }
     c.close_block(&mut f.body)
 }
