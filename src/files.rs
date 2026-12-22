@@ -3,7 +3,7 @@
 //! Every function in that list is proven and only that list is compiled, so a mistake here cannot get something false proven.
 //! It could only take another file than you meant, or say a wrong place in an error.
 
-use crate::ast::{problem, Function, Pos, Problem, Stmt, StmtKind, Use};
+use crate::ast::{problem, Function, Pos, Problem, Stmt, StmtKind, Ty, Use};
 use crate::{parser, types};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -174,9 +174,15 @@ impl Files {
                         };
                         return Err(problem("AP0101", *pos, format!("`{name}` is in {}, which this file does not use", self.parts[*j].name), hint));
                     }
-                    None => if let Some((library, has)) = known(name) {
-                        let there = self.parts[i].uses.iter().any(|u| self.parts[*u].key == Key::Library(library));
-                        let hint = format!("the library has {has}{}", if there { String::new() } else { format!(": add `use {library};` at the top") });
+                    None => {
+                        let uses = |l| self.parts[i].uses.iter().any(|u| self.parts[*u].key == Key::Library(l));
+                        let hint = match known(name) {
+                            Some((library, has)) => format!("the library has {has}{}", if uses(library) { String::new() } else { format!(": add `use {library};` at the top") }),
+                            None => match LIBRARY.iter().find(|l| uses(l.0)) {
+                                Some(l) => format!("write it yourself, or see what the library has with `arcproof library {}`", l.0),
+                                None => continue,
+                            },
+                        };
                         return Err(problem("AP0101", *pos, format!("there is no function called `{name}`"), hint));
                     }
                 }
@@ -212,6 +218,11 @@ impl Files {
         }
     }
 
+    /// Is this place in the library, where the user can change nothing?
+    pub fn in_library(&self, pos: Pos) -> bool {
+        self.parts.iter().rposition(|x| x.before < pos.0).is_some_and(|i| self.is_library(i))
+    }
+
     /// Say which file each problem is in, with the lines of that file.
     pub fn locate(&self, problems: &mut [Problem]) {
         for p in problems {
@@ -233,10 +244,22 @@ fn called(f: &Function) -> Vec<(String, Pos)> {
     out
 }
 
-/// For a name that is nowhere: which library has it, or has it for some types? With the names that it has.
+/// For a name that is nowhere: which library has it, or has it for other types? With the names that it has.
 fn known(name: &str) -> Option<(&'static str, String)> {
+    let base = |n: &str| n.rsplit_once('_').filter(|n| Ty::named(n.1).is_some()).map_or(n.to_string(), |n| n.0.to_string());
+    // What other languages call it.
+    let wanted = match base(name).as_str() {
+        "pow" => "power".into(),
+        "sqrt" | "isqrt" => "root".into(),
+        "minimum" => "min".into(),
+        "maximum" => "max".into(),
+        "absolute" => "abs".into(),
+        "div_ceil" | "ceil_div" => "divide_up".into(),
+        "signum" => "sign".into(),
+        n => n.to_string(),
+    };
     for (library, src) in LIBRARY {
-        let has: Vec<String> = parser::parse(src).ok()?.into_iter().map(|f| f.name).filter(|n| n == name || n.rsplit_once('_').is_some_and(|n| n.0 == name))
+        let has: Vec<String> = parser::parse(src).ok()?.into_iter().map(|f| f.name).filter(|n| base(n) == wanted)
             .map(|n| format!("`{n}`")).collect();
         if !has.is_empty() {
             return Some((library, has.join(", ")));

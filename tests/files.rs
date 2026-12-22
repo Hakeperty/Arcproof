@@ -204,10 +204,25 @@ fn a_use_has_one_form() {
     ] {
         assert_eq!(check(src).map_or_else(|p| p[0].code, |_| ""), code, "{src}");
     }
+    // First guesses, and what has to be in the hint.
+    for (src, hint) in [
+        ("use math; fn main() { print(abs_u32(4)); }", "`abs_i32`"), ("fn main() { print(gcd_u8(4, 2)); }", "add `use math;`"),
+        ("use math; fn main() { print(pow_i64(4, 2)); }", "`power_i64`"), ("use math; fn main() { print(sqrt(4)); }", "`root_u32`"),
+        ("use math; fn main() { print(cube(4)); }", "`arcproof library math`"),
+        ("use math; fn main() { print(math::max(1, 2)); }", "their own name"), ("use math::*; fn main() { }", "their own name"),
+        ("import math; fn main() { }", "`use math;`"), ("fn main() { use math; }", "top of the file"), ("use 'shapes.arcp'; fn main() { }", "double quotes"),
+        ("use math as m; fn main() { }", "only `use math;`"),
+        ("use math; fn f() -> (r: i64) ensures r == 8 { return power_i64(2, 3); }", "cannot be changed"),
+        ("use math; fn g() -> (r: i64) { return 1; } fn f() -> (r: i64) ensures r == 1 { return g(); }", "add an `ensures`"),
+    ] {
+        let p = check(src).unwrap_err().remove(0);
+        assert!(p.hint.contains(hint), "{src}\n{p:?}");
+    }
+    assert!(check("fn f(use: i64) -> (r: i64) { let mut use2 = use; use2 = 1; return use2; } fn main() { let mut use = 1; use = 2; print(use); }").is_ok());
     let hint = check("fn main() { print(min(1, 2)); }").unwrap_err().remove(0).hint;
     assert!(hint.contains("`min_i64`") && hint.contains("`use math;`"), "{hint}");
     assert!(!check("use math; fn main() { print(min(1, 2)); }").unwrap_err().remove(0).hint.contains("use math"));
-    assert!(check("use math; fn main() { print(math.min(1, 2)); }").unwrap_err().remove(0).hint.contains("without the name"));
+    assert!(check("use math; fn main() { print(math.min(1, 2)); }").unwrap_err().remove(0).hint.contains("their own name"));
     // What is not used is not there.
     let names: Vec<String> = check("use math; fn main() { print(min_i8(1, 2)); }").unwrap().into_iter().map(|f| f.name).collect();
     assert_eq!(names, ["main", "min_i8"]);

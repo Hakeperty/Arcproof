@@ -25,6 +25,8 @@ const RESERVED: [&str; 32] = [
     "forall", "match", "struct", "enum",
 ];
 
+const NO_PREFIX: &str = "`use math;` brings all functions of the library: call them by their own name, as in `max_i64(1, 2)`. The path of a file goes in quotes";
+
 fn tokens(src: &str) -> Result<Vec<(Token, Pos)>, Problem> {
     if src.len() > LONGEST {
         return Err(problem("AP0002", Pos(1, 1), "this file is larger than 1 MB", "split the program into smaller files"));
@@ -88,13 +90,16 @@ fn tokens(src: &str) -> Result<Vec<(Token, Pos)>, Problem> {
             }
             i += 1;
             out.push((Token::Text(text), pos));
+        } else if chars[i..].starts_with(&[':', ':']) {
+            return Err(problem("AP0001", pos, "unexpected `::`", NO_PREFIX));
         } else if let Some(s) = SIGNS.iter().find(|s| chars[i..].iter().take(s.len()).copied().eq(s.chars())) {
             out.push((Token::Sign(s), pos));
             i += s.len();
         } else {
             let hint = match c {
                 '?' => "write `if test { a } else { b }`",
-                '.' => "a function of a library or another file is written without the name of that file, and the path of a file goes in quotes",
+                '.' => NO_PREFIX,
+                '\'' => "a text goes in double quotes, as in \"text\"",
                 _ => "",
             };
             return Err(problem("AP0001", pos, format!("unexpected character {c:?}"), hint));
@@ -158,6 +163,9 @@ impl Parser {
             Token::Sign("&&") => "write `and`",
             Token::Sign("||") => "write `or`",
             Token::Sign("!") => "write `not`",
+            Token::Word(w) if ["import", "include", "from", "mod", "use"].contains(&w.as_str()) => {
+                "at the top of the file, write `use math;` for the library or `use \"shapes.arcp\";` for a file"
+            }
             Token::Word(w) if w == "not" => "put it in parentheses, as in `a == (not b)`",
             Token::Word(w) if ["forall", "match", "struct", "enum", "for", "loop"].contains(&w.as_str()) => {
                 "this version does not have it yet"
@@ -254,6 +262,9 @@ impl Parser {
 
     fn statement(&mut self) -> Parsed<Stmt> {
         let pos = self.pos();
+        if self.sees("use") && matches!(self.tokens.get(self.at + 1), Some((Token::Word(_) | Token::Text(_), _))) {
+            return self.wrong("a statement");
+        }
         let kind = if self.take("let") {
             let mutable = self.take("mut");
             let (name, _) = self.name()?;
@@ -504,6 +515,9 @@ pub fn file(src: &str, before: u32) -> Result<(Vec<Use>, Vec<Function>), Problem
             _ => return p.wrong("a library, as in `use math;`, or a file, as in `use \"shapes.arcp\";`"),
         };
         p.next();
+        if p.sees("as") {
+            return Err(problem("AP0001", p.pos(), "a library or file cannot get another name here", "write only `use math;`, and call its functions by their own name"));
+        }
         p.expect(";")?;
         uses.push(Use { pos, name, library });
     }

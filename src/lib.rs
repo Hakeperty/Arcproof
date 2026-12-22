@@ -44,7 +44,7 @@ pub fn check_file(path: &Path) -> Result<Vec<Function>, Vec<Problem>> {
 }
 
 fn whole((program, files): (Result<Vec<Function>, Problem>, files::Files)) -> Result<Vec<Function>, Vec<Problem>> {
-    program.map_err(|p| vec![p]).and_then(on_deep_stack).map_err(|mut all| {
+    program.map_err(|p| vec![p]).and_then(|p| on_deep_stack(p, &files)).map_err(|mut all| {
         files.locate(&mut all);
         all
     })
@@ -88,10 +88,10 @@ fn shown(names: &[(String, ast::Ty, vcgen::Val)], model: &[bigint::Int]) -> Vec<
     })).collect()
 }
 
-fn on_deep_stack(mut program: Vec<Function>) -> Result<Vec<Function>, Vec<Problem>> {
+fn on_deep_stack(mut program: Vec<Function>, files: &files::Files) -> Result<Vec<Function>, Vec<Problem>> {
     types::check(&mut program).map_err(|p| vec![p])?;
     if program.is_empty() {
-        return Err(vec![problem("AP0001", Pos(1, 1), "this file has no functions", "")]);
+        return Err(vec![problem("AP0001", Pos(1, 1), "this file has no functions", "add `fn main() { ... }`. The `main` of a file that it uses does not count")]);
     }
     let functions: HashMap<&str, &Function> = program.iter().map(|f| (f.name.as_str(), f)).collect();
     let start = Instant::now();
@@ -102,7 +102,7 @@ fn on_deep_stack(mut program: Vec<Function>) -> Result<Vec<Function>, Vec<Proble
             let mut p = q.problem.clone();
             let left = ALL.saturating_sub(start.elapsed());
             if left.is_zero() {
-                problems.push(problem("AP0390", p.pos, "this program took longer than a minute in all, so nothing is known from here on", "check its files one by one, or split a file into smaller ones that can be checked alone"));
+                problems.push(problem("AP0390", p.pos, "this program took longer than a minute in all, so nothing is known from here on", "a program is proven as a whole. Check its files one by one to find the slow functions, and split those into smaller ones with contracts"));
                 return false;
             }
             match settle(&q.condition, &q.products, ONE.min(left)) {
@@ -116,7 +116,10 @@ fn on_deep_stack(mut program: Vec<Function>) -> Result<Vec<Function>, Vec<Proble
                 Settled::Wrong(model) => {
                     let calls = q.relies_on().iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
                     if !calls.is_empty() {
-                        let also = format!("Of {calls} only the `ensures` is known here. If it never gives what the example says, add an `ensures` that tells so");
+                        let fixed = q.relies_on().iter().all(|n| files.in_library(functions[*n].pos));
+                        let what = if fixed { "The library cannot be changed: test the result with an `if`, or write a function of your own with the `ensures` that you need" }
+                            else { "If it never gives what the example says, add an `ensures` that tells so" };
+                        let also = format!("Of {calls} only the `ensures` is known here. {what}");
                         p.hint = if p.hint.is_empty() { also } else { format!("{}. {also}", p.hint) };
                     }
                     (p.values, p.after) = (shown(&q.names, &model), shown(&q.after, &model));

@@ -182,7 +182,7 @@ fn compile(args: &[String], given: &[OsString]) -> i32 {
         return 0;
     }
     if !program.iter().any(|f| f.name == "main") {
-        show(&Problem { file: file.clone(), ..problem("AP0109", Pos(1, 1), "it is proven, but there is no `main` to start", "add `fn main() { ... }`") });
+        show(&Problem { file: file.clone(), ..problem("AP0109", Pos(1, 1), "it is proven, but there is no `main` to start", "add `fn main() { ... }`. The `main` of a file that it uses does not count") });
         return 4;
     }
     match build(file, &program, out) {
