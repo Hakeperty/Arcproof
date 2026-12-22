@@ -87,9 +87,13 @@ fn an_error_in_a_loop_shows_the_pass_and_offers_what_is_missing() {
         assert!(text.contains(part), "{part}\n{text}");
     }
     assert!(!text.contains("pass starts"), "{text}");
+    let text = String::from_utf8(arcproof(&dir, &["check", "a.arcp", "--json"]).stdout).unwrap();
+    assert!(text.contains("\"certain\":false") && text.contains("\"add\":[{\"line\":6,\"column\":5,\"text\":\"invariant k <= n\"}"), "{text}");
     fs::write(dir.join("b.arcp"), "fn main() { let mut k = 0; while k < 5 invariant k <= 5 decreases 5 - k { k = k + 2; } }").unwrap();
     let text = String::from_utf8(arcproof(&dir, &["check", "b.arcp"]).stderr).unwrap();
     assert!(text.contains("AP0307") && text.contains("when a pass starts with k = 4\n    and ends with k = 6\n"), "{text}");
+    let text = String::from_utf8(arcproof(&dir, &["check", "b.arcp", "--json"]).stdout).unwrap();
+    assert!(text.contains("\"example\":{\"k\":\"4\"},\"after\":{\"k\":\"6\"},\"certain\":false"), "{text}");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

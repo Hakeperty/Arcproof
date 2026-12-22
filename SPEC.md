@@ -55,7 +55,7 @@ A program ends with 0, or with 74 when something it printed could not be written
 
 ```
 file      = { function }
-function  = "fn" name "(" [ param { "," param } ] ")" [ "->" "(" name ":" type ")" ]
+function  = "fn" name "(" [ param { "," param } [ "," ] ] ")" [ "->" "(" name ":" type ")" ]
             { "requires" expr | "ensures" expr } block
 param     = name ":" type
 type      = "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
@@ -70,7 +70,9 @@ statement = "let" [ "mut" ] name [ ":" type ] "=" expr ";"
 
 Expressions, from the loosest to the tightest: `implies` (contracts only, groups to the right), `or`, `and`, `not`,
 one of `== != < <= > >=`, `+ -`, `* / %`, `as type`, unary `-`, then numbers, `true`, `false`, names, calls,
-parentheses and `if test { a } else { b }`, which gives a value and needs both sides. Comments start with `//`. Texts know the escapes `\n`, `\t`, `\"` and `\\`.
+parentheses and `if test { a } else { b }`, which gives a value and needs both sides. Comments start with `//`.
+A number is written in digits, with `_` between them where that helps: `1_000_000`. `forall`, `match`, `struct` and `enum`
+cannot be names, because later versions need them. Texts know the escapes `\n`, `\t`, `\"` and `\\`.
 
 ## Meaning
 
@@ -100,7 +102,7 @@ while k < n
 number that is 0 or more whenever the condition is true, and smaller after each pass. It is always there. For each loop these
 are proven, in this order:
 
-1. Each invariant is true when the loop is reached, also if it then never runs (AP0306).
+1. Each invariant is true when the loop is reached, also if it then never runs (AP0310).
 2. Working out the condition stays in range, before every pass and after the last one (AP0301, AP0302, AP0305).
 3. When the condition is true, `decreases` is 0 or more (AP0308).
 4. Everything in the body, for a pass that can be any of them.
@@ -184,8 +186,13 @@ says so (AP0390). Whatever is not settled counts as not proven.
 `arcproof explain AP0303` says more about a code, with a wrong and a right program. `arcproof check file.arcp --json` prints the same
 errors for tools.
 
-The example shown with an error is always possible as far as the compiler knows. When a loop came before it, that may be more
-than the program really does: the invariants allow it, but maybe no run gets there. The message says so. Then either the
-program is wrong, or an invariant is missing.
+The example shown with an error is always possible as far as the compiler knows. When a loop or a call came before it, that may
+be more than the program really does: the invariants, or the `ensures` of the called function, allow it, but maybe no run gets
+there. The message says so. Then either the program is wrong, or an invariant or an `ensures` is missing.
+
+`check --json` prints one line: `file`, `proven` and `problems`. A problem has `code`, `line`, `column`, `text`, `example` (values by
+name), `after` (what a whole pass of a loop made of them, when that is what goes wrong), `certain` (false when a loop came before it,
+so that maybe no run gets there), `hint`, and `add` (invariants that are enough to prove the function, each with the `line` and
+`column` where it goes).
 
 Exit codes: 0 proven, 1 not proven, 2 not valid ArcProof, 3 not settled (AP0390 or AP0392), 4 proven but not built.

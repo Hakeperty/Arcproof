@@ -31,9 +31,10 @@ fn quoted(s: &str) -> String {
 
 fn json(file: &str, problems: &[Problem]) -> String {
     let list: Vec<String> = problems.iter().map(|p| {
-        let values: Vec<String> = p.values.iter().map(|(n, v)| format!("{}:{}", quoted(n), quoted(v))).collect();
-        format!("{{\"code\":{},\"line\":{},\"column\":{},\"text\":{},\"example\":{{{}}},\"hint\":{}}}",
-            quoted(p.code), p.pos.0, p.pos.1, quoted(&p.text), values.join(","), quoted(&p.hint))
+        let values = |all: &[(String, String)]| all.iter().map(|(n, v)| format!("{}:{}", quoted(n), quoted(v))).collect::<Vec<_>>().join(",");
+        let add: Vec<String> = p.add.iter().map(|(at, t)| format!("{{\"line\":{},\"column\":{},\"text\":{}}}", at.0, at.1, quoted(t))).collect();
+        format!("{{\"code\":{},\"line\":{},\"column\":{},\"text\":{},\"example\":{{{}}},\"after\":{{{}}},\"certain\":{},\"hint\":{},\"add\":[{}]}}",
+            quoted(p.code), p.pos.0, p.pos.1, quoted(&p.text), values(&p.values), values(&p.after), !p.unsure, quoted(&p.hint), add.join(","))
     }).collect();
     format!("{{\"file\":{},\"proven\":{},\"problems\":[{}]}}", quoted(file), problems.is_empty(), list.join(","))
 }
