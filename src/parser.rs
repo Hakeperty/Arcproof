@@ -50,6 +50,9 @@ fn tokens(src: &str) -> Result<Vec<(Token, Pos)>, Problem> {
         } else if c.is_ascii_digit() {
             let to = end(|c| c.is_ascii_alphanumeric() || *c == '_');
             let digits: String = chars[i..to].iter().filter(|c| **c != '_').collect();
+            if chars[i..to].split(|c| *c == '_').any(|part| part.is_empty()) {
+                return Err(problem("AP0001", pos, "`_` in a number goes between two digits", "write it like `1_000_000`"));
+            }
             if chars.get(to) == Some(&'.') {
                 return Err(problem("AP0001", pos, "numbers with a decimal point are not in ArcProof", "count in a smaller unit, such as cents instead of euros"));
             }

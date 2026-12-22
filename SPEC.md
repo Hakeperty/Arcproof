@@ -35,7 +35,7 @@ It does not mean that the contract says what you wanted. These parts are trusted
 `ast.rs`, `types.rs`, `vcgen.rs` (makes the conditions), `products.rs` (what is known about x * y), `logic.rs`, `bigint.rs`,
 `kernel.rs` (the checker), `lib.rs` (sees to it that every condition was checked) and `x86.rs` (writes the machine code). So are
 the Rust compiler that builds ArcProof itself, the operating system and the processor.
-The prover (`prove.rs`) is not trusted: its answer counts only when the checker accepts it. The search for missing invariants
+The prover (`prove.rs` and `simplex.rs`) is not trusted: its answer counts only when the checker accepts it. The search for missing invariants
 (`suggest.rs`) is not trusted either: it only offers text.
 
 ## What `build` makes
@@ -71,7 +71,7 @@ statement = "let" [ "mut" ] name [ ":" type ] "=" expr ";"
 Expressions, from the loosest to the tightest: `implies` (contracts only, groups to the right), `or`, `and`, `not`,
 one of `== != < <= > >=`, `+ -`, `* / %`, `as type`, unary `-`, then numbers, `true`, `false`, names, calls,
 parentheses and `if test { a } else { b }`, which gives a value and needs both sides. Comments start with `//`.
-A number is written in digits, with `_` between them where that helps: `1_000_000`. `forall`, `match`, `struct` and `enum`
+A number is written in digits, with single `_` between them where that helps: `1_000_000`. `forall`, `match`, `struct` and `enum`
 cannot be names, because later versions need them. Texts know the escapes `\n`, `\t`, `\"` and `\\`.
 
 ## Meaning
