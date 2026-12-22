@@ -27,12 +27,12 @@ take over.
 - [~] Operations on bits
 - [~] 128-bit numbers
 - [x] A limit that counts work instead of seconds
-- [~] The optimiser, so that a prover in ArcProof is fast enough
+- [~] The optimiser, so that a prover in ArcProof is fast enough. Working comes first, speed after that
 - [ ] Arrays of structs, and structs with arrays in them, or another way to return more than one array
-- [ ] Reading a file into an array, and writing an array to a file. What comes from outside can be any value, and is never seen as
+- [~] Reading a file into an array, and writing an array to a file. What comes from outside can be any value, and is never seen as
       the same twice
-- [ ] Texts as arrays of bytes: `"fn"` as a constant array, comparing, printing a part of an array
-- [ ] More than one argument of text for `main`, and ending with a chosen number
+- [~] Texts as arrays of bytes: `"fn"` as a constant array, comparing, printing a part of an array
+- [~] More than one argument of text for `main`, and ending with a chosen number
 - [ ] Printing to the error output
 - [ ] Recursion with `decreases`, if the stacks in arrays turn out hard to read
 - [ ] Private functions, so that files do not get in each other's way
@@ -55,13 +55,13 @@ What is written so far is in [self](self/README.md).
 | | Part | Rust lines | Trusted | Needs from above | Finished when |
 |---|---|---|---|---|---|
 | [~] | Checker (`kernel.rs`) | 124 | yes | arrays | it agrees on every proof in the tests, and on thousands of damaged ones |
-| [~] | Lexer (first half of `parser.rs`) | about 130 | yes | arrays, reading files, texts | same tokens for every test program and for random text |
-| [ ] | Parser | about 400 | yes | structs, name table | same tree, same errors at the same place |
-| [ ] | Types (`types.rs`) | 396 | yes | name table | same answer for every program that is right or wrong |
-| [ ] | Condition generator (`vcgen.rs`, `products.rs`, `logic.rs`) | 1,190 | yes | sums, any size of number | same conditions, one by one |
-| [ ] | Machine code writer (`x86.rs`) | 590 | yes | bits, writing files | same bytes |
-| [ ] | Prover (`prove.rs`, `simplex.rs`) | 1,172 | no | any size of number, optimiser | proves all that the Rust one proves, at most 3 times slower |
-| [ ] | Command, files, messages (`main.rs`, `files.rs`, `lib.rs`, `ast.rs`, `explain.rs`) | 958 | in part | texts, arguments | same text and same exit codes |
+| [~] | Lexer (first half of `parser.rs`) | about 130 | yes | arrays, reading files, texts | written, and the same tokens for every test program and for random text; becomes part of the tests after arrays |
+| [~] | Parser | about 400 | yes | structs, name table | same tree, same errors at the same place |
+| [~] | Types (`types.rs`) | 396 | yes | name table | same answer for every program that is right or wrong |
+| [~] | Condition generator (`vcgen.rs`, `products.rs`, `logic.rs`) | 1,190 | yes | sums, any size of number | same conditions, one by one |
+| [~] | Machine code writer (`x86.rs`) | 590 | yes | bits, writing files | same bytes |
+| [~] | Prover (`prove.rs`, `simplex.rs`) | 1,172 | no | any size of number, optimiser | proves all that the Rust one proves, at most 3 times slower |
+| [~] | Command, files, messages (`main.rs`, `files.rs`, `lib.rs`, `ast.rs`, `explain.rs`) | 958 | in part | texts, arguments | same text and same exit codes |
 | [ ] | Search for invariants (`suggest.rs`) | 687 | no | all of it | offers the same lines; can come last |
 
 The features that are being merged now make these parts larger, so the numbers will grow.
@@ -94,4 +94,5 @@ GitHub calls the repository Rust because it does not know `.arcp`. When the Rust
 1. Merge arrays, then structs, operations on bits, 128-bit numbers and the optimiser.
 2. The checker in ArcProof is written and gives the same answers as the Rust one on 217,000 questions. It is in `self`,
    next to a lexer and 46 small functions, and becomes part of the tests after arrays.
-3. Reading files and texts, then the lexer.
+3. The lexer is written too and gives the same answers. Parser, types, conditions, prover, machine code writer and command line are
+   being written; the next aim is one small program that goes through all of them.
