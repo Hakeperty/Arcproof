@@ -128,7 +128,7 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
 - A file sees its own functions and those of what it uses itself. What a used file uses has to be used here too to be called here.
 - The path starts at the folder of the file that says it, has `/` between folders and ends in `.arcp`. It has only letters, digits,
   spaces, `.`, `_` and `-`. `..` goes one folder up, but never out of the folder of the main file, which is the one that the command names.
-  A link that leads out of there is refused too (AP0131).
+  A link that leads out of there is refused too (AP0131). For a file that is reached by a link, the folder is the one it is really in.
 - Every file is read once, whoever uses it and how often. Two files can use each other; functions cannot call each other in a circle (AP0204).
 - The `main` of a used file does not belong to the program and is not looked at. So a file can also be started by itself.
 - Everything in all files is proven, each function by itself. A caller knows only the `ensures`, whatever file the function is in.
@@ -149,11 +149,11 @@ A program has at most 1000 files and 16 MB, and one file at most 1 MB (AP0002).
 | `root(x)` | `i32 i64 u32 u64` | the square root, rounded down | `x >= 0` |
 | `digit_count(x)` | `i32 i64 u32 u64` | how many digits x has | `x >= 0` |
 | `power(base, exponent)` | `i32 i64 u32 u64` | base to the power, or the highest number of the type when that does not fit | both `>= 0` |
-| `gcd(a, b)` | `i32 i64 u32 u64` | the greatest number that divides both | both `>= 0` |
+| `gcd(a, b)` | `i32 i64 u32 u64` | the greatest number that divides both; for 0 and 0 it is 0 | both `>= 0` |
 | `digit_sum(x)` | `i32 i64 u32 u64` | the digits added up | `x >= 0` |
 
 The contracts of the last three allow more than one answer, because a contract cannot say "divides" or "and so on" yet. For `power` it is
-exact up to exponent 2. For `gcd` it says that the result is not above a or b. For `digit_sum` it says that the result is at most x, and has the
+exact up to exponent 2. For `gcd` it says that the result is not above any of the two that is not 0. For `digit_sum` it says that the result is at most x, and has the
 same rest as x when divided by 9. That they give the right answer is tested, not proven. All others allow one answer only,
 although `arcproof contract` cannot find that out for `root`. `arcproof library math` shows the source, with every contract.
 

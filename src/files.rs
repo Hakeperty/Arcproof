@@ -98,7 +98,7 @@ impl Files {
                 None => Ok(self.add(key, format!("<{name}>"), src.to_string(), Vec::new())),
             };
         }
-        let mut at = place(&self.parts[from].folder, name).map_err(|(text, hint)| problem("AP0131", wanted.pos, text, hint))?;
+        let at = place(&self.parts[from].folder, name).map_err(|(text, hint)| problem("AP0131", wanted.pos, text, hint))?;
         let Some((written, root)) = &self.root else {
             return say("AP0130", format!("cannot read {name:?}: this program is only a text, and not in a folder"), "put it in a file");
         };
@@ -128,8 +128,9 @@ impl Files {
             return say("AP0002", format!("this program has more than {MOST} files, or more than 16 MB in all of them"), "");
         }
         let Ok(src) = String::from_utf8(bytes) else { return say("AP0130", format!("cannot read {shown}: it is not a text file"), "") };
-        at.pop();
-        Ok(self.add(Key::File(file), shown, src, at))
+        // Its own paths start where the file really is. With the way it was named here, that would depend on who used it first.
+        let folder = file.strip_prefix(root).ok().and_then(Path::parent).map(|p| p.iter().map(|x| x.to_string_lossy().into()).collect());
+        Ok(self.add(Key::File(file.clone()), shown, src, folder.unwrap_or_default()))
     }
 
     /// All functions of the program, with the main file first.

@@ -172,6 +172,15 @@ fn links_stay_in_the_folder() {
     // One file by three ways is one file.
     fs::write(go.join("main.arcp"), "use \"again/one.arcp\"; use \"first.arcp\"; use \"real/one.arcp\"; fn main() { print(one()); }").unwrap();
     assert_eq!(check_file(&go.join("main.arcp")).unwrap().len(), 2);
+    // And it uses the same files, whichever of them comes first.
+    fs::write(go.join("two.arcp"), "fn two() -> (r: i64) ensures r == 666 { return 666; }").unwrap();
+    fs::write(go.join("real/two.arcp"), "fn two() -> (r: i64) ensures r == 2 { return 2; }").unwrap();
+    fs::write(go.join("real/three.arcp"), "use \"two.arcp\"; fn three() -> (r: i64) ensures r == 3 { return two() + 1; }").unwrap();
+    symlink("real/three.arcp", go.join("three.arcp")).unwrap();
+    for uses in ["use \"three.arcp\"; use \"real/three.arcp\";", "use \"real/three.arcp\"; use \"three.arcp\";", "use \"again/three.arcp\";"] {
+        fs::write(go.join("main.arcp"), format!("{uses} fn main() {{ print(three()); }}")).unwrap();
+        assert!(check_file(&go.join("main.arcp")).is_ok(), "{uses}");
+    }
     // The folder of a program is where its path says, also when that is a link to a file elsewhere.
     symlink("../in/main.arcp", dir.join("out/linked.arcp")).unwrap();
     assert_eq!(first(&dir, "out/linked.arcp").code, "AP0130");
