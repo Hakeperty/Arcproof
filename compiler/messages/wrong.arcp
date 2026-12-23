@@ -351,10 +351,34 @@ fn j_value(o: [u8], n: [u64], toks: [u64], t: [u8], node: u64, level: u64) -> (r
   return r;
 }
 
+// The same for what comes with the language, whose nodes stand behind the tree. The number is that of t_given.
+fn j_given_head(o: [u8], m: [u32], f: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let mut g: u64 = 0;
+  let mut i: u64 = 0;
+  while i < T_TOKENS and g == 0
+    decreases T_TOKENS - i
+  {
+    if t_tget(m, T_FUNCTION, i) == f { g = t_tget(m, T_GIVEN, i); }
+    i += 1;
+  }
+  if g == 2 { r = e_add_text(r, "write_file(path: [u8] as long as input 1, data: [u8] as long as input 2, n: u64)"); }
+  if g == 3 { r = e_add_text(r, "replace_file(path: [u8] as long as input 1, data: [u8] as long as input 2, n: u64)"); }
+  if g == 5 { r = e_add_text(r, "write_program(path: [u8] as long as input 1, data: [u8] as long as input 2, n: u64)"); }
+  if g == 6 { r = e_add_text(r, "connect(path: [u8] as long as input 1)"); }
+  if g == 7 { r = e_add_text(r, "send_bytes(c: i32, data: [u8] as long as input 2, from: u64, to: u64)"); }
+  if g == 8 { r = e_add_text(r, "receive_bytes(c: i32, mut data: [u8] as long as input 2)"); }
+  if g == 9 { r = e_add_text(r, "wait_until(time: i64)"); }
+  if g == 10 { r = e_add_text(r, "start_program(data: [u8] as long as input 1, n: u64, from: u64)"); }
+  return r;
+}
+
 // `fee(cents: u32, member: bool)`
 fn j_head(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], f: u64) -> (r: [u8; o.len])
 {
   let mut r = o;
+  if f >= w_usage_get(n, 0) and f != 0 { r = j_given_head(r, m, f); return r; }
   r = x_word(r, toks, t, w_usage_of(n, f, 1));
   r = e_add_byte(r, 40);
   let mut c = w_usage_of(n, f, 3);
@@ -672,7 +696,7 @@ fn j_type_error(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -
     let value = if x_kind(n, e) == 56 { w_usage_of(n, e, 3) } else { e };
     let name = w_usage_of(n, if x_kind(n, e) == 56 { e } else { up }, 2);
     let want = if x_kind(n, name) == 39 { j_type(m, name) } else { 0 };
-    if want < T_WORD and (x_kind(n, value) == 30 or x_kind(n, value) == 31) {
+    if want < T_WORD and (x_kind(n, value) == 30 or x_kind(n, value) == 31 or x_kind(n, value) == 60) {
       r = j_mark(r, toks, t, j_word_of(n, name));
       r = j_both(r, " is an array, so it needs the type of one", "write it as in `const SIZES: [u8; 3] = [1, 2, 3];`");
       return r;
@@ -683,7 +707,15 @@ fn j_type_error(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -
       r = j_hint(r);
       return r;
     }
-    r = j_both(r, "the elements of this constant do not have its type", "the number of elements has to be the same, and each one has the type in `[ ]`");
+    let many = if x_kind(n, value) == 31 { t_nget(m, T_OWN, value) } else { j_count(n, w_usage_of(n, value, 3), 0) };
+    if many != want / T_WORD and many < T_WORD {
+      r = j_expected(r, want, want % T_WORD + T_WORD * many);
+      r = j_hint(r);
+      r = e_add_text(r, "the number of elements has to be the same");
+      return r;
+    }
+    r = j_expected(r, want % T_WORD, if want % T_WORD == 1 { 0 } else { 1 });
+    r = j_hint(r);
     return r;
   }
   if j_type(m, e) >= T_WORD and kind != 0 {
@@ -863,26 +895,30 @@ fn j_size(w: [u8]) -> (r: u64)
   return i;
 }
 
-// Does the program have a function of this library already? Then it has a `use` for it.
-fn j_uses(t: [u8], w: [u8]) -> (r: bool)
+// Is this library among the files of the program?
+fn j_uses(names: [u8], parts: [u64], w: [u8]) -> (r: bool)
 {
-  let mut i: u64 = 0;
-  while i < t.len and t.len - i > w.len
-    decreases t.len - i
+  let mut i: u64 = 1;
+  while i <= e_cell(parts, 0, 0) and i < 1000
+    decreases 1000 - i
   {
-    let mut j: u64 = 0;
-    while j < w.len and e_byte_at(t, i + j) == w[j] as u64
-      decreases w.len - j
-    {
-      j += 1;
+    let from = e_cell(parts, i, E_P_NAME);
+    let to = e_cell(parts, i, E_P_NAME_TO);
+    if from <= to and to - from == w.len {
+      let mut j: u64 = 0;
+      while j < w.len and e_byte_at(names, from + j) == w[j] as u64
+        decreases w.len - j
+      {
+        j += 1;
+      }
+      if j == w.len { return true; }
     }
-    if j == w.len { return true; }
     i += 1;
   }
   return false;
 }
 
-fn j_no_function(o: [u8], n: [u64], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
+fn j_no_function(o: [u8], n: [u64], toks: [u64], t: [u8], k: u64, parts: [u64]) -> (r: [u8; o.len])
 {
   let mut r = o;
   if j_is(toks, t, k, "println") or j_is(toks, t, k, "printf") { r = e_add_text(r, "write `print(...)`"); return r; }
@@ -903,12 +939,12 @@ fn j_no_function(o: [u8], n: [u64], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.
   let start = e_used(r);
   r = j_library(r, E_MATH, w, size);
   if e_used(r) != start {
-    if not j_uses(t, "use math;") { r = e_add_text(r, ": add `use math;` at the top"); }
+    if not j_uses(r, parts, "<math>") { r = e_add_text(r, ": add `use math;` at the top"); }
     return r;
   }
   r = j_library(r, E_TEXTS, w, size);
   if e_used(r) != start {
-    if not j_uses(t, "use text;") { r = e_add_text(r, ": add `use text;` at the top"); }
+    if not j_uses(r, parts, "<text>") { r = e_add_text(r, ": add `use text;` at the top"); }
     return r;
   }
   let mut near = [0u64; J_SIZE];
@@ -928,8 +964,8 @@ fn j_no_function(o: [u8], n: [u64], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.
     r = e_add_byte(r, 63);
     return r;
   }
-  if j_uses(t, "use math;") { r = e_add_text(r, "write it yourself, or see what the library has with `arcproof library math`"); }
-  else if j_uses(t, "use text;") { r = e_add_text(r, "write it yourself, or see what the library has with `arcproof library text`"); }
+  if j_uses(r, parts, "<math>") { r = e_add_text(r, "write it yourself, or see what the library has with `arcproof library math`"); }
+  else if j_uses(r, parts, "<text>") { r = e_add_text(r, "write it yourself, or see what the library has with `arcproof library text`"); }
   return r;
 }
 
@@ -941,7 +977,14 @@ fn j_no_name(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64, part
   if node == 0 { node = j_at(n, token, 4); }
   if node == 0 { node = j_at(n, token, 66); }
   // `mut a` has the word behind it.
-  let k = if x_kind(n, node) == 66 { j_word_of(n, node) } else { token };
+  let mut k = if x_kind(n, node) == 66 { j_word_of(n, node) } else { token };
+  let line = j_at(n, token, 64);
+  if line != 0 and call == 0 {
+    // Of the two names of `text, size = read_file(path);` the first that is not there.
+    let both = w_usage_of(n, line, 2);
+    let first = j_names(n, toks, t, k, line);
+    if first[J_NODE] != 0 and x_kind(n, both) == 65 { node = w_usage_of(n, both, 3); k = w_usage_of(n, node, 1); }
+  }
   if call != 0 { r = e_add_text(r, "there is no function called "); } else { r = e_add_text(r, "nothing here is called "); }
   r = j_mark(r, toks, t, k);
   r = j_hint(r);
@@ -951,7 +994,7 @@ fn j_no_name(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64, part
   let w = j_names(n, toks, t, k, node);
   if call != 0 {
     if w[J_NODE] != 0 { r = j_name_both_hint(r, toks, t, k, " is a value and not a function. To multiply, write `*`"); return r; }
-    r = j_no_function(r, n, toks, t, k);
+    r = j_no_function(r, n, toks, t, k, parts);
     return r;
   }
   let f = j_function(n, node);
@@ -1268,7 +1311,7 @@ fn j_main(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: 
   let f = j_function_at(n, token);
   let main = j_is(toks, t, w_usage_of(n, f, 1), "main");
   let list = w_usage_of(n, f, 3);
-  if j_at(n, token, 44) != 0 {
+  if j_at(n, token, 44) != 0 or j_at(n, token, 54) != 0 {
     if main { r = j_both(r, "this `main` returns nothing", "leave the `return` out, or write `fn main() -> (code: u8)` to end the program with a number"); }
     else { r = j_both(r, "this function has no result, so it returns nothing", "leave the `return` out, or add a result, as in `-> (r: i32)`"); }
     return r;
@@ -1596,9 +1639,11 @@ fn j_say(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], parts: [u64]) -> (r:
   let mut r = o;
   let code = t_get(m, T_CODE);
   let place = t_get(m, T_PLACE);
-  if place == 0 { return r; }
-  let token = place - 1;
-  if code == 103 { r = j_type_error(r, m, n, toks, t, token); }
+  if place == 0 and code != 1 { return r; }
+  let token = if place > 0 { place - 1 } else { 0 };
+  if code == 1 { r = j_both(r, "this file has no functions", "add `fn main() { ... }`. The `main` of a file that it uses does not count"); }
+  else if code == 2 { r = j_both(r, "this contract calls one-line functions that call others, more than 1000 in all", "write one of them with a body between `{` and `}`"); }
+  else if code == 103 { r = j_type_error(r, m, n, toks, t, token); }
   else if code == 101 { r = j_no_name(r, m, n, toks, t, token, parts); }
   else if code == 102 { r = j_twice(r, m, n, toks, t, token); }
   else if code == 104 { r = j_fixed(r, n, toks, t, token); }

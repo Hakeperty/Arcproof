@@ -947,6 +947,9 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
   let mut was: u64 = P_NONE;
   let mut why: u64 = 0; // which error it is
   let mut waswhy: u64 = 0;
+  // Where the parser was at that slip, for the text of the error: the state, 128 times the frame, 16384 times the value in hand.
+  let mut said: u64 = 0;
+  let mut wassaid: u64 = 0;
   let mut tried: u64 = 0;
   let mut copied: u64 = 0;
   let mut end: u64 = 0;
@@ -960,7 +963,7 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
   while st != P_S_END and fuel > 0
     invariant at <= last and 1 <= n and 4 * n <= o.len and val < n and h <= s.len
     invariant forall i in 1..n: o[4 * i + 2] <= i and o[4 * i + 3] <= i and o[4 * i + 1] <= last
-    invariant why < 8 and waswhy < 8
+    invariant why < 8 and waswhy < 8 and said < 17592186044416 and wassaid < 17592186044416
     invariant copied <= 100000 and tried <= s.len and end <= 3
     decreases fuel
   {
@@ -1016,6 +1019,7 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
       if place < bad {
         bad = place;
         why = more / 2048 % 8;
+        said = st % 128 + 128 * (ft % 128) + 16384 * ((if ft == P_X_WH2 { fa } else { val }) % 1073741824);
       }
     }
     let mut fails = more / 32 % 2 == 1;
@@ -1023,6 +1027,7 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
     if more / 64 % 2 == 1 {
       was = bad;
       waswhy = why;
+      wassaid = said;
     }
     // The node.
     if kind > 0 {
@@ -1092,6 +1097,7 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
         if 2 * at < bad {
           bad = 2 * at;
           why = 1;
+          said = 126;
         }
       } else {
         copied = copied + z;
@@ -1101,6 +1107,7 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
       at = ftok;
       bad = was;
       why = waswhy;
+      said = wassaid;
     }
     at = at + how / 256 % 4;
     if at > last { at = last; }
@@ -1109,6 +1116,7 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
         if not fails and 2 * at < bad {
           bad = 2 * at;
           why = 1;
+          said = 127;
         }
         fails = true;
       } else {
@@ -1132,7 +1140,7 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
   if st != P_S_END { end = 2; }
   if end == 0 and bad != P_NONE { end = 1; }
   o[0] = n;
-  o[1] = end + (if bad == P_NONE { 0 } else { 16 * p_code_of(why) });
+  o[1] = end + (if bad == P_NONE { 0 } else { 16 * p_code_of(why) + 65536 * said });
   o[2] = val;
   o[3] = bad;
   return o;

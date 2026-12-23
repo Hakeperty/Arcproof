@@ -1,0 +1,397 @@
+// `arcproof contract`: does a contract leave only one answer? For each function
+//   fn f(a: A) -> (r: T) requires R ensures E { ... }
+// a function is written behind the program that asks for it:
+//   fn qa_f(a: A, qa_1: T, qa_2: T) -> (qa_0: bool) requires R requires E, with qa_1 for r, requires E, with qa_2 for r, ensures qa_1 == qa_2
+// The program is proven as always, and these functions with it. So nothing here is trusted for a proof: a mistake here can only make the
+// line about a contract wrong. The names begin with three bytes that the program has nowhere.
+//
+// `t` is the text and `toks` its tokens, three numbers for each: kind, start, end. `last` is the token at the end. All of it was read
+// by the parser without an error.
+
+use "out.arcp";
+
+const E_TOKENS = 100000000;
+
+fn e_token(toks: [u64], i: u64, j: u64) -> (r: u64) {
+  if i >= E_TOKENS or j > 2 or 3 * i + j >= toks.len { return 0; }
+  return toks[3 * i + j];
+}
+
+fn e_is_token(t: [u8], toks: [u64], i: u64, w: [u8]) -> (r: bool) {
+  let from = e_token(toks, i, 1);
+  let to = e_token(toks, i, 2);
+  if from > to or to > t.len { return false; }
+  if to - from != w.len { return false; }
+  let mut k: u64 = 0;
+  while k < w.len invariant from <= to and to <= t.len and to - from == w.len decreases w.len - k {
+    if t[from + k] != w[k] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+fn e_same_token(t: [u8], toks: [u64], i: u64, j: u64) -> (r: bool) {
+  let from = e_token(toks, i, 1);
+  let to = e_token(toks, i, 2);
+  let other = e_token(toks, j, 1);
+  let end = e_token(toks, j, 2);
+  if from >= to or to > t.len or other > end or end > t.len { return false; }
+  if to - from != end - other { return false; }
+  let mut k: u64 = 0;
+  while k < to - from invariant from < to and to <= t.len and other <= end and end <= t.len and to - from == end - other decreases to - from - k {
+    if t[from + k] != t[other + k] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+fn e_opens(t: [u8], toks: [u64], i: u64) -> (r: bool) { return e_is_token(t, toks, i, "(") or e_is_token(t, toks, i, "[") or e_is_token(t, toks, i, "{"); }
+fn e_closes(t: [u8], toks: [u64], i: u64) -> (r: bool) { return e_is_token(t, toks, i, ")") or e_is_token(t, toks, i, "]") or e_is_token(t, toks, i, "}"); }
+
+// The token that closes the bracket at i.
+fn e_closing(t: [u8], toks: [u64], i: u64, last: u64) -> (r: u64) ensures r <= last or r == i {
+  let mut k = i;
+  let mut deep: u64 = 0;
+  while k < last invariant deep <= k - i and i <= k and (k <= last or k == i) decreases last - k {
+    if e_opens(t, toks, k) { deep += 1; }
+    else if e_closes(t, toks, k) {
+      if deep <= 1 { return k; }
+      deep -= 1;
+    }
+    k += 1;
+  }
+  return k;
+}
+
+// The first token from i on, before `end`, that is this word. `end` when there is none.
+fn e_find_token(t: [u8], toks: [u64], i: u64, end: u64, w: [u8]) -> (r: u64) ensures r <= end or r == i {
+  let mut k = i;
+  while k < end invariant k <= end or k == i decreases end - k {
+    if e_is_token(t, toks, k, w) { return k; }
+    k += 1;
+  }
+  return k;
+}
+
+// Where the body starts, `{` or `=`, when the contract starts at i. A `{` behind `if` or `else` belongs to the contract.
+fn e_body_at(t: [u8], toks: [u64], i: u64, last: u64) -> (r: u64) {
+  if last > E_TOKENS { return last; }
+  let mut k = i;
+  let mut own: u64 = 0;
+  while k < last invariant own <= k - i and i <= k decreases last - k {
+    let mut next = k + 1;
+    if e_is_token(t, toks, k, "=") { return k; }
+    if e_is_token(t, toks, k, "if") { own += 1; }
+    else if e_is_token(t, toks, k, "else") { if not e_is_token(t, toks, k + 1, "if") { own += 1; } }
+    else if e_is_token(t, toks, k, "{") {
+      if own == 0 { return k; }
+      own -= 1;
+      next = e_closing(t, toks, k, last) + 1;
+    }
+    else if e_opens(t, toks, k) { next = e_closing(t, toks, k, last) + 1; }
+    k = if next > k { next } else { k + 1 };
+  }
+  return last;
+}
+
+// A letter x so that q, x and _ stand nowhere behind each other in the text, or 0.
+fn e_free_letter(t: [u8], end: u64) -> (r: u8) {
+  let mut there = [false; 256];
+  let mut k: u64 = 0;
+  while k < end and k + 2 < t.len invariant k <= t.len decreases t.len - k {
+    if t[k] == 113 and t[k + 2] == 95 { there[t[k + 1]] = true; }
+    k += 1;
+  }
+  let mut x: u8 = 97;
+  while x <= 122 invariant x <= 123 decreases 123 - x {
+    if not there[x] { return x; }
+    x += 1;
+  }
+  return 0;
+}
+
+// The start of a new name, and one more byte of it when that is not 0.
+fn e_add_new(o: [u8], x: u8, more: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_byte(r, 113);
+  r = e_add_byte(r, x);
+  r = e_add_byte(r, 95);
+  if more != 0 { r = e_add_byte(r, more); }
+  return r;
+}
+
+fn e_add_token(o: [u8], t: [u8], toks: [u64], i: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_part(r, t, e_token(toks, i, 1), e_token(toks, i, 2));
+  r = e_add_byte(r, 32);
+  return r;
+}
+
+// The tokens from `from` to `to`. The name of the result, token `name`, becomes the new name with `more` (when that is not 0). `plain`: the
+// value of a one-line function, where `as` and its type are left out.
+fn e_add_tokens(o: [u8], t: [u8], toks: [u64], from: u64, to: u64, name: u64, x: u8, more: u8, plain: bool) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k = from;
+  while k < to decreases to - k {
+    let e_field = if k > 0 { e_is_token(t, toks, k - 1, ".") } else { false };
+    if plain and e_is_token(t, toks, k, "as") { if k + 1 < to { k += 1; } }
+    else if more != 0 and not e_field and e_same_token(t, toks, k, name) { r = e_add_new(r, x, more); r = e_add_byte(r, 32); }
+    else { r = e_add_token(r, t, toks, k); }
+    k += 1;
+  }
+  return r;
+}
+
+// The clauses of the contract from `from` to `to` that start with `word`, each as `requires`.
+fn e_add_clauses(o: [u8], t: [u8], toks: [u64], from: u64, to: u64, word: [u8], name: u64, x: u8, more: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k = from;
+  while k < to decreases to - k {
+    let a = e_find_token(t, toks, k + 1, to, "requires");
+    let b = e_find_token(t, toks, k + 1, to, "ensures");
+    let end = if a < b { a } else { b };
+    if e_is_token(t, toks, k, word) and k < end {
+      r = e_add_text(r, "\n requires ");
+      r = e_add_tokens(r, t, toks, k + 1, end, name, x, more, false);
+    }
+    k = if end > k { end } else { to };
+  }
+  return r;
+}
+
+// Is the length of this array a number, or made of constants? They have capitals.
+fn e_has_number(t: [u8], toks: [u64], from: u64, to: u64) -> (r: bool) {
+  let mut k = e_find_token(t, toks, from, to, ";");
+  while k < to decreases to - k {
+    let at = e_token(toks, k, 1);
+    if at < t.len { if t[at] >= 97 and t[at] <= 122 or t[at] >= 128 { return false; } }
+    k += 1;
+  }
+  return true;
+}
+
+// `, qa_1: T`, where T is from `from` to `to`. When the length of an array depends on the inputs, `e_add_length` says how long it is.
+fn e_add_answer(o: [u8], t: [u8], toks: [u64], from: u64, to: u64, x: u8, more: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_new(r, x, more);
+  r = e_add_text(r, ": ");
+  if e_is_token(t, toks, from, "[") and from < to and not e_has_number(t, toks, from, to) {
+    let half = e_find_token(t, toks, from, to, ";");
+    r = e_add_tokens(r, t, toks, from, half, 0, x, 0, false);
+    r = e_add_text(r, "]");
+  } else {
+    r = e_add_tokens(r, t, toks, from, to, 0, x, 0, false);
+  }
+  return r;
+}
+
+fn e_add_length(o: [u8], t: [u8], toks: [u64], from: u64, to: u64, x: u8, more: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let half = e_find_token(t, toks, from, to, ";");
+  if half >= to or to < 1 or e_has_number(t, toks, from, to) { return r; }
+  r = e_add_text(r, "\n requires ");
+  r = e_add_new(r, x, more);
+  r = e_add_text(r, ".len == ");
+  r = e_add_tokens(r, t, toks, half + 1, to - 1, 0, x, 0, false);
+  return r;
+}
+
+// The question about the function whose `fn` is token i, or nothing when it has no answer: no result, or it changes an array.
+fn e_add_question(o: [u8], t: [u8], toks: [u64], i: u64, last: u64, x: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  if i >= E_TOKENS or e_is_token(t, toks, i + 1, "main") { return r; }
+  let end = e_closing(t, toks, i + 2, last);
+  if end >= last or last >= E_TOKENS { return r; }
+  if not e_is_token(t, toks, end + 1, "->") or e_find_token(t, toks, i + 2, end, "mut") < end { return r; }
+  // -> ( name : T )
+  let name = end + 3;
+  let from = end + 5;
+  let to = e_closing(t, toks, end + 2, last);
+  if to >= last { return r; }
+  let body = e_body_at(t, toks, to + 1, last);
+  if body >= last { return r; }
+  r = e_add_text(r, "\nfn ");
+  r = e_add_new(r, x, 0);
+  r = e_add_token(r, t, toks, i + 1);
+  r = e_add_tokens(r, t, toks, i + 2, end, 0, x, 0, false);
+  if end > i + 3 and not e_is_token(t, toks, if end > 0 { end - 1 } else { 0 }, ",") { r = e_add_text(r, ", "); }
+  r = e_add_answer(r, t, toks, from, to, x, 49);
+  r = e_add_text(r, ", ");
+  r = e_add_answer(r, t, toks, from, to, x, 50);
+  r = e_add_text(r, ") -> (");
+  r = e_add_new(r, x, 48);
+  r = e_add_text(r, ": bool)");
+  let list = e_is_token(t, toks, from, "[");
+  if list {
+    r = e_add_length(r, t, toks, from, to, x, 49);
+    r = e_add_length(r, t, toks, from, to, x, 50);
+  }
+  r = e_add_clauses(r, t, toks, to + 1, body, "requires", 0, x, 0);
+  let mut answer: u8 = 49;
+  while answer <= 50 invariant 49 <= answer and answer <= 51 decreases 51 - answer {
+    if e_is_token(t, toks, body, "=") {
+      r = e_add_text(r, "\n requires ");
+      r = e_add_new(r, x, answer);
+      r = e_add_text(r, " == (");
+      r = e_add_tokens(r, t, toks, body + 1, e_find_token(t, toks, body, last, ";"), name, x, answer, true);
+      r = e_add_text(r, ")");
+    }
+    r = e_add_clauses(r, t, toks, to + 1, body, "ensures", name, x, answer);
+    answer += 1;
+  }
+  r = e_add_text(r, "\n ensures ");
+  if list {
+    r = e_add_text(r, "forall ");
+    r = e_add_new(r, x, 51);
+    r = e_add_text(r, " in 0..");
+    r = e_add_new(r, x, 49);
+    r = e_add_text(r, ".len: ");
+    r = e_add_new(r, x, 49);
+    r = e_add_text(r, "[");
+    r = e_add_new(r, x, 51);
+    r = e_add_text(r, "] == ");
+    r = e_add_new(r, x, 50);
+    r = e_add_text(r, "[");
+    r = e_add_new(r, x, 51);
+    r = e_add_text(r, "]");
+  } else {
+    r = e_add_new(r, x, 49);
+    r = e_add_text(r, " == ");
+    r = e_add_new(r, x, 50);
+  }
+  r = e_add_text(r, "\n{ return true; }\n");
+  return r;
+}
+
+// All of them. When there is no room the text is full, that is e_used(r) == r.len.
+fn e_add_questions(o: [u8], t: [u8], toks: [u64], last: u64, x: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k: u64 = 0;
+  while k < last decreases last - k {
+    let mut next = k + 1;
+    if e_is_token(t, toks, k, "fn") { r = e_add_question(r, t, toks, k, last, x); }
+    else if e_opens(t, toks, k) {
+      let to = e_closing(t, toks, k, last);
+      // A bracket that is never closed: the parser says so, about the program alone.
+      if to >= last { r = e_set_used(r, E_HEAD); return r; }
+      next = to + 1;
+    }
+    k = if next > k { next } else { last };
+  }
+  return r;
+}
+
+// ---- the line about each contract ----
+
+const E_ONE_ANSWER = 1;
+const E_MORE_ANSWERS = 2;   // and 0 when it is not known
+const E_PAIR = 254;         // behind each name and each value of an example (X_PART in messages/tell.arcp)
+const E_PAIRS_END = 255;    // X_FIELD
+
+// The place of the first byte b from `from` on, or the end of the text.
+fn e_next_byte(o: [u8], from: u64, b: u8) -> (r: u64) ensures r <= o.len {
+  let end = e_used(o);
+  let mut k = from;
+  while k < end and end <= o.len decreases end - k {
+    if o[k] == b { return k; }
+    k += 1;
+  }
+  return end;
+}
+
+// Is x[from..] the start of a new name, q x _, with the byte `more` behind it?
+fn e_is_new(x: [u8], from: u64, to: u64, e_letter: u8, more: u8) -> (r: bool) {
+  if to > x.len or from > to or to - from < 4 { return false; }
+  return x[from] == 113 and x[from + 1] == e_letter and x[from + 2] == 95 and x[from + 3] == more;
+}
+
+// Are these two parts of the text the same?
+fn e_same_part(t: [u8], a: u64, a_to: u64, b: u64, b_to: u64) -> (r: bool) {
+  if a > a_to or a_to > t.len or b > b_to or b_to > t.len { return false; }
+  if a_to - a != b_to - b { return false; }
+  let mut k: u64 = 0;
+  while k < a_to - a decreases a_to - a - k {
+    if t[a + k] != t[b + k] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+// The name of the result of the program's function that this question is about: the token, or 0.
+fn e_result_token(t: [u8], toks: [u64], last: u64, name_from: u64, name_to: u64) -> (r: u64) {
+  if name_from >= 1000000000 or name_from + 3 > name_to or name_to > t.len { return 0; }
+  let mut k: u64 = 0;
+  while k < last and k < E_TOKENS decreases last - k {
+    if e_is_token(t, toks, k, "fn") {
+      let from = e_token(toks, k + 1, 1);
+      let to = e_token(toks, k + 1, 2);
+      if from <= to and to <= t.len {
+        if e_same_part(t, from, to, name_from + 3, name_to) {
+          let end = e_closing(t, toks, k + 2, last);
+          if end < last and end < E_TOKENS { return end + 3; }
+          return 0;
+        }
+      }
+    }
+    k += 1;
+  }
+  return 0;
+}
+
+// One of the two answers. A number or a bool is its value alone; of an array there are the length and some elements, with their names.
+fn e_add_example_answer(o: [u8], t: [u8], toks: [u64], x: [u8], from: u64, e_letter: u8, more: u8, name: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let end = e_next_byte(x, from, E_PAIRS_END);
+  let mut k = from;
+  let mut first = true;
+  while k < end and end <= x.len invariant end <= x.len decreases end - k {
+    let name_end = e_next_byte(x, k, E_PAIR);
+    let value_end = e_next_byte(x, if name_end < x.len { name_end + 1 } else { name_end }, E_PAIR);
+    if e_is_new(x, k, name_end, e_letter, more) and name_end < value_end {
+      if not first { r = e_add_text(r, ", "); }
+      first = false;
+      if name_end > k + 4 {
+        r = e_add_part(r, t, e_token(toks, name, 1), e_token(toks, name, 2));
+        r = e_add_part(r, x, k + 4, name_end);
+        r = e_add_text(r, " = ");
+      }
+      r = e_add_part(r, x, name_end + 1, value_end);
+    }
+    k = if value_end >= k and value_end < end { value_end + 1 } else { end };
+  }
+  return r;
+}
+
+// `f: one answer for every input`. The question is the function with the name t[name_from..name_to]; its example starts at x[from].
+fn e_add_promise(o: [u8], t: [u8], toks: [u64], last: u64, name_from: u64, name_to: u64, promise: u64, x: [u8], from: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  if name_from >= 1000000000 or name_to > t.len or name_from + 3 > name_to { return r; }
+  r = e_add_part(r, t, name_from + 3, name_to);
+  if promise == E_ONE_ANSWER { r = e_add_text(r, ": one answer for every input\n"); return r; }
+  if promise != E_MORE_ANSWERS { r = e_add_text(r, ": could not find out\n"); return r; }
+  r = e_add_text(r, ": the contract allows more than one answer");
+  let e_letter = t[name_from + 1];
+  let end = e_next_byte(x, from, E_PAIRS_END);
+  let mut k = from;
+  let mut first = true;
+  while k < end and end <= x.len invariant end <= x.len decreases end - k {
+    let name_end = e_next_byte(x, k, E_PAIR);
+    let value_end = e_next_byte(x, if name_end < x.len { name_end + 1 } else { name_end }, E_PAIR);
+    let answer = e_is_new(x, k, name_end, e_letter, 48) or e_is_new(x, k, name_end, e_letter, 49) or e_is_new(x, k, name_end, e_letter, 50);
+    if not answer and name_end < value_end {
+      if first { r = e_add_text(r, " for "); } else { r = e_add_text(r, ", "); }
+      first = false;
+      r = e_add_part(r, x, k, name_end);
+      r = e_add_text(r, " = ");
+      r = e_add_part(r, x, name_end + 1, value_end);
+    }
+    k = if value_end >= k and value_end < end { value_end + 1 } else { end };
+  }
+  let name = e_result_token(t, toks, last, name_from, name_to);
+  r = e_add_text(r, ", such as ");
+  r = e_add_example_answer(r, t, toks, x, from, e_letter, 49, name);
+  r = e_add_text(r, " and ");
+  r = e_add_example_answer(r, t, toks, x, from, e_letter, 50, name);
+  r = e_add_byte(r, 10);
+  return r;
+}

@@ -29,9 +29,9 @@ fn e_constant_name(n: [u64], one: u64) -> (r: u64) {
 }
 
 // The number of the name that this token is: `words` of the parser has it above the code of the word.
-fn e_name_number(w: [u64], token: u64) -> (r: u64) {
-  if token >= w.len { return 0; }
-  return w[token] / 256;
+fn e_name_number(w: [u64], e_token: u64) -> (r: u64) {
+  if e_token >= w.len { return 0; }
+  return w[e_token] / 256;
 }
 
 // The tree with the constants first. The parser writes 4 for a constant that it has not seen yet, and here that becomes 5.

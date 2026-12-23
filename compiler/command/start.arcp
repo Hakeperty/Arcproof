@@ -47,3 +47,11 @@ fn e_add_not_started(o: [u8], path: [u8; 4096], failed: i64) -> (r: [u8; o.len])
   r = e_add_text(r, "\n");
   return r;
 }
+
+// The program is proven, but it cannot be built: it has no `main`. No line of it is wrong, so none is shown.
+fn e_add_no_main(o: [u8], parts: [u64], names: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_part(r, names, e_cell(parts, 1, E_P_NAME), e_cell(parts, 1, E_P_NAME_TO));
+  r = e_add_text(r, ":1:1: AP0109 it is proven, but there is no `main` to start\n    add `fn main() { ... }`. The `main` of a file that it uses does not count\n");
+  return r;
+}

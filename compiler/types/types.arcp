@@ -68,6 +68,7 @@ const T_HOW = 43;       // 1 another type, 2 no number, 3 no array, 4 no bytes, 
 const T_ABOUT = 44;     // its node, or 0
 const T_WANT = 45;      // the types: 2 numbers for each
 const T_HAS = 47;
+const T_ERRORS = 55;    // how many errors there are at T_ERROR_AT
 const T_KEPT = 6;       // how much further the kept ones are
 const T_FROM = 64;
 
@@ -126,7 +127,9 @@ const T_EDGE_AT = T_VALUE_AT + 6 * T_VALUES;     // 4 for each call: function, t
 const T_PART_AT = T_EDGE_AT + 4 * T_EDGES;       // 2 for each part: token, how many calls
 const T_HEAD_AT = T_PART_AT + 2 * T_EDGES;
 const T_F_AT = T_HEAD_AT + T_HEADS;              // the functions
-const T_SIZE = T_F_AT + T_TOKENS;
+const T_ERROR_AT = T_F_AT + T_TOKENS;            // 8 for each error, for the texts: code, token + 1, and the six from T_HOW on
+const T_ERRORS_MOST = 40;
+const T_SIZE = T_ERROR_AT + 8 * T_ERRORS_MOST;
 
 const T_STEPS = 100000000;
 
@@ -217,6 +220,30 @@ fn t_is_number(ty: u64) -> (r: bool) = 2 <= ty and ty < T_WORD;
 
 fn t_is_array(ty: u64) -> (r: bool) = ty >= T_WORD;
 
+// Every error is written down with what its text is about.
+fn t_write_down(m: [u32], code: u64, token: u64, how: u64, t_about: u64) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  let i = t_get(r, T_ERRORS);
+  if i >= T_ERRORS_MOST { return r; }
+  let at = T_ERROR_AT + 8 * i;
+  r = t_put(r, at, code);
+  r = t_put(r, at + 1, token + 1);
+  r = t_put(r, at + 2, how);
+  r = t_put(r, at + 3, t_about);
+  let mut k: u64 = 0;
+  while k < 4
+    invariant i < T_ERRORS_MOST
+    decreases 4 - k
+  {
+    let v = t_get(r, T_WANT + k);
+    r = t_put(r, T_ERROR_AT + 8 * i + 4 + k, v);
+    k += 1;
+  }
+  return t_put(r, T_ERRORS, i + 1);
+}
+
 // An error of the types. The first in the text is kept, and of two at one place the one that was found first. Code 0: something
 // is wrong here because of an error that is reported already.
 fn t_say(m: [u32], code: u64, token: u64) -> (r: [u32; m.len])
@@ -230,6 +257,7 @@ fn t_say(m: [u32], code: u64, token: u64) -> (r: [u32; m.len])
   r = t_put(r, T_PROBLEMS, 1);
   if code != 106 { r = t_put(r, T_OTHER, 1); }
   if code == 0 or t_tget(r, T_MUTE, t_tget(r, T_LINE, token)) != 0 { return r; }
+  r = t_write_down(r, code, token, how, t_about);
   let old = t_get(r, T_PLACE);
   if old == 0 or token + 1 < old {
     r = t_put(r, T_CODE, code);
@@ -1140,6 +1168,9 @@ fn t_item_ends(m: [u32]) -> (r: [u32; m.len]) {
   let mut r = m;
   if t_get(r, T_KEY) != 0 and t_get(r, T_KEY_CODE) != 0 {
     let token = t_get(r, T_KEY_PLACE);
+    let v4 = t_get(r, T_KEY_CODE);
+    let v5 = (t_get(r, T_KEY) + T_WORD - 1) % T_WORD;
+    r = t_write_down(r, v4, token, 0, v5);
     let old = t_get(r, T_PLACE);
     if old == 0 or token + 1 < old {
       let v1 = t_get(r, T_KEY_CODE);
@@ -3243,6 +3274,38 @@ fn t_check_types(m: [u32], t: [u8], k: [u64], n: [u64]) -> (r: [u32; m.len])
   }
   if t_get(r, T_CODE) == 0 and t_get(r, T_FUNCTIONS) == 0 {
     r = t_put(r, T_CODE, 1);
+  }
+  return r;
+}
+
+// Makes the next error behind place `after` the one that is told: its code and place in m[T_CODE] and m[T_PLACE], and what it is about.
+// m[T_PLACE] is 0 when there is none. Of two at one place the first counts.
+fn t_next_error(m: [u32], after: u64) -> (r: [u32; m.len])
+{
+  let mut r = m;
+  let count = t_get(r, T_ERRORS);
+  let mut i: u64 = 0;
+  let mut best: u64 = T_ERRORS_MOST;
+  let mut place: u64 = 0;
+  while i < count and i < T_ERRORS_MOST
+    decreases T_ERRORS_MOST - i
+  {
+    let at = t_get(r, T_ERROR_AT + 8 * i + 1);
+    if at > after and (place == 0 or at < place) { best = i; place = at; }
+    i += 1;
+  }
+  r = t_put(r, T_PLACE, place);
+  if best >= T_ERRORS_MOST { return r; }
+  let code = t_get(r, T_ERROR_AT + 8 * best);
+  r = t_put(r, T_CODE, code);
+  let mut k: u64 = 0;
+  while k < 6
+    invariant best < T_ERRORS_MOST
+    decreases 6 - k
+  {
+    let v = t_get(r, T_ERROR_AT + 8 * best + 2 + k);
+    r = t_put(r, T_HOW + T_KEPT + k, v);
+    k += 1;
   }
   return r;
 }

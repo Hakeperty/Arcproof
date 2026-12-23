@@ -37,7 +37,9 @@ use "command/progress.arcp";
 use "messages/tell.arcp";
 use "messages/guess.arcp";
 use "messages/wrong.arcp";
+use "messages/syntax.arcp";
 use "command/start.arcp";
+use "command/ask.arcp";
 
 const TEXT = 1500000;    // bytes of all files, with remarks; a larger program is refused (AP0002)
 const NODES = 1835008;   // 4 numbers for each node

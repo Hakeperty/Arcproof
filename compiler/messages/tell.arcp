@@ -157,6 +157,24 @@ fn x_word(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
   return r;
 }
 
+// The number that token k is, without its type and without `_`.
+fn x_digits_of(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if k > 1000000000 { return r; }
+  let mut i = w_usage_get(toks, 3 * k + 1);
+  let to = w_usage_get(toks, 3 * k + 2);
+  if e_byte_at(t, i) < 48 or e_byte_at(t, i) > 57 { r = x_word(r, toks, t, k); return r; }
+  while i < to
+    decreases to - i
+  {
+    let c = e_byte_at(t, i);
+    if 48 <= c and c <= 57 { r = e_add_part(r, t, i, i + 1); } else if c != 95 { return r; }
+    i += 1;
+  }
+  return r;
+}
+
 // The rules of `write_file` and the like stand in no text, see conditions_tree: `n <= data.len`, and for `send_bytes` with `from` and `to`.
 fn x_library_name(o: [u8], y: [u64], e: u64) -> (r: [u8; o.len])
 {
@@ -278,8 +296,8 @@ fn x_expression(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], node: u64, le
         if fixed == 1 or fixed == 2 {
           if fixed == 2 { r = x_piece(r, 26); }
           r = e_add_number(r, w_usage_of(y, e, 3));
-        } else {
-          if kind == 9 { r = x_piece(r, 26); r = x_word(r, toks, t, w_usage_of(n, b, 1)); } else { r = x_word(r, toks, t, word); }
+        } else if kind == 1 { r = x_digits_of(r, toks, t, word); } else {
+          if kind == 9 { r = x_piece(r, 26); r = x_digits_of(r, toks, t, w_usage_of(n, b, 1)); } else { r = x_word(r, toks, t, word); }
         }
       } else if kind == 4 and word == 0 { r = x_library_name(r, y, e); }
       else if 2 <= kind and kind <= 7 or kind == 60 { r = x_word(r, toks, t, word); }
