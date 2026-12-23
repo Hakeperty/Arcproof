@@ -1,0 +1,4 @@
+// expect: proven
+const N = 20000000;
+fn fill(a: [u8; N]) -> (r: [u8; N]) ensures forall i in 0..N: r[i] == 1 { let mut r = a; let mut k = 0; while k < N invariant 0 <= k and k <= N and forall i in 0..k: r[i] == 1 decreases N - k { r[k] = 1; k = k + 1; } return r; }
+fn main() { let mut x: [u8; N] = [0; N]; let old = x; x = fill(x); print(x[0], x[N - 1], old[N - 1]); }

@@ -1,0 +1,6 @@
+// expect: refused AP0308
+fn f(n: u8) -> (r: i32)
+
+{
+let mut k: u8 = 0; while k < n decreases n - k - 2 { k = k + 1; } return 1;
+}

@@ -1,0 +1,2 @@
+// expect: refused AP0001
+fn main() { let t = [1, 2]; let n = 1; print(t[if n = 1 { 0 } else { 1 }]); }

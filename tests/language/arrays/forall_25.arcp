@@ -1,0 +1,2 @@
+// expect: refused AP0307 AP0310 AP0311
+fn f(a: [i32; 9]) -> (r: i32) { let mut k = 1; while k < 9 invariant 1 <= k and forall i in 0..k: a[i] == 0 decreases 9 - k { k = k + 1; } return 1; }

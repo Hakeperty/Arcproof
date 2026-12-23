@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: u8) -> (r: i32)
+ensures r == a
+{
+return a as i32;
+}

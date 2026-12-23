@@ -1,0 +1,2 @@
+// expect: refused AP0205
+fn all(a: [i32]) -> (r: bool) = forall i in 0..a.len: a[i] > 0;

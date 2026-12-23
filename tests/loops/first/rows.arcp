@@ -1,0 +1,14 @@
+// expect: refused AP0301 AP0303
+// a loop in a loop
+fn f(n: u8) -> (r: u32)
+  ensures r == 8 * n
+{
+  let mut row = 0;
+  let mut cells: u32 = 0;
+  while row < n decreases n - row {
+    let mut c = 0;
+    while c < 8 decreases 8 - c { cells = cells + 1; c = c + 1; }
+    row = row + 1;
+  }
+  return cells;
+}

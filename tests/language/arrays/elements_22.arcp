@@ -1,0 +1,2 @@
+// expect: refused AP0303 AP0311
+fn f(a: [i32]) -> (r: i32) ensures forall i in 0..a.len: a[i] <= a[i + 1] { return 1; }

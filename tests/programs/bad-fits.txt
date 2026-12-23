@@ -1,0 +1,4 @@
+tests/programs/bad-fits.arcp:5:12: AP0301 a calculation may not fit its type
+     5 |   return a + b;
+       |            ^
+not proven. `arcproof explain AP0301` says more

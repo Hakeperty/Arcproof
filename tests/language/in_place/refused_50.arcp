@@ -1,0 +1,3 @@
+// expect: refused AP0307
+fn fill(mut a: [u8], v: u8) requires a.len >= 1 ensures a[0] == v { a[0] = v; }
+fn f(n: u8, mut x: [u8; 2]) { let mut k: u8 = 0; while k < n invariant k <= n invariant k > 0 implies x[1] == old(x)[1] decreases n - k { fill(mut x, 9); k += 1; } }

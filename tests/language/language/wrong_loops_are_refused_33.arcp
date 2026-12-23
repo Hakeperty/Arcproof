@@ -1,0 +1,6 @@
+// expect: refused AP0301
+fn f() -> (r: i32)
+
+{
+let mut k: u8 = 0; while k <= 255 decreases 255 - k { k = k + 1; } return 1;
+}

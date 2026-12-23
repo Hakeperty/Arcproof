@@ -1,0 +1,2 @@
+// expect: proven
+fn main(a: u8, b: u8) requires a < 100 requires b != 0 and b < 100 requires a + b < 150 and a / b < 9 { print(a + b + 100); }

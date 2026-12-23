@@ -1,0 +1,7 @@
+fn add(a: i64, b: i64) -> (r: i64)
+  requires a < b and b < a
+  ensures r == a
+{
+  return a + b;
+}
+fn main() { print(1); }

@@ -1,0 +1,2 @@
+// expect: proven
+fn main() { print(3 + 4); }

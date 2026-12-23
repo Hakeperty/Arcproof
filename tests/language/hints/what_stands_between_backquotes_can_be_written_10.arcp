@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i32) -> (r: i32) ensures r == a { if a == 0 { return 0; } let mut r = 0; r = a; return r; }

@@ -1,0 +1,6 @@
+// expect: refused AP0308
+fn f(n: i32) -> (r: i32)
+requires 0 <= n and n < 100
+{
+let mut k = 0; while k < n invariant 0 <= k decreases n - 2 * k { k = k + 1; } return k;
+}

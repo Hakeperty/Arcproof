@@ -1,0 +1,6 @@
+// expect: proven
+fn f(n: u8) -> (r: i32)
+
+{
+let mut k: u8 = 0; while k < n decreases 300 - k { k = k + 1; } return 1;
+}

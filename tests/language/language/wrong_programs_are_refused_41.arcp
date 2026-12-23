@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn main(a: u8, b: i64) requires a < b { }

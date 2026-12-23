@@ -1,0 +1,11 @@
+// expect: refused AP0301 AP0303
+// adds numbers that are at most 9
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 1000
+  ensures 0 <= r and r <= 9 * n
+{
+  let mut k = 0;
+  let mut s = 0;
+  while k < n decreases n - k { s = s + k % 10; k = k + 1; }
+  return s;
+}

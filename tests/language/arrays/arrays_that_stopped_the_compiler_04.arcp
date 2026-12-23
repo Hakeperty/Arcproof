@@ -1,0 +1,2 @@
+// expect: proven
+const T: [u64; 1000000000] = [1; 1000000000]; fn main() { let k = 5; print(T[k]); }

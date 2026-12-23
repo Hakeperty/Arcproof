@@ -1,0 +1,2 @@
+// expect: refused AP0311
+fn f(a: [i32; 5], i: i32) -> (r: i32) requires i < 5 { return a[i]; }

@@ -1,0 +1,2 @@
+// expect: refused AP0101
+use math; fn main() { print(cube(4)); }

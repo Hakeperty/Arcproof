@@ -1,0 +1,2 @@
+// expect: refused AP0001
+fn f(a: i32) -> (r: i32) { let mut x = a / 2; x--; return x; }

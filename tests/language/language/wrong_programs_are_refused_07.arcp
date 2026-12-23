@@ -1,0 +1,7 @@
+// expect: refused AP0106 AP0111
+// known gap: refused AP0111, not all errors are reported
+fn f() -> (r: i32)
+
+{
+while true { }
+}

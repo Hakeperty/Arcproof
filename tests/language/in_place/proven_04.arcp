@@ -1,0 +1,15 @@
+// expect: proven
+fn fill(mut a: [u8], n: u64, v: u8)
+    requires n <= a.len
+    ensures forall i in 0..n: a[i] == v
+    ensures forall i in n..a.len: a[i] == old(a)[i]
+{
+    let mut k: u64 = 0;
+    while k < n
+        invariant k <= n
+        invariant forall i in 0..k: a[i] == v
+        invariant forall i in k..a.len: a[i] == old(a)[i]
+        decreases n - k
+    { a[k] = v; k += 1; }
+}
+fn g(mut a: [u8], v: u8) -> (r: u64) requires a.len > 2 ensures r == 2 and a[1] == v and a[2] == old(a)[2] { fill(mut a, 2, v); return 2; } fn f(mut a: [u8; 3]) -> (r: u64) ensures r == 2 and a[1] == 9 { return g(mut a, 9); }

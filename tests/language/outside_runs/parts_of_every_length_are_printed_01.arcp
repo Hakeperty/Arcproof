@@ -1,0 +1,4 @@
+// expect: proven
+fn main(from: u16, to: u16) {
+let mut t = [0u8; 20_000]; let mut n = 0; t, n = read_file("f");
+if from <= to and to <= 20_000 { print("<", t[from as u64..to as u64], ">", t[to as u64..to as u64], n); print(t[0..1]); } }

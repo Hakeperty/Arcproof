@@ -1,0 +1,2 @@
+// expect: proven
+fn f() -> (r: u64) { let a = [0; 3]; let mut k = 0u64; while k < 3 decreases a[k] + 3 - k { k += 1; } return k; }

@@ -1,0 +1,2 @@
+// expect: refused AP0118
+fn main(mut a: [u8; 9]) { print(1); }

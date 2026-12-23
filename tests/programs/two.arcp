@@ -1,0 +1,6 @@
+fn main() {
+  let a: i32 = 40;
+  let b = a * 3 - 7;
+  print(b);
+  print(b + a);
+}

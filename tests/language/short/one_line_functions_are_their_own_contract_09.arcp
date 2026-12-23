@@ -1,0 +1,2 @@
+// expect: refused AP0202
+fn f(a: u32, b: u32) -> (r: u32) requires b > 0 = a / b;

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i32) -> (r: bool) ensures r == (not (0 <= a < 10)) { return not 0 <= a < 10; }

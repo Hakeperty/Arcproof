@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn f(a: [u64], k: u64, m: u64) -> (r: u64) requires k < a.len and m < 1000 requires forall i in 0..a.len: a[i] < 100000000000000000 ensures r == a[k] * m { return a[k] * m; }

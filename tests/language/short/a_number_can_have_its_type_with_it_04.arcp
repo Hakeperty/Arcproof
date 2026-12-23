@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f() -> (r: u32) { return 1u64; }

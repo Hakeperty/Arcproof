@@ -1,0 +1,6 @@
+// expect: refused AP0104
+fn f(a: i32) -> (r: i32)
+
+{
+while a > 0 decreases a { a = a - 1; } return a;
+}

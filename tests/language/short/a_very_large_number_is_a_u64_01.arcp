@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u64) -> (r: bool) ensures r == (a == 18446744073709551615) { let max = 18446744073709551615; return a == max; }

@@ -1,0 +1,9 @@
+// expect: refused AP0301 AP0303
+fn f(a: u32) -> (r: u32)
+  ensures 10 * r <= a and a < 10 * r + 10
+{
+  let mut rest = a;
+  let mut q = 0;
+  while rest >= 10 decreases rest { rest = rest - 10; q = q + 1; }
+  return q;
+}

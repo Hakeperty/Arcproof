@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i8, b: i8, c: i8) -> (r: bool) requires a >= 0 and b >= 0 ensures r == (a > b > c >= 3) { return a > b and b > c and c >= 3; }

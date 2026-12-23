@@ -1,0 +1,4 @@
+// expect: refused AP0207
+fn load(p: [u8]) -> (r: i64) { let mut t = [0u8; 4]; let mut n = 0; t, n = read_file(p); return n; }
+fn calc(x: i64) -> (r: i64) { return x / 2; }
+fn main(p: [u8; 4]) requires write_file(p, p, 0) == 0 { }

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(c: bool) -> (r: i32) ensures r <= 3 { let a = if c { [1, 2] } else { [3, 0] }; return a[0]; }

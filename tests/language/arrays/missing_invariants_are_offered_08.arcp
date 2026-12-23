@@ -1,0 +1,14 @@
+// expect: proven
+fn f(a: [i32; 9]) -> (r: [i32; 9])
+ensures forall i in 0..9: r[i] == i
+{
+let mut r = a;
+let mut k = 8;
+while k >= 0
+invariant -1 <= k invariant k <= 8 invariant forall i in k + 1..9: r[i] == i decreases k + 1
+{
+r[k] = k as i32;
+k = k - 1;
+}
+return r;
+}

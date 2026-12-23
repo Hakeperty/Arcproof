@@ -1,0 +1,12 @@
+// expect: refused AP0105
+fn fee(cents: u32, member: bool) -> (r: u32)
+  requires cents <= 4999
+  ensures  r <= cents
+{
+  if member { return 0; }
+  return cents / 50;
+}
+fn main() {
+  let c = fee(-5000, false);
+  print(c);
+}

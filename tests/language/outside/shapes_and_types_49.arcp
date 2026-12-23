@@ -1,0 +1,2 @@
+// expect: refused AP0103
+const A: [u8; 2] = "abc";

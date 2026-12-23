@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn g(a: [i32], k: u64) -> (r: [i32; a.len]) { return a; } fn f(a: [i32; 4]) -> (r: bool) ensures r { let b = g(a, 1); let c = g(a, 2); return b[2] == c[2]; }

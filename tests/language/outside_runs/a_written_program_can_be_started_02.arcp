@@ -1,0 +1,4 @@
+// expect: proven
+fn main(to: [u8; 100]) {
+let mut data = [0u8; 100_000]; let mut n = 0; data, n = read_file("from");
+if n >= 0 { let a = write_program(to, data, n as u64); let b = write_file("plain", data, n as u64); print(a, " ", b); } }

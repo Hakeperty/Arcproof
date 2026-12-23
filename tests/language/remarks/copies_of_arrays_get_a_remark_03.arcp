@@ -1,0 +1,6 @@
+// expect: proven
+fn f(m: [i64; 10]) -> (r: [i64; 10]) {
+let mut r = m;
+r[1] = 5;
+r[2] = m[1];
+return r; }

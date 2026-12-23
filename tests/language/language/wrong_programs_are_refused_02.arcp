@@ -1,0 +1,6 @@
+// expect: refused AP0001
+fn f(a: i32) -> (r: i32)
+
+{
+return a && 1;
+}

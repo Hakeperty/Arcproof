@@ -1,0 +1,2 @@
+// expect: refused AP0302
+fn must(b: bool) -> (r: bool) requires b { return b; } fn main(a: [u8; 3] = "") { let x = must(a[0] != 0); }

@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [u16; 70000], i: u32) -> (r: u16) requires i < 70000 and forall k in 0..65536: a[k] == 1 ensures r == 1 { return a[i]; }

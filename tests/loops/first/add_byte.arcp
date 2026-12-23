@@ -1,0 +1,10 @@
+// expect: refused AP0301 AP0303
+// a times b, one b at a time, without saying that it is the product
+fn f(a: u8, b: u8) -> (r: i32)
+  ensures 0 <= r and r <= 65025
+{
+  let mut k: u8 = 0;
+  let mut s: i32 = 0;
+  while k < a decreases a - k { s = s + (b as i32); k = k + 1; }
+  return s;
+}

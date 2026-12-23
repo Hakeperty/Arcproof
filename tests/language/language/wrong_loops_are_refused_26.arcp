@@ -1,0 +1,6 @@
+// expect: refused AP0309
+fn f(n: i32) -> (r: i32)
+
+{
+let k = 0; while k < n decreases n - k { } return k;
+}

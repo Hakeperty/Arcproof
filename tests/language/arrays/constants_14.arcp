@@ -1,0 +1,2 @@
+// expect: refused AP0103
+const N: bool = 1; fn main() { }

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i64, b: i64) -> (r: i64) requires b > 0 and a >= 0 ensures r * b <= a { return a / b; }

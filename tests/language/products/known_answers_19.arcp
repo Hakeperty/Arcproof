@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: i64, b: i64) -> (r: i64) requires -1000 <= a and a <= b and b <= 1000 ensures r <= b * b { return a * a; }

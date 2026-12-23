@@ -1,0 +1,2 @@
+// expect: proven
+fn main() { let a: [u64; 200000000] = [1; 200000000]; print(a[5]); }

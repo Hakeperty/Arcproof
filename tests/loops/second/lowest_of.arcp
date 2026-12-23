@@ -1,0 +1,11 @@
+// expect: refused AP0303
+// the lowest of x, x - 1, ... that is above a limit
+fn f(x: i32, limit: i32) -> (r: i32)
+  requires limit < x
+  ensures limit < r and r <= x
+{
+  let mut low = x;
+  let mut k = x;
+  while k > limit decreases k - limit { low = k; k = k - 1; }
+  return low;
+}

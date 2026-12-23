@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: i32) -> (r: i32)
+requires a > -2147483648 ensures r >= 0 and (r == a or r == -a)
+{
+if a < 0 { return -a; } return a;
+}

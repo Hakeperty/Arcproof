@@ -1,0 +1,12 @@
+// expect: proven
+fn f(a: [u8], b: [u8; a.len]) -> (r: [u8; a.len]) requires a.len == 2 { let mut r = a; r[0] = b[1]; r[1] = b[0]; return r; }
+fn main() {
+    let mut x = [1, 2]; let mut y = x; let old = x;
+    x = f(x, x); print(x[0], x[1], y[0], y[1], old[0], old[1]);
+    x = f(x, y); print(x[0], x[1], y[0], y[1]);
+    y = f(f(x, y), f(y, y)); print(x[0], x[1], y[0], y[1]);
+    let mut z = [1, 2, 3]; z = [z[2], z[0], z[1] + z[0]]; print(z[0], z[1], z[2]);
+    x = f(old, f(x, old)); print(x[0], x[1], old[0], old[1]);
+    let mut k = 0;
+    while k < 3 invariant 0 <= k decreases 3 - k { let w = x; x = f(w, x); print(w[0], w[1], x[0], x[1]); k = k + 1; }
+}

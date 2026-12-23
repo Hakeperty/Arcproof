@@ -1,0 +1,13 @@
+// expect: proven
+fn load(a: [u8], path: [u8]) -> (r: [u8; a.len]) { let mut r = a; let mut n = 0; r, n = read_file(path); return r; }
+fn self_path(mut p: [u8]) -> (n: i64) { let mut n = 0; p, n = read_file(p); return n; }
+fn twice(mut p: [u8], mut q: [u8]) -> (n: i64) requires p.len > 0 { let mut n = 0; q, n = read_file(p); let m = write_file("new", q, 0); p[0] = 33; return n; }
+fn quiet(mut p: [u8]) requires p.len > 1 { p[1] = 45; let w = replace_file("log", p, 2); }
+fn main() {
+  let mut x = [97u8, 98, 0, 0];
+  let y = load(x, x); print(x[0..2], " ", y[0..3]);
+  let mut z = x; let n = self_path(mut z); print(z[0..3], " ", n, " ", x[0..2]);
+  let mut q = [46u8; 3]; let m = twice(mut x, mut q); print(x[0..2], " ", q[0..3], " ", m);
+  x = load(x, "ab"); print(x[0..3]);
+  quiet(mut q); let l = replace_file("log2", q, 3); print(q[0..3]);
+}

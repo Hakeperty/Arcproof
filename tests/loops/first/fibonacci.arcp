@@ -1,0 +1,11 @@
+// expect: refused AP0301
+// grows faster than any straight line
+fn f(n: u8) -> (r: u64)
+  requires n <= 90
+{
+  let mut a: u64 = 0;
+  let mut b: u64 = 1;
+  let mut k: u8 = 0;
+  while k < n decreases n - k { let c = a + b; a = b; b = c; k = k + 1; }
+  return a;
+}

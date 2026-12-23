@@ -1,0 +1,2 @@
+// expect: refused AP0109
+fn main() = 1;

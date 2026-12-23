@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [u8; 5], b: [u8; 5]) -> (r: bool) ensures r == forall i in 0..5: a[i] == b[4 - i] { return a[0] == b[4] and a[1] == b[3] and a[2] == b[2] and a[3] == b[1]; }

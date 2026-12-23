@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f() -> (r: i32) { let a = [1, true]; return 1; }

@@ -1,0 +1,2 @@
+// expect: refused AP0102
+fn write_file(a: u8) -> (r: u8) { return a; }

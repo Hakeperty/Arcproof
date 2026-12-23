@@ -1,0 +1,9 @@
+// expect: proven
+fn main(from: [u8; 4096], to: [u8; 4096], way: u8) -> (code: u8) {
+let mut data = [7u8; 21512234]; let mut size = 0; data, size = read_file(from); print(size);
+if size < 0 { return 1; }
+let mut failed = 0;
+if way == 0 { failed = write_file(to, data, size as u64); } else { failed = replace_file(to, data, size as u64); }
+print(failed);
+if failed < 0 { return 2; }
+return 0; }

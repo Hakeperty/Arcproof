@@ -1,0 +1,8 @@
+// expect: refused AP0302
+fn must(b: bool) -> (r: bool) requires b { return b; }
+fn load(p: [u8]) -> (r: i64) { let mut t = [0u8; 4]; let mut n = 0; t, n = read_file(p); return n; }
+fn calc(x: i64) -> (r: i64) { return x / 2; }
+fn main(path: [u8; 9], k: u8) {
+  let mut t = [0u8; 4]; let mut n = 0; let mut m = 0; let mut u = [0u8; 4];
+  t, n = read_file(path); if n == 0 { let x = must(t[0] == 0); }
+}

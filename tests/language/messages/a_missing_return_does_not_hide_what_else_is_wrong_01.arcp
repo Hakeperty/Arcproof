@@ -1,0 +1,5 @@
+// expect: refused AP0106 AP0204
+// known gap: refused AP0204, not all errors are reported
+fn a(x: i32) -> (r: i32) = b(x);
+fn b(x: i32) -> (r: i32) = a(x);
+fn f(x: i32) -> (r: i32) ensures r == a(x) { }

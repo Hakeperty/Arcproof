@@ -1,0 +1,2 @@
+// expect: refused AP0105
+fn main(a: u8) requires a < 300 { }

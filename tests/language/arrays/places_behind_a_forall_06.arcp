@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [i32; 4], k: u64) -> (r: i32) ensures (forall i in 0..4: i + k < 8) implies a[k / 2] == a[k / 2] { return 0; }

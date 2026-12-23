@@ -1,0 +1,2 @@
+// expect: refused AP0101
+fn main() { print(min_i8(1, 2)); }

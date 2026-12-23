@@ -1,0 +1,2 @@
+// expect: proven
+fn get(a: [u8], k: u64) -> (r: u8) requires k < a.len = a[k]; fn first(a: [u8; 1]) -> (r: u8) = a[0]; fn f(x: u8, k: u64) -> (r: u8) requires k < 2 and x < 9 ensures get([x + 1, x + 2], k) <= 10 { return 0; }

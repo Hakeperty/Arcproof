@@ -1,0 +1,14 @@
+// expect: refused AP0301 AP0303
+// at most 100 steps
+fn f(a: i64) -> (r: i32)
+  requires 1 <= a and a <= 1000
+  ensures 0 <= r and r <= 100
+{
+  let mut x = a;
+  let mut steps = 0;
+  while x != 1 and steps < 100 decreases 100 - steps {
+    if x % 2 == 0 { x = x / 2; } else if x < 1000000 { x = 3 * x + 1; } else { return steps; }
+    steps = steps + 1;
+  }
+  return steps;
+}

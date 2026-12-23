@@ -1,0 +1,2 @@
+// expect: refused AP0302
+fn put(a: [i32], k: u64, v: i32) -> (r: [i32; a.len]) requires k < a.len ensures r[k] == v and forall i in 0..a.len: i != k implies r[i] == a[i] { let mut r = a; r[k] = v; return r; } fn f() -> (r: i32) { let mut x = [1, 2, 3]; x = put(x, 3, 7); return x[2]; }

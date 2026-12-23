@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [u8; 4], x: u8, i: u64, j: u64) -> (r: u16) requires i < 4 and j < 4 ensures r <= 256 { let mut b = a; if x < 255 { b[i] = x + 1; } return b[j] as u16 + 1; }

@@ -1,0 +1,4 @@
+// expect: proven
+fn one(mut a: [i32], v: i32) -> (r: [i32; a.len]) requires a.len > 1 ensures a[0] == v and r[0] == v { a[0] = v; return a; }
+fn new(a: [i32], v: i32) -> (r: [i32; a.len]) requires a.len > 1 { let mut r = a; r[1] = v; return r; }
+fn main() { let mut x = [1, 2]; if x[0] == 1 { let mut x2 = x; let y = one(mut x2, 4); x[1] = x2[0]; } print(x[0], x[1]); }

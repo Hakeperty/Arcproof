@@ -1,0 +1,9 @@
+// expect: proven
+fn is_leap(year: u32) -> (leap: bool) = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0);
+fn days_in_month(year: u32, month: u32) -> (days: u32)
+  requires 1 <= month <= 12
+  = if month == 2 { if is_leap(year) { 29 } else { 28 } } else if month == 4 or month == 6 or month == 9 or month == 11 { 30 } else { 31 };
+fn day_after(year: u32, month: u32, day: u32) -> (next: u32)
+      requires 1 <= month <= 12 and 1 <= day <= days_in_month(year, month)
+      ensures  1 <= next <= days_in_month(year, month) { if day == 1 { return 1; } return day - 1; }
+fn main() { print(day_after(2024, 2, 29)); }

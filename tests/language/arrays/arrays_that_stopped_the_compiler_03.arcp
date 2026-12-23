@@ -1,0 +1,4 @@
+// expect: proven
+// known gap: refused AP0390, not settled yet
+fn get(a: [u8], k: u64) -> (r: u8) requires k < a.len = a[k];
+fn f(k: u64) -> (r: u8) requires k < 2 ensures r == get([3, 3], k) { return 3; } fn main() { print(f(1)); }

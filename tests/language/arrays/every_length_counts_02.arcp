@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [u8]) -> (r: u64) ensures r <= 1073741823 { return a.len; }

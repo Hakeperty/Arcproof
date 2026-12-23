@@ -1,0 +1,8 @@
+// expect: proven
+fn last(a: [i32], b: [i32]) -> (r: i32) requires a.len > 0 and b.len > 0 {
+    let mut x: [i32; a.len] = [1; a.len]; let mut y: [i32; b.len] = b;
+    x[a.len - 1] = a[a.len - 1]; y[0] = 0;
+    if a.len < b.len { return y[b.len - 1]; }
+    return x[a.len - 1];
+}
+fn main() { print(last([1, 2], [3, 4, 5, 6, 7]), " ", last([1, 2, 3, 4, 5], [6, 7]), " ", last([8], [9])); }

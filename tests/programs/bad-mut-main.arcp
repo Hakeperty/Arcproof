@@ -1,0 +1,3 @@
+fn main(mut a: [u8; 9] = "") {
+  print(a[0]);
+}

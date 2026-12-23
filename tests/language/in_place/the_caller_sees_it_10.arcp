@@ -1,0 +1,5 @@
+// expect: proven
+fn c(mut p: [u8], q: [u8]) requires p.len > 0 and q.len > 0 ensures p[p.len - 1] == q[0] { p[p.len - 1] = q[0]; }
+fn b(mut p: [u8], mut q: [u8]) requires p.len > 0 and q.len > 0 { c(mut q, p); c(mut p, q); }
+fn a(mut p: [u8], mut q: [u8]) requires p.len > 0 and q.len > 0 { b(mut p, mut q); b(mut q, mut p); }
+fn main() { let mut x: [u8; 2] = [1, 1]; let mut y: [u8; 3] = [250, 250, 250]; a(mut x, mut y); print(x[0], " ", x[1], " ", y[0], " ", y[1], " ", y[2]); }

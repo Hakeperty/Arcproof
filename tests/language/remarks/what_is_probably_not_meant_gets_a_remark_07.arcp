@@ -1,0 +1,5 @@
+// expect: proven
+fn f(a: u8) -> (r: u8) ensures r <= 5 {
+let mut k = a / 100;
+while k > 1 decreases k { k -= 1; }
+return 1; }

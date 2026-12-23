@@ -1,0 +1,6 @@
+// expect: proven
+fn f() -> (r: i32)
+
+{
+let mut k: u64 = 0; while k < 18446744073709551615 invariant k <= 18446744073709551615 decreases 18446744073709551615 - k { k = k + 1; } return 1;
+}

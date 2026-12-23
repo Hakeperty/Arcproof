@@ -1,0 +1,2 @@
+// expect: refused AP0106
+fn f(a: u8) -> (r: i32) { if a >= 0 { return 1; } }

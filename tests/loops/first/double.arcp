@@ -1,0 +1,10 @@
+// expect: refused AP0301 AP0303
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 1000000
+  ensures r == 2 * n
+{
+  let mut k = 0;
+  let mut s = 0;
+  while k < n decreases n - k { s = s + 2; k = k + 1; }
+  return s;
+}

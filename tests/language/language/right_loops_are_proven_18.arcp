@@ -1,0 +1,3 @@
+// expect: proven
+fn g(a: i32) -> (r: i32) requires a > 0 ensures 0 <= r and r < a { return a / 2; }
+fn h(a: i32) -> (r: i32) { let mut x = a; while x > 0 decreases x { x = g(x); } return x; }

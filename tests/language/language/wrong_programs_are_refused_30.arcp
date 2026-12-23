@@ -1,0 +1,6 @@
+// expect: refused AP0104
+fn f() -> (r: i32)
+
+{
+let a = 1; a = 2; return a;
+}

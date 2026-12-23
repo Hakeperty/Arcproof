@@ -1,0 +1,2 @@
+// expect: proven
+fn f(n: i32) -> (r: i32) requires forall i in -n..n: i / -3 <= 2 ensures n <= 8 { return 1; }

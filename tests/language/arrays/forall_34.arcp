@@ -1,0 +1,2 @@
+// expect: refused AP0206
+fn f(a: [i32; 9]) -> (r: i32) requires forall i in 0..9: 0 <= a[i] and a[i] < 9 ensures forall i in 0..9: a[a[i]] == 0 { return 1; }

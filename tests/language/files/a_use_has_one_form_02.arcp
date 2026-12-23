@@ -1,0 +1,2 @@
+// expect: proven
+use math; use math; fn main() { }

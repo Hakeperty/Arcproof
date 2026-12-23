@@ -1,0 +1,2 @@
+// expect: refused AP0001
+fn main() { let x = 1u_8; }

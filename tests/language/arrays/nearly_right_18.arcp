@@ -1,0 +1,2 @@
+// expect: refused AP0303
+const T: [u8; 4] = [1, 2, 3, 4]; fn f(i: u8, j: u8) -> (r: bool) requires i < 4 and j < 4 ensures r { return T[i] + T[j] != 7; }

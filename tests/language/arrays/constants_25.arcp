@@ -1,0 +1,2 @@
+// expect: refused AP0303
+const T: [u8; 3] = [2, 4, 7]; fn f(i: u8) -> (r: u8) requires i < 3 ensures r == 2 * i + 2 { return T[i]; }

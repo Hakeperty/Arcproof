@@ -1,0 +1,2 @@
+// expect: refused AP0311
+fn g(mut a: [u8]) ensures a[0] == old(a)[0] { }

@@ -1,0 +1,10 @@
+// expect: proven
+fn f(a: u32) -> (r: u32)
+{
+  let mut rest = a;
+  let mut ones: u32 = 0;
+  while rest > 0
+    invariant ones + rest <= a
+    decreases rest { ones = ones + rest % 2; rest = rest / 2; }
+  return ones;
+}

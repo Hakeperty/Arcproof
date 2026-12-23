@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f(a: i64) -> (r: bool) { let max = 18446744073709551615; return a == max; }

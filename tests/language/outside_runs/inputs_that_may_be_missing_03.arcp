@@ -1,0 +1,2 @@
+// expect: proven
+fn main(n: i8, yes: bool, t: [u8; 4] = "") -> (code: u8) { print(n, yes, t[0..4]); return 0; }

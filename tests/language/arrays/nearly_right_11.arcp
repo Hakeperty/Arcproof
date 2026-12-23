@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [bool; 2]) -> (r: bool) requires forall i in 0..2, j in i + 1..2: a[i] != a[j] ensures r == a[0] { return a[1]; }

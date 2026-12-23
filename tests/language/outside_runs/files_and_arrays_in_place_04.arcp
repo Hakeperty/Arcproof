@@ -1,0 +1,4 @@
+// expect: proven
+fn turn(mut a: [i32; 2]) -> (r: [i32; 2]) ensures r[0] == old(a)[1] and r[1] == old(a)[0] and a[0] == 7 { let r = [a[1], a[0]]; a[0] = 7; a[1] = 7; return r; }
+fn turn2(mut a: [i32; 2]) -> (r: [i32; 2]) { a[0] = 7; let mut r = a; a[1] = 9; r[1] = 7; return r; }
+fn main() { let mut t = [1, 2]; t = turn(mut t); print(t[0], " ", t[1]); t = turn2(mut t); print(t[0], " ", t[1]); let mut k = 0; while k < 3 invariant k <= 3 decreases 3 - k { let r = turn(mut t); k += 1; } print(t[0], " ", t[1]); }

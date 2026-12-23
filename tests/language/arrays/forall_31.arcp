@@ -1,0 +1,2 @@
+// expect: refused AP0206
+fn f(a: [i32; 9], n: i32) -> (r: i32) ensures forall i in 0..9: a[i] == i * n { return 1; }

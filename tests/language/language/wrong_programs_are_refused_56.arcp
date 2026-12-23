@@ -1,0 +1,6 @@
+// expect: refused AP0205
+fn f(a: bool) -> (r: i32)
+
+{
+if a implies a { return 1; } return 2;
+}

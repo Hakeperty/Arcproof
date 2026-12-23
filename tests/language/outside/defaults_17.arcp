@@ -1,0 +1,2 @@
+// expect: proven
+const N = 9; fn main(k: u8, a: [u8; N] = "", b: [u8; 3] = "") requires k > 0 and b[0] < 9 { print(k - 1); }

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [u8; 9]) -> (r: bool) requires not forall i in 0..9: a[i] == 0 ensures r == true { return true; }

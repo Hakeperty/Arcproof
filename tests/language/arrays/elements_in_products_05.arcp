@@ -1,0 +1,2 @@
+// expect: refused AP0301
+const N = 8; const B = 1000; fn g(m: [i64; N], at: u32, by: i64) -> (r: i64) requires at < N and -B < by < B requires forall x in 0..N: -B < m[x] and m[x] < 9223372036854775807 ensures r == by * m[at] { return by * m[at]; }

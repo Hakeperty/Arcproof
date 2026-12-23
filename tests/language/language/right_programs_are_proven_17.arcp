@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: i32, b: i32) -> (r: i32)
+
+{
+let c = if b > 0 { a / b } else { 0 }; return c;
+}

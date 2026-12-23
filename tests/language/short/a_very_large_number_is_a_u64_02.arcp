@@ -1,0 +1,2 @@
+// expect: proven
+fn main() { let max = 18446744073709551615; print(max); print(9223372036854775808); print(-9223372036854775808); }

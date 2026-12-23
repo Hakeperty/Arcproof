@@ -1,0 +1,18 @@
+// expect: proven
+fn save(name: [u8], what: u8) -> (r: i64) { let d = [what; 3]; let failed = replace_file(name, d, 3); return failed; }
+fn quiet(name: [u8], what: u8) -> (r: [u8; 2]) { let failed = save(name, what); return "ab"; }
+fn load(name: [u8]) -> (r: [u8; 3]) { let mut t = "???"; let mut n = 0; t, n = read_file(name); return t; }
+fn number(k: u8) -> (r: [u8; 2]) { if k < 10 { return [120, 48 + k]; } return "xx"; }
+fn main() -> (code: u8) {
+  let a = save("f", 65); let b = save("f", 66);
+  let one = load("f");
+  let c = quiet("f", 67);
+  let two = load("f");
+  let unused = quiet("g", 68);
+  let mut k: u8 = 0;
+  while k < 5 decreases 5 - k { let n = number(k); let d = save(n, 48 + k); let e = quiet("last", 48 + k); k = k + 1; }
+  let mut t = [0u8; 3]; let mut m = 0;
+  t, m = read_file("last");
+  print(one[0..3], two[0..3], t[0..3], one[0] == two[0]);
+  if one[0] != two[0] { return 200; }
+  return 3; }

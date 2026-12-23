@@ -1,0 +1,2 @@
+// expect: proven
+fn f() -> (r: i8) ensures r == -128 { return -128i8; }

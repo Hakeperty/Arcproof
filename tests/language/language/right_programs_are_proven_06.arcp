@@ -1,0 +1,6 @@
+// expect: proven
+fn f() -> (r: i32)
+ensures r == -3
+{
+return -7 / 2;
+}

@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn g(a: i32) -> (r: i32) requires a > 0 ensures r <= a { return a / 2; } fn h(a: i32) -> (r: bool) requires a > 0 ensures r { let mut k = a; let x = g(k); let mut i = 0; while i < 1 invariant k > 0 decreases 1 - i { k = 1; i = i + 1; } return x == g(k); }

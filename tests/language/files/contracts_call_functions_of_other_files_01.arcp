@@ -1,0 +1,5 @@
+// expect: refused AP0205
+use math;
+fn f(a: i64) -> (r: i64)
+  requires max_i64(a, 1) == a
+{ return a; }

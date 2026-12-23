@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: bool) -> (r: i32) { return if a { 1 } else { 0 }; }

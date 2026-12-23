@@ -1,0 +1,18 @@
+// expect: proven
+fn f(a: [i32], x: i32) -> (r: u64)
+requires forall i in 0..a.len, j in i..a.len: a[i] <= a[j]
+ensures r <= a.len
+ensures r < a.len implies a[r] == x
+ensures r == a.len implies forall i in 0..a.len: a[i] != x
+{
+let mut low = 0;
+let mut high = a.len;
+while low < high
+invariant low <= high invariant high <= a.len invariant forall i in 0..low: a[i] != x invariant forall i in high..a.len: a[i] != x decreases high - low
+{
+let mid = (low + high) / 2;
+if a[mid] == x { return mid; }
+if a[mid] < x { low = mid + 1; } else { high = mid; }
+}
+return a.len;
+}

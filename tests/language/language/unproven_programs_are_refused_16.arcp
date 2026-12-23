@@ -1,0 +1,6 @@
+// expect: refused AP0303
+fn f(a: i32) -> (r: i32)
+ensures r >= 0
+{
+return a % 7;
+}

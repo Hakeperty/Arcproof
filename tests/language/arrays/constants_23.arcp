@@ -1,0 +1,2 @@
+// expect: refused AP0113
+const N = 1 / 0; fn main() { }

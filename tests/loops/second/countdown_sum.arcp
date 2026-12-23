@@ -1,0 +1,11 @@
+// expect: refused AP0301 AP0303
+// adds 5 for every number from n down to 1
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 10000
+  ensures r == 5 * n
+{
+  let mut k = n;
+  let mut s = 0;
+  while k > 0 decreases k { s = s + 5; k = k - 1; }
+  return s;
+}

@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn load(path: [u8], mut to: [u8]) -> (n: i64) ensures forall i in 0..to.len: to[i] == old(to)[i] { let mut n = 0; to, n = read_file(path); return n; }

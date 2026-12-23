@@ -1,0 +1,2 @@
+// expect: refused AP0305
+fn g(a: i32) -> (r: i32) requires a > 0 ensures r <= a { return a / 2; } fn h(a: i32) -> (r: u8) requires a > 0 { let mut x = g(a); if a > 5 { x = x + 0; } return x as u8; }

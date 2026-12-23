@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [bool; 4], i: u8) -> (r: bool) requires i < 4 ensures r != a[i] { let mut b = a; b[i] = not b[i]; return b[i]; }

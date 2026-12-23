@@ -1,0 +1,10 @@
+// expect: refused AP0301 AP0303
+// the largest power of two up to 1024
+fn f() -> (r: i32)
+  ensures r == 1024
+{
+  let mut p = 1;
+  let mut k = 0;
+  while k < 10 decreases 10 - k { p = p * 2; k = k + 1; }
+  return p;
+}

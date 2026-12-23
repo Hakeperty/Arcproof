@@ -1,0 +1,2 @@
+// expect: refused AP0102
+fn f(a: i32) -> (r: i32) { let res = a; let res = a / 2; return res; }

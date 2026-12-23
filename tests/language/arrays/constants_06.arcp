@@ -1,0 +1,2 @@
+// expect: proven
+const T: [u8; 1000] = [7; 1000]; fn f(i: u32) -> (r: u8) requires i < 1000 ensures r == 7 { return T[i]; }

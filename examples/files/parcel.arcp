@@ -1,4 +1,4 @@
-// A program of two files and a library: arcproof run examples/files/parcel.arcp 300 200 90
+// A program of two files and a library: arcproof build examples/files/parcel.arcp -o parcel, and then ./parcel 300 200 90
 use "lib/shapes.arcp";
 use math;
 

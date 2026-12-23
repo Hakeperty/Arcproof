@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32]) -> (r: i32) requires a.len == 5 ensures r > 0 { let mut s = 0; let mut k = 0; while k < a.len invariant k <= a.len decreases a.len - k { if a[k] > 0 { s = 1; } k = k + 1; } return s; }

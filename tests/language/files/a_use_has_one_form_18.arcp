@@ -1,0 +1,2 @@
+// expect: refused AP0303
+use math; fn f(a: i64) -> (r: i64) requires a > 0 ensures r == a + 1 { return abs_i64(a); }

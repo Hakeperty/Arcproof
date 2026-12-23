@@ -1,0 +1,20 @@
+// expect: refused AP0301 AP0303
+fn f(n: u8, b: bool) -> (r: i32)
+  ensures b implies r == 2 * n
+  ensures not b implies r == n
+{
+  if b {
+    let mut k: u8 = 0;
+    let mut s: i32 = 0;
+    while k < n
+      decreases n - k
+    { s += 2; k += 1; }
+    return s;
+  }
+  let mut s: u8 = n;
+  let mut k: i32 = 0;
+  while s > 0
+    decreases s
+  { s -= 1; k += 1; }
+  return k;
+}

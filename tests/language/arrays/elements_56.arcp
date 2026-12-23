@@ -1,0 +1,2 @@
+// expect: refused AP0101
+fn f() -> (r: i32) { a[0] = 1; return 1; }

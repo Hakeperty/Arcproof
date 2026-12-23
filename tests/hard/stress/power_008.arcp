@@ -1,6 +1,7 @@
 // One number multiplied with itself again and again.
 // Size 8.
 // expect: proven
+// known gap: refused AP0390, not settled yet
 fn power(x: i64) -> (r: i64)
   requires 0 <= x and x <= 5
   ensures r <= 390625

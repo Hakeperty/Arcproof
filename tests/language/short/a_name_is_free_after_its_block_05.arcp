@@ -1,0 +1,2 @@
+// expect: refused AP0102
+fn f(a: bool) -> (r: i32) { if a { let a = 2; } return 1; }

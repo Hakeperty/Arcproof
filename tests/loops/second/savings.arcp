@@ -1,0 +1,11 @@
+// expect: refused AP0301 AP0303
+// 3 percent a year on top, at most 40 years
+fn f(start: u64, years: u8) -> (r: u64)
+  requires start <= 1000000 and years <= 40
+  ensures start <= r
+{
+  let mut money = start;
+  let mut y: u8 = 0;
+  while y < years decreases years - y { money = money + money * 3 / 100; y = y + 1; }
+  return money;
+}

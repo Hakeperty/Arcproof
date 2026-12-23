@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn main(p: [u8; 4]) { let mut t = [0u8; 4]; let mut n = 0; let c = [0u8; 4]; let mut w = [0i32; 4]; let mut z = 0u64; w, n = read_file(p); }

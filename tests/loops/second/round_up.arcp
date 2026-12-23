@@ -1,0 +1,10 @@
+// expect: refused AP0303 AP0308
+// the next number that can be divided by 8
+fn f(n: u32) -> (r: u32)
+  requires n <= 4000000000
+  ensures n <= r and r <= n + 7 and r % 8 == 0
+{
+  let mut x = n;
+  while x % 8 != 0 decreases n + 7 - x { x = x + 1; }
+  return x;
+}

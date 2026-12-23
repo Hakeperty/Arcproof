@@ -1,0 +1,14 @@
+// expect: refused AP0303 AP0305 AP0311
+fn f(a: [i32; 9]) -> (r: [i32; 9])
+ensures forall i in 0..9: r[i] == i
+{
+let mut r = a;
+let mut k = 8;
+while k >= 0
+decreases k + 1
+{
+r[k] = k as i32;
+k = k - 1;
+}
+return r;
+}

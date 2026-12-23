@@ -1,0 +1,2 @@
+// expect: refused AP0103
+const N: u8 = 1; fn f(a: i32) -> (r: i32) { return a / N; }

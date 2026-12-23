@@ -1,0 +1,4 @@
+// expect: refused AP0102
+const T: [u8; 2] = [1, 2];
+fn fill(mut a: [u8], v: u8) requires a.len >= 1 ensures a[0] == v { a[0] = v; }
+fn main() { fill(mut T, 1); }

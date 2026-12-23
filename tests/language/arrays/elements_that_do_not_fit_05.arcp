@@ -1,0 +1,3 @@
+// expect: refused AP0303
+// known gap: refused AP0390, not settled yet
+fn get(a: [u8], k: u64) -> (r: u8) requires k < a.len = a[k]; fn first(a: [u8; 1]) -> (r: u8) = a[0]; fn f(k: u64) -> (r: u8) requires k < 2 ensures get([300, 300], k) == 5 { return 0; }

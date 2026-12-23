@@ -1,0 +1,6 @@
+// expect: refused AP0301
+fn f(a: i32) -> (r: i32)
+requires a <= 2147483647
+{
+return a + 1;
+}

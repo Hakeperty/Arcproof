@@ -1,0 +1,2 @@
+// expect: proven
+fn grows(a: u32, b: u32, c: u32) -> (ok: bool) requires a <= b ensures a * c <= b * c { return true; } fn fits(w1: u32, w2: u32, a: u32) -> (ok: bool) requires 0 < w1 <= w2 ensures ok { let h = a / w2; let step = grows(w1, w2, h); return h <= a / w1; }

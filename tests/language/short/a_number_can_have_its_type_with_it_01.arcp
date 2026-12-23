@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u32) -> (r: u64) requires a < 5 ensures r == a + 2000 { let x = 0u32 + a; return x as u64 + 2000u64; }

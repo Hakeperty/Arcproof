@@ -1,0 +1,2 @@
+// expect: refused AP0117
+fn g(mut a: [u8], b: [u8; a.len]) -> (r: u8) requires a.len > 0 ensures r == old(b)[0] { return b[0]; }

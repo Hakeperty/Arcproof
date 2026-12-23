@@ -1,0 +1,2 @@
+// expect: refused AP0307
+fn f(a: [i32; 9]) -> (r: i32) { let mut b = [0; 9]; let mut k = 0; while k < 9 invariant 0 <= k and forall i in 0..9: b[i] == 0 decreases 9 - k { b[k] = a[k]; k = k + 1; } return 1; }

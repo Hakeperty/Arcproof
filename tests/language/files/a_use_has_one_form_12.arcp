@@ -1,0 +1,2 @@
+// expect: refused AP0131
+use "/etc/passwd"; fn main() { }

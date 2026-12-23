@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f(a: i32) -> (r: bool) { return a; }

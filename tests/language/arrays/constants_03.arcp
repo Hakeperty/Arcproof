@@ -1,0 +1,2 @@
+// expect: proven
+const A = 3; const B = A * 7 - 1; fn f(a: [u8; B]) -> (r: u8) { return a[19]; }

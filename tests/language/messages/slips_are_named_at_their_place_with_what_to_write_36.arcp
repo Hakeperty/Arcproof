@@ -1,0 +1,13 @@
+// expect: refused AP0001 AP0103
+// known gap: refused AP0001, not all errors are reported
+fn fee(cents: int, member: bool) -> (r: u32)
+  requires cents <= 4999
+  ensures  r <= cents
+{
+  if member { return 0; }
+  return cents / 50;
+}
+fn main() {
+  let c = fee(4999, false);
+  print(c);
+}

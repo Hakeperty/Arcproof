@@ -1,0 +1,8 @@
+// expect: proven
+fn f(n: u32) -> (r: u32)
+  ensures r == 0
+{
+  let mut k = n;
+  while k > 0 decreases k { k = k - 1; }
+  return k;
+}

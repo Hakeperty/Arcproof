@@ -1,0 +1,2 @@
+// expect: proven
+fn main() { let mut x = 10; x += 5; print(x); x -= 3 - 1; print(x); x *= 2 + 3; print(x); }

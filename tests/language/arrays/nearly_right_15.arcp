@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32; 5]) -> (r: [i32; 5]) ensures forall i in 0..5: r[i] == a[i] { let mut r = a; let mut k = 0; while k < 5 invariant 0 <= k decreases 5 - k { let t = r[k]; r[k] = t; k = k + 1; } return r; }

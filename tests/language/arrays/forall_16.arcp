@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32]) -> (r: i32) requires a.len > 5 and forall i in 0..5: a[i] > 5 ensures r > 5 { return a[5]; }

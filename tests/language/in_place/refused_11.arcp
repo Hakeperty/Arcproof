@@ -1,0 +1,2 @@
+// expect: refused AP0109
+fn g(mut a: [u8]) requires a.len > 0 { return 1; }

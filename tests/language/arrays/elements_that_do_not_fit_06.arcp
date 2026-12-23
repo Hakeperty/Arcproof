@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn get(a: [u8], k: u64) -> (r: u8) requires k < a.len = a[k]; fn first(a: [u8; 1]) -> (r: u8) = a[0]; fn f(x: u8, c: bool) -> (r: u8) ensures first(if c { [x + 1] } else { [x + 1] }) <= 255 { return 0; }

@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32], i: u64) -> (r: i32) requires i < a.len ensures r >= 0 { return a[i]; }

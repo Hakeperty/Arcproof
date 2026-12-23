@@ -1,0 +1,2 @@
+// expect: refused AP0303
+const T: [u8; 4] = [1, 2, 3, 4]; fn f() -> (r: bool) ensures r == forall i in 0..T.len: T[i] < 4 { return true; }

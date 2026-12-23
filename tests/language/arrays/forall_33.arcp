@@ -1,0 +1,2 @@
+// expect: refused AP0206
+fn f(a: [i32; 9]) -> (r: i32) ensures forall i in 0..3, j in 0..3: a[i * 3 + j] == 0 { return 1; }

@@ -1,0 +1,3 @@
+// expect: refused AP0109
+fn f() -> (r: u8) { return main(); }
+fn main() -> (r: u8) { return 1; }

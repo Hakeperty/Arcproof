@@ -1,0 +1,2 @@
+// expect: proven
+fn f() -> (r: u64) ensures r == 1000000 { let x = 1_000_000u64; return x; }

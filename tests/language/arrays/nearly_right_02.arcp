@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(n: i32) -> (r: i32) requires forall i in -n..n: i / -3 <= 2 ensures n <= 7 { return 1; }

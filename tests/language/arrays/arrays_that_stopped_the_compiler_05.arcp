@@ -1,0 +1,2 @@
+// expect: proven
+const T: [u8; 600000000] = [1; 600000000]; const U: [u8; 600000000] = [2; 600000000]; fn main() { let k = 5; print(T[k], U[k]); }

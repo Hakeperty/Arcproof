@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i32) -> (r: i32) { let mut x = a / 2; x -= 1; return x; }

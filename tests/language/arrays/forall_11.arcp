@@ -1,0 +1,2 @@
+// expect: proven
+fn f() -> (r: [u8; 5]) ensures forall i in 0..5: r[i] == 2 * i { return [0, 2, 4, 6, 8]; }

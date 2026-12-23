@@ -1,0 +1,2 @@
+// expect: refused AP0303 AP0311
+fn f(a: [i32; 5]) -> (r: i32) ensures r == a[r] { return 1; }

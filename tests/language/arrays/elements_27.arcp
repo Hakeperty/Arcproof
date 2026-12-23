@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f() -> (r: i32) ensures r == 9 { let mut a = [1, 2]; let b = a; a[0] = 9; return b[0]; }

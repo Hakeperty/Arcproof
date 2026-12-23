@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u8, b: u8) -> (r: bool) ensures r implies a + b >= a { return true; }

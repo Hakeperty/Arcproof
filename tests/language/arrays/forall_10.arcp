@@ -1,0 +1,2 @@
+// expect: proven
+fn f(n: u8) -> (r: [u8; 50]) ensures forall i in 0..50: r[i] == n { return [n; 50]; }

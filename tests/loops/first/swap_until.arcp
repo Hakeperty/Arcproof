@@ -1,0 +1,14 @@
+// expect: refused AP0303
+// a flag ends the loop
+fn f(n: i32) -> (r: i32)
+  requires n >= 0
+  ensures 0 <= r and r <= n
+{
+  let mut k = 0;
+  let mut going = true;
+  while going and k < n decreases n - k {
+    if k == 100 { going = false; }
+    k = k + 1;
+  }
+  return k;
+}

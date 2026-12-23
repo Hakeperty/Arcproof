@@ -1,0 +1,16 @@
+// expect: refused AP0301 AP0303
+// seconds and minutes
+fn f(n: u32) -> (r: u32)
+  requires n <= 100000
+  ensures r < 60
+{
+  let mut k: u32 = 0;
+  let mut second: u32 = 0;
+  let mut minute: u32 = 0;
+  while k < n decreases n - k {
+    second = second + 1;
+    if second == 60 { second = 0; minute = minute + 1; }
+    k = k + 1;
+  }
+  return second;
+}

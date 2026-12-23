@@ -1,0 +1,6 @@
+// expect: refused AP0105
+fn f() -> (r: i32)
+
+{
+let a: u8 = -1; return 1;
+}

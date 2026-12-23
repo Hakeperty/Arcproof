@@ -1,0 +1,2 @@
+// expect: refused AP0311
+fn f(a: [i32; 5]) -> (r: i32) requires a[5] == 1 { return 1; }

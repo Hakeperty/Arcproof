@@ -1,0 +1,3 @@
+// expect: refused AP0302
+fn small(a: u8) -> (r: u8) requires a < 9 = a;
+fn f(a: u8) -> (r: u8) = small(a);

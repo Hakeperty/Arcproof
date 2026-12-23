@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn g(a: [u8; 3]) -> (r: [u8; 3]) ensures r[0] == a[0] { return a; } fn f(a: [u8; 3]) -> (r: bool) ensures r { let b = g(a); return a[1] == b[1]; }

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: bool, b: bool) -> (r: bool) { return not a or b; }

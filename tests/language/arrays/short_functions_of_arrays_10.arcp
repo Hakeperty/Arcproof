@@ -1,0 +1,5 @@
+// expect: proven
+// known gap: refused AP0390, not settled yet
+fn long(a: [i32], b: [i32]) -> (r: u64) = b.len;
+fn g(b: [i32], a: [i32]) -> (r: u64) ensures r == long(b, [0; a.len]) { return a.len; }
+fn h(x: [i32]) -> (r: u64) requires x.len == 3 ensures r == 4 { return g(x, [1, 2, 3, 4]); }

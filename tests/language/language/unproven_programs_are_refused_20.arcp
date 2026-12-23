@@ -1,0 +1,6 @@
+// expect: refused AP0304
+fn f(a: i32) -> (r: i32)
+requires a > 5 and a < 6
+{
+return a + 1;
+}

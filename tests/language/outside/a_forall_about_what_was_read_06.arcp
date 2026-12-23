@@ -1,0 +1,11 @@
+// expect: refused AP0302
+fn small(t: [u8], n: u64) -> (r: bool) requires n <= t.len ensures r implies forall i in 0..n: t[i] < 128 {
+        let mut k = 0; while k < n invariant k <= n invariant forall i in 0..k: t[i] < 128 decreases n - k { if t[k] >= 128 { return false; } k += 1; } return true; }
+        fn half(t: [u8], n: u64) -> (r: bool) requires n <= t.len and forall i in 0..n: t[i] < 128 { return n == 0 or t[0] < 128; }
+fn must(b: bool) -> (r: bool) requires b { return b; }
+fn load(p: [u8]) -> (r: i64) { let mut t = [0u8; 4]; let mut n = 0; t, n = read_file(p); return n; }
+fn calc(x: i64) -> (r: i64) { return x / 2; }
+fn main(path: [u8; 9], k: u8) {
+  let mut t = [0u8; 4]; let mut n = 0; let mut m = 0; let mut u = [0u8; 4];
+  if k < 100 { t[0] = k + 100; } else { t, n = read_file(path); } let x = must(false);
+}

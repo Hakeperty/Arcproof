@@ -1,0 +1,22 @@
+tests/programs/bad-main-requires.arcp:6:31: AP0301 a calculation may not fit its type
+     6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
+       |                               ^
+tests/programs/bad-main-requires.arcp:6:35: AP0301 a calculation may not fit its type
+     6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
+       |                                   ^
+tests/programs/bad-main-requires.arcp:6:46: AP0301 a calculation may not fit its type
+     6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
+       |                                              ^
+tests/programs/bad-main-requires.arcp:6:50: AP0301 a calculation may not fit its type
+     6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
+       |                                                  ^
+tests/programs/bad-main-requires.arcp:6:60: AP0301 a calculation may not fit its type
+     6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
+       |                                                            ^
+tests/programs/bad-main-requires.arcp:6:65: AP0301 a calculation may not fit its type
+     6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
+       |                                                                 ^
+tests/programs/bad-main-requires.arcp:6:70: AP0301 a calculation may not fit its type
+     6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
+       |                                                                      ^
+not proven. `arcproof explain AP0301` says more

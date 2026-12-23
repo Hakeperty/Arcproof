@@ -1,0 +1,2 @@
+// expect: refused AP0001
+fn f() -> (r: bool) { return 1bool; }

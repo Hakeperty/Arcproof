@@ -1,0 +1,14 @@
+// expect: refused AP0301 AP0303
+// by trying, with the square kept as a sum
+fn f(a: u32) -> (r: u32)
+  requires a <= 1000000
+  ensures r <= a
+{
+  let mut root: u32 = 0;
+  let mut square: u32 = 0;
+  while square + 2 * root + 1 <= a decreases a - square {
+    square = square + 2 * root + 1;
+    root = root + 1;
+  }
+  return root;
+}

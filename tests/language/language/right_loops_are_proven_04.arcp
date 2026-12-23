@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: i32) -> (r: i32)
+requires a >= 3 and a < 100 ensures r > 3
+{
+let mut b = a; b = b + 1; let mut k: u8 = 0; while k < 9 decreases 9 - k { k = k + 1; } return b;
+}

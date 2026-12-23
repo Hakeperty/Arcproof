@@ -1,0 +1,2 @@
+// expect: proven
+fn g(mut a: [i32; 2]) -> (r: [i32; 2]) ensures r[0] == old(a)[0] { let mut r = a; a[0] = 9; r[1] = 5; return r; } fn main() { let mut x = [1, 2]; let y = g(mut x); print(x[0], x[1], y[0], y[1]); }

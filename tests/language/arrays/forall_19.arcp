@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32; 100]) -> (r: i32) requires forall i in 0..100: a[i] == i ensures r == 42 { return a[41]; }

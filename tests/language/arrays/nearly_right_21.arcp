@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [u8; 6]) -> (r: i32) requires forall i in 0..6, j in 0..6: a[i] + 5 >= a[j] ensures a[0] + 4 >= a[5] { return 1; }

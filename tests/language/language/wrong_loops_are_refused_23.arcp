@@ -1,0 +1,6 @@
+// expect: refused AP0310
+fn f() -> (r: i32)
+
+{
+while false invariant false decreases 0 { } return 1;
+}

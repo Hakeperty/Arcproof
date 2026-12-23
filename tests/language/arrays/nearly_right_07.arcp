@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32; 9], c: bool) -> (r: i32) ensures r == a[0] { let mut x = a; let mut y = a; y[0] = 3; if c { x = y; } return x[0]; }

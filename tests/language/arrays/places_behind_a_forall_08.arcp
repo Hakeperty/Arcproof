@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [i32; 4]) -> (r: i32) ensures forall i in 0..8: a[i / 2] == a[i / 2] { return 0; }

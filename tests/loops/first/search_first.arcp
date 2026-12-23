@@ -1,0 +1,14 @@
+// expect: refused AP0303
+// the first number from `low` on that divides by 7, or `high`
+fn f(low: i32, high: i32) -> (r: i32)
+  requires low <= high
+  ensures low <= r and r <= high
+  ensures r % 7 == 0 or r == high
+{
+  let mut k = low;
+  while k < high decreases high - k {
+    if k % 7 == 0 { return k; }
+    k = k + 1;
+  }
+  return k;
+}

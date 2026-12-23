@@ -1,0 +1,2 @@
+// expect: refused AP0104
+const T: [u8; 2] = [1, 2]; fn f() -> (r: u8) { let t = T; t[0] = 1; return 1; }

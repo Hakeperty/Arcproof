@@ -1,0 +1,3 @@
+// expect: refused AP0115
+fn load(path: [u8], mut to: [u8]) -> (n: i64)  { let mut n = 0; to, n = read_file(path); return n; }
+fn f(mut t: [u8; 4]) -> (r: i64) { let r = load(t, mut t); return r; }

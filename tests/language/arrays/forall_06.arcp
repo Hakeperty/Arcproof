@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [i32]) -> (r: i32) requires a.len > 9 and forall i in 0..a.len - 1: a[i] <= a[i + 1] ensures a[3] <= a[4] and a[4] <= a[5] { return 1; }

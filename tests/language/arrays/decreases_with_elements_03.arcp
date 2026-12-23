@@ -1,0 +1,2 @@
+// expect: refused AP0309
+fn f(a: [u8; 3]) -> (r: u64) { let mut k = 0u64; while k < 3 decreases a[k] { k += 1; } return k; }

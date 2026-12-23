@@ -1,0 +1,5 @@
+// expect: proven
+fn times(a: [u64], m: u64) -> (r: [u64; a.len]) requires m < 1000000000 requires forall i in 0..a.len: a[i] < 1000000000 ensures forall i in 0..a.len: r[i] < 1000000000 {
+let mut r = a; let mut carry: u64 = 0; let mut k: u64 = 0;
+while k < a.len invariant k <= a.len and carry < 1000000000 invariant forall i in 0..a.len: r[i] < 1000000000 decreases a.len - k { let all = a[k] * m + carry; r[k] = all % 1000000000; carry = all / 1000000000; k += 1; }
+return r; }

@@ -1,0 +1,2 @@
+// expect: proven
+use math; fn main() { print(min_i8(1, 2)); }

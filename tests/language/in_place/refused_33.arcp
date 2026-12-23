@@ -1,0 +1,2 @@
+// expect: refused AP0204
+fn g(mut a: [u8; 2]) { g(mut a); }

@@ -1,0 +1,2 @@
+// expect: proven
+const T: [bool; 2] = [true, false]; fn f(i: u8) -> (r: bool) requires i < 2 ensures r == (i == 0) { return T[i]; }

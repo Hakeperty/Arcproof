@@ -1,0 +1,3 @@
+// expect: refused AP0302
+fn f(a: [u8]) -> (r: u8) requires a.len > 20 { return 1; }
+fn main() { let x = f("a\n\"\\\té"); }

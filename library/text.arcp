@@ -1,0 +1,61 @@
+// Texts as arrays of bytes. Each contract says everything about the result.
+
+// The length of a text that has zeros behind it: the first place with a 0, or the length of the array when there is none.
+fn text_end(t: [u8]) -> (r: u64)
+  ensures r <= t.len
+  ensures forall i in 0..r: t[i] != 0
+  ensures r < t.len implies t[r] == 0
+{
+  let mut k = 0;
+  while k < t.len and t[k] != 0
+    invariant k <= t.len
+    invariant forall i in 0..k: t[i] != 0
+    decreases t.len - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// The first place from `from` on, and in front of `to`, that has the byte `c`, or `to` when there is none.
+fn find_byte(t: [u8], from: u64, to: u64, c: u8) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures forall i in from..r: t[i] != c
+  ensures r < to implies t[r] == c
+{
+  let mut k = from;
+  while k < to and t[k] != c
+    invariant from <= k and k <= to
+    invariant forall i in from..k: t[i] != c
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// Is the part of `t` from `from` up to `to` - 1 exactly the text `w`?
+fn is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
+  requires from <= to and to <= t.len
+  ensures r == (to - from == w.len and forall i in 0..w.len: t[from + i] == w[i])
+{
+  if to - from != w.len { return false; }
+  let mut k = 0;
+  while k < w.len
+    invariant k <= w.len
+    invariant forall i in 0..k: t[from + i] == w[i]
+    decreases w.len - k
+  {
+    if t[from + k] != w[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// Are these two texts the same: equally long, and every byte equal?
+fn same_bytes(a: [u8], b: [u8]) -> (r: bool)
+  ensures r == (a.len == b.len and forall i in 0..a.len: a[i] == b[i])
+{
+  return is_word(a, 0, a.len, b);
+}

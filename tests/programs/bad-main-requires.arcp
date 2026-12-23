@@ -1,0 +1,13 @@
+const LOW = 3;
+const TABLE: [u8; 3] = [1, 2, 200];
+fn half(a: i64) -> (r: i64) = a / 2;
+fn main(a: i64, b: i64, c: bool, name: [u8; 40], d: u8, more: [u8; 9] = "", last: [u8; 7] = "")
+  requires a < 5 and (b > LOW or c) and not (a == b)
+  requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
+  requires a > 1 or c
+  requires half(b + 1) > -7 and name[0] == TABLE[2] and name.len >= 2
+  requires (if c { a } else if a > 2 { b } else { 3 }) > 1 and name[a % 9 + 4 - 1] != 7
+  requires (a + b) * 3 % 7 >= 0 and not c or d == 7u8
+{
+  print(a, b, c, name[0..2], more[0..1], last[0]);
+}

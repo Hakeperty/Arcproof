@@ -1,0 +1,4 @@
+// expect: refused AP0118
+fn fill(mut a: [u8], v: u8) { }
+fn f(a: [u8; 2], mut b: [u8; 2]) -> (r: u8) { fill(mut b, 1); let mut x = [1u8, 2]; h(x, mut x); return 1; }
+fn h(mut a: [u8; 2], b: [u8; 2]) { }

@@ -1,0 +1,6 @@
+// expect: refused AP0001
+fn f() -> (r: i32)
+
+{
+return 1.5;
+}

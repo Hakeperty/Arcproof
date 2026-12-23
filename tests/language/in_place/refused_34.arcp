@@ -1,0 +1,3 @@
+// expect: refused AP0205
+fn g(mut a: [u8; 2]) -> (r: u8) { a[0] = 1; return 1; }
+fn h(mut b: [u8; 2]) -> (r: u8) ensures b[0] == g(mut b) { return 1; }

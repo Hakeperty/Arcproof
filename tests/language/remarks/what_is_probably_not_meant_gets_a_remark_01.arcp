@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i32) -> (r: i32) requires a > 0 ensures a < 0 implies r == 77 ensures r == 5 { return 5; }

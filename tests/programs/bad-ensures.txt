@@ -1,0 +1,4 @@
+tests/programs/bad-ensures.arcp:5:3: AP0303 an `ensures` may be false
+     5 |   return a + b + 1;
+       |   ^^^^^^
+not proven. `arcproof explain AP0303` says more

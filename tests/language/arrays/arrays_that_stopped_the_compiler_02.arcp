@@ -1,0 +1,2 @@
+// expect: proven
+fn main() { let a = [1, 2]; let b = [3, 4]; let c = if true { a } else { b }; let d = if false { a } else { b }; print(c[0], d[0]); }

@@ -1,0 +1,2 @@
+// expect: refused AP0105
+fn f(a: [u8; 300]) -> (r: u8) { return a.len; }

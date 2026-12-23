@@ -1,0 +1,5 @@
+// expect: proven
+fn c(mut p: [bool], q: [bool]) requires p.len > 0 and q.len > 0 ensures p[p.len - 1] == q[0] { p[p.len - 1] = q[0]; }
+fn b(mut p: [bool], mut q: [bool]) requires p.len > 0 and q.len > 0 { c(mut q, p); c(mut p, q); }
+fn a(mut p: [bool], mut q: [bool]) requires p.len > 0 and q.len > 0 { b(mut p, mut q); b(mut q, mut p); }
+fn main() { let mut x: [bool; 2] = [true, true]; let mut y: [bool; 3] = [false, false, false]; a(mut x, mut y); print(x[0], " ", x[1], " ", y[0], " ", y[1], " ", y[2]); }

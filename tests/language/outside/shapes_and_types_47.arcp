@@ -1,0 +1,2 @@
+// expect: refused AP0305
+fn main(k: u16) -> (r: u8) { return k as u8; }

@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f(a: u32) -> (r: u32) requires a < 9 { return a + 1i32; }

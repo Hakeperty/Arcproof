@@ -1,0 +1,2 @@
+// expect: proven
+fn f(use: i64) -> (r: i64) { return use; }

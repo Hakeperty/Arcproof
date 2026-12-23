@@ -1,0 +1,3 @@
+// expect: proven
+fn main(k: u8, t: [u8; 5]) -> (code: u8) {
+print("out ", t[0..5]); print_error("bad ", k, " ", t[1..3], true); print("more"); if k > 3 { return k; } return k + 1; }

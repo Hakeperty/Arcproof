@@ -1,0 +1,2 @@
+// expect: proven
+fn g(a: [u8; 3]) -> (r: u8) ensures r == a[1] { return a[1]; } fn f() -> (r: u8) ensures r == 6 { return g([5, 6, 7]); }

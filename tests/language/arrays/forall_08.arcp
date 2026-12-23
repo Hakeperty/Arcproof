@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [u8; 100]) -> (r: u8) requires forall i in 0..100: a[i] == i / 10 + i % 10 ensures r == 6 { return a[42]; }

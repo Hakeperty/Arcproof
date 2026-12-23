@@ -1,0 +1,13 @@
+// expect: proven
+fn f(a: [i32; 50], x: i32) -> (r: bool)
+ensures r == forall i in 0..50: a[i] == x
+{
+let mut k = 0;
+while k < 50
+invariant k <= 50 invariant 0 <= k invariant forall i in 0..k: a[i] == x decreases 50 - k
+{
+if a[k] != x { return false; }
+k = k + 1;
+}
+return true;
+}

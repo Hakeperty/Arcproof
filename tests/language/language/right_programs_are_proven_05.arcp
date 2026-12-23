@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: i32) -> (r: i32)
+ensures -7 < r and r < 7
+{
+return a % 7;
+}

@@ -1,0 +1,6 @@
+// expect: refused AP0306
+fn f(a: i32, b: i32) -> (r: i32)
+requires b >= 0
+{
+return a / b;
+}

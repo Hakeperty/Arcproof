@@ -1,0 +1,4 @@
+// expect: refused AP0115
+fn id(b: [u8; 2]) -> (r: [u8; 2]) { return b; }
+fn g(mut a: [u8; 2], b: [u8; 2]) { a[0] = b[1]; }
+fn f() -> (r: u8) { let mut x = [1u8, 2]; g(mut x, id(x)); return x[0]; }

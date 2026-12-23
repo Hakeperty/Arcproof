@@ -1,0 +1,6 @@
+// expect: refused AP0110
+fn f() -> (r: i32)
+
+{
+print(1); return 1;
+}

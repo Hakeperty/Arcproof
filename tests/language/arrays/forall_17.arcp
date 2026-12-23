@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32]) -> (r: [i32; a.len]) ensures forall i in 0..a.len: r[i] == a[i] { let mut r = a; if a.len > 3 { r[3] = 1; } return r; }

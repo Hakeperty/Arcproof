@@ -1,0 +1,14 @@
+// expect: refused AP0301 AP0303 AP0309
+// binary search for a number between 0 and 1000
+fn f(secret: i32) -> (r: i32)
+  requires 0 <= secret and secret <= 1000
+  ensures r == secret
+{
+  let mut low = 0;
+  let mut high = 1000;
+  while low < high decreases high - low {
+    let mid = (low + high) / 2;
+    if mid < secret { low = mid + 1; } else { high = mid; }
+  }
+  return low;
+}

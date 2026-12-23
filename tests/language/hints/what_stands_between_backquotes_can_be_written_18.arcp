@@ -1,0 +1,2 @@
+// expect: proven
+fn f(n: u8) -> (r: u8) { let mut k = 0u8; while k < n decreases n - k { k += 1; } return k; }

@@ -1,0 +1,13 @@
+// expect: refused AP0301 AP0303
+// goes up and down, and must not go below 0
+fn f(n: u8) -> (r: i32)
+  ensures 0 <= r and r <= 510
+{
+  let mut b = 0;
+  let mut k: u8 = 0;
+  while k < n decreases n - k {
+    if k % 3 == 2 and b >= 1 { b = b - 1; } else { b = b + 2; }
+    k = k + 1;
+  }
+  return b;
+}

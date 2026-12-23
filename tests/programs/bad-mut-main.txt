@@ -1,0 +1,4 @@
+tests/programs/bad-mut-main.arcp:1:4: AP0118 `mut` is missing or too much, at an input or in a call
+     1 | fn main(mut a: [u8; 9] = "") {
+       |    ^^^^
+not proven. `arcproof explain AP0118` says more

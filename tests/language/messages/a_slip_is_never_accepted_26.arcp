@@ -1,0 +1,2 @@
+// expect: refused AP0001
+fn f(a: i32) -> (r: i32) ensures r <= 3 = if a == 1 { 1 } elif a == 2 { 2 } else { 3 }; fn main() { print(f(1)); }

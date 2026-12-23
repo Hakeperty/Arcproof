@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i64], x: i64) -> (r: i32) requires a.len > 0 and forall i in 0..a.len: a[i] < x ensures x > -9223372036854775807 { return 1; }

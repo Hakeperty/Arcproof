@@ -1,0 +1,2 @@
+// expect: refused AP0302
+fn g(a: [i32]) -> (r: i32) requires forall i in 0..a.len: a[i] > 0 { return 1; } fn f(a: [i32; 9]) -> (r: i32) requires forall i in 0..8: a[i] > 0 { return g(a); }

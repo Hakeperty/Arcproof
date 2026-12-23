@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: i32, b: i32) -> (r: i32)
+requires a + b <= 2147483647 and a + b >= -2147483648 ensures r == a + b
+{
+return a + b;
+}

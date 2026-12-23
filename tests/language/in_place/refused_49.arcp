@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn g(mut a: [i32], mut b: [i32; a.len]) requires a.len > 0 ensures a[0] == old(b)[0] { let mut t = a; t[0] = b[0]; b[0] = 5; a = b; }

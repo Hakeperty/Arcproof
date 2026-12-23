@@ -1,0 +1,2 @@
+// expect: refused AP0206
+fn at(a: [i32], k: i64) -> (r: i32) requires 0 <= k < a.len = a[k]; fn first(a: [i32]) -> (r: i32) requires a.len > 0 = a[0]; fn half(n: i64) -> (r: i64) = n / 2; fn pos(x: i32) -> (r: bool) = x > 0; fn f(a: [i32]) -> (r: bool) requires forall i in 0..a.len: pos(a[i]) { return true; }

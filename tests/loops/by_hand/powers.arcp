@@ -1,0 +1,22 @@
+// expect: proven
+fn f() -> (r: i32)
+  ensures r == 1024
+{
+  let mut p = 1;
+  let mut k = 0;
+  while k < 10
+    invariant 0 <= k and k <= 10
+    invariant k == 0 implies p == 1
+    invariant k == 1 implies p == 2
+    invariant k == 2 implies p == 4
+    invariant k == 3 implies p == 8
+    invariant k == 4 implies p == 16
+    invariant k == 5 implies p == 32
+    invariant k == 6 implies p == 64
+    invariant k == 7 implies p == 128
+    invariant k == 8 implies p == 256
+    invariant k == 9 implies p == 512
+    invariant k == 10 implies p == 1024
+    decreases 10 - k { p = p * 2; k = k + 1; }
+  return p;
+}

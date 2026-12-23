@@ -1,0 +1,2 @@
+// expect: refused AP0130
+use "a.arcp"; fn main() { }

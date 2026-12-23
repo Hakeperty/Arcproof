@@ -1,0 +1,2 @@
+// expect: refused AP0101
+fn f(a: i32) -> (r: i32) ensures r == a { r = a; return r; }

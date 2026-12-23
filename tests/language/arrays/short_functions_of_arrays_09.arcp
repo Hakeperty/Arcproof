@@ -1,0 +1,2 @@
+// expect: refused AP0001
+fn m(a: [u8]) -> (r: [u8; a.len]) = a;

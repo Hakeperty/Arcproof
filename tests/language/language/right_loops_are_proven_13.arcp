@@ -1,0 +1,6 @@
+// expect: proven
+fn f(p: i32) -> (r: i32)
+requires p / 3 > p % 7 ensures p / 3 > p % 7
+{
+let mut k = 9; while k > 0 invariant p / 3 > p % 7 decreases k { k = k - 1; } return k;
+}

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(n: i64) -> (r: i32) requires forall i in 0..n: i % 7 != 6 ensures n <= 6 { return 1; }

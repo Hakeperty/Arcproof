@@ -1,0 +1,2 @@
+// expect: refused AP0104
+fn f(a: u8) -> (r: u8) { let x = a; x -= 1; return x; }

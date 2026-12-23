@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32; 9]) -> (r: i32) ensures r == a[8] { let mut b = a; let mut k = 0; while k < 5 invariant 0 <= k decreases 5 - k { b[k] = 0; k = k + 1; } return b[8]; }

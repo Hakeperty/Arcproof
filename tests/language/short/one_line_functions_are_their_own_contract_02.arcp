@@ -1,0 +1,3 @@
+// expect: proven
+fn area(w: u32, h: u32) -> (a: u64) = w as u64 * h as u64;
+fn g(w: u32, h: u32) -> (r: bool) ensures r { return area(w, h) == w as u64 * h as u64; }

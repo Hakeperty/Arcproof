@@ -1,0 +1,3 @@
+// expect: refused AP0302
+fn twice(a: u8) -> (r: u8) requires a < 100 = a * 2;
+fn f(x: u8) -> (r: u8) ensures r == twice(x) { return twice(x); }

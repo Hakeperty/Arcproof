@@ -1,0 +1,2 @@
+// expect: proven
+fn larger(a: i32, b: i32) -> (r: i32) ensures r >= a and r >= b { return 2147483647; }

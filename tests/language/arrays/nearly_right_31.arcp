@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [u8; 1000000]) -> (r: i32) requires forall i in 0..1000000, j in i..1000000: a[i] <= a[j] ensures a[0] <= a[1000] { return 1; }

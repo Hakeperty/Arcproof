@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u8) -> (r: u8) ensures r > 9 implies a > 9 ensures r <= 5 { return 5; }

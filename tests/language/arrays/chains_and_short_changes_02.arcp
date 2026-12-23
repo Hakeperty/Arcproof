@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [u8], k: u32) -> (r: [u8; a.len]) requires k < a.len and a[k] < 9 ensures r[k] == a[k] + 1 { let mut r = a; r[k] += 1; return r; }

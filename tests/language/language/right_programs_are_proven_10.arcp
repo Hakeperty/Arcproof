@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: i32) -> (r: i32)
+
+{
+if a < 100 and a + 1 < 50 { return 1; } return 0;
+}

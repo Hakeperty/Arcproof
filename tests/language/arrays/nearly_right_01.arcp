@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(n: i32) -> (r: i32) requires forall i in 0..n: i < 5 ensures n <= 4 { return 1; }

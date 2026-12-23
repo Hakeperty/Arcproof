@@ -1,0 +1,5 @@
+fn main(a: [u8; 9] = "", b: [u8; 4] = "")
+  requires a[0] != 88 and (b[0] == 0 or b[0] < a[0])
+{
+  print(a[0], " ", b[0]);
+}

@@ -1,0 +1,2 @@
+// expect: refused AP0105
+fn f(a: i64) -> (r: bool) { return a < 9223372036854775808; }

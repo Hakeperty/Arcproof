@@ -1,0 +1,2 @@
+// expect: refused AP0109
+fn main() -> (r: u8) ensures r == 1 { return 1; }

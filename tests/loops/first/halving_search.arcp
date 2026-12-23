@@ -1,0 +1,14 @@
+// expect: refused AP0301 AP0303
+// binary search for the largest number whose triple is at most a
+fn f(a: u32) -> (r: u32)
+  requires a <= 1000000
+  ensures 3 * r <= a and a < 3 * r + 3
+{
+  let mut low = 0;
+  let mut high = a + 1;
+  while high - low > 1 decreases high - low {
+    let mid = low + (high - low) / 2;
+    if 3 * mid <= a { low = mid; } else { high = mid; }
+  }
+  return low;
+}

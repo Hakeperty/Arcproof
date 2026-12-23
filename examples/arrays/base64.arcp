@@ -1,0 +1,54 @@
+// Base64: 3 bytes become 4 letters. `encode` writes into an array of its caller, and says how many letters it has written.
+// Where the text does not fill the last 4 letters, there is a = (61).
+fn letter(v: u8) -> (r: u8)
+  requires v < 64
+  = if v < 26 { 65 + v } else if v < 52 { 71 + v } else if v < 62 { v - 4 } else if v == 62 { 43 } else { 47 };
+
+fn put_group(mut out: [u8], at: u64, x: u8, y: u8, z: u8)
+  requires at + 4 <= out.len
+  ensures out[at] == letter(x / 4) and out[at + 1] == letter((x % 4) * 16 + y / 16)
+  ensures out[at + 2] == letter((y % 16) * 4 + z / 64) and out[at + 3] == letter(z % 64)
+  ensures forall i in 0..out.len: (i < at or at + 4 <= i) implies out[i] == old(out)[i]
+{
+  out[at] = letter(x / 4);
+  out[at + 1] = letter((x % 4) * 16 + y / 16);
+  out[at + 2] = letter((y % 16) * 4 + z / 64);
+  out[at + 3] = letter(z % 64);
+}
+
+fn encode(d: [u8], n: u64, mut out: [u8]) -> (used: u64)
+  requires n <= d.len and 4 * ((n + 2) / 3) <= out.len
+  ensures used == 4 * ((n + 2) / 3)
+  ensures n >= 3 implies out[0] == letter(d[0] / 4)
+  ensures n % 3 > 0 implies out[used - 1] == 61
+  ensures forall i in used..out.len: out[i] == old(out)[i]
+{
+  let full = n / 3;
+  let mut g: u64 = 0;
+  while g < full
+    invariant g <= full
+    invariant n >= 3 and g >= 1 implies out[0] == letter(d[0] / 4)
+    invariant forall i in 4 * ((n + 2) / 3)..out.len: out[i] == old(out)[i]
+    decreases full - g
+  {
+    put_group(mut out, 4 * g, d[3 * g], d[3 * g + 1], d[3 * g + 2]);
+    g += 1;
+  }
+  if n % 3 == 1 {
+    put_group(mut out, 4 * full, d[3 * full], 0, 0);
+    out[4 * full + 2] = 61;
+    out[4 * full + 3] = 61;
+  }
+  if n % 3 == 2 {
+    put_group(mut out, 4 * full, d[3 * full], d[3 * full + 1], 0);
+    out[4 * full + 3] = 61;
+  }
+  return 4 * ((n + 2) / 3);
+}
+
+fn main() {
+  let text = "ArcProof";
+  let mut out = [0u8; 40];
+  let used = encode(text, text.len, mut out);
+  print(out[0..used]);
+}

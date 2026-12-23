@@ -1,0 +1,2 @@
+// expect: refused AP0306
+fn main(a: u8, b: u8) requires a / b < 100 { }

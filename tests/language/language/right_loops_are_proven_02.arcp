@@ -1,0 +1,6 @@
+// expect: proven
+fn f(n: i32) -> (r: i32)
+requires n == 0 ensures r == 5
+{
+let mut k = 5; while k < n invariant k == 5 decreases n - k { k = k + 1; } return k;
+}

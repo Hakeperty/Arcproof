@@ -1,0 +1,12 @@
+// expect: refused AP0303
+fn f(mut a: [i32])
+ensures forall i in 0..a.len: a[i] == 0
+{
+let mut k = 0;
+while k < a.len
+decreases a.len - k
+{
+a[k] = 0;
+k = k + 1;
+}
+}

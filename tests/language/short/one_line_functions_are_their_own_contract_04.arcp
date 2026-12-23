@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn minutes(h: u16, n: u16) -> (m: u16) = h * 60 + n;

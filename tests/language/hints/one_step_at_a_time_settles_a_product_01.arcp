@@ -1,0 +1,2 @@
+// expect: refused AP0392
+ fn fits(w1: u32, w2: u32, a: u32) -> (ok: bool) requires 0 < w1 <= w2 ensures ok { let h = a / w2;  return h <= a / w1; }

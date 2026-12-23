@@ -1,0 +1,2 @@
+// expect: refused AP0111
+fn main() { while true { } }

@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(i: u8, j: u8) -> (r: i32) requires i < 10 and j < 10 ensures r == 1 { let mut a = [0; 10]; a[i] = 1; a[j] = 2; return a[i]; }

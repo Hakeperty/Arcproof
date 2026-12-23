@@ -1,0 +1,2 @@
+// expect: proven
+const ON = true; fn f() -> (r: bool) ensures r { return ON; }

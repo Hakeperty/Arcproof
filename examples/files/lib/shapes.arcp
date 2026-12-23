@@ -16,7 +16,7 @@ fn longest(a: u32, b: u32, c: u32) -> (r: u32)
   return max_u32(a, max_u32(b, c));
 }
 
-// Only runs when this file is started by itself: `arcproof run examples/files/lib/shapes.arcp`
+// Only runs when a program is built from this file itself: `arcproof build examples/files/lib/shapes.arcp -o shapes`
 fn main() {
   print("a page is ", area(210, 297), " square millimetres");
 }

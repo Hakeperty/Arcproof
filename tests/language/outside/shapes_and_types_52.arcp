@@ -1,0 +1,2 @@
+// expect: proven
+const WORD = "a\n\"\\é"; const TWO: [u8; 2] = "fn"; fn main() { let a = WORD; let b: [u8; 2] = "ab"; if a.len == 6 and TWO[1] == 110 { print(b[0], WORD[0..6]); } }

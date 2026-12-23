@@ -1,0 +1,2 @@
+// expect: proven
+fn main(a: [u8; 9] = "", b: [u8; 9] = "") -> (code: u8) requires b[0] == 0 or a[0] == 45 { return a[0]; }

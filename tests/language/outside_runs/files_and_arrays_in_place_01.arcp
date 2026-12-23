@@ -1,0 +1,20 @@
+// expect: proven
+fn load(path: [u8], mut to: [u8]) -> (n: i64) ensures n <= to.len { let mut n = 0; to, n = read_file(path); return n; }
+fn up(mut t: [u8], n: u64) -> (c: u64) requires n <= t.len ensures c <= n ensures forall i in n..t.len: t[i] == old(t)[i] ensures forall i in 0..n: t[i] == old(t)[i] or t[i] + 32 == old(t)[i] {
+    let mut c = 0; let mut k = 0;
+    while k < n invariant k <= n and c <= k invariant forall i in k..t.len: t[i] == old(t)[i] invariant forall i in 0..k: t[i] == old(t)[i] or t[i] + 32 == old(t)[i] decreases n - k {
+        let b = t[k]; if b >= 97 and b <= 122 { t[k] = b - 32; c += 1; } k += 1; }
+    return c;
+}
+fn main() -> (code: u8) {
+    let w = replace_file("small", "abC d", 5);
+    let mut t = [46u8; 8];
+    let n = load("small", mut t);
+    if n < 0 { return 1; }
+    let s = n as u64;
+    let before = t;
+    let c = up(mut t, s);
+    print(t[0..s], " ", c, " ", before[0..s], " ", n);
+    let m = load("none", mut t); print(m);
+    return 0;
+}

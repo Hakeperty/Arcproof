@@ -1,0 +1,6 @@
+// expect: proven
+fn f() -> (r: i32)
+ensures r == 1
+{
+let mut k = 1; while false invariant k == 1 decreases 0 { k = 7; } return k;
+}

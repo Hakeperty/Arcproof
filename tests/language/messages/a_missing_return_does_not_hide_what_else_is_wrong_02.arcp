@@ -1,0 +1,22 @@
+// expect: refused AP0106
+fn f0(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f1(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f2(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f3(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f4(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f5(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f6(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f7(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f8(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f9(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f10(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f11(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f12(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f13(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f14(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f15(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f16(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f17(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f18(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn f19(x: i32) -> (r: i32) { if x > 0 { return g(x); } }
+fn g(x: i32) -> (r: i32) requires nothing > 0 { return 1; }

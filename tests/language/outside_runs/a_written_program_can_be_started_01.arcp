@@ -1,0 +1,2 @@
+// expect: proven
+fn main() -> (code: u8) { print("it runs"); return 5; }

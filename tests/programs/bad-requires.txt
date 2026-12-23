@@ -1,0 +1,4 @@
+tests/programs/bad-requires.arcp:2:18: AP0304 no input can meet the `requires`
+     2 |   requires a < b and b < a
+       |                  ^^^
+not proven. `arcproof explain AP0304` says more

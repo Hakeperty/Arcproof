@@ -1,0 +1,2 @@
+// expect: proven
+fn main() { let mut k = 0; while k < 5 invariant 0 <= k decreases 5 - k { if k == 3 { print(k); } else { print(0); } k += 1; } }

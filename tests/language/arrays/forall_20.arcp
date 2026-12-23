@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32]) -> (r: i32) requires a.len > 9 and forall i in 0..a.len - 1: a[i] <= a[i + 1] ensures a[4] <= a[3] { return 1; }

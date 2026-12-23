@@ -1,0 +1,14 @@
+// expect: refused AP0301 AP0303
+// how many pairs with column <= row
+fn f(n: u8) -> (r: u32)
+  ensures r <= 65025
+{
+  let mut row: u8 = 0;
+  let mut pairs: u32 = 0;
+  while row < n decreases n - row {
+    let mut column: u8 = 0;
+    while column < row decreases row - column { pairs = pairs + 1; column = column + 1; }
+    row = row + 1;
+  }
+  return pairs;
+}

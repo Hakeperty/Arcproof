@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u8) -> (r: u8) ensures r <= 255 { return a; }

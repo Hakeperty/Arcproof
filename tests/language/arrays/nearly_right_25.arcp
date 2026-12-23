@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32]) -> (r: i32) ensures (forall i in 0..a.len: a[i] <= 0) or not (forall i in 0..a.len: a[i] <= 1) { return 1; }

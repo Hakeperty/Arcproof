@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// the number nearest to `wish` that is not above `most`
+fn f(wish: i32, most: i32) -> (r: i32)
+  requires 0 <= most and most <= wish
+  ensures r == most
+{
+  let mut x = wish;
+  while x > most decreases x - most { x = x - 1; }
+  return x;
+}

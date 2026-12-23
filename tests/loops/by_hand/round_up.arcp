@@ -1,0 +1,11 @@
+// expect: proven
+fn f(n: u32) -> (r: u32)
+  requires n <= 4000000000
+  ensures n <= r and r <= n + 7 and r % 8 == 0
+{
+  let mut x = n;
+  while x % 8 != 0
+    invariant n <= x and x <= n + 7 - (n + 7) % 8
+    decreases n + 7 - x { x = x + 1; }
+  return x;
+}

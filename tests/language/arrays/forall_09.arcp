@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [u8; 200], x: i32, y: i32) -> (r: u8) requires 0 <= x and x < 10 and 0 <= y and y < 20 and forall i in 0..200: i / 10 == y implies a[i] == 3 ensures r == 3 { return a[y * 10 + x]; }

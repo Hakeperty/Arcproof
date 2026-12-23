@@ -1,0 +1,6 @@
+// expect: proven
+fn f(n: i32) -> (r: i32)
+requires n >= 0 and n < 2147483647
+{
+let mut k = 0; while k + 1 <= n invariant k <= n and n < 2147483647 decreases n - k { k = k + 1; } return k;
+}

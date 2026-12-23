@@ -1,0 +1,6 @@
+// expect: refused AP0101
+fn f() -> (r: i32)
+requires r > 0
+{
+return 1;
+}

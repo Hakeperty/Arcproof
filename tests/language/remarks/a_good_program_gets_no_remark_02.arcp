@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i32) -> (r: i32) ensures a > 0 implies r < a { return a / 2; }

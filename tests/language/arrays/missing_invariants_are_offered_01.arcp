@@ -1,0 +1,14 @@
+// expect: refused AP0303
+fn f(a: [i32]) -> (r: [i32; a.len])
+ensures forall i in 0..a.len: r[i] == 0
+{
+let mut r = a;
+let mut k = 0;
+while k < a.len
+decreases a.len - k
+{
+r[k] = 0;
+k = k + 1;
+}
+return r;
+}

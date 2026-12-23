@@ -1,0 +1,2 @@
+// expect: proven
+fn clamp(x: i32) -> (r: i32) ensures 0 <= r <= 255 = if x < 0 { 0 } else if x > 255 { 255 } else { x };

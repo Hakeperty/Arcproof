@@ -1,0 +1,2 @@
+// expect: refused AP0101
+fn main() { print(gcd_u8(4, 2)); }

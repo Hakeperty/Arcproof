@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [i32]) -> (r: [i32; a.len]) requires a.len > 2 ensures r[1] == 5 and forall i in 0..a.len: i != 1 implies r[i] == a[i] { let mut r = a; r[1] = 5; return r; }

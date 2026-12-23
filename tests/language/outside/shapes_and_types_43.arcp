@@ -1,0 +1,2 @@
+// expect: refused AP0106
+fn main(k: u8) -> (r: u8) { if k > 1 { return 1; } }

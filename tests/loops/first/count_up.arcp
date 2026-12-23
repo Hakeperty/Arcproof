@@ -1,0 +1,9 @@
+// expect: refused AP0303
+fn f(n: i32) -> (r: i32)
+  requires n >= 0
+  ensures r == n
+{
+  let mut k = 0;
+  while k < n decreases n - k { k = k + 1; }
+  return k;
+}

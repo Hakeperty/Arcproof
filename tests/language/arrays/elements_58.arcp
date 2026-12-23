@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn f(a: [u8; 3]) -> (r: u8) { return a[0] + a[1]; }

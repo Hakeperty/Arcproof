@@ -1,0 +1,12 @@
+// expect: proven
+const T: [i16; 3] = [-32768, 32767, -32768];
+fn id(x: i16) -> (r: i16) ensures r == x { return x; }
+fn swap(a: [i16]) -> (r: [i16; a.len]) requires a.len == 3 { let mut r = a; let x = r[0]; r[0] = r[1]; r[1] = x; return r; }
+fn other(a: [i16], c: bool) -> (r: [i16; a.len]) { if c { return a; } return [32767; a.len]; }
+fn main() {
+    let mut a: [i16; 5] = [-32768; 5]; a[2] = 32767; print(a[0], " ", a[1], " ", a[2], " ", a[3], " ", a[4]);
+    let mut b: [i16; 5] = [32767; 5]; b[2] = -32768; print(b[0], " ", b[1], " ", b[2], " ", b[3], " ", b[4]);
+    let c = [id(32767), id(-32768), id(32767)]; let d = swap(c); print(c[0], " ", c[1], " ", c[2], " ", d[0], " ", d[1], " ", d[2]);
+    let e = other(T, true); let f = other(T, false); print(T[0], " ", T[1], " ", e[1], " ", e[2], " ", f[0], " ", f[2]);
+    let g = other(if e[1] == 32767 { c } else { T }, true); print(g[0], " ", g[1]);
+}

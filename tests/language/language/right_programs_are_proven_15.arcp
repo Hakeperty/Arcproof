@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: i32, b: i32) -> (r: i32)
+ensures r == if a > b { a } else { b }
+{
+let r = if a > b { a } else { b }; return r;
+}

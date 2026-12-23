@@ -1,0 +1,4 @@
+// expect: proven
+const N = 10000000;
+fn put(a: [u8], k: u64, v: u8) -> (r: [u8; a.len]) requires k < a.len ensures r[k] == v { let mut r = a; r[k] = v; return r; }
+fn main() { let mut x: [u8; N] = [0; N]; let mut k: u64 = 0; while k < 10000 invariant k <= 10000 decreases 10000 - k { x = put(x, k, 3); k = k + 1; } print(x[9999], x[10000]); }

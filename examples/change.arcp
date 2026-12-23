@@ -1,5 +1,5 @@
 // How many coins give this amount? Start it with an amount in cents:
-//   arcproof run examples/change.arcp 287
+//   arcproof build examples/change.arcp -o change     and then     ./change 287
 
 fn coins(cents: u32) -> (r: u32)
   ensures r <= cents

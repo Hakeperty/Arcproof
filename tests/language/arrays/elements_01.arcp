@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [i32; 5], i: i32) -> (r: i32) requires 0 <= i and i < 5 ensures r == a[i] { return a[i]; }

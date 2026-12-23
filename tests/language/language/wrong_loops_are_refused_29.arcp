@@ -1,0 +1,6 @@
+// expect: refused AP0309
+fn f(n: i32) -> (r: i32)
+
+{
+let mut k = n; while k > 0 decreases k { k = k / 1; } return k;
+}

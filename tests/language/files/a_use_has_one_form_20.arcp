@@ -1,0 +1,2 @@
+// expect: proven
+use math; fn f() -> (r: i64) ensures r == 9 { return power_i64(3, 2); }

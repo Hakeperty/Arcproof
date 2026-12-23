@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn g(a: i32) -> (r: i32) requires a > 0 ensures r <= a { return a / 2; } fn h(a: i32, b: i32) -> (r: bool) requires a > 0 and b > 0 ensures r { return g(a) == g(b); }

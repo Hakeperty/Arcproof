@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn half(a: i32) -> (r: i32) ensures r < a = a / 2;

@@ -1,0 +1,6 @@
+// expect: refused AP0303
+fn f(a: i32, b: i32) -> (r: i32)
+ensures r >= b
+{
+return if a > b { b } else { a };
+}

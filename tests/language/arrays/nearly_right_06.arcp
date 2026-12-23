@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn f(a: [i32], b: [i32; a.len]) -> (r: bool) requires forall i in 0..a.len: a[i] == b[i] ensures not r { return a.len == 0; }

@@ -1,0 +1,3 @@
+// expect: refused AP0115
+fn g(mut a: [u8; 2], b: [u8; 2]) { a[0] = b[1]; }
+fn f(c: bool) -> (r: u8) { let mut x = [1u8, 2]; let y = [3u8, 4]; g(mut x, if c { x } else { y }); return x[0]; }

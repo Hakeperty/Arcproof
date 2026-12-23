@@ -1,0 +1,2 @@
+// expect: refused AP0102
+const N = 1; fn f() -> (r: i32) { let N = 2; return N; }

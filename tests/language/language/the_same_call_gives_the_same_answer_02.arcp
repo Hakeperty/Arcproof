@@ -1,0 +1,2 @@
+// expect: proven
+fn g(a: i32) -> (r: i32) requires a > 0 ensures r <= a { return a / 2; } fn h(a: i32, b: bool) -> (r: i32) requires a > 0 ensures r <= a { let mut x = 0; if b { x = g(a); } else { x = g(a); } return x; }

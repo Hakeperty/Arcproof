@@ -1,0 +1,2 @@
+// expect: refused AP0307
+fn f(a: [i32]) -> (r: [i32; a.len]) { let mut r = a; let mut k = 0; while k < a.len invariant k <= a.len and forall i in 0..k: r[i] == 0 decreases a.len - k { if k > 0 { r[k - 1] = 0; } k = k + 1; } return r; }

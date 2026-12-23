@@ -1,0 +1,2 @@
+// expect: refused AP0303
+fn g(a: [i32]) -> (r: [i32; a.len]) ensures forall i in 0..a.len: r[i] >= a[i] { return a; } fn f(a: [i32; 4]) -> (r: bool) ensures r { let b = g(a); let c = g(a); return b[2] == a[2]; }

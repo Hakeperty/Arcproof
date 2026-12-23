@@ -1,0 +1,3 @@
+// expect: refused AP0108
+fn g(a: i32) -> (r: i32) { return a; }
+fn h() -> (r: i32) { return g(1, 2); }

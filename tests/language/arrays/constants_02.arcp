@@ -1,0 +1,2 @@
+// expect: proven
+const N = 10; fn f(a: u8, b: i64) -> (r: bool) { return a < N and b < N; }

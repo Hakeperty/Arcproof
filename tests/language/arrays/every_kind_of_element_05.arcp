@@ -1,0 +1,12 @@
+// expect: proven
+const T: [u8; 3] = [0, 255, 0];
+fn id(x: u8) -> (r: u8) ensures r == x { return x; }
+fn swap(a: [u8]) -> (r: [u8; a.len]) requires a.len == 3 { let mut r = a; let x = r[0]; r[0] = r[1]; r[1] = x; return r; }
+fn other(a: [u8], c: bool) -> (r: [u8; a.len]) { if c { return a; } return [255; a.len]; }
+fn main() {
+    let mut a: [u8; 5] = [0; 5]; a[2] = 255; print(a[0], " ", a[1], " ", a[2], " ", a[3], " ", a[4]);
+    let mut b: [u8; 5] = [255; 5]; b[2] = 0; print(b[0], " ", b[1], " ", b[2], " ", b[3], " ", b[4]);
+    let c = [id(255), id(0), id(255)]; let d = swap(c); print(c[0], " ", c[1], " ", c[2], " ", d[0], " ", d[1], " ", d[2]);
+    let e = other(T, true); let f = other(T, false); print(T[0], " ", T[1], " ", e[1], " ", e[2], " ", f[0], " ", f[2]);
+    let g = other(if e[1] == 255 { c } else { T }, true); print(g[0], " ", g[1]);
+}

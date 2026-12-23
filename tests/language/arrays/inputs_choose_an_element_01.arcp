@@ -1,0 +1,4 @@
+// expect: proven
+const T: [i32; 4] = [5, 6, 7, 8];
+fn long(a: [i32]) -> (r: u64) ensures r == a.len { return a.len; }
+fn main(i: u64) requires i < long(T) and T[i] != 7 { print(T[i]); }

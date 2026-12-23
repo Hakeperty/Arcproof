@@ -1,0 +1,6 @@
+// expect: proven
+fn f(b: bool) -> (r: i32)
+ensures 1 <= r and r <= 2
+{
+let mut t = 1; if b { t = t + 1; } return t;
+}

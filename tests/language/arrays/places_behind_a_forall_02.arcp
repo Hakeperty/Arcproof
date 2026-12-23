@@ -1,0 +1,2 @@
+// expect: refused AP0311
+fn f(a: [i32; 4]) -> (r: i32) ensures (forall i in 0..4: i % 2 < 2) implies a[1000] == a[1000] { return 0; }

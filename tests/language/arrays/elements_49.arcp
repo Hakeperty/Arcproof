@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn g(a: [u8; 3]) -> (r: u8) { return 1; } fn f(a: [u8; 4]) -> (r: u8) { return g(a); }

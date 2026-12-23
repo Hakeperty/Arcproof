@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// move x towards a goal, 3 at a time
+fn f(x: i32, goal: i32) -> (r: i32)
+  requires -1000 <= x and x <= goal and goal <= 1000
+  ensures goal <= r and r <= goal + 2
+{
+  let mut at = x;
+  while at < goal decreases goal - at { at = at + 3; }
+  return at;
+}

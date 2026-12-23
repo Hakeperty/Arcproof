@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i64, b: i64) -> (r: i64) requires a == b and -1000000 <= a and a <= 1000000 ensures r == b * b { return a * a; }

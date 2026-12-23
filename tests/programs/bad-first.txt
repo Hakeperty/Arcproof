@@ -1,0 +1,4 @@
+tests/programs/bad-first.arcp:3:11: AP0301 a calculation may not fit its type
+     3 |   print(a + 9);
+       |           ^
+not proven. `arcproof explain AP0301` says more

@@ -1,0 +1,2 @@
+// expect: refused AP0105
+const N: u8 = 256; fn main() { }

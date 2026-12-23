@@ -1,0 +1,14 @@
+// expect: refused AP0303
+// two sides walk towards each other
+fn f(a: i64, b: i64) -> (r: i64)
+  requires a <= b
+  ensures a <= r and r <= b
+{
+  let mut low = a;
+  let mut high = b;
+  while low < high decreases high - low {
+    low = low + 1;
+    if low < high { high = high - 1; }
+  }
+  return low;
+}

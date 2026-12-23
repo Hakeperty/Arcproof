@@ -1,0 +1,10 @@
+// expect: proven
+fn f(n: u8) -> (r: i32)
+ensures r == 3 * n
+{
+let mut s: i32 = 0; let mut a: u8 = 0;
+           while a < n invariant a <= n and s == 3 * a decreases n - a {
+             let mut b = 0; while b < 3 invariant b <= 3 and s == 3 * a + b decreases 3 - b { s = s + 1; b = b + 1; }
+             a = a + 1;
+           } return s;
+}

@@ -1,0 +1,2 @@
+// expect: refused AP0109
+fn main(a: [u8; 3] = "", b: [u8; 3]) { }

@@ -1,0 +1,13 @@
+// expect: refused AP0301 AP0303
+// how many numbers below n can be divided by 3
+fn f(n: u32) -> (r: u32)
+  ensures r <= n
+{
+  let mut k = 0;
+  let mut c = 0;
+  while k < n decreases n - k {
+    if k % 3 == 0 { c = c + 1; }
+    k = k + 1;
+  }
+  return c;
+}

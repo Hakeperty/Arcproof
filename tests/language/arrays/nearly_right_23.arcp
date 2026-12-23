@@ -1,0 +1,2 @@
+// expect: refused AP0311
+fn main() { let mut a = [0; 3]; let mut k = 0; while k < 3 invariant 0 <= k decreases 3 - k { a[k] = 9; k = k + 1; } let b = [1, 2, 3, 4]; if a[2] == 0 { print(b[a[0] / 100000000]); } }

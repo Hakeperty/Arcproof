@@ -1,0 +1,15 @@
+// expect: refused AP0301 AP0303
+// the highest value of (k * 7) % 11 for k below n
+fn f(n: i32) -> (r: i32)
+  requires 0 <= n and n <= 1000
+  ensures 0 <= r and r <= 10
+{
+  let mut best = 0;
+  let mut k = 0;
+  while k < n decreases n - k {
+    let v = (k * 7) % 11;
+    if v > best { best = v; }
+    k = k + 1;
+  }
+  return best;
+}

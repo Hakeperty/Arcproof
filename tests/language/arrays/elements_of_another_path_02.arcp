@@ -1,0 +1,3 @@
+// expect: refused AP0303
+fn f(x: u8, j: u64) -> (r: u8) requires j < 2 ensures r == 7 {
+if x < 255 { let b = [x + 1, x + 1]; if b[j] == 0 { return 7; } } if x == 255 { return 3; } return 7; }

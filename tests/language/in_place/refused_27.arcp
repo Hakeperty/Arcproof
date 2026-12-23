@@ -1,0 +1,2 @@
+// expect: refused AP0117
+fn g(mut a: [u8]) requires a.len > 0 { a[0] = old(a)[0]; }

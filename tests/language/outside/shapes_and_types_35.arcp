@@ -1,0 +1,2 @@
+// expect: refused AP0102
+fn main(print_error: u8) { }

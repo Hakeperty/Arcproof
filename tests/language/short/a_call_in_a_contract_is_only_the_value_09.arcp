@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: i32) -> (r: i32) requires f(a) < 5 ensures r == f(a) = a;

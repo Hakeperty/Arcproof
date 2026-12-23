@@ -1,0 +1,3 @@
+// expect: refused AP0303
+fn inc(mut a: [i64; 1]) -> (r: i64) requires a[0] < 100 { a[0] += 1; return a[0]; }
+fn f() -> (r: bool) ensures r { let mut x = [1]; let mut y = [1]; let p = inc(mut x); let q = inc(mut y); return p == q; }

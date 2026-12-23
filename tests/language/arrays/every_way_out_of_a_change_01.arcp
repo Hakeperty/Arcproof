@@ -1,0 +1,26 @@
+// expect: proven
+fn wrong(a: [i64; 1000]) -> (r: [i64; 1000]) ensures r[0] == -1 { let mut r = a; r[0] = -1; return r; }
+fn f(m: [i64; 1000], k: u64) -> (r: [i64; 1000]) requires k < 1000 {
+  if k == 5 { let o = m; return o; }
+  if k == 6 { return [7; 1000]; }
+  let mut r = m;
+  if k > 900 { return wrong(r); }
+  if k > 800 { let z = r[3]; return if z == 3 { r } else { wrong(r) }; }
+  r[k] = 3;
+  if k > 700 { return m2(r, r); }
+  return r;
+}
+fn m2(a: [i64; 1000], b: [i64; 1000]) -> (r: [i64; 1000]) { let mut r = a; r[1] = 5; r[2] = b[1]; return r; }
+fn slow(m: [i64; 1000]) -> (r: [i64; 1000]) { let mut r = m; r[1] = 5; r[2] = m[1]; return r; }
+fn main() {
+  let mut x = [0; 1000]; let old = x;
+  x = f(x, 3); print(x[3], x[0]);
+  x = f(x, 801); print(x[0]);
+  x = f(x, 750); print(x[750], " ", x[1], " ", x[2]);
+  x = f(x, 901); print(x[0], x[750]);
+  x = f(x, 5); print(x[0], x[750]);
+  x = slow(x); print(x[2]);
+  let y = f(x, 6); print(y[999], x[999], old[3]);
+  let mut i = 0;
+  while i < 500 invariant 0 <= i <= 500 decreases 500 - i { x = f(x, 950); i += 1; }
+}

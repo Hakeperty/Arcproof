@@ -1,0 +1,15 @@
+// expect: refused AP0301 AP0303
+// hands out n things in turn
+fn f(n: u32) -> (r: u32)
+  requires n <= 1000000
+  ensures 2 * r <= n + 1
+{
+  let mut left = n;
+  let mut one: u32 = 0;
+  let mut other: u32 = 0;
+  while left > 0 decreases left {
+    if left % 2 == 0 { one = one + 1; } else { other = other + 1; }
+    left = left - 1;
+  }
+  return other;
+}

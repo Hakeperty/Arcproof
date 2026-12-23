@@ -1,0 +1,6 @@
+// expect: refused AP0304
+fn f(a: u8) -> (r: i32)
+requires a > 255
+{
+return 1;
+}

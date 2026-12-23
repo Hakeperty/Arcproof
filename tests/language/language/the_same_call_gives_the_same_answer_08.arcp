@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn g(a: i32) -> (r: i32) requires a > 0 ensures r <= a { return a / 2; } fn h(a: i32, b: i32) -> (r: i32) requires a > 0 { let x = g(a); return b + 1; }

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: [i32], b: [i32; a.len]) -> (r: bool) ensures r == forall i in 0..a.len: a[i] == b[i] { let mut k = 0; while k < a.len invariant k <= a.len and forall i in 0..k: a[i] == b[i] decreases a.len - k { if a[k] != b[k] { return false; } k = k + 1; } return true; }

@@ -1,0 +1,11 @@
+// expect: proven
+fn half(a: i32) -> (r: i32) requires a >= 0 ensures 0 <= r and r <= a { let b = a / 2; return b; }
+fn main() {
+  let first = 7;
+  if first > 3 { let x = half(first); let y = 1u8; print(x, " ", y); } else { let x = true; print(x); }
+  if first > 5 { let y = half(40); let x = first < 9; let z = half(50); print(x, " ", y, " ", z, " ", first); }
+  let mut k = 0;
+  while k < 2 invariant 0 <= k decreases 2 - k { let x = k * 10; let y = half(100); print(x, " ", y, " ", first); k += 1; }
+  let x = 5; let y = half(8); let z = half(6);
+  print(x, " ", y, " ", z, " ", first);
+}

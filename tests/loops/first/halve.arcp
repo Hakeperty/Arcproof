@@ -1,0 +1,8 @@
+// expect: refused AP0303
+fn f(a: u32) -> (r: u32)
+  ensures r <= a and r <= 1
+{
+  let mut x = a;
+  while x > 1 decreases x { x = x / 2; }
+  return x;
+}

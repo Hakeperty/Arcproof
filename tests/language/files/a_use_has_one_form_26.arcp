@@ -1,0 +1,2 @@
+// expect: refused AP0001
+use math; fn main() { print(math::max(1, 2)); }

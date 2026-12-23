@@ -1,0 +1,9 @@
+// expect: proven
+// whole minutes and the seconds that are left
+fn f(seconds: u32) -> (r: u32)
+  ensures r < 60
+{
+  let mut left = seconds;
+  while left >= 60 decreases left { left = left - 60; }
+  return left;
+}

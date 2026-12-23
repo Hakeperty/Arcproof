@@ -1,0 +1,6 @@
+// expect: refused AP0001
+fn f(a: i32) -> (r: i32)
+
+{
+let b = if a > 0 { 1 }; return b;
+}

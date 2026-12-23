@@ -1,0 +1,53 @@
+// expect: proven
+fn f(start: u64, years: u8) -> (r: u64)
+  requires start <= 1000000 and years <= 40
+  ensures start <= r
+{
+  let mut money = start;
+  let mut y: u8 = 0;
+  while y < years
+    invariant y <= years and start <= money
+    invariant y == 0 implies money <= 1000000
+    invariant y == 1 implies money <= 1030000
+    invariant y == 2 implies money <= 1060900
+    invariant y == 3 implies money <= 1092727
+    invariant y == 4 implies money <= 1125508
+    invariant y == 5 implies money <= 1159273
+    invariant y == 6 implies money <= 1194051
+    invariant y == 7 implies money <= 1229872
+    invariant y == 8 implies money <= 1266768
+    invariant y == 9 implies money <= 1304771
+    invariant y == 10 implies money <= 1343914
+    invariant y == 11 implies money <= 1384231
+    invariant y == 12 implies money <= 1425757
+    invariant y == 13 implies money <= 1468529
+    invariant y == 14 implies money <= 1512584
+    invariant y == 15 implies money <= 1557961
+    invariant y == 16 implies money <= 1604699
+    invariant y == 17 implies money <= 1652839
+    invariant y == 18 implies money <= 1702424
+    invariant y == 19 implies money <= 1753496
+    invariant y == 20 implies money <= 1806100
+    invariant y == 21 implies money <= 1860283
+    invariant y == 22 implies money <= 1916091
+    invariant y == 23 implies money <= 1973573
+    invariant y == 24 implies money <= 2032780
+    invariant y == 25 implies money <= 2093763
+    invariant y == 26 implies money <= 2156575
+    invariant y == 27 implies money <= 2221272
+    invariant y == 28 implies money <= 2287910
+    invariant y == 29 implies money <= 2356547
+    invariant y == 30 implies money <= 2427243
+    invariant y == 31 implies money <= 2500060
+    invariant y == 32 implies money <= 2575061
+    invariant y == 33 implies money <= 2652312
+    invariant y == 34 implies money <= 2731881
+    invariant y == 35 implies money <= 2813837
+    invariant y == 36 implies money <= 2898252
+    invariant y == 37 implies money <= 2985199
+    invariant y == 38 implies money <= 3074754
+    invariant y == 39 implies money <= 3166996
+    invariant y == 40 implies money <= 3262005
+    decreases years - y { money = money + money * 3 / 100; y = y + 1; }
+  return money;
+}

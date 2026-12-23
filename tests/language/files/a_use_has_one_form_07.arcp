@@ -1,0 +1,2 @@
+// expect: refused AP0001
+use math, math; fn main() { }

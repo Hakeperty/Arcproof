@@ -1,0 +1,2 @@
+// expect: proven
+fn f(use: i64) -> (r: i64) { let mut use2 = use; use2 = 1; return use2; } fn main() { let mut use = 1; use = 2; print(use); }

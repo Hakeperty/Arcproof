@@ -1,0 +1,2 @@
+// expect: refused AP0310 AP0311
+fn f(a: [i32]) -> (r: i32) { let mut k = 0; while k < a.len invariant a[k] < 5 or k > 0 decreases a.len - k { k = k + 1; } return 1; }

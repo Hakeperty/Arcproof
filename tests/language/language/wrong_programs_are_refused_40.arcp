@@ -1,0 +1,2 @@
+// expect: refused AP0205
+fn main(a: bool) requires a implies a { }
