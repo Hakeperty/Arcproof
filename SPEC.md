@@ -4,7 +4,7 @@ A small language whose compiler refuses a program until it has proven it. Files 
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
 Not in the language yet: structs, enums and `match`, recursion, operations on single bits, 128-bit numbers, numbers with a fraction.
-Not in this compiler yet: the command `contract`, and the remarks AP0401 to AP0404.
+Not in this compiler yet: the remarks AP0401 to AP0404.
 
 ```arcp
 fn clamp(x: i32, low: i32, high: i32) -> (r: i32)
@@ -51,10 +51,13 @@ open.
 | `arcproof check file.arcp --json` | The same, for tools: see "Errors" |
 | `arcproof build file.arcp -o program` | Proves it, and then makes an executable. `-o` has to be there |
 | `arcproof run file.arcp 250 true` | Proves it, and then starts it with the inputs behind the file, at most 14. Leaves no file behind. Ends with the number that the program ends with |
+| `arcproof contract file.arcp` | Shows for each function whether its contract allows more than one answer |
 | `arcproof explain AP0303` | Explains a code, with a wrong and a right program |
 | `arcproof library math` | Shows the source of a library |
 
-`arcproof contract` is named in the help, but says that it is not there yet, and ends with 2. When a proof takes long, a line
+`arcproof contract` proves the program first, and then says for each function either `one answer for every input`, or shows an input for which the
+contract allows two results, "such as 1 and 0". That is no error: `r <= 5` can be all that you want to promise. When it finds neither a proof nor an
+example, it says so. When a proof takes long, a line
 on the error output says every 20 seconds how far it is.
 
 ## What `build` makes
@@ -669,9 +672,9 @@ many rounds can take minutes, and there is no limit yet for a whole program. Wha
 | AP0392 | No proof and no example found for a product of variables |
 | AP0393 | No proof and no example found for a `forall` |
 
-Under each error stands the line of the source with a mark under the place. Of what is wrong with the text,
-the names and the types, this version mostly reports only the first thing. Proofs are looked at when all of that is right, and then one run reports
-several errors, at most 20.
+Under each error stands the line of the source with a mark under the place. Of what is wrong with the text (AP0001)
+this version reports only the first thing. Errors of names and types are looked at when the text is right, and proofs when names and types are right too. One run
+reports several of the same kind, at most 20.
 
 A message says what is wrong and where, for which values, and often what helps. The example is always possible as far as the compiler knows. When a
 loop or a call came before it, that may be more than the program really does: the invariants, or the `ensures` of the called function, allow it, but

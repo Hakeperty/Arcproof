@@ -493,4 +493,5 @@ a library that comes with the compiler.
 5. **AP0390, AP0392 and AP0393 mean that nothing is known.** The program can be right. Prove a smaller step in a function of its own; its
    `ensures` is then known after the call.
 
-And when a proof does work: read the contract once more, and ask whether it says what you meant.
+And when a proof does work: read the contract once more, and ask whether it says what you meant. `arcproof contract` helps with that: it
+shows an input for which the contract allows two different answers, or says that there is only one for every input.

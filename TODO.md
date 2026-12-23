@@ -35,10 +35,11 @@ useful for more programs.
 ## 3. What the first version could do, and this one cannot yet
 
 - [x] `run`: build and start in one step
-- [~] `contract`: shows where a contract allows more than one answer
+- [x] `contract`: shows where a contract allows more than one answer
 - [x] Values for which a program goes wrong, in the message of an error
 - [x] Hints, and more exact messages
-- [ ] All errors of the text and the types in one run, not only the first
+- [x] All errors of names and types in one run
+- [ ] The same for errors of the text (AP0001): only the first is shown
 - [ ] Remarks about programs that are proven but promise too little (AP0401 to AP0404)
 - [x] The search for missing invariants
 - [ ] Constants of more than 64 bits

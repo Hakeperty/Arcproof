@@ -24,7 +24,7 @@ First the file, line and column, then the code and what is wrong, then the line 
 wrong, and a hint. When invariants are missing in a loop, the message can give the lines to add. Not every error has all of this.
 
 `check` ends with 0 when the program is proven, 1 when something in it can go wrong, 2 when it is not ArcProof, and 3 when a question
-could not be settled. The proofs are only looked at when the text, names and types are right, and of those errors mostly only the
+could not be settled. The proofs are only looked at when the text, names and types are right, and of errors in the text (AP0001) only the
 first one is shown. So repair it and check again: there can be more behind it.
 
 | Code | Meaning |
@@ -637,6 +637,6 @@ fn f(a: [i32]) -> (r: i32)
 
 AP0401 to AP0404 are remarks about programs that are proven but may not be what was meant: an `ensures` that says nothing, an `if` with a side
 that never runs, a contract that promises nothing about its result, and a call that copies a whole array without need. The first version of the
-compiler gave them. This one does not yet, but `arcproof explain` already knows them. So read your contracts with these four in mind:
-nothing warns you. AP0405 is given today: the program uses
+compiler gave them. This one does not yet, but `arcproof explain` already knows them. So read your contracts with these four in mind;
+`arcproof contract` helps with weak ones. AP0405 is given today: the program uses
 `start_program`, so it can start another program, and nothing is proven about what that one does.

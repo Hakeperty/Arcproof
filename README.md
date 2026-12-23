@@ -64,8 +64,8 @@ For every function, and for every input that its `requires` allows:
 
 ## What it does not mean
 
-- **The contract can say something else than you meant.** A function that promises little is easily proven. Nothing warns you yet when a
-  contract says too little.
+- **The contract can say something else than you meant.** A function that promises little is easily proven. `arcproof contract`
+  shows an input for which a contract allows more than one answer. That can be right, or something was forgotten.
 - **The compiler itself can have mistakes.** It is proven too, but only for the list above: it never uses an index outside an array, never
   overflows, and always ends. That it understands your program correctly, asks the right questions and writes the right machine code is
   tested, not proven. Some of those tests are still to be done: see [docs/compiler.md](docs/compiler.md).
@@ -98,8 +98,8 @@ This is an early version.
 
 | | |
 |---|---|
-| Works | `check`, `build` and `run`, for programs of one or more files; `explain`, `library`; whole numbers up to 64 bits, `bool`, `if`, `while`, functions, contracts, constants, arrays (also changed in place), texts, reading and writing files, starting other programs and talking to those of the same computer, a clock, inputs and an exit number for `main`, and a library for texts, numbers, sorting and searching |
-| Not there yet | the command `contract`; structs, enums, recursion, operations on bits, 128-bit numbers; remarks about weak contracts |
+| Works | `check`, `build`, `run` and `contract`, for programs of one or more files; `explain`, `library`; whole numbers up to 64 bits, `bool`, `if`, `while`, functions, contracts, constants, arrays (also changed in place), texts, reading and writing files, starting other programs and talking to those of the same computer, a clock, inputs and an exit number for `main`, and a library for texts, numbers, sorting and searching |
+| Not there yet | structs, enums, recursion, operations on bits, 128-bit numbers; remarks about weak contracts |
 | Limits | 1,500,000 bytes for all files of a program together; 1 GB for all its arrays together; Linux on x86-64 only |
 | Slow | Most small programs are proven in less than a second. Some questions with products or `forall` take much longer |
 

@@ -1,6 +1,6 @@
 # How the compiler works, and what you have to trust
 
-The compiler is about 35,800 lines of ArcProof, not counting comments, in 60 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
+The compiler is about 37,200 lines of ArcProof, not counting comments, in 62 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
 says what the parts do, which of them can make a false program count as proven, and what has been done to find such mistakes.
 
 ## The way of a program
