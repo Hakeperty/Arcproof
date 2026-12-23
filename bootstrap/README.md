@@ -20,8 +20,8 @@ $ ./arcproof build compiler/main.arcp -o arcproof2
 $ cmp arcproof arcproof2
 ```
 
-`cmp` says nothing when two files are the same, byte for byte. Both have to be. Each build proves the whole compiler, which takes about a
-minute and less than 1 GB of memory.
+`cmp` says nothing when two files are the same, byte for byte. Both have to be. Each build proves the whole compiler, which takes about
+half a minute and about 250 MB of memory.
 
 This shows that program and source belong together. It does not show that the program is honest: a compiler could hide something in every
 compiler that it builds. [docs/compiler.md](../docs/compiler.md) says what has to be trusted.

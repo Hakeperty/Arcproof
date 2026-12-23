@@ -36,9 +36,11 @@ fn average(a: i32, b: i32) -> (r: i32)
 
 ```console
 $ arcproof check average.arcp
-average.arcp:3:13: AP0301 a calculation may not fit its type
+average.arcp:3:13: AP0301 `a + b` may not fit i32
      3 |   return (a + b) / 2;
        |             ^
+    for example when a = -2147483648, b = -1
+    i32 goes from -2147483648 to 2147483647. Write `a as i64 + b as i64` to calculate in i64
 not proven. `arcproof explain AP0301` says more
 (ends with 1)
 ```
@@ -483,8 +485,9 @@ a library that comes with the compiler.
 
 1. **Read the place and the code.** The mark stands under the part that cannot be proven. `arcproof explain AP0303` explains a code with a
    wrong and a right program, and [errors.md](errors.md) has all of them.
-2. **Try numbers.** This version says where a proof fails, but not yet for which values. Try the edges by hand: 0, the lowest and the
-   highest number of the type, an empty array.
+2. **Look at the example.** `for example when a = 5, i = 0` are values for which it goes wrong. Follow the program with them. When a loop or a call
+   comes before that place, the program may never have these values: then an invariant or an `ensures` is missing. For a loop the message can
+   offer the lines to add: `Put this in front of decreases on line 8, and it is proven`.
 3. **Is the program wrong?** Often it is, and that is what the language is for.
 4. **Is something not said?** After a loop only the invariants are known, and after a call only the `ensures`. Say there what the next line needs.
 5. **AP0390, AP0392 and AP0393 mean that nothing is known.** The program can be right. Prove a smaller step in a function of its own; its

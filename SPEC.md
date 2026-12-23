@@ -4,7 +4,7 @@ A small language whose compiler refuses a program until it has proven it. Files 
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
 Not in the language yet: structs, enums and `match`, recursion, operations on single bits, 128-bit numbers, numbers with a fraction.
-Not in this compiler yet: the commands `run` and `contract`, values in error messages, remarks, and the search for missing invariants.
+Not in this compiler yet: the command `contract`, and the remarks AP0401 to AP0404.
 
 ```arcp
 fn clamp(x: i32, low: i32, high: i32) -> (r: i32)
@@ -50,10 +50,11 @@ open.
 | `arcproof check file.arcp` | Proves the program, or says what is wrong |
 | `arcproof check file.arcp --json` | The same, for tools: see "Errors" |
 | `arcproof build file.arcp -o program` | Proves it, and then makes an executable. `-o` has to be there |
+| `arcproof run file.arcp 250 true` | Proves it, and then starts it with the inputs behind the file, at most 14. Leaves no file behind. Ends with the number that the program ends with |
 | `arcproof explain AP0303` | Explains a code, with a wrong and a right program |
 | `arcproof library math` | Shows the source of a library |
 
-`arcproof run` and `arcproof contract` are named in the help, but say that they are not there yet, and end with 2. When a proof takes long, a line
+`arcproof contract` is named in the help, but says that it is not there yet, and ends with 2. When a proof takes long, a line
 on the error output says every 20 seconds how far it is.
 
 ## What `build` makes
@@ -374,7 +375,7 @@ fn main(from: [u8; 4096], to: [u8; 4096]) -> (code: u8) {
 }
 ```
 
-Three things reach outside of the program. A path is any array of bytes; it ends at its first 0, or else at the end of the array.
+These reach outside of the program. A path is any array of bytes; it ends at its first 0, or else at the end of the array.
 
 | | |
 |---|---|
@@ -382,6 +383,7 @@ Three things reach outside of the program. A path is any array of bytes; it ends
 | `write_file(path, data, n)` | Writes the first n bytes of `data` to a new file. Fails when something is there already |
 | `replace_file(path, data, n)` | The same, and replaces an ordinary file that is there |
 | `write_program(path, data, n)` | The same as `write_file`, and the new file can be started as a program |
+| `start_program(data, n, from)` | The program in the first n bytes of `data` takes the place of this one. It comes back only when that failed |
 
 **What is known.** What comes from outside can be anything, and is never the same twice. After `read_file` it is known that `size` is at least
 -4095 and at most `data.len`. `data` keeps its length, and nothing is known about any element, also not about those behind `size`. The
@@ -389,7 +391,7 @@ others require `n <= data.len`, and give an `i64` from -4095 to 0. Reading the s
 something else, and a proof never takes the two for equal.
 
 **When it fails**, that is an ordinary value: below 0, and it says why. 0 or more is how many bytes the file has, and 0 from the others means
-written. The numbers are those of Linux with a `-`: -2 there is no such file or folder, -13 not allowed, -17 something is there already, -21 it is
+written. `start_program` gives an `i64` from -4095 to -1, because it only comes back when it failed. The numbers are those of Linux with a `-`: -2 there is no such file or folder, -13 not allowed, -17 something is there already, -21 it is
 a folder, -27 the file does not fit in `data`, -28 the disk is full, -36 the path is too long (more than 4095 bytes), -95 it can be opened, but is no ordinary file. A file that does not fit is
 never cut off silently. Nothing makes a program look at `failed`, so look at it.
 
@@ -417,7 +419,65 @@ also when nothing looks at the result. This order is part of what a program mean
   are read, so reading never waits for somebody at the other end: a pipe, a terminal or another device gives -95.
 - When the system interrupts a call or does only a part of it, the program goes on with the rest.
 
-There is no network, no starting of programs and no access to the environment.
+**Starting another program.** `let failed = start_program(data, n, from);` ends this program and starts the one in `data`, in the same process.
+
+- It gets the inputs of this program from number `from` on (0 is the name of this program), as they were typed, and the same environment, folder,
+  input and outputs. The first of them is what it sees as its own name: in a program that was started as `go tool 5 7`, `from` 1
+  gives it the name `tool` and the inputs 5 and 7. Without an input of that number it fails with -22.
+- What it returns is what whoever started this program sees. A signal, such as that of Ctrl+C, reaches it like any other program.
+- What was printed before is written out first. When that did not work, nothing is started (-5).
+- The program stands in memory only and never in a folder, so nobody can change it in between and nothing stays behind. It has to be a program for
+  Linux: other bytes give -8, and a script gives -2.
+- Nothing is proven about what it does, and it can do everything that you can. So `check` and `build` say it (AP0405) when a program can start others.
+
+## Other programs, and the clock
+
+```arcp
+fn main() -> (code: u8) {
+  let c = connect("/run/user/1000/pulse/native");
+  if c < 0 { print_error("nobody is there: ", c); return 1; }
+  let question = "hello\n";
+  let sent = send_bytes(c, question, 0, 6);
+  let mut answer = [0u8; 4096];
+  let mut now = wait_until(0);
+  let mut tries = 0;
+  while tries < 100
+    invariant 0 <= now
+    decreases 100 - tries
+  {
+    let got = receive_bytes(c, mut answer);
+    if got > 0 { print(answer[0..got]); return 0; }
+    if got != -11 { print_error("it has gone"); return 1; }
+    if now < 1_000_000_000_000_000 { now = wait_until(now + 10_000_000); }
+    tries += 1;
+  }
+  return 1;
+}
+```
+
+Four more reach outside, with the same rules for where they can stand. A window, sound and everything else that another program of this computer
+offers at a socket can be written with them in ArcProof itself.
+
+| | |
+|---|---|
+| `connect(path)` | Connects to the socket (a stream) with this path. `c`, an `i32`: the connection, or below 0 why there is none |
+| `send_bytes(c, data, from, to)` | Sends `data[from..to]`, or the first part of it. An `i64`: how many bytes went, or below 0 |
+| `receive_bytes(c, mut data)` | Puts what is there at the start of `data`, as much as fits. An `i64`: how many bytes came, 0 when the other side has ended, or below 0 |
+| `wait_until(time)` | Waits until the clock says `time`. An `i64`: what it says then. With 0, or a time that is over, it only looks at the clock |
+
+**What is known.** `connect` gives at least -4095. `send_bytes` requires `from <= to` and `to <= data.len`, and gives from -4095 to `to - from`.
+`receive_bytes` gives from -4095 to `data.len`, and after it nothing is known about any element of `data`, also not about those that did not
+change. `wait_until` gives 0 or more. That time goes forward is not known to a proof, also not that it waited long enough: say what to do when not.
+
+**None of them waits, except `wait_until`.** -11 means that nothing is there yet, or that the other side has no room: try again later. Look at how
+many bytes went, because it can be fewer. -2 there is no such path, -111 nobody listens there, -32 the other side has gone (this never ends the
+program by a signal), -9 this is no connection, -88 it is something else, -36 the path has more than 107 bytes.
+
+The clock counts nanoseconds from some moment before the program started, and never goes back. It says nothing about the date. When there is no clock,
+`wait_until` gives 0 and does not wait.
+
+A connection ends with the program, and no other program gets it. There is no network. The variables of the
+environment are the file `/proc/self/environ`.
 
 ## More than one file
 
@@ -445,7 +505,8 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
 - The `main` of a used file does not belong to the program and is not looked at. So a file can also be started by itself.
 - Everything in all files is proven, each function by itself. A caller knows only the `ensures`, whatever file the function is in.
 
-A program has at most 1000 files and 880,000 bytes in all of them together (AP0002).
+A program has at most 1000 files and 1,500,000 bytes in all of them together (AP0002). When it is mostly code and has few remarks, the compiler can run out of
+room before that. Then it says so and ends with 3: nothing is ever left out.
 
 ### The library
 
@@ -477,8 +538,11 @@ The contracts of the last three allow more than one answer, because a contract c
 exact up to exponent 2. For `gcd` it says that the result is not above any of the two that is not 0. For `digit_sum` it says that the result is at most x, and has the
 same rest as x when divided by 9. That they give the right answer is tested, not proven. All others allow one answer only. `arcproof library math` shows the source, with every contract.
 
-The library is an ArcProof program (`library/math.arcp`) and is not trusted. What a program uses of it is proven again with that program, which
+The library is written in ArcProof and is not trusted. What a program uses of it is proven again with that program, which
 takes little time. What it does not use is left out.
+
+The folder `library/` has more: numbers to text and back, sorting, searching, more about texts. These files are not inside the compiler. Put the folder
+beside your program and write `use "library/write.arcp";`. [docs/library.md](docs/library.md) shows every function with an example.
 
 ## Loops
 
@@ -609,12 +673,23 @@ Under each error stands the line of the source with a mark under the place. Of w
 the names and the types, this version mostly reports only the first thing. Proofs are looked at when all of that is right, and then one run reports
 several errors, at most 20.
 
-A message says what is wrong and where. In this version it does not show for which values, and gives no hints. `explain` also knows AP0401 to AP0404,
-which are remarks about proven programs; they are not given yet.
+A message says what is wrong and where, for which values, and often what helps. The example is always possible as far as the compiler knows. When a
+loop or a call came before it, that may be more than the program really does: the invariants, or the `ensures` of the called function, allow it, but
+maybe no run gets there. The message says so. Then either the program is wrong, or an invariant or an `ensures` is missing. Of an array only
+the elements that matter are shown, as `a[3] = 7`.
+
+When a function with a loop is refused, the compiler looks for invariants that are missing. If it finds some that are enough to prove the function,
+the message has them: "Put this in front of `decreases` on line 8, and it is proven". Hints and examples are not trusted. They are only text about a
+program that is refused already.
+
+`explain` also knows AP0401 to AP0404,
+which are remarks about proven programs; they are not given yet. AP0405 is given by `check` and `build`: this program can start other programs. A remark is no
+error, and does not change the exit number.
 
 `check --json` prints one line: `file`, `proven`, `problems` and `remarks`. The option can stand in any place. A problem has `code`, `line`, `column`,
-`text`, `file` (the file it is in) and `source` (that line of the file). The fields `example`, `after`, `certain`, `hint`, `add`, and the list
-`remarks`, are there for later: they are empty now, and `certain` is always true, so do not use them.
+`text`, `example` (values by name), `after` (what a whole pass of a loop made of them, when that is what goes wrong), `certain` (false when a loop or a
+call came before it, so that maybe no run gets there), `hint`, `add` (invariants that are enough to prove the function, each with the `line` and
+`column` where it goes), `file` (the file it is in) and `source` (that line of the file). Of the remarks only AP0405 is given today.
 
 Exit codes: 0 proven, 1 not proven, 2 not valid ArcProof or a wrong command, 3 not settled (AP0390, AP0392 or AP0393) or no room for something, 4 proven but not
 built.

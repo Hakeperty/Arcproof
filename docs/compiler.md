@@ -1,6 +1,6 @@
 # How the compiler works, and what you have to trust
 
-The compiler is about 27,000 lines of ArcProof, not counting comments, in 47 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
+The compiler is about 35,800 lines of ArcProof, not counting comments, in 60 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
 says what the parts do, which of them can make a false program count as proven, and what has been done to find such mistakes.
 
 ## The way of a program
@@ -28,12 +28,14 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 | Part | What it does | Trusted |
 |---|---|---|
 | Main file | Starts the parts one after the other, and decides what counts as proven | yes |
-| Command | Finds and reads the files, makes one text of them, writes the messages, saves the program | yes, except the messages |
+| Command | Finds and reads the files, makes one text of them, saves the program | yes |
+| Messages | What an error says: values, hints, missing invariants. Runs only when a program is refused already | no |
 | Parser | Makes words of the text, and a tree of the words | yes |
 | Types | Names, types, constants, what may stand in a `forall`, and one function for each length of an array that is used | yes |
 | Conditions | Makes the questions | yes |
 | Facts about arrays | What is always true of arrays and of `forall` | yes |
-| Choice of facts | Which of these facts a question gets. It decides something only for AP0304: whether any input can meet a `requires` | only for AP0304 |
+| Choice of facts | Which of these facts a question gets. It has an array of its own, so it cannot change a fact | no |
+| Examples | For AP0304, whether any input can meet a `requires`: looks once more whether the values that were found meet it | yes |
 | Products | What is always true of the product of two variables, and which of these facts to use | the facts, not the choice |
 | Prover | Searches for a proof, or for values that show the question to be false | no |
 | Checker | Goes through a proof and accepts or refuses it. Less than 1,000 lines | yes |
@@ -48,7 +50,7 @@ program stops there instead of going on with a wrong number. That does not help 
 ## Proven, and not proven
 
 The compiler goes through itself like any other program. So for its own source it is proven that every index is inside its array, no
-calculation overflows, nothing is divided by zero, every loop ends, and every contract in it holds. About 24,800 questions are asked for that.
+calculation overflows, nothing is divided by zero, every loop ends, and every contract in it holds. More than 25,000 questions are asked for that.
 
 **It is not proven that the compiler is right.** There is no contract that says "whatever the checker accepts is true" or "the machine code does what the
 source says". Those things are tested. That the compiler builds itself to the same bytes is a strong test, but not a proof: a mistake
@@ -64,8 +66,9 @@ The first version of ArcProof was written in Rust. Each part of this one was com
 - For its own source, all questions are the same as in the Rust version, one by one.
 - A list of small programs, right and wrong ones, gets the same bytes, or the same error code at the same place.
 - 11,197 programs from the tests of the Rust version, many of them random and many of them wrong, were given to both. 11,118 got the same verdict and the
-  same codes. No program was accepted that the Rust version refuses. Two right ones were refused, and the others were refused with another code.
-- Own files with a deliberate mistake in one line are refused with the same code at the same place, as far as they were tried.
+  same codes. No program was accepted that the Rust version refuses, and no right one was refused. The others were refused with another code.
+- Copies of its own files with one damaged line were given to both, 144 with earlier versions of the same day. None was accepted that the Rust version
+  refuses.
 - Programs just above each size limit of the compiler, with a mistake at their end, are refused.
 
 The last test was added because of a real mistake. An earlier build of this compiler cut off a main file of more than 900,000 bytes without saying
@@ -78,9 +81,7 @@ These checks have not been done, or not all of them. Until they are, treat "prov
 
 - **Questions:** take out each kind of question and each fact on purpose, one by one, and see that the tests notice. It is done for a part of them; for
   arrays, `forall`, calls and loops it is not finished. This has to be done before the language can be called safe.
-- **Facts about arrays:** they stand in the same array as the choice between them. Reading the code says that the choice cannot overwrite a fact. A check
-  that makes certain of it is missing.
-- **AP0304:** the part that decides whether any input can meet the `requires` still has to be checked by hand and by comparison.
+- **AP0304:** the part that looks at the examples is new. It still has to be compared with many small programs for which all values were tried.
 - **Random programs:** products, `forall` with two names, functions for each length, and long texts need more comparisons with the Rust version.
 
 These are known to be weaker than they should be. They refuse right programs, or take long; they do not accept wrong ones:

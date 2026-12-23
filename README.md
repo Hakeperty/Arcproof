@@ -26,9 +26,11 @@ This is what happens to a wrong one. The average of two numbers always fits, but
 
 ```console
 $ arcproof check examples/wrong.arcp
-examples/wrong.arcp:5:13: AP0301 a calculation may not fit its type
+examples/wrong.arcp:5:13: AP0301 `a + b` may not fit i32
      5 |   return (a + b) / 2;
        |             ^
+    for example when a = -2147483648, b = -1
+    i32 goes from -2147483648 to 2147483647. Write `a as i64 + b as i64` to calculate in i64
 not proven. `arcproof explain AP0301` says more
 (ends with 1)
 ```
@@ -40,12 +42,12 @@ You need Linux on x86-64, and nothing else: no other compiler, no libraries. The
 ```console
 $ bootstrap/arcproof check examples/clamp.arcp
 proven
-$ bootstrap/arcproof build examples/clamp.arcp -o clamp
-proven and built: clamp
-$ ./clamp
+$ bootstrap/arcproof run examples/clamp.arcp
 500 becomes 255
 -20 becomes 0
 77 stays 77
+$ bootstrap/arcproof build examples/clamp.arcp -o clamp
+proven and built: clamp
 ```
 
 Then read [docs/learn.md](docs/learn.md). It goes step by step from a first function to loops, arrays and files.
@@ -83,7 +85,7 @@ $ ./arcproof build compiler/main.arcp -o arcproof2
 $ cmp arcproof arcproof2
 ```
 
-Each build takes about a minute and about 700 MB of memory. `cmp` says nothing when the two files are the same, byte for byte, and they have to
+Each build takes about half a minute and about 250 MB of memory. `cmp` says nothing when the two files are the same, byte for byte, and they have to
 be. `bootstrap/SHA256.txt` has the checksum of the program in `bootstrap/`.
 
 You have to trust that first program, as with every compiler that is written in its own language. This is how it was made: the first version
@@ -96,9 +98,9 @@ This is an early version.
 
 | | |
 |---|---|
-| Works | `check` and `build`, for programs of one or more files; `explain`, `library`; whole numbers up to 64 bits, `bool`, `if`, `while`, functions, contracts, constants, arrays (also changed in place), texts, reading and writing files, inputs and an exit number for `main`, and two small libraries, `math` and `text` |
-| Not there yet | the commands `run` and `contract`; structs, enums, recursion, operations on bits, 128-bit numbers; values and hints in error messages; remarks about weak contracts |
-| Limits | 880,000 bytes for all files of a program together; 1 GB for all its arrays together; Linux on x86-64 only |
+| Works | `check`, `build` and `run`, for programs of one or more files; `explain`, `library`; whole numbers up to 64 bits, `bool`, `if`, `while`, functions, contracts, constants, arrays (also changed in place), texts, reading and writing files, starting other programs and talking to those of the same computer, a clock, inputs and an exit number for `main`, and a library for texts, numbers, sorting and searching |
+| Not there yet | the command `contract`; structs, enums, recursion, operations on bits, 128-bit numbers; remarks about weak contracts |
+| Limits | 1,500,000 bytes for all files of a program together; 1 GB for all its arrays together; Linux on x86-64 only |
 | Slow | Most small programs are proven in less than a second. Some questions with products or `forall` take much longer |
 
 ## Where to find what
@@ -111,6 +113,7 @@ This is an early version.
 | [docs/compiler.md](docs/compiler.md) | The parts of the compiler, and which of them you have to trust |
 | [TODO.md](TODO.md) | What is done and what comes next |
 | `examples/` | Programs to read and try. Those in `examples/refused/` are wrong on purpose |
-| `library/` | The source of `math` and `text` |
+| [docs/library.md](docs/library.md) | The library: texts, numbers, sorting, searching, with an example for each function |
+| `library/` | The library. Copy this folder beside your program. An older `text` and `math` are also inside the compiler |
 
 ArcProof is not open source: see [LICENSE](LICENSE). Programs that you write in it are yours.

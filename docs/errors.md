@@ -11,15 +11,17 @@ fn next(a: i32) -> (r: i32) { return a + 1; }
 
 ```console
 $ arcproof check wrong.arcp
-wrong.arcp:1:40: AP0301 a calculation may not fit its type
+wrong.arcp:1:40: AP0301 `a + 1` may not fit i32
      1 | fn next(a: i32) -> (r: i32) { return a + 1; }
        |                                        ^
+    for example when a = 2147483647
+    i32 goes from -2147483648 to 2147483647. Write `a as i64 + 1` to calculate in i64
 not proven. `arcproof explain AP0301` says more
 (ends with 1)
 ```
 
-First the file, line and column, then the code and what it means, then the line with a mark under the place. This version does not
-say yet for which values it goes wrong.
+First the file, line and column, then the code and what is wrong, then the line with a mark under the place. Then come values for which it goes
+wrong, and a hint. When invariants are missing in a loop, the message can give the lines to add. Not every error has all of this.
 
 `check` ends with 0 when the program is proven, 1 when something in it can go wrong, 2 when it is not ArcProof, and 3 when a question
 could not be settled. The proofs are only looked at when the text, names and types are right, and of those errors mostly only the
@@ -87,7 +89,7 @@ fn f(a: i32) -> (r: i32) { return a; }
 
 ### AP0002
 
-**The file is too large or nested too deeply.** One file is larger than 1 MB, all files of the program together are larger than 880,000 bytes, or there are more than 1000 of them. Or more than 100 parts stand inside each other, as in this example with 101 parentheses. Give parts a name with `let`, or make more functions. It is also said of a contract that calls one-line functions which call others, more than 1000 in all: write one of them with a body between `{` and `}`.
+**The file is too large or nested too deeply.** One file is larger than 1 MB, all files of the program together are larger than 1,500,000 bytes, or there are more than 1000 of them. Or more than 100 parts stand inside each other, as in this example with 101 parentheses. Give parts a name with `let`, or make more functions. It is also said of a contract that calls one-line functions which call others, more than 1000 in all: write one of them with a body between `{` and `}`.
 
 ```arcp refused AP0002
 fn f() -> (r: i32) { return (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))); }
@@ -636,4 +638,5 @@ fn f(a: [i32]) -> (r: i32)
 AP0401 to AP0404 are remarks about programs that are proven but may not be what was meant: an `ensures` that says nothing, an `if` with a side
 that never runs, a contract that promises nothing about its result, and a call that copies a whole array without need. The first version of the
 compiler gave them. This one does not yet, but `arcproof explain` already knows them. So read your contracts with these four in mind:
-nothing warns you.
+nothing warns you. AP0405 is given today: the program uses
+`start_program`, so it can start another program, and nothing is proven about what that one does.
