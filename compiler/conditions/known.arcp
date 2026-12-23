@@ -1,0 +1,1086 @@
+// Part 7: what is true of arrays and of `forall`, whatever the program does. Trusted.
+//
+// It has an array `k` of its own, in the form of the condition generator's `m`: the same places, records, sums and formulas.
+//
+//   k = c_known_begin(k, q, 0);        reads a question as `c_write` and `c_write_arrays` make it
+//   k = c_known_same(k, a, b);         reads a and b of one array: at the same place they give the same
+//   k = c_known_made(k, a, place);     what read a gives, from how its array was made; for a list: at this one of its places
+//   k = c_known_instance(k, f, x, y);  when `forall` f is true, its test is true for these values of its names (y counts only with two)
+//   k = c_known_witness(k, f);         when it is false, there are values for which its test is false
+//   k = c_write(k); q = c_known_question(q, k);   the question with all facts so far, in the form of the checker, products behind it
+//
+// Each of the four adds facts that hold by definition, so any choice of them is right, and k[C_KN_ADDED] is 1 when one was new.
+// Which are chosen is decided elsewhere. When something is full, too large or not there, k[C_ERR] is not 0, and nothing counts.
+
+use "memory.arcp";
+use "walk.arcp";
+use "calls.arcp";
+use "arrays.arcp";
+
+const C_KN_AT = C_NAME0;           // where the question is read
+const C_KN_ROOT = C_NAME0 + 1;     // the formula, or the list of them, that was read or made last
+const C_KN_ADDED = C_NAME0 + 2;
+const C_KN_READS = C_NAME0 + 3;    // how many reads. How many arrays there are is at C_ARRAY_COUNT
+const C_KN_FORALLS = C_NAME0 + 4;
+const C_KN_WITH = C_NAME0 + 5;     // a list of what stands for a variable: the variable, 1 and a sum or 2 and a formula, the next
+const C_KN_INSIDE = C_NAME0 + 6;
+const C_KN_TEST = C_NAME0 + 7;
+// The records by their numbers.
+const C_KN_ARRAY0 = C_NAME0 + 100;
+const C_KN_READ0 = C_TASK0;
+const C_KN_FORALL0 = C_TASK0 + 150000;
+
+// The record of an array.
+fn c_known_array(k: [i64; C_SIZE], id: i64) -> (rec: i64)
+  ensures -C_BASE < rec and rec < C_BASE
+{
+  if id < 0 or id >= c_rd(k, C_ARRAY_COUNT) or id >= C_NAME_END - C_KN_ARRAY0 { return 0; }
+  return c_rd(k, C_KN_ARRAY0 + id);
+}
+
+// A read: the record of its array, the place and the variable.
+fn c_known_read(k: [i64; C_SIZE], i: i64) -> (e: i64)
+  ensures -C_BASE < e and e < C_BASE
+{
+  if i < 0 or i >= c_rd(k, C_KN_READS) or i >= C_KN_FORALL0 - C_KN_READ0 { return 0; }
+  return c_rd(k, C_KN_READ0 + i);
+}
+
+// A `forall`: its variable, how many names, the test, the parts, and for each name its variable, from and to.
+fn c_known_forall(k: [i64; C_SIZE], i: i64) -> (f: i64)
+  ensures -C_BASE < f and f < C_BASE
+{
+  if i < 0 or i >= c_rd(k, C_KN_FORALLS) or i >= C_TASK_END - C_KN_FORALL0 { return 0; }
+  return c_rd(k, C_KN_FORALL0 + i);
+}
+
+// ---- reading a question ----
+
+// The next number, at C_RET.
+fn c_known_next(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let at = c_rd(r, C_KN_AT);
+  if at < 0 or at >= q.len as i64 { r = c_fail(r, 3); r = c_wr(r, C_RET, 0); return r; }
+  let v = q[at];
+  r = c_wr(r, C_RET, v);
+  r = c_wr(r, C_KN_AT, at + 1);
+  return r;
+}
+
+// A long number, to the places from `to` on.
+fn c_known_big(k: [i64; C_SIZE], q: [i64], to: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < to and to < C_FAR
+{
+  let mut r = k;
+  let mut j = 0;
+  while j < C_W
+    invariant 0 <= j and j <= C_W
+    decreases C_W - j
+  {
+    r = c_known_next(r, q);
+    let d = c_rd(r, C_RET);
+    r = c_wr(r, to + j, d);
+    j = j + 1;
+  }
+  return r;
+}
+
+// A variable of the question, of this kind: 0 yes/no, 1 a number.
+fn c_known_variable(k: [i64; C_SIZE], q: [i64], sort: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let v = c_rd(r, C_RET);
+  if v < 0 or v >= c_rd(r, C_NV) or v >= C_VARS { r = c_fail(r, 3); r = c_wr(r, C_RET, 0); return r; }
+  if c_rd(r, C_VAR0 + v * C_VS) != sort { r = c_fail(r, 3); }
+  return r;
+}
+
+// A sum. Its variables have to go up, and no factor is 0.
+fn c_known_sum(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 0 or n > C_VARS { r = c_fail(r, 3); r = c_wr(r, C_RET, C_HEAP0); return r; }
+  r = c_alloc(r, 1 + C_W + n * C_TERM);
+  let s = c_rd(r, C_RET);
+  r = c_wr(r, s, n);
+  r = c_known_big(r, q, s + 1);
+  let mut before = -1;
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i and -C_BASE < before and before < C_BASE
+    decreases n - i
+  {
+    let p = c_term(s, i);
+    r = c_known_variable(r, q, 1);
+    let v = c_rd(r, C_RET);
+    r = c_wr(r, p, v);
+    r = c_known_big(r, q, p + 1);
+    if v <= before or c_big_sign(r, p + 1) == 0 { r = c_fail(r, 3); }
+    before = v;
+    i = i + 1;
+  }
+  r = c_wr(r, C_RET, s);
+  return r;
+}
+
+// Formulas, one behind the other. `left` below 0: one of them, and its place is written to C_KN_ROOT. Or else a list of so many.
+// What is left to read stands from C_WORK0 on: how many, and where to write the place of the next one.
+fn c_known_formulas(k: [i64; C_SIZE], q: [i64], left: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_wr(r, C_KN_ROOT, 0);
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, left, C_KN_ROOT);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let more = c_rd(r, wp - 2);
+    let mut to = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    if more != 0 {
+      if more > 0 {
+        r = c_pair(r, 0, 0);
+        let part = c_rd(r, C_RET);
+        r = c_wr(r, to, part);
+        r = c_work(r, more - 1, part + 1);
+        to = part;
+      }
+      r = c_known_next(r, q);
+      let sort = c_rd(r, C_RET);
+      r = c_pair(r, sort, 0);
+      let f = c_rd(r, C_RET);
+      r = c_wr(r, to, f);
+      if sort == 2 {
+        r = c_known_sum(r, q);
+        let s = c_rd(r, C_RET);
+        r = c_wr(r, f + 1, s);
+      } else if sort == 3 {
+        r = c_known_variable(r, q, 0);
+        let v = c_rd(r, C_RET);
+        r = c_wr(r, f + 1, v);
+      } else if sort == 4 {
+        r = c_work(r, -1, f + 1);
+      } else if sort == 5 or sort == 6 {
+        r = c_known_next(r, q);
+        let n = c_rd(r, C_RET);
+        if n < 0 { r = c_fail(r, 3); }
+        r = c_work(r, n, f + 1);
+      } else if sort != 0 and sort != 1 {
+        r = c_fail(r, 3);
+      }
+    }
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  return r;
+}
+
+// The value of an element of this type, at C_RET.
+fn c_known_value(k: [i64; C_SIZE], q: [i64], elem: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  if elem != 1 { r = c_known_sum(r, q); return r; }
+  r = c_known_formulas(r, q, -1);
+  let f = c_rd(r, C_KN_ROOT);
+  r = c_wr(r, C_RET, f);
+  return r;
+}
+
+// The number of an array that was read already: its record at C_RET.
+fn c_known_id(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let id = c_rd(r, C_RET);
+  let rec = c_known_array(r, id);
+  if rec <= 0 { r = c_fail(r, 3); }
+  r = c_wr(r, C_RET, rec);
+  return r;
+}
+
+fn c_known_load_variables(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 0 or n > C_VARS { r = c_fail(r, 2); return r; }
+  let mut v = 0;
+  while v < n and r[C_ERR] == 0
+    invariant 0 <= v
+    decreases n - v
+  {
+    r = c_known_next(r, q);
+    let sort = c_rd(r, C_RET);
+    if sort == 0 { r = c_fresh_bool(r); }
+    else if sort == 1 {
+      r = c_known_big(r, q, C_BLO);
+      r = c_known_big(r, q, C_BHI);
+      r = c_fresh_num(r);
+    } else { r = c_fail(r, 3); }
+    v = v + 1;
+  }
+  return r;
+}
+
+fn c_known_load_facts(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 0 { r = c_fail(r, 3); }
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_known_formulas(r, q, -1);
+    let f = c_rd(r, C_KN_ROOT);
+    r = c_learn(r, f);
+    i = i + 1;
+  }
+  r = c_known_formulas(r, q, -1);
+  let goal = c_rd(r, C_KN_ROOT);
+  r = c_wr(r, C_QGOAL, goal);
+  return r;
+}
+
+fn c_known_load_products(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 0 { r = c_fail(r, 3); }
+  r = c_wr(r, C_PCOUNT, n);
+  let mut to = C_PFIRST;
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i and -C_BASE < to and to < C_BASE
+    decreases n - i
+  {
+    r = c_alloc(r, 4);
+    let p = c_rd(r, C_RET);
+    r = c_wr(r, to, p);
+    r = c_known_sum(r, q);
+    let value = c_rd(r, C_RET);
+    r = c_known_sum(r, q);
+    let x = c_rd(r, C_RET);
+    r = c_known_sum(r, q);
+    let y = c_rd(r, C_RET);
+    r = c_wr(r, p, value);
+    r = c_wr(r, p + 1, x);
+    r = c_wr(r, p + 2, y);
+    r = c_wr(r, p + 3, 0);
+    r = c_wr(r, C_PLAST, p);
+    if p < C_BASE - 3 { to = p + 3; }
+    i = i + 1;
+  }
+  return r;
+}
+
+fn c_known_alike(k: [i64; C_SIZE], rec: i64, elem: i64) -> (yes: bool)
+  requires -C_BASE < rec and rec < C_BASE
+{
+  return (c_rd(k, rec + 1) == 1) == (elem == 1);
+}
+
+// How the array with this record was made.
+fn c_known_load_made(k: [i64; C_SIZE], q: [i64], rec: i64, elem: i64, made: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < rec and rec < C_BASE
+{
+  let mut r = k;
+  let mut a = 0;
+  let mut b = 0;
+  let mut c = 0;
+  if made == 1 {
+    r = c_known_id(r, q);
+    a = c_rd(r, C_RET);
+    r = c_known_sum(r, q);
+    b = c_rd(r, C_RET);
+    r = c_known_value(r, q, elem);
+    c = c_rd(r, C_RET);
+  } else if made == 2 {
+    r = c_known_value(r, q, elem);
+    a = c_rd(r, C_RET);
+  } else if made == 3 {
+    r = c_known_next(r, q);
+    a = c_rd(r, C_RET);
+    if a < 1 { r = c_fail(r, 3); }
+    r = c_alloc(r, a);
+    b = c_rd(r, C_RET);
+    let mut i = 0;
+    while i < a and r[C_ERR] == 0
+      invariant 0 <= i
+      decreases a - i
+    {
+      r = c_known_value(r, q, elem);
+      let v = c_rd(r, C_RET);
+      r = c_wr(r, b + i, v);
+      i = i + 1;
+    }
+  } else if made == 4 {
+    r = c_known_variable(r, q, 0);
+    a = c_rd(r, C_RET);
+    r = c_known_id(r, q);
+    b = c_rd(r, C_RET);
+    r = c_known_id(r, q);
+    c = c_rd(r, C_RET);
+  } else if made != 0 {
+    r = c_fail(r, 3);
+  }
+  // Either all of them have numbers or all have yes/no values. The type can be another one: 0 is a number of no certain size.
+  if made == 1 and not c_known_alike(r, a, elem) { r = c_fail(r, 3); }
+  if made == 4 and not (c_known_alike(r, b, elem) and c_known_alike(r, c, elem)) { r = c_fail(r, 3); }
+  r = c_wr(r, rec + C_A_A, a);
+  r = c_wr(r, rec + C_A_B, b);
+  r = c_wr(r, rec + C_A_C, c);
+  return r;
+}
+
+fn c_known_load_arrays(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 0 or n > C_NAME_END - C_KN_ARRAY0 { r = c_fail(r, 2); return r; }
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_known_next(r, q);
+    let elem = c_rd(r, C_RET);
+    if elem < 0 or elem > 9 { r = c_fail(r, 3); }
+    r = c_alloc(r, C_A_SIZE);
+    let rec = c_rd(r, C_RET);
+    r = c_wr(r, rec, i);
+    r = c_wr(r, rec + 1, elem);
+    r = c_known_big(r, q, rec + C_A_LO);
+    r = c_known_big(r, q, rec + C_A_HI);
+    r = c_known_next(r, q);
+    let made = c_rd(r, C_RET);
+    r = c_wr(r, rec + C_A_KIND, made);
+    r = c_known_load_made(r, q, rec, elem, made);
+    r = c_wr(r, C_KN_ARRAY0 + i, rec);
+    let before = c_rd(r, C_ARRAYS);
+    r = c_pair(r, rec, before);
+    let last = c_rd(r, C_RET);
+    r = c_wr(r, C_ARRAYS, last);
+    i = i + 1;
+    r = c_wr(r, C_ARRAY_COUNT, i);
+  }
+  return r;
+}
+
+// The three numbers of a read: the record, the place and the variable. Where they stand is at C_RET.
+fn c_known_load_read(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_id(r, q);
+  let rec = c_rd(r, C_RET);
+  r = c_known_sum(r, q);
+  let at = c_rd(r, C_RET);
+  let sort = if c_rd(r, rec + 1) == 1 { 0 } else { 1 };
+  r = c_known_variable(r, q, sort);
+  let v = c_rd(r, C_RET);
+  r = c_alloc(r, 3);
+  let e = c_rd(r, C_RET);
+  r = c_wr(r, e, rec);
+  r = c_wr(r, e + 1, at);
+  r = c_wr(r, e + 2, v);
+  r = c_wr(r, C_RET, e);
+  return r;
+}
+
+// Behind the last one, with its number.
+fn c_known_keep_read(k: [i64; C_SIZE], e: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let n = c_rd(r, C_KN_READS);
+  if n < 0 or n >= C_KN_FORALL0 - C_KN_READ0 { r = c_fail(r, 2); return r; }
+  r = c_wr(r, C_KN_READ0 + n, e);
+  r = c_wr(r, C_KN_READS, n + 1);
+  return r;
+}
+
+fn c_known_load_reads(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 0 { r = c_fail(r, 3); }
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_known_load_read(r, q);
+    let e = c_rd(r, C_RET);
+    r = c_add_read(r, e);
+    r = c_known_keep_read(r, e);
+    i = i + 1;
+  }
+  return r;
+}
+
+// A part of a `forall`, at C_RET: 1 and a read, or 2, what is divided, where the number stands, the quotient and the rest.
+fn c_known_load_part(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let sort = c_rd(r, C_RET);
+  if sort == 1 {
+    r = c_known_load_read(r, q);
+    let e = c_rd(r, C_RET);
+    r = c_pair(r, 1, e);
+    return r;
+  }
+  if sort != 2 { r = c_fail(r, 3); }
+  r = c_known_sum(r, q);
+  let of = c_rd(r, C_RET);
+  r = c_alloc(r, C_W);
+  let by = c_rd(r, C_RET);
+  r = c_known_big(r, q, by);
+  if c_big_sign(r, by) == 0 { r = c_fail(r, 3); }
+  r = c_known_variable(r, q, 1);
+  let quotient = c_rd(r, C_RET);
+  r = c_known_variable(r, q, 1);
+  let rest = c_rd(r, C_RET);
+  r = c_alloc(r, 5);
+  let d = c_rd(r, C_RET);
+  r = c_wr(r, d, 2);
+  r = c_wr(r, d + 1, of);
+  r = c_wr(r, d + 2, by);
+  r = c_wr(r, d + 3, quotient);
+  r = c_wr(r, d + 4, rest);
+  r = c_wr(r, C_RET, d);
+  return r;
+}
+
+fn c_known_load_forall(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_variable(r, q, 0);
+  let yes = c_rd(r, C_RET);
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 1 or n > 2 { r = c_fail(r, 3); return r; }
+  r = c_alloc(r, 4 + 3 * n);
+  let f = c_rd(r, C_RET);
+  r = c_wr(r, f, yes);
+  r = c_wr(r, f + 1, n);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_known_variable(r, q, 1);
+    let v = c_rd(r, C_RET);
+    r = c_known_sum(r, q);
+    let lo = c_rd(r, C_RET);
+    r = c_known_sum(r, q);
+    let hi = c_rd(r, C_RET);
+    r = c_wr(r, f + 4 + 3 * i, v);
+    r = c_wr(r, f + 5 + 3 * i, lo);
+    r = c_wr(r, f + 6 + 3 * i, hi);
+    i = i + 1;
+  }
+  r = c_known_formulas(r, q, -1);
+  let test = c_rd(r, C_KN_ROOT);
+  r = c_wr(r, f + 2, test);
+  r = c_known_next(r, q);
+  let count = c_rd(r, C_RET);
+  if count < 0 { r = c_fail(r, 3); }
+  let mut to = f + 3;
+  r = c_wr(r, to, 0);
+  let mut j = 0;
+  while j < count and r[C_ERR] == 0
+    invariant 0 <= j and -C_BASE < to and to <= C_BASE + 3
+    decreases count - j
+  {
+    r = c_known_load_part(r, q);
+    let d = c_rd(r, C_RET);
+    r = c_pair(r, d, 0);
+    let part = c_rd(r, C_RET);
+    r = c_wr(r, to, part);
+    to = part + 1;
+    j = j + 1;
+  }
+  let number = c_rd(r, C_KN_FORALLS);
+  if number < 0 or number >= C_TASK_END - C_KN_FORALL0 { r = c_fail(r, 2); return r; }
+  r = c_wr(r, C_KN_FORALL0 + number, f);
+  r = c_wr(r, C_KN_FORALLS, number + 1);
+  let before = c_rd(r, C_FORALLS);
+  r = c_pair(r, f, before);
+  let last = c_rd(r, C_RET);
+  r = c_wr(r, C_FORALLS, last);
+  return r;
+}
+
+fn c_known_load_foralls(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 0 { r = c_fail(r, 3); }
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_known_load_forall(r, q);
+    i = i + 1;
+  }
+  return r;
+}
+
+// The divisions by a fixed number, in the form of C_DIVS.
+fn c_known_load_divisions(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_next(r, q);
+  let n = c_rd(r, C_RET);
+  if n < 0 { r = c_fail(r, 3); }
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_known_sum(r, q);
+    let x = c_rd(r, C_RET);
+    r = c_alloc(r, 1 + C_W);
+    let by = c_rd(r, C_RET);
+    r = c_wr(r, by, 0);
+    r = c_known_big(r, q, by + 1);
+    if c_big_sign(r, by + 1) == 0 { r = c_fail(r, 3); }
+    r = c_known_sum(r, q);
+    let quotient = c_rd(r, C_RET);
+    r = c_known_sum(r, q);
+    let rest = c_rd(r, C_RET);
+    r = c_known_next(r, q);
+    let count = c_rd(r, C_RET);
+    if count < 0 { r = c_fail(r, 3); }
+    r = c_known_formulas(r, q, count);
+    let facts = c_rd(r, C_KN_ROOT);
+    let before = c_rd(r, C_DIVS);
+    r = c_alloc(r, 6);
+    let d = c_rd(r, C_RET);
+    r = c_wr(r, d, x);
+    r = c_wr(r, d + 1, by);
+    r = c_wr(r, d + 2, quotient);
+    r = c_wr(r, d + 3, rest);
+    r = c_wr(r, d + 4, facts);
+    r = c_wr(r, d + 5, before);
+    r = c_wr(r, C_DIVS, d);
+    i = i + 1;
+  }
+  return r;
+}
+
+// Reads the question that starts at this place. What was in `k` before does not matter.
+fn c_known_begin(k: [i64; C_SIZE], q: [i64], c_start: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r[C_ERR] = 0;
+  r = c_wr(r, C_NV, 0);
+  r = c_wr(r, C_HP, C_HEAP0);
+  r = c_wr(r, C_FACTS, 0);
+  r = c_wr(r, C_QGOAL, 0);
+  r = c_wr(r, C_OUTN, 0);
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_wr(r, C_ARRAYS, 0);
+  r = c_wr(r, C_ARRAY_COUNT, 0);
+  r = c_wr(r, C_READS, 0);
+  r = c_wr(r, C_FORALLS, 0);
+  r = c_wr(r, C_PFIRST, 0);
+  r = c_wr(r, C_PLAST, 0);
+  r = c_wr(r, C_PCOUNT, 0);
+  r = c_wr(r, C_DIVS, 0);
+  r = c_wr(r, C_KN_ADDED, 0);
+  r = c_wr(r, C_KN_READS, 0);
+  r = c_wr(r, C_KN_FORALLS, 0);
+  r = c_wr(r, C_KN_WITH, 0);
+  r = c_wr(r, C_KN_AT, c_start);
+  r = c_known_next(r, q);
+  if c_rd(r, C_RET) != C_W { r = c_fail(r, 3); return r; }
+  r = c_known_load_variables(r, q);
+  r = c_known_load_facts(r, q);
+  r = c_known_load_products(r, q);
+  r = c_known_load_arrays(r, q);
+  r = c_known_load_reads(r, q);
+  r = c_known_load_foralls(r, q);
+  r = c_known_load_divisions(r, q);
+  return r;
+}
+
+// The question that `c_write` has just made. The first number is 0 when something went wrong, when it does not fit, or when facts
+// were added after `c_write`.
+fn c_known_question(old: [i64], k: [i64; C_SIZE]) -> (data: [i64; old.len])
+{
+  let mut data = old;
+  let n = c_rd(k, C_OUTN);
+  let fits = k[C_ERR] == 0 and n > 0 and n <= data.len as i64;
+  if data.len > 0 { data[0] = 0; }
+  if not fits { return data; }
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and n <= data.len
+    decreases n - i
+  {
+    data[i] = c_rd(k, C_OUT0 + i);
+    i = i + 1;
+  }
+  return data;
+}
+
+// ---- the facts ----
+
+// One more fact, if it is not there yet.
+fn c_known_add(k: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let before = c_rd(r, C_FACTS);
+  r = c_pair(r, f, 0);
+  let list = c_rd(r, C_RET);
+  r = c_learn_new(r, list);
+  if c_rd(r, C_FACTS) != before { r = c_wr(r, C_KN_ADDED, 1); }
+  return r;
+}
+
+// Before each of the four: nothing is added yet, and what `c_write` made before is old.
+fn c_known_start(k: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_wr(r, C_KN_ADDED, 0);
+  r = c_wr(r, C_OUTN, 0);
+  return r;
+}
+
+// Two values of elements of this type are the same.
+fn c_known_equal(k: [i64; C_SIZE], elem: i64, a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = k;
+  if elem == 1 { r = c_f_iff(r, a, b); } else { r = c_f_eq(r, a, b); }
+  return r;
+}
+
+// The element at this place, as Arrays::read. A read that is new gets the next number.
+fn c_known_element(k: [i64; C_SIZE], rec: i64, at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < rec and rec < C_BASE and -C_BASE < at and at < C_BASE
+{
+  let mut r = k;
+  let before = c_rd(r, C_READS);
+  r = c_read_at(r, rec, at);
+  let v = c_rd(r, C_RET);
+  let last = c_rd(r, C_READS);
+  if last != before {
+    let e = c_rd(r, last);
+    r = c_known_keep_read(r, e);
+  }
+  r = c_wr(r, C_RET, v);
+  return r;
+}
+
+fn c_known_same(k: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_start(r);
+  let x = c_known_read(r, a);
+  let y = c_known_read(r, b);
+  if x <= 0 or y <= 0 { r = c_fail(r, 3); return r; }
+  let rec = c_rd(r, x);
+  if rec != c_rd(r, y) { return r; }
+  let elem = c_rd(r, rec + 1);
+  let place = c_rd(r, x + 1);
+  let other = c_rd(r, y + 1);
+  r = c_f_eq(r, place, other);
+  let here = c_rd(r, C_RET);
+  let v = c_rd(r, x + 2);
+  r = c_as_element(r, elem, v);
+  let value = c_rd(r, C_RET);
+  let w = c_rd(r, y + 2);
+  r = c_as_element(r, elem, w);
+  let second = c_rd(r, C_RET);
+  r = c_known_equal(r, elem, value, second);
+  let same = c_rd(r, C_RET);
+  r = c_f_implies(r, here, same);
+  let fact = c_rd(r, C_RET);
+  r = c_known_add(r, fact);
+  return r;
+}
+
+fn c_known_made(k: [i64; C_SIZE], a: i64, place: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_start(r);
+  let e = c_known_read(r, a);
+  if e <= 0 { r = c_fail(r, 3); return r; }
+  let rec = c_rd(r, e);
+  let at = c_rd(r, e + 1);
+  let var = c_rd(r, e + 2);
+  let elem = c_rd(r, rec + 1);
+  let made = c_rd(r, rec + C_A_KIND);
+  let x = c_rd(r, rec + C_A_A);
+  let y = c_rd(r, rec + C_A_B);
+  let z = c_rd(r, rec + C_A_C);
+  r = c_as_element(r, elem, var);
+  let value = c_rd(r, C_RET);
+  if made == 1 {
+    // The array x with z at the place y.
+    r = c_f_eq(r, at, y);
+    let here = c_rd(r, C_RET);
+    r = c_known_element(r, x, at);
+    let other = c_rd(r, C_RET);
+    r = c_known_equal(r, elem, value, z);
+    let new = c_rd(r, C_RET);
+    r = c_f_implies(r, here, new);
+    let first = c_rd(r, C_RET);
+    r = c_known_add(r, first);
+    r = c_known_equal(r, elem, value, other);
+    let old = c_rd(r, C_RET);
+    r = c_f_two(r, 6, here, old);
+    let second = c_rd(r, C_RET);
+    r = c_known_add(r, second);
+  } else if made == 2 {
+    r = c_known_equal(r, elem, value, x);
+    let same = c_rd(r, C_RET);
+    r = c_known_add(r, same);
+  } else if made == 3 {
+    if place < 0 or place >= x { return r; }
+    r = c_sum_small(r, place);
+    let number = c_rd(r, C_RET);
+    r = c_f_eq(r, at, number);
+    let here = c_rd(r, C_RET);
+    let v = c_rd(r, y + place);
+    r = c_known_equal(r, elem, value, v);
+    let same = c_rd(r, C_RET);
+    r = c_f_implies(r, here, same);
+    let fact = c_rd(r, C_RET);
+    r = c_known_add(r, fact);
+  } else if made == 4 {
+    // The array y when the variable x is true, or else z.
+    r = c_known_element(r, y, at);
+    let one = c_rd(r, C_RET);
+    r = c_known_element(r, z, at);
+    let two = c_rd(r, C_RET);
+    r = c_pair(r, 3, x);
+    let first = c_rd(r, C_RET);
+    r = c_known_equal(r, elem, value, one);
+    let same_one = c_rd(r, C_RET);
+    r = c_f_implies(r, first, same_one);
+    let fact_one = c_rd(r, C_RET);
+    r = c_known_add(r, fact_one);
+    r = c_known_equal(r, elem, value, two);
+    let same_two = c_rd(r, C_RET);
+    r = c_f_two(r, 6, first, same_two);
+    let fact_two = c_rd(r, C_RET);
+    r = c_known_add(r, fact_two);
+  } else if made != 0 {
+    r = c_fail(r, 3);
+  }
+  return r;
+}
+
+// ---- something else in the place of variables ----
+
+// From here on `value` stands for this variable: a sum (1) or a formula (2).
+fn c_known_put(k: [i64; C_SIZE], v: i64, sort: i64, value: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let before = c_rd(r, C_KN_WITH);
+  r = c_alloc(r, 4);
+  let p = c_rd(r, C_RET);
+  r = c_wr(r, p, v);
+  r = c_wr(r, p + 1, sort);
+  r = c_wr(r, p + 2, value);
+  r = c_wr(r, p + 3, before);
+  r = c_wr(r, C_KN_WITH, p);
+  return r;
+}
+
+// What stands for this variable, or 0. Every variable is there only once; were one there twice, the first would count.
+fn c_known_with(k: [i64; C_SIZE], v: i64) -> (at: i64)
+  ensures -C_BASE < at and at < C_BASE
+{
+  let mut p = c_rd(k, C_KN_WITH);
+  let mut found = 0;
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE and -C_BASE < found and found < C_BASE
+    decreases fuel
+  {
+    if c_rd(k, p) == v { found = p; }
+    p = c_rd(k, p + 3);
+    fuel = fuel - 1;
+  }
+  return found;
+}
+
+// The sum with other sums in the place of some variables, all at once.
+fn c_known_put_in(k: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = k;
+  let n = c_rd(r, s);
+  if n < 0 { r = c_fail(r, 3); return r; }
+  r = c_sum_num(r, s + 1);
+  let mut sum = c_rd(r, C_RET);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and -C_BASE < sum and sum < C_BASE
+    decreases n - i
+  {
+    let p = c_term(s, i);
+    let v = c_rd(r, p);
+    let w = c_known_with(r, v);
+    if w > 0 and c_rd(r, w + 1) == 1 {
+      let of = c_rd(r, w + 2);
+      r = c_sum_times(r, of, p + 1);
+    } else {
+      r = c_sum_var(r, v);
+      let one = c_rd(r, C_RET);
+      r = c_sum_times(r, one, p + 1);
+    }
+    let more = c_rd(r, C_RET);
+    r = c_sum_plus(r, sum, more, false);
+    sum = c_rd(r, C_RET);
+    i = i + 1;
+  }
+  r = c_wr(r, C_RET, sum);
+  return r;
+}
+
+// The same for a formula. The new one is at C_RET. What is left to do: 0 a formula or 1 a list, and where its copy goes.
+fn c_known_put_in_all(k: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_wr(r, C_KN_ROOT, 0);
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_compare(r, 0, f, C_KN_ROOT);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let list = c_rd(r, wp - 3);
+    let x = c_rd(r, wp - 2);
+    let to = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 3);
+    if list == 1 {
+      if x != 0 {
+        r = c_pair(r, 0, 0);
+        let part = c_rd(r, C_RET);
+        r = c_wr(r, to, part);
+        let one = c_rd(r, x);
+        let rest = c_rd(r, x + 1);
+        r = c_compare(r, 1, rest, part + 1);
+        r = c_compare(r, 0, one, part);
+      }
+    } else {
+      let sort = c_rd(r, x);
+      let a = c_rd(r, x + 1);
+      let mut new = 0;
+      let mut done = false;
+      if sort == 2 {
+        r = c_known_put_in(r, a);
+        new = c_rd(r, C_RET);
+      } else if sort == 3 {
+        new = a;
+        let w = c_known_with(r, a);
+        if w > 0 and c_rd(r, w + 1) == 2 {
+          let value = c_rd(r, w + 2);
+          r = c_wr(r, to, value);
+          done = true;
+        }
+      } else if sort < 0 or sort > 6 {
+        r = c_fail(r, 3);
+      }
+      if not done {
+        r = c_pair(r, sort, new);
+        let copy = c_rd(r, C_RET);
+        r = c_wr(r, to, copy);
+        if sort == 4 { r = c_compare(r, 0, a, copy + 1); }
+        if sort == 5 or sort == 6 { r = c_compare(r, 1, a, copy + 1); }
+      }
+    }
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  let root = c_rd(r, C_KN_ROOT);
+  r = c_wr(r, C_RET, root);
+  return r;
+}
+
+// ---- `forall` ----
+
+// For these values of the names: that they are in their ranges, at C_KN_INSIDE, and the test, at C_KN_TEST.
+fn c_known_at(k: [i64; C_SIZE], f: i64, first: i64, second: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE and -C_BASE < first and first < C_BASE and -C_BASE < second and second < C_BASE
+{
+  let mut r = k;
+  let n = c_rd(r, f + 1);
+  if n < 1 or n > 2 or first <= 0 or n == 2 and second <= 0 { r = c_fail(r, 3); return r; }
+  r = c_wr(r, C_KN_WITH, 0);
+  let name = c_rd(r, f + 4);
+  r = c_known_put(r, name, 1, first);
+  if n == 2 {
+    let other = c_rd(r, f + 7);
+    r = c_known_put(r, other, 1, second);
+  }
+  let mut p = c_rd(r, f + 3);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let d = c_rd(r, p);
+    if c_rd(r, d) == 1 {
+      let e = c_rd(r, d + 1);
+      let rec = c_rd(r, e);
+      let place = c_rd(r, e + 1);
+      let var = c_rd(r, e + 2);
+      r = c_known_put_in(r, place);
+      let at = c_rd(r, C_RET);
+      r = c_known_element(r, rec, at);
+      let value = c_rd(r, C_RET);
+      let sort = if c_rd(r, rec + 1) == 1 { 2 } else { 1 };
+    r = c_known_put(r, var, sort, value);
+    } else {
+      let of = c_rd(r, d + 1);
+      let by = c_rd(r, d + 2);
+      let quotient = c_rd(r, d + 3);
+      let rest = c_rd(r, d + 4);
+      r = c_known_put_in(r, of);
+      let x = c_rd(r, C_RET);
+      r = c_sum_num(r, by);
+      let number = c_rd(r, C_RET);
+      r = c_divide(r, x, number);
+      let q = c_rd(r, C_RET);
+      let left = c_rd(r, C_RET2);
+      r = c_known_put(r, quotient, 1, q);
+      r = c_known_put(r, rest, 1, left);
+    }
+    p = c_rd(r, p + 1);
+  }
+  if p > 0 { r = c_fail(r, 2); }
+  // From the last name to the first, so that the list is in the right order.
+  let mut list = 0;
+  let mut i = n;
+  while i > 0
+    invariant 0 <= i and i <= 2 and -C_BASE < list and list < C_BASE
+    decreases i
+  {
+    i = i - 1;
+    let value = if i == 0 { first } else { second };
+    let lo = c_rd(r, f + 5 + 3 * i);
+    let hi = c_rd(r, f + 6 + 3 * i);
+    r = c_known_put_in(r, hi);
+    let end = c_rd(r, C_RET);
+    r = c_sum_small(r, 1);
+    let one = c_rd(r, C_RET);
+    r = c_sum_plus(r, value, one, false);
+    let next = c_rd(r, C_RET);
+    r = c_f_le(r, next, end);
+    let below = c_rd(r, C_RET);
+    r = c_pair(r, below, list);
+    list = c_rd(r, C_RET);
+    r = c_known_put_in(r, lo);
+    let c_start = c_rd(r, C_RET);
+    r = c_f_le(r, c_start, value);
+    let above = c_rd(r, C_RET);
+    r = c_pair(r, above, list);
+    list = c_rd(r, C_RET);
+  }
+  r = c_pair(r, 5, list);
+  let inside = c_rd(r, C_RET);
+  r = c_wr(r, C_KN_INSIDE, inside);
+  let test = c_rd(r, f + 2);
+  r = c_known_put_in_all(r, test);
+  let now = c_rd(r, C_RET);
+  r = c_wr(r, C_KN_TEST, now);
+  return r;
+}
+
+fn c_known_instance(k: [i64; C_SIZE], i: i64, first: i64, second: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < first and first < C_BASE and -C_BASE < second and second < C_BASE
+{
+  let mut r = k;
+  r = c_known_start(r);
+  let f = c_known_forall(r, i);
+  if f <= 0 { r = c_fail(r, 3); return r; }
+  r = c_known_at(r, f, first, second);
+  // Facts about its divisions do not count as something new.
+  r = c_wr(r, C_KN_ADDED, 0);
+  let inside = c_rd(r, C_KN_INSIDE);
+  let test = c_rd(r, C_KN_TEST);
+  let yes = c_rd(r, f);
+  r = c_pair(r, 3, yes);
+  let whole = c_rd(r, C_RET);
+  r = c_f_not(r, whole);
+  let no = c_rd(r, C_RET);
+  r = c_f_not(r, inside);
+  let outside = c_rd(r, C_RET);
+  r = c_pair(r, test, 0);
+  let l2 = c_rd(r, C_RET);
+  r = c_pair(r, outside, l2);
+  let l1 = c_rd(r, C_RET);
+  r = c_pair(r, no, l1);
+  let l0 = c_rd(r, C_RET);
+  r = c_pair(r, 6, l0);
+  let fact = c_rd(r, C_RET);
+  r = c_known_add(r, fact);
+  return r;
+}
+
+// A new variable of the kind that this one has.
+fn c_known_like(k: [i64; C_SIZE], v: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  if v < 0 or v >= C_VARS or v >= c_rd(r, C_NV) or c_rd(r, C_VAR0 + v * C_VS) != 1 { r = c_fail(r, 3); return r; }
+  r = c_big_copy(r, C_VAR0 + v * C_VS + 1, C_BLO, false);
+  r = c_big_copy(r, C_VAR0 + v * C_VS + 1 + C_W, C_BHI, false);
+  r = c_fresh_num(r);
+  let new = c_rd(r, C_RET);
+  r = c_sum_var(r, new);
+  return r;
+}
+
+fn c_known_witness(k: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_known_start(r);
+  let f = c_known_forall(r, i);
+  if f <= 0 { r = c_fail(r, 3); return r; }
+  let name = c_rd(r, f + 4);
+  r = c_known_like(r, name);
+  let first = c_rd(r, C_RET);
+  let mut second = 0;
+  if c_rd(r, f + 1) == 2 {
+    let other = c_rd(r, f + 7);
+    r = c_known_like(r, other);
+    second = c_rd(r, C_RET);
+  }
+  r = c_known_at(r, f, first, second);
+  let inside = c_rd(r, C_KN_INSIDE);
+  let test = c_rd(r, C_KN_TEST);
+  let yes = c_rd(r, f);
+  r = c_pair(r, 3, yes);
+  let whole = c_rd(r, C_RET);
+  r = c_f_not(r, test);
+  let broken = c_rd(r, C_RET);
+  r = c_f_two(r, 5, inside, broken);
+  let there = c_rd(r, C_RET);
+  r = c_f_two(r, 6, whole, there);
+  let fact = c_rd(r, C_RET);
+  r = c_known_add(r, fact);
+  return r;
+}

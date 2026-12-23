@@ -1,0 +1,461 @@
+// A function that takes arrays of any length is made once for each length that the program calls it with.
+// `n` is the tree of the parser and `s` what is known of each node, 4 numbers each, as `for_writer` in types/bridge.arcp makes them. Going in:
+//   an array as long as input i has OF + i for its length, and for a call s[3] is the node of the function.
+//   w = l_plan(w, n, s, main); s = known(s, n, w); n = l_tree(n, w);     in this order, n and s equally long
+// Coming out: every length is a number, for a call s[3] is the number of the function, and the list of the file holds only functions,
+// in the order of the text. The first length of a function stays where the function is, the others come behind the tree.
+// w[0] is not 0 when it went wrong: 1 more than L_MOST functions, 2 no room. w[4] is the number of `main`.
+
+const L_OF = 2147483648;
+const L_MOST = 5000;
+const L_LENS = 200000;           // room for all lengths of all made functions
+// w: 0 wrong, 1 how many are made, 2 the stack, 3 the end of the lengths, 4 number of main, 5 the next free node, 6 how many are in order
+const L_ORDER_AT = 8;            // which one is made first, second, ...
+const L_STACK_AT = L_ORDER_AT + L_MOST + 2;
+const L_MADE_AT = L_STACK_AT + L_MOST + 2;       // 5 for each: function, its lengths, the next one of this function + 1, its number, how far it moves
+const L_LENS_AT = L_MADE_AT + 5 * (L_MOST + 2);
+const L_NODE_AT = L_LENS_AT + L_LENS; // for a function: 16384 * its first node + 8192 when it is open + the first that is made of it + 1.
+                                // For another node 1 when it is in a contract.
+const L_ROOM = L_NODE_AT;          // w needs this and one more for each node
+
+fn l_get(a: [u64], i: u64) -> (r: u64)
+  ensures i < a.len implies r == a[i]
+{
+  if i < a.len { return a[i]; }
+  return 0;
+}
+
+fn l_put(a: [u64], i: u64, v: u64) -> (r: [u64; a.len])
+{
+  let mut r = a;
+  if i < r.len { r[i] = v; }
+  return r;
+}
+
+fn l_of(n: [u64], i: u64, j: u64) -> (r: u64) {
+  if i >= 1000000000 or j > 3 { return 0; }
+  return l_get(n, 4 * i + j);
+}
+
+fn l_put_of(n: [u64], i: u64, j: u64, v: u64) -> (r: [u64; n.len]) {
+  let mut r = n;
+  if i < 1000000000 and j <= 3 { r = l_put(r, 4 * i + j, v); }
+  return r;
+}
+
+fn l_kind(n: [u64], i: u64) -> (r: u64)
+  ensures r < 128
+{
+  return l_of(n, i, 0) % 128;
+}
+
+// Number j of the made function `one`.
+fn l_made(w: [u64], one: u64, j: u64) -> (r: u64) {
+  if one > L_MOST or j > 4 { return 0; }
+  return l_get(w, L_MADE_AT + 5 * one + j);
+}
+
+fn l_put_made(w: [u64], one: u64, j: u64, v: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  if one <= L_MOST and j <= 4 { r = l_put(r, L_MADE_AT + 5 * one + j, v); }
+  return r;
+}
+
+fn l_node(w: [u64], x: u64) -> (r: u64) {
+  if x >= 1000000000 { return 0; }
+  return l_get(w, L_NODE_AT + x);
+}
+
+fn l_put_node(w: [u64], x: u64, v: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  if x < 1000000000 { r = l_put(r, L_NODE_AT + x, v); }
+  return r;
+}
+
+fn l_first_node(w: [u64], f: u64) -> (r: u64)
+  ensures r < 1125899906842624
+{
+  return l_node(w, f) / 16384;
+}
+
+fn l_is_open(w: [u64], f: u64) -> (r: bool) {
+  return l_node(w, f) / 8192 % 2 == 1;
+}
+
+// The length `long`, as it is in the made function `one`.
+fn l_fixed(w: [u64], long: u64, one: u64) -> (r: u64) {
+  if long < L_OF or long >= L_OF + L_LENS { return long; }
+  let from = l_made(w, one, 1);
+  if from >= L_LENS { return 0; }
+  return l_get(w, L_LENS_AT + from + (long - L_OF));
+}
+
+// The length of a value that is given to a function, or 0 when it is no array.
+fn l_given(w: [u64], s: [u64], x: u64, one: u64) -> (r: u64) {
+  if l_of(s, x, 0) < 1000 { return 0; }
+  return l_fixed(w, l_of(s, x, 1), one);
+}
+
+// Which one is made for the call x in the made function `one`? One more than its place, or 0 when there is none yet.
+fn l_find(w: [u64], n: [u64], s: [u64], x: u64, one: u64) -> (r: u64) {
+  let mut id = l_node(w, l_of(s, x, 3)) % 8192;
+  if not l_is_open(w, l_of(s, x, 3)) { return id; }
+  let mut left: u64 = L_MOST + 1;
+  while id != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let mut cell = l_of(n, x, 3);
+    let mut at = l_made(w, id - 1, 1);
+    let mut same = true;
+    let mut more: u64 = L_LENS;
+    while cell != 0 and same and more > 0
+      decreases more
+    {
+      more -= 1;
+      if at >= L_LENS { return 0; }
+      same = l_get(w, L_LENS_AT + at) == l_given(w, s, l_of(n, cell, 2), one);
+      at += 1;
+      cell = l_of(n, cell, 3);
+    }
+    if same { return id; }
+    id = l_made(w, id - 1, 2);
+  }
+  return 0;
+}
+
+// A new one of the function f, without its lengths. It is the last one, and it is put on the stack.
+fn l_make(w: [u64], f: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let id = l_get(r, 1);
+  let top = l_get(r, 2);
+  if id >= L_MOST or top >= L_MOST {
+    r = l_put(r, 0, 1);
+    return r;
+  }
+  let before = l_node(r, f);
+  let first = before / 16384;
+  let last = before % 8192;
+  let end = l_get(r, 3);
+  r = l_put_made(r, id, 0, f);
+  r = l_put_made(r, id, 1, end);
+  r = l_put_made(r, id, 2, last);
+  r = l_put_made(r, id, 4, 0);
+  if last != 0 {
+    // The function is there already with another length, so this one comes behind the tree.
+    let free = l_get(r, 5);
+    if f < first or f >= 1000000000 or free < first or free > 1000000000 {
+      r = l_put(r, 0, 2);
+      return r;
+    }
+    r = l_put_made(r, id, 4, free - first);
+    r = l_put(r, 5, free + (f - first) + 1);
+  }
+  r = l_put_node(r, f, before - last + id + 1);
+  r = l_put(r, 1, id + 1);
+  r = l_put(r, L_STACK_AT + top, id);
+  r = l_put(r, 2, top + 1);
+  return r;
+}
+
+// The same with the lengths of the call x in the made function `one`.
+fn l_make_for(w: [u64], n: [u64], s: [u64], x: u64, one: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  r = l_make(r, l_of(s, x, 3));
+  let mut cell = l_of(n, x, 3);
+  let mut more: u64 = L_LENS;
+  while cell != 0 and l_get(r, 0) == 0 and more > 0
+    decreases more
+  {
+    more -= 1;
+    let end = l_get(r, 3);
+    if end >= L_LENS {
+      r = l_put(r, 0, 2);
+    } else {
+      let long = l_given(r, s, l_of(n, cell, 2), one);
+      r = l_put(r, L_LENS_AT + end, long);
+      r = l_put(r, 3, end + 1);
+    }
+    cell = l_of(n, cell, 3);
+  }
+  return r;
+}
+
+// Is one of the inputs as long as it likes?
+fn l_takes_any(n: [u64], s: [u64], f: u64) -> (r: bool) {
+  let mut cell = l_of(n, f, 3);
+  let mut left: u64 = 1000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let x = l_of(n, cell, 2);
+    let k = l_kind(n, x);
+    if (k == 50 or k == 69) and l_of(s, x, 0) >= 1000 and l_of(s, x, 1) >= L_OF { return true; }
+    cell = l_of(n, cell, 3);
+  }
+  return false;
+}
+
+// Where each function starts, and which nodes are in contracts. What `main` requires is code: the program checks it when it starts.
+fn l_look(w: [u64], n: [u64], s: [u64], main: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let many = if l_of(n, 0, 0) < n.len / 4 { l_of(n, 0, 0) } else { n.len / 4 };
+  let mut cell = l_of(n, l_of(n, 0, 2), 3);
+  let mut start: u64 = 1;
+  let mut left: u64 = many;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let x = l_of(n, cell, 2);
+    if x < start or x >= many {
+      // The parser makes the parts of a file one after the other.
+      r = l_put(r, 0, 2);
+      return r;
+    }
+    if l_kind(n, x) == 55 and start < 1000000000 {
+      let open: u64 = if l_takes_any(n, s, x) { 8192 } else { 0 };
+      r = l_put_node(r, x, 16384 * start + open);
+    }
+    if x < 1000000000 { start = x + 1; }
+    cell = l_of(n, cell, 3);
+  }
+  let first = l_first_node(r, main);
+  // What a node is made of comes before it.
+  let mut i = many;
+  while i > 1
+    invariant i <= many
+    decreases i
+  {
+    i -= 1;
+    let k = l_kind(n, i);
+    let a = l_of(n, i, 2);
+    let b = l_of(n, i, 3);
+    if k != 55 and l_node(r, i) == 1 {
+      if 0 < a and a < i and l_kind(n, a) != 55 { r = l_put_node(r, a, 1); }
+      if 0 < b and b < i and l_kind(n, b) != 55 { r = l_put_node(r, b, 1); }
+    } else if k == 53 or (k == 52 and (i < first or i > main)) {
+      if 0 < b and b < i { r = l_put_node(r, b, 1); }
+    } else if k == 47 or k == 48 {
+      if 0 < a and a < i { r = l_put_node(r, a, 1); }
+    }
+  }
+  return r;
+}
+
+fn l_plan(w: [u64], n: [u64], s: [u64], main: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let mut i: u64 = 0;
+  while i < r.len
+    decreases r.len - i
+  {
+    r[i] = 0;
+    i += 1;
+  }
+  let nodes = n.len / 4;
+  if r.len < L_ROOM or s.len != n.len or n.len > 1000000000 {
+    r = l_put(r, 0, 2);
+    return r;
+  }
+  if r.len - L_ROOM < nodes {
+    r = l_put(r, 0, 2);
+    return r;
+  }
+  let many = l_of(n, 0, 0);
+  r = l_put(r, 5, many);
+  r = l_look(r, n, s, main);
+  // The functions that are written in any case. The first one has to be on top of the stack, so it goes there last.
+  let mut cell = l_of(n, l_of(n, 0, 2), 3);
+  let mut left: u64 = nodes;
+  while cell != 0 and left > 0 and l_get(r, 0) == 0
+    decreases left
+  {
+    left -= 1;
+    let x = l_of(n, cell, 2);
+    if l_kind(n, x) == 55 and not l_is_open(r, x) { r = l_make(r, x); }
+    cell = l_of(n, cell, 3);
+  }
+  let sure = l_get(r, 2);
+  let mut j: u64 = 0;
+  while j < sure
+    decreases sure - j
+  {
+    r = l_put(r, L_STACK_AT + (if j < L_MOST { j } else { L_MOST }), sure - 1 - j);
+    j += 1;
+  }
+  // Every turn takes one from the stack, and no more than L_MOST are ever put there.
+  let mut turns: u64 = L_MOST + 1;
+  while l_get(r, 2) != 0 and l_get(r, 0) == 0 and turns > 0
+    invariant turns <= L_MOST + 1
+    decreases turns
+  {
+    let number = L_MOST + 1 - turns;
+    turns -= 1;
+    let top = l_get(r, 2);
+    let one = if 0 < top and top <= L_MOST { l_get(r, L_STACK_AT + top - 1) } else { 0 };
+    r = l_put(r, 2, if top > 0 { top - 1 } else { 0 });
+    r = l_put(r, L_ORDER_AT + number, one);
+    r = l_put(r, 6, number + 1);
+    r = l_put_made(r, one, 3, number);
+    let f = l_made(r, one, 0);
+    if f == main { r = l_put(r, 4, number); }
+    let mut x = l_first_node(r, f);
+    while x < f and l_get(r, 0) == 0
+      decreases f - x
+    {
+      if l_kind(n, x) == 29 {
+        if l_node(r, x) == 0 {
+          if l_find(r, n, s, x, one) == 0 { r = l_make_for(r, n, s, x, one); }
+        }
+      }
+      x += 1;
+    }
+  }
+  if l_get(r, 0) == 0 {
+    let free = l_get(r, 5);
+    let all = l_get(r, 6);
+    if free > nodes or all >= nodes or nodes - free < all + 1 { r = l_put(r, 0, 2); }
+  }
+  return r;
+}
+
+// A node in the made function that moves by `far`, where the function was from `first` to `last`.
+fn l_moved(x: u64, first: u64, last: u64, far: u64) -> (r: u64) {
+  if x == 0 or x < first or x > last or far > 1000000000 or x > 1000000000 { return x; }
+  return x + far;
+}
+
+// The nodes of the made function `one`, in s.
+fn l_known_of(s: [u64], n: [u64], w: [u64], one: u64) -> (r: [u64; s.len]) {
+  let mut r = s;
+  let f = l_made(w, one, 0);
+  let far = l_made(w, one, 4);
+  let first = l_first_node(w, f);
+  if f > 1000000000 or far > 1000000000 { return r; }
+  let mut x = first;
+  while x <= f
+    invariant f <= 1000000000
+    decreases f + 1 - x
+  {
+    let k = l_kind(n, x);
+    let ty = l_of(r, x, 0);
+    let mut flag = l_of(r, x, 1);
+    let mut value = l_of(r, x, 2);
+    let mut to = l_of(r, x, 3);
+    if ty >= 1000 { flag = l_fixed(w, flag, one); }
+    if k == 28 {
+      // Now it is a number that is known.
+      flag = 1;
+      value = l_fixed(w, l_of(r, l_of(n, x, 3), 1), one);
+    }
+    if k == 29 {
+      let id = if l_node(w, x) == 0 { l_find(w, n, r, x, one) } else { 0 };
+      to = if id == 0 { 0 } else { l_made(w, id - 1, 3) };
+    } else {
+      to = l_moved(to, first, f, far);
+    }
+    let y = x + far;
+    r = l_put_of(r, y, 0, ty);
+    r = l_put_of(r, y, 1, flag);
+    r = l_put_of(r, y, 2, value);
+    r = l_put_of(r, y, 3, to);
+    x += 1;
+  }
+  return r;
+}
+
+fn l_known(s: [u64], n: [u64], w: [u64]) -> (r: [u64; s.len]) {
+  let mut r = s;
+  if l_get(w, 0) != 0 { return r; }
+  let many = l_get(w, 1);
+  // First those that come behind the tree, as long as every function still says what it said.
+  let mut one: u64 = 0;
+  while one < many
+    decreases many - one
+  {
+    if l_made(w, one, 4) != 0 { r = l_known_of(r, n, w, one); }
+    one += 1;
+  }
+  one = 0;
+  while one < many
+    decreases many - one
+  {
+    if l_made(w, one, 4) == 0 { r = l_known_of(r, n, w, one); }
+    one += 1;
+  }
+  return r;
+}
+
+fn l_tree(n: [u64], w: [u64]) -> (r: [u64; n.len]) {
+  let mut r = n;
+  if l_get(w, 0) != 0 { return r; }
+  let many = l_get(w, 1);
+  let mut one: u64 = 0;
+  while one < many
+    decreases many - one
+  {
+    let f = l_made(w, one, 0);
+    let far = l_made(w, one, 4);
+    if far != 0 and far <= 1000000000 and f <= 1000000000 {
+      let first = l_first_node(w, f);
+      let mut x = first;
+      while x <= f
+        invariant f <= 1000000000
+        decreases f + 1 - x
+      {
+        let y = x + far;
+        let v0 = l_of(r, x, 0);
+        r = l_put_of(r, y, 0, v0);
+        let v1 = l_of(r, x, 1);
+        r = l_put_of(r, y, 1, v1);
+        let v2 = l_moved(l_of(r, x, 2), first, f, far);
+        r = l_put_of(r, y, 2, v2);
+        let v3 = l_moved(l_of(r, x, 3), first, f, far);
+        r = l_put_of(r, y, 3, v3);
+        x += 1;
+      }
+    }
+    one += 1;
+  }
+  // `let x: u8 = 1;`: the machine code only needs the name, as it stands in `let x = 1;`.
+  let end = if l_get(w, 5) < r.len / 4 { l_get(w, 5) } else { r.len / 4 };
+  let mut i: u64 = 1;
+  while i < end
+    decreases end - i
+  {
+    let k = l_kind(r, i);
+    if k == 40 or k == 41 {
+      let name = l_of(r, i, 2);
+      if l_kind(r, name) == 39 { let v = l_of(r, name, 2); r = l_put_of(r, i, 2, v); }
+    }
+    i += 1;
+  }
+  // The new list, the last one first.
+  let mut free = l_get(w, 5);
+  let mut left = l_get(w, 6);
+  let mut rest: u64 = 0;
+  while left > 0 and free < 1000000000
+    decreases left
+  {
+    left -= 1;
+    let which = if left <= L_MOST { l_get(w, L_ORDER_AT + left) } else { 0 };
+    let f = l_made(w, which, 0);
+    let far = l_made(w, which, 4);
+    r = l_put_of(r, free, 0, 37);
+    r = l_put_of(r, free, 1, 0);
+    r = l_put_of(r, free, 2, if far <= 1000000000 and f <= 1000000000 { f + far } else { 0 });
+    r = l_put_of(r, free, 3, rest);
+    rest = free;
+    free += 1;
+  }
+  let root = l_of(r, 0, 2);
+  let token = l_of(r, root, 1);
+  r = l_put_of(r, free, 0, 59);
+  r = l_put_of(r, free, 1, token);
+  r = l_put_of(r, free, 2, 0);
+  r = l_put_of(r, free, 3, rest);
+  r = l_put_of(r, 0, 2, free);
+  if free < 1000000000 { r = l_put_of(r, 0, 0, free + 1); }
+  return r;
+}

@@ -1,0 +1,76 @@
+// Settles questions with products: prover/products.arcp says what to ask, prover/prover.arcp answers, and checker/checker.arcp checks every proof.
+
+use "places.arcp";
+use "long.arcp";
+use "simplex.arcp";
+use "system.arcp";
+use "sums.arcp";
+use "more.arcp";
+use "nodes.arcp";
+use "search.arcp";
+use "ahead.arcp";
+use "prover.arcp";
+
+// The values that the prover found, for prover/products.arcp: one whole number for each variable, 1 or 0 for yes/no variables.
+fn s_pr_values(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let vars = s[S_PR_VARS];
+  let mut v = 0;
+  while v < vars and v < S_PV_MOST
+    invariant 0 <= v
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases vars - v
+  {
+    let to = S_PV_MODEL + S_LONG * v;
+    s = s_long_set(s, to, 0);
+    let c = s[S_OF_VAR + v] - 1;
+    if s[S_PV_KIND + v] == 1 and c >= 0 and c < S_COLS {
+      s = s_whole_value(s, c);
+      s = s_long_copy(s, S_T_2, to);
+    }
+    v = v + 1;
+  }
+  let n = s[S_NODES_END];
+  let mut k = 0;
+  while k < n and k < S_NODE_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - k
+  {
+    let w = s[S_N_A + k];
+    if s[S_N_KIND + k] == 2 and s[S_N_HELD + k] == 1 and w >= 0 and w < vars and w < S_PV_MOST { s = s_long_set(s, S_PV_MODEL + S_LONG * w, 1); }
+    k = k + 1;
+  }
+  return s;
+}
+
+// The values at S_PV_MODEL with S_PR_W digits for each variable, for `s_look`. Of a longer number only the first digits: `s_look` calls values real
+// only when it has seen itself that they are.
+fn s_pr_model(old: [i64], a: [i64; S_SIZE]) -> (data: [i64; old.len])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires old.len < S_UNIT
+{
+  let mut data = old;
+  let vars = a[S_PR_VARS];
+  let mut v = 0;
+  while v < vars and v < S_PV_MOST and S_PR_W * v + S_PR_W <= data.len as i64
+    invariant 0 <= v
+    decreases vars - v
+  {
+    let p = S_PV_MODEL + S_LONG * v;
+    let n = a[p];
+    let mut j = 0;
+    while j < S_PR_W
+      invariant 0 <= j and 0 <= v and S_PR_W * v + S_PR_W <= data.len and v < S_PV_MOST and p == S_PV_MODEL + S_LONG * v
+      decreases S_PR_W - j
+    {
+      data[S_PR_W * v + j] = if j < n { a[p + 1 + j] } else { 0 };
+      j = j + 1;
+    }
+    v = v + 1;
+  }
+  return data;
+}

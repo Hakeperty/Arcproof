@@ -1,0 +1,95 @@
+// How large everything can be: the text of a program, its tree, its questions with their proofs, and the finished program.
+
+use "parser/lexer.arcp";
+use "parser/words.arcp";
+use "parser/parser.arcp";
+use "types/types.arcp";
+use "types/bridge.arcp";
+use "conditions/tree.arcp";
+use "conditions/memory.arcp";
+use "conditions/divide.arcp";
+use "conditions/walk.arcp";
+use "conditions/calls.arcp";
+use "conditions/arrays.arcp";
+use "conditions/forall.arcp";
+use "conditions/known.arcp";
+use "conditions/look.arcp";
+use "types/lengths.arcp";
+use "prover/places.arcp";
+use "prover/long.arcp";
+use "prover/simplex.arcp";
+use "prover/system.arcp";
+use "checker/checker.arcp";
+use "checker/question.arcp";
+use "prover/search.arcp";
+use "prover/prover.arcp";
+use "prover/proof.arcp";
+use "prover/products.arcp";
+use "prover/values.arcp";
+use "writer/code.arcp";
+use "writer/elf.arcp";
+use "writer/walk.arcp";
+use "writer/given.arcp";
+use "writer/usage.arcp";
+use "command/order.arcp";
+use "command/progress.arcp";
+
+const TEXT = 1500000;    // bytes of all files, with remarks; a larger program is refused (AP0002)
+const NODES = 1835008;   // 4 numbers for each node
+const CODES = W_CODE + 4194304;
+const OUT = 4194304;
+const ROOM = 1000000;    // numbers of a question
+const PROOF = 4000000;   // and with its proof
+
+// Where the function of this place in the list of a file starts.
+fn cell_byte(n: [u64], toks: [u64], cell: u64, last: u64) -> (r: u64) {
+  if cell >= NODES / 4 or n.len != NODES or toks.len != 3 * TEXT + 3 { return 0; }
+  let one = n[4 * cell + 2];
+  if one >= NODES / 4 { return 0; }
+  let t = n[4 * one + 1];
+  if t > last or t > TEXT { return 0; }
+  return toks[3 * t + 1];
+}
+
+const VALUES = S_PR_W * S_PV_MOST;
+
+// The values that the prover found, in the form that c_look reads. A value that is too long is cut: c_look only chooses facts, and says
+// whether values are a real example, so that can make a message wrong but never a proof.
+fn values_of(old: [i64; VALUES], s: [i64; S_SIZE]) -> (r: [i64; VALUES])
+{
+  let mut r = old;
+  let mut v = 0;
+  while v < S_PV_MOST
+    invariant 0 <= v and v <= S_PV_MOST
+    decreases S_PV_MOST - v
+  {
+    let p = S_PV_MODEL + S_LONG * v;
+    let mut j = 0;
+    while j < S_PR_W
+      invariant 0 <= j and j <= S_PR_W and 0 <= v and v < S_PV_MOST and p == S_PV_MODEL + S_LONG * v
+      decreases S_PR_W - j
+    {
+      r[S_PR_W * v + j] = if v < s[S_PR_VARS] and j < s[p] { s[p + 1 + j] } else { 0 };
+      j += 1;
+    }
+    v += 1;
+  }
+  return r;
+}
+
+// How many functions are in the tree, by the nodes alone and not by the list of the file.
+fn function_nodes(n: [u64]) -> (r: u64)
+{
+  let mut many: u64 = 0;
+  if n.len < 4 or n.len > 1000000000 { return 1000000000; }
+  if n[0] > n.len / 4 { return 1000000000; }
+  let mut i: u64 = 1;
+  while i < n[0]
+    invariant 1 <= i and many < i and n[0] <= n.len / 4
+    decreases n[0] - i
+  {
+    if n[4 * i] % 128 == 55 { many += 1; }
+    i += 1;
+  }
+  return many;
+}

@@ -1,0 +1,958 @@
+// Part 5 of the condition generator: arrays, lengths and constants that are arrays.
+//
+// The value of an array (kind 4) is a pair: its record, and its length as a sum. A record is
+//   its number, the type of its elements, how it was made, three numbers for that, and then the lowest and the highest value
+//   that an element can have, whatever the path. Of yes/no arrays that range says nothing.
+// How it was made:
+//   0 nothing is known   1 record `a` with value `c` at the place `b` (a sum)   2 the value `a` everywhere
+//   3 the `a` values that stand from `b` on, and anywhere else the first of them   4 record `b` when variable `a` is true, or else `c`
+// A value of an element is a sum, or a formula when the elements are yes/no values.
+//
+// A type is one number: up to 9 as in `c_ty_range`, and 16 + the node for an array, whose elements and length are in `y` there.
+
+use "memory.arcp";
+use "walk.arcp";
+use "calls.arcp";
+use "forall.arcp";
+
+const C_A_KIND = 2;
+const C_A_A = 3;
+const C_A_B = 4;
+const C_A_C = 5;
+const C_A_LO = 6;
+const C_A_HI = C_A_LO + C_W;
+const C_A_SIZE = C_A_HI + C_W;
+const C_LONGEST = 1073741824;
+
+// ---- types and lengths ----
+
+fn c_y_word(y: [u64], i: i64) -> (v: u64)
+  requires -C_BASE < i and i < C_BASE
+{
+  if i < 0 or 4 * i >= y.len as i64 { return 0; }
+  return y[4 * i];
+}
+
+// The type of an element.
+fn c_elem_of(y: [u64], i: i64) -> (v: i64)
+  requires -C_BASE < i and i < C_BASE
+  ensures 0 <= v and v < C_BASE
+{
+  let v = c_y_word(y, i) % 4294967296;
+  if v >= C_BASE { return 0; }
+  return v as i64;
+}
+
+// How long it is: 0 for no array, up to C_LONGEST a fixed length, and from C_BASE on as long as input v - C_BASE.
+fn c_length_of(y: [u64], i: i64) -> (v: i64)
+  requires -C_BASE < i and i < C_BASE
+  ensures 0 <= v and v < 2 * C_BASE
+{
+  return (c_y_word(y, i) / 4294967296) as i64;
+}
+
+// The length as a sum. C_LENS is where the lengths of the inputs stand: how many inputs there are, and behind it one sum for each.
+fn c_long(m: [i64; C_SIZE], n: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= n and n < 2 * C_BASE
+{
+  let mut r = m;
+  if n < C_BASE { r = c_sum_small(r, n); return r; }
+  let lens = c_rd(r, C_LENS);
+  if lens <= 0 or n - C_BASE >= c_rd(r, lens) { r = c_sum_small(r, 0); r = c_fail(r, 3); return r; }
+  let s = c_rd(r, lens + 1 + n - C_BASE);
+  r = c_wr(r, C_RET, s);
+  return r;
+}
+
+// Room for the lengths of n inputs, all 0 so far.
+fn c_lens_room(m: [i64; C_SIZE], n: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= n and n < C_BASE
+{
+  let mut r = m;
+  r = c_sum_small(r, 0);
+  let zero = c_rd(r, C_RET);
+  r = c_alloc(r, n + 1);
+  let at = c_rd(r, C_RET);
+  r = c_wr(r, at, n);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_wr(r, at + 1 + i, zero);
+    i = i + 1;
+  }
+  r = c_wr(r, C_LENS, at);
+  return r;
+}
+
+// Notes the lengths of the inputs that stand as names from `from` to `end`: of the function whose contract is looked at.
+fn c_lens_of(m: [i64; C_SIZE], from: i64, end: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if from < 0 or end < from or end > C_SIZE { r = c_fail(r, 3); return r; }
+  let n = (end - from) / 4;
+  r = c_lens_room(r, n);
+  let lens = c_rd(r, C_LENS);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    if c_rd(r, from + 4 * i + 2) == 4 {
+      let v = c_rd(r, from + 4 * i + 3);
+      let s = c_rd(r, v + 1);
+      r = c_wr(r, lens + 1 + i, s);
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// ---- what is true of arrays ----
+
+// Adds the product of two numbers to the number at `to`.
+fn c_add_times(m: [i64; C_SIZE], factor: i64, by: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < factor and factor < C_FAR and -C_FAR < by and by < C_FAR and -C_FAR < to and to < C_FAR
+{
+  let mut r = m;
+  r = c_big_mul(r, factor, by, C_BA);
+  r = c_big_add(r, to, C_BA, to, false);
+  return r;
+}
+
+// The lowest and the highest value that the sum can have, at BC and BD.
+fn c_sum_bounds(m: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = m;
+  let n = c_rd(r, s);
+  r = c_big_copy(r, s + 1, C_BC, false);
+  r = c_big_copy(r, s + 1, C_BD, false);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let p = c_term(s, i);
+    let v = c_rd(r, p);
+    if v < 0 or v >= C_VARS or c_rd(r, C_VAR0 + v * C_VS) != 1 { r = c_fail(r, 3); return r; }
+    let lo = C_VAR0 + v * C_VS + 1;
+    let up = c_big_sign(r, p + 1) > 0;
+    r = c_add_times(r, p + 1, if up { lo } else { lo + C_W }, C_BC);
+    r = c_add_times(r, p + 1, if up { lo + C_W } else { lo }, C_BD);
+    i = i + 1;
+  }
+  return r;
+}
+
+// The elements of this record can also be as low as the number at `lo` and as high as the one at `hi`.
+fn c_widen(m: [i64; C_SIZE], rec: i64, lo: i64, hi: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < rec and rec < C_BASE and -C_FAR < lo and lo < C_FAR and -C_FAR < hi and hi < C_FAR
+{
+  let mut r = m;
+  if c_big_cmp(r, lo, rec + C_A_LO) < 0 { r = c_big_copy(r, lo, rec + C_A_LO, false); }
+  if c_big_cmp(r, hi, rec + C_A_HI) > 0 { r = c_big_copy(r, hi, rec + C_A_HI, false); }
+  return r;
+}
+
+fn c_widen_value(m: [i64; C_SIZE], rec: i64, s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < rec and rec < C_BASE and -C_BASE < s and s < C_BASE
+{
+  let mut r = m;
+  r = c_sum_bounds(r, s);
+  r = c_widen(r, rec, C_BC, C_BD);
+  return r;
+}
+
+// A new array. The range of the elements comes from their type and from the values themselves. A value can be outside the type: in
+// a contract numbers have no size, and that a value in the program fits is only known on the path that calculates it. What is
+// said here holds on every path, so taking the type for granted would make something false out of what is only large.
+fn c_new_array(m: [i64; C_SIZE], elem: i64, made: i64, a: i64, b: i64, c: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE and -C_BASE < c and c < C_BASE
+{
+  let mut r = m;
+  r = c_alloc(r, C_A_SIZE);
+  let rec = c_rd(r, C_RET);
+  let number = c_rd(r, C_ARRAY_COUNT);
+  r = c_wr(r, C_ARRAY_COUNT, number + 1);
+  r = c_wr(r, rec, number);
+  r = c_wr(r, rec + 1, elem);
+  r = c_wr(r, rec + C_A_KIND, made);
+  r = c_wr(r, rec + C_A_A, a);
+  r = c_wr(r, rec + C_A_B, b);
+  r = c_wr(r, rec + C_A_C, c);
+  if elem == 1 {
+    r = c_big3(r, rec + C_A_LO, 0, 0, 0);
+    r = c_big3(r, rec + C_A_HI, 0, 0, 0);
+  } else {
+    r = c_ty_range(r, elem);
+    r = c_big_copy(r, C_BLO, rec + C_A_LO, false);
+    r = c_big_copy(r, C_BHI, rec + C_A_HI, false);
+    if made == 1 {
+      r = c_widen_value(r, rec, c);
+      r = c_widen(r, rec, a + C_A_LO, a + C_A_HI);
+    } else if made == 2 {
+      r = c_widen_value(r, rec, a);
+    } else if made == 3 {
+      let mut i = 0;
+      while i < a
+        invariant 0 <= i
+        decreases a - i
+      {
+        let v = c_rd(r, b + i);
+        r = c_widen_value(r, rec, v);
+        i = i + 1;
+      }
+    } else if made == 4 {
+      r = c_widen(r, rec, b + C_A_LO, b + C_A_HI);
+      r = c_widen(r, rec, c + C_A_LO, c + C_A_HI);
+    }
+  }
+  let before = c_rd(r, C_ARRAYS);
+  r = c_pair(r, rec, before);
+  let last = c_rd(r, C_RET);
+  r = c_wr(r, C_ARRAYS, last);
+  r = c_wr(r, C_RET, rec);
+  return r;
+}
+
+// The variable as the value of an element of this type. Its kind is at C_RET2.
+fn c_as_element(m: [i64; C_SIZE], elem: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < v and v < C_BASE
+{
+  let mut r = m;
+  if elem == 1 { r = c_pair(r, 3, v); r = c_wr(r, C_RET2, 2); return r; }
+  r = c_sum_var(r, v);
+  r = c_wr(r, C_RET2, 1);
+  return r;
+}
+
+// The entry of C_READS for this place, or 0.
+fn c_read_find(m: [i64; C_SIZE], rec: i64, at: i64) -> (e: i64)
+  requires -C_BASE < at and at < C_BASE
+  ensures -C_BASE < e and e < C_BASE
+{
+  let mut p = c_rd(m, C_READS);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    let e = c_rd(m, p);
+    if c_rd(m, e) == rec and c_sum_same(m, c_rd(m, e + 1), at) { return e; }
+    p = c_rd(m, p + 1);
+    fuel = fuel - 1;
+  }
+  return 0;
+}
+
+fn c_add_read(m: [i64; C_SIZE], e: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let before = c_rd(r, C_READS);
+  r = c_pair(r, e, before);
+  let last = c_rd(r, C_RET);
+  r = c_wr(r, C_READS, last);
+  return r;
+}
+
+// The element at the place `at`, and its kind at C_RET2. The same place in the same array always gives the same variable. Goes past
+// changes at places that certainly are others.
+fn c_read_at(m: [i64; C_SIZE], array: i64, at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < array and array < C_BASE and -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  let elem = c_rd(r, array + 1);
+  r = c_wr(r, C_RET2, if elem == 1 { 2 } else { 1 });
+  let fixed = c_rd(r, at) == 0;
+  let mut rec = array;
+  let mut fuel = C_SIZE;
+  let mut going = true;
+  while going and fuel > 0
+    invariant -C_BASE < rec and rec < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let made = c_rd(r, rec + C_A_KIND);
+    let a = c_rd(r, rec + C_A_A);
+    going = false;
+    if made == 1 {
+      let i = c_rd(r, rec + C_A_B);
+      let heap = c_rd(r, C_HP);
+      r = c_sum_plus(r, i, at, true);
+      let apart = c_rd(r, C_RET);
+      let certain = c_rd(r, apart) == 0;
+      let here = c_big_sign(r, apart + 1) == 0;
+      r = c_wr(r, C_HP, heap);
+      if certain and here {
+        let v = c_rd(r, rec + C_A_C);
+        r = c_wr(r, C_RET, v);
+        return r;
+      }
+      if certain { rec = a; going = true; }
+    } else if made == 2 {
+      r = c_wr(r, C_RET, a);
+      return r;
+    } else if made == 3 and fixed {
+      r = c_big3(r, C_BA, a, 0, 0);
+      let i = if c_big_sign(r, at + 1) >= 0 and c_big_cmp(r, at + 1, C_BA) < 0 { c_rd(r, at + 1) } else { 0 };
+      let v = c_rd(r, c_rd(r, rec + C_A_B) + i);
+      r = c_wr(r, C_RET, v);
+      return r;
+    }
+  }
+  if going { r = c_fail(r, 2); }
+  let old = c_read_find(r, rec, at);
+  if old != 0 {
+    let v = c_rd(r, old + 2);
+    r = c_as_element(r, elem, v);
+    return r;
+  }
+  if elem == 1 {
+    r = c_fresh_bool(r);
+  } else {
+    r = c_big_copy(r, rec + C_A_LO, C_BLO, false);
+    r = c_big_copy(r, rec + C_A_HI, C_BHI, false);
+    r = c_fresh_num(r);
+  }
+  let var = c_rd(r, C_RET);
+  r = c_alloc(r, 3);
+  let e = c_rd(r, C_RET);
+  r = c_wr(r, e, rec);
+  r = c_wr(r, e + 1, at);
+  r = c_wr(r, e + 2, var);
+  r = c_add_read(r, e);
+  r = c_as_element(r, elem, var);
+  return r;
+}
+
+// ---- values that are arrays ----
+
+// A new value of this type, of which nothing is known. An array is as long as its type says. The kind is at C_RET2.
+fn c_fresh_any(m: [i64; C_SIZE], y: [u64], ty: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < ty and ty < C_BASE
+{
+  let mut r = m;
+  if ty < 16 { r = c_fresh(r, ty); return r; }
+  let node = ty - 16;
+  r = c_new_array(r, c_elem_of(y, node), 0, 0, 0, 0);
+  let rec = c_rd(r, C_RET);
+  r = c_long(r, c_length_of(y, node));
+  let len = c_rd(r, C_RET);
+  r = c_pair(r, rec, len);
+  r = c_wr(r, C_RET2, 4);
+  return r;
+}
+
+// Input i of the function, which is made at node e. One without a fixed length has any length that an array can have.
+fn c_fresh_input(m: [i64; C_SIZE], y: [u64], e: i64, i: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < e and e < C_BASE and 0 <= i and i <= 100000
+{
+  let mut r = m;
+  if c_length_of(y, e) == C_BASE + i {
+    r = c_big3(r, C_BLO, 0, 0, 0);
+    r = c_big3(r, C_BHI, C_LONGEST, 0, 0);
+    r = c_fresh_num(r);
+    let v = c_rd(r, C_RET);
+    r = c_sum_var(r, v);
+    let s = c_rd(r, C_RET);
+    let lens = c_rd(r, C_LENS);
+    r = c_wr(r, lens + 1 + i, s);
+  }
+  r = c_fresh_any(r, y, c_y_type(y, e));
+  return r;
+}
+
+// One of two arrays of the same length, by a yes/no value that has a name.
+fn c_one_of(m: [i64; C_SIZE], first: i64, a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < first and first < C_BASE and -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  let len = c_rd(r, a + 1);
+  if not c_sum_same(r, len, c_rd(r, b + 1)) { r = c_fail(r, 3); return r; }
+  let k = c_rd(r, first);
+  if k == 0 { r = c_wr(r, C_RET, a); return r; }
+  if k == 1 { r = c_wr(r, C_RET, b); return r; }
+  if k != 3 { r = c_fail(r, 3); return r; }
+  let x = c_rd(r, a);
+  let z = c_rd(r, b);
+  let elem = c_rd(r, x + 1);
+  let v = c_rd(r, first + 1);
+  r = c_new_array(r, elem, 4, v, x, z);
+  let rec = c_rd(r, C_RET);
+  r = c_pair(r, rec, len);
+  return r;
+}
+
+fn c_same_array(m: [i64; C_SIZE], a: i64, b: i64) -> (same: bool)
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  return c_rd(m, a) == c_rd(m, b) and c_sum_same(m, c_rd(m, a + 1), c_rd(m, b + 1));
+}
+
+// ---- what the walk calls ----
+
+// Expressions with arrays: a constant, an element, a length, an array that is written out, and `forall`.
+fn c_t_eval_array(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let k = c_kind(o, node);
+  if k == 5 {
+    let made = c_y_made(y, node);
+    if c_kind(o, made) != 56 or c_y_type(y, node) < 16 { r = c_fail(r, 5); return r; }
+    // It is made once, so that every use of it is the same array.
+    let mut p = c_rd(r, C_TABLES);
+    let mut fuel = C_SIZE;
+    while p > 0 and fuel > 0
+      invariant -C_BASE < p and p < C_BASE
+      decreases fuel
+    {
+      let t = c_rd(r, p);
+      if c_rd(r, t) == made {
+        let v = c_rd(r, t + 1);
+        r = c_push(r, 4, v);
+        return r;
+      }
+      p = c_rd(r, p + 1);
+      fuel = fuel - 1;
+    }
+    r = c_task(r, C_T_CONST, made, 0, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, made), 1, 0);
+  } else if k == 27 {
+    r = c_task(r, C_T_AT, node, flags, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, node), flags, 0);
+    r = c_task(r, C_T_EVAL, c_ka(o, node), flags, 0);
+  } else if k == 28 {
+    r = c_task(r, C_T_LEN, 0, 0, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, node), flags, 0);
+  } else if k == 30 {
+    r = c_task(r, C_T_ROW, node, flags, c_kb(o, node));
+  } else if k == 31 {
+    r = c_task(r, C_T_FILL, node, 0, 0);
+    r = c_task(r, C_T_STORED, 0, 0, 0);
+    r = c_task(r, C_T_EVAL, c_ka(o, node), flags, 0);
+  } else if k == 34 {
+    r = c_task(r, C_T_FORALL, node, flags, 0);
+  } else {
+    r = c_fail(r, 5);
+  }
+  return r;
+}
+
+fn c_t_const(m: [i64; C_SIZE], made: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if c_top_kind(r, 0) != 4 { r = c_fail(r, 3); return r; }
+  let v = c_top(r, 0);
+  r = c_pair(r, made, v);
+  let t = c_rd(r, C_RET);
+  let before = c_rd(r, C_TABLES);
+  r = c_pair(r, t, before);
+  let last = c_rd(r, C_RET);
+  r = c_wr(r, C_TABLES, last);
+  return r;
+}
+
+// Puts the array that was just made, with the length that the type of this node says, on the values.
+fn c_push_array(m: [i64; C_SIZE], y: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let rec = c_rd(r, C_RET);
+  r = c_long(r, c_length_of(y, node));
+  let len = c_rd(r, C_RET);
+  r = c_pair(r, rec, len);
+  let v = c_rd(r, C_RET);
+  r = c_push(r, 4, v);
+  return r;
+}
+
+// `[1, 2, 3]`: one value after the other, and then the array.
+fn c_t_row(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64, at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE and -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  if at != 0 {
+    r = c_task(r, C_T_ROW, node, flags, c_kb(o, at));
+    r = c_task(r, C_T_STORED, 0, 0, 0);
+    r = c_task(r, C_T_EVAL, c_ka(o, at), flags, 0);
+    return r;
+  }
+  let n = c_count_list(o, c_kb(o, node));
+  if n == 0 or n != c_length_of(y, node) { r = c_fail(r, 3); return r; }
+  r = c_alloc(r, n);
+  let block = c_rd(r, C_RET);
+  let from = c_rd(r, C_VP) - 2 * n;
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let v = c_rd(r, from + 2 * i + 1);
+    r = c_wr(r, block + i, v);
+    i = i + 1;
+  }
+  r = c_drop(r, n);
+  r = c_new_array(r, c_elem_of(y, node), 3, n, block, 0);
+  r = c_push_array(r, y, node);
+  return r;
+}
+
+// `[0; 200]`
+fn c_t_fill(m: [i64; C_SIZE], y: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let v = c_top(r, 0);
+  r = c_drop(r, 1);
+  r = c_new_array(r, c_elem_of(y, node), 2, v, 0, 0);
+  r = c_push_array(r, y, node);
+  return r;
+}
+
+fn c_t_len(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if c_top_kind(r, 0) != 4 { r = c_fail(r, 3); return r; }
+  let v = c_top(r, 0);
+  r = c_drop(r, 1);
+  let len = c_rd(r, v + 1);
+  r = c_push(r, 1, len);
+  return r;
+}
+
+// Asks whether the place `at` is inside an array of this length. When it is in a function that a contract calls, what is missing is
+// missing in the contract, so the call is the place to show.
+fn c_ask_inside(m: [i64; C_SIZE], at: i64, len: i64, node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE and -C_BASE < len and len < C_BASE
+{
+  let mut r = m;
+  r = c_at_least(r, at, 0);
+  let low = c_rd(r, C_RET);
+  r = c_sum_small(r, 1);
+  let one = c_rd(r, C_RET);
+  r = c_sum_plus(r, at, one, false);
+  let next = c_rd(r, C_RET);
+  r = c_f_le(r, next, len);
+  let high = c_rd(r, C_RET);
+  r = c_f_two(r, 5, low, high);
+  let goal = c_rd(r, C_RET);
+  let through = c_rd(r, C_THROUGH);
+  r = c_ask(r, goal, 311, if through != 0 { through } else { node });
+  return r;
+}
+
+// `a[i]`, when both are known: first the question whether i is inside. In a contract it is only asked where that is all it is for.
+fn c_t_at(m: [i64; C_SIZE], node: i64, flags: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if c_top_kind(r, 0) != 1 or c_top_kind(r, 1) != 4 { r = c_fail(r, 3); return r; }
+  r = c_task(r, C_T_READ, flags, 0, 0);
+  if flags % 2 == 0 or flags / 4 % 2 == 1 {
+    let at = c_top(r, 0);
+    let v = c_top(r, 1);
+    let len = c_rd(r, v + 1);
+    r = c_ask_inside(r, at, len, node);
+  }
+  return r;
+}
+
+fn c_t_read(m: [i64; C_SIZE], flags: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let at = c_top(r, 0);
+  let array = c_top(r, 1);
+  r = c_drop(r, 2);
+  let rec = c_rd(r, array);
+  r = c_read_at(r, rec, at);
+  let v = c_rd(r, C_RET);
+  let k = c_rd(r, C_RET2);
+  r = c_push(r, k, v);
+  if flags % 2 == 1 or k != 1 { return r; }
+  // Each value was proven to fit when it was put in this array, on the way to here. Only here that is known.
+  let elem = c_rd(r, rec + 1);
+  r = c_ty_range(r, elem);
+  if c_big_cmp(r, C_BLO, rec + C_A_LO) != 0 or c_big_cmp(r, C_BHI, rec + C_A_HI) != 0 {
+    r = c_sum_num(r, C_BLO);
+    let lo = c_rd(r, C_RET);
+    r = c_sum_num(r, C_BHI);
+    let hi = c_rd(r, C_RET);
+    r = c_f_le(r, lo, v);
+    let above = c_rd(r, C_RET);
+    r = c_learn(r, above);
+    r = c_f_le(r, v, hi);
+    let below = c_rd(r, C_RET);
+    r = c_learn(r, below);
+  }
+  return r;
+}
+
+// `a[i] = v;`, when i and v are known: first the question whether i is inside, and then the changed array.
+fn c_t_put(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let name = c_name_find(r, c_y_made(y, c_ka(o, c_ka(o, node))));
+  if name == 0 or c_rd(r, name + 2) != 4 { r = c_fail(r, 3); return r; }
+  let array = c_rd(r, name + 3);
+  let len = c_rd(r, array + 1);
+  let at = c_top(r, 1);
+  r = c_task(r, C_T_PUT2, name, 0, 0);
+  // The place to show is where the statement starts, and that is its name.
+  r = c_ask_inside(r, at, len, c_ka(o, c_ka(o, node)));
+  return r;
+}
+
+fn c_t_put2(m: [i64; C_SIZE], name: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < name and name < C_BASE
+{
+  let mut r = m;
+  let v = c_top(r, 0);
+  let at = c_top(r, 1);
+  r = c_drop(r, 2);
+  let array = c_rd(r, name + 3);
+  let rec = c_rd(r, array);
+  let len = c_rd(r, array + 1);
+  let elem = c_rd(r, rec + 1);
+  r = c_new_array(r, elem, 1, rec, at, v);
+  let new = c_rd(r, C_RET);
+  r = c_pair(r, new, len);
+  let value = c_rd(r, C_RET);
+  r = c_wr(r, name + 3, value);
+  return r;
+}
+
+// Another array with the length of this one, about which nothing is known. Both are values of names.
+fn c_another(m: [i64; C_SIZE], array: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < array and array < C_BASE
+{
+  let mut r = m;
+  let elem = c_rd(r, c_rd(r, array) + 1);
+  let len = c_rd(r, array + 1);
+  r = c_new_array(r, elem, 0, 0, 0, 0);
+  let rec = c_rd(r, C_RET);
+  r = c_pair(r, rec, len);
+  return r;
+}
+
+// `text, size = read_file(path);`: whatever was known about both is gone. Only the length of the array stays, and with it the most
+// that `size` can be. Linux has no lower number than -4095 for what went wrong.
+fn c_t_file(m: [i64; C_SIZE], o: [u64], y: [u64], two: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < two and two < C_BASE
+{
+  let mut r = m;
+  r = c_drop(r, 1);
+  if c_kind(o, two) != 65 { r = c_fail(r, 3); return r; }
+  let text = c_name_find(r, c_y_made(y, c_ka(o, two)));
+  let size = c_name_find(r, c_y_made(y, c_kb(o, two)));
+  if text == 0 or size == 0 or c_rd(r, text + 2) != 4 or c_rd(r, size + 2) != 1 { r = c_fail(r, 3); return r; }
+  let array = c_rd(r, text + 3);
+  let len = c_rd(r, array + 1);
+  r = c_another(r, array);
+  let new = c_rd(r, C_RET);
+  r = c_wr(r, text + 3, new);
+  r = c_fresh(r, 5);
+  let s = c_rd(r, C_RET);
+  r = c_wr(r, size + 3, s);
+  r = c_at_least(r, s, -4095);
+  let low = c_rd(r, C_RET);
+  r = c_f_le(r, s, len);
+  let high = c_rd(r, C_RET);
+  r = c_f_two(r, 5, low, high);
+  let f = c_rd(r, C_RET);
+  r = c_learn(r, f);
+  return r;
+}
+
+// `text[from..to]` in a `print`: from the start to the end of it, and not outside of the array.
+fn c_t_part(m: [i64; C_SIZE], node: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if c_top_kind(r, 0) != 1 or c_top_kind(r, 1) != 1 or c_top_kind(r, 2) != 4 { r = c_fail(r, 3); return r; }
+  let to = c_top(r, 0);
+  let from = c_top(r, 1);
+  let len = c_rd(r, c_top(r, 2) + 1);
+  r = c_drop(r, 3);
+  r = c_at_least(r, from, 0);
+  let low = c_rd(r, C_RET);
+  r = c_f_le(r, from, to);
+  let middle = c_rd(r, C_RET);
+  r = c_f_le(r, to, len);
+  let high = c_rd(r, C_RET);
+  r = c_pair(r, high, 0);
+  let l1 = c_rd(r, C_RET);
+  r = c_pair(r, middle, l1);
+  let l2 = c_rd(r, C_RET);
+  r = c_pair(r, low, l2);
+  let l3 = c_rd(r, C_RET);
+  r = c_pair(r, 5, l3);
+  let goal = c_rd(r, C_RET);
+  r = c_ask(r, goal, 311, node);
+  return r;
+}
+
+// A text as a value: an array of its bytes. `y` says where in `t` it starts, with its `"`, and its type how many bytes it has.
+fn c_t_text(m: [i64; C_SIZE], y: [u64], t: [u8], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let n = c_length_of(y, node);
+  let mut at = c_y_made(y, node);
+  if n < 1 or n >= C_BASE or c_elem_of(y, node) != 6 or at >= t.len as i64 { r = c_fail(r, 3); return r; }
+  if t[at] != 34 { r = c_fail(r, 3); return r; }
+  at = at + 1;
+  r = c_alloc(r, n);
+  let block = c_rd(r, C_RET);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and 0 <= at and at <= C_BASE + 2 * i
+    decreases n - i
+  {
+    if at + 1 >= t.len as i64 { r = c_fail(r, 3); return r; }
+    let mut b = t[at] as i64;
+    if b == 34 or b == 10 { r = c_fail(r, 3); return r; }
+    at = at + 1;
+    if b == 92 {
+      let e = t[at];
+      at = at + 1;
+      if e == 110 { b = 10; }
+      else if e == 116 { b = 9; }
+      else if e == 34 or e == 92 { b = e as i64; }
+      else { r = c_fail(r, 3); return r; }
+    }
+    r = c_sum_small(r, b);
+    let s = c_rd(r, C_RET);
+    r = c_wr(r, block + i, s);
+    i = i + 1;
+  }
+  // Both ways of counting have to agree, or the bytes are not those that the program has.
+  if at >= t.len as i64 { r = c_fail(r, 3); return r; }
+  if t[at] != 34 { r = c_fail(r, 3); return r; }
+  r = c_new_array(r, 6, 3, n, block, 0);
+  r = c_push_array(r, y, node);
+  return r;
+}
+
+// ---- places in contracts ----
+
+fn c_list_has(m: [i64; C_SIZE], list: i64, v: i64) -> (yes: bool)
+  requires -C_BASE < list and list < C_BASE
+{
+  let mut p = list;
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    if c_rd(m, p) == v { return true; }
+    p = c_rd(m, p + 1);
+    fuel = fuel - 1;
+  }
+  return false;
+}
+
+// Does this contract read an array, by itself or in a one-line function that it calls? 1 or 0 at C_RET.
+fn c_reads_array(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let mut been = 0;
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 0, node);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel and -C_BASE < been and been < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let e = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    let k = c_kind(o, e);
+    if k == 27 { r = c_wr(r, C_RET, 1); return r; }
+    if k == 10 or k == 11 or k == 30 {
+      r = c_work(r, 0, c_kb(o, e));
+    } else if k >= 12 and k <= 25 or k >= 32 and k <= 37 {
+      r = c_work(r, 0, c_kb(o, e));
+      r = c_work(r, 0, c_ka(o, e));
+    } else if k == 26 or k == 31 {
+      r = c_work(r, 0, c_ka(o, e));
+    } else if k == 29 {
+      r = c_work(r, 0, c_kb(o, e));
+      let g = c_y_made(y, e);
+      if not c_list_has(r, been, g) {
+        r = c_pair(r, g, been);
+        been = c_rd(r, C_RET);
+        let own = c_fn_item(o, g, 54);
+        if c_kind(o, g) != 55 or own == 0 { r = c_fail(r, 3); }
+        r = c_work(r, 0, c_kb(o, own));
+      }
+    } else if not (e == 0 or k >= 1 and k <= 5 or k == 9 or k == 28 or k == 60 or k == 67) {
+      r = c_fail(r, 5);
+    }
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  r = c_wr(r, C_RET, 0);
+  return r;
+}
+
+// Every place that a contract reads has to be inside its array. What is learned on the way is forgotten again.
+fn c_t_places(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_reads_array(r, o, y, node);
+  if c_rd(r, C_RET) == 0 { return r; }
+  let facts = c_rd(r, C_FACTS);
+  r = c_push(r, 3, facts);
+  r = c_task(r, C_T_PLACESEND, 0, 0, 0);
+  r = c_task(r, C_T_EVAL, node, 5, 0);
+  return r;
+}
+
+fn c_t_placesend(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let facts = c_top(r, 1);
+  r = c_drop(r, 2);
+  r = c_wr(r, C_FACTS, facts);
+  return r;
+}
+
+// The same for all `ensures` of the function, with any result and with anything in the arrays that it changes, before its body is
+// looked at.
+fn c_t_resplaces(m: [i64; C_SIZE], o: [u64], y: [u64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let f = c_rd(r, C_FN);
+  let result = c_fn_item(o, f, 51);
+  let own = c_fn_item(o, f, 54);
+  let mut own_reads = false;
+  if own != 0 {
+    r = c_reads_array(r, o, y, c_kb(o, own));
+    own_reads = c_rd(r, C_RET) == 1;
+  }
+  let mut some = own_reads;
+  let mut p = c_kb(o, f);
+  let mut n = 0;
+  while p != 0 and not some and n < 100000
+    invariant 0 <= n and 0 <= p and p < C_BASE
+    decreases 100000 - n
+  {
+    let e = c_ka(o, p);
+    if c_kind(o, e) == 53 {
+      r = c_reads_array(r, o, y, c_kb(o, e));
+      some = c_rd(r, C_RET) == 1;
+    }
+    p = c_kb(o, p);
+    n = n + 1;
+  }
+  if not some { return r; }
+  let facts = c_rd(r, C_FACTS);
+  let c_start = c_rd(r, C_NB);
+  let end = c_rd(r, C_NT);
+  r = c_push(r, 3, c_start);
+  r = c_push(r, 3, end);
+  r = c_push(r, 3, facts);
+  r = c_names_copy(r, c_start, end);
+  p = c_kb(o, f);
+  n = 0;
+  while p != 0 and n < 100000
+    invariant 0 <= n and 0 <= p and p < C_BASE
+    decreases 100000 - n
+  {
+    let e = c_input_of(o, c_ka(o, p));
+    if c_kind(o, e) == 69 {
+      let at = c_name_find(r, e);
+      if at == 0 or c_rd(r, at + 2) != 4 { r = c_fail(r, 3); return r; }
+      let first = c_rd(r, at + 3);
+      r = c_another(r, first);
+      let new = c_rd(r, C_RET);
+      r = c_wr(r, at + 3, new);
+    }
+    p = c_kb(o, p);
+    n = n + 1;
+  }
+  let mut k = 0;
+  let mut v = 0;
+  if result != 0 {
+    let ty = c_y_type(y, result);
+    r = c_fresh_any(r, y, ty);
+    v = c_rd(r, C_RET);
+    k = c_rd(r, C_RET2);
+    r = c_name_add(r, result, ty, k, v);
+  } else if own != 0 { r = c_fail(r, 3); return r; }
+  r = c_task(r, C_T_RESEND, 0, 0, 0);
+  r = c_task(r, C_T_RESLIST, c_kb(o, f), 0, 0);
+  if own != 0 {
+    // What a one-line function gives is its first `ensures`.
+    r = c_task(r, C_T_FACT, 0, 0, 0);
+    r = c_task(r, C_T_TWO, own, 1, 17);
+    r = c_task(r, C_T_EVAL, c_kb(o, own), 3, 0);
+    r = c_task(r, C_T_PUSH, k, v, 0);
+    if own_reads {
+      r = c_push(r, 3, facts);
+      r = c_push(r, k, v);
+      r = c_task(r, C_T_PLACESEND, 0, 0, 0);
+      r = c_task(r, C_T_TWO, own, 5, 17);
+      r = c_task(r, C_T_EVAL, c_kb(o, own), 7, 0);
+    }
+  }
+  return r;
+}
+
+fn c_t_reslist(m: [i64; C_SIZE], o: [u64], at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  if at == 0 { return r; }
+  r = c_task(r, C_T_RESLIST, c_kb(o, at), 0, 0);
+  let e = c_ka(o, at);
+  if c_kind(o, e) == 53 {
+    r = c_task(r, C_T_FACT, 0, 0, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, e), 1, 0);
+    r = c_task(r, C_T_PLACES, c_kb(o, e), 0, 0);
+  }
+  return r;
+}
+
+fn c_t_resend(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let facts = c_top(r, 0);
+  let end = c_top(r, 1);
+  let c_start = c_top(r, 2);
+  r = c_drop(r, 3);
+  r = c_wr(r, C_FACTS, facts);
+  r = c_wr(r, C_NB, c_start);
+  r = c_wr(r, C_NT, end);
+  return r;
+}
+
+fn c_exec_array(m: [i64; C_SIZE], o: [u64], y: [u64], op: i64, a: i64, b: i64, c: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE and -C_BASE < c and c < C_BASE
+{
+  let mut r = m;
+  if op == C_T_PLACES { r = c_t_places(r, o, y, a); }
+  else if op == C_T_PLACESEND { r = c_t_placesend(r); }
+  else if op == C_T_CONST { r = c_t_const(r, a); }
+  else if op == C_T_ROW { r = c_t_row(r, o, y, a, b, c); }
+  else if op == C_T_FILL { r = c_t_fill(r, y, a); }
+  else if op == C_T_AT { r = c_t_at(r, a, b); }
+  else if op == C_T_READ { r = c_t_read(r, a); }
+  else if op == C_T_LEN { r = c_t_len(r); }
+  else if op == C_T_PUT { r = c_t_put(r, o, y, a); }
+  else if op == C_T_PUT2 { r = c_t_put2(r, a); }
+  else if op == C_T_FILE { r = c_t_file(r, o, y, a); }
+  else if op == C_T_PART { r = c_t_part(r, a); }
+  else if op == C_T_RESPLACES { r = c_t_resplaces(r, o, y); }
+  else if op == C_T_RESLIST { r = c_t_reslist(r, o, a); }
+  else if op == C_T_RESEND { r = c_t_resend(r); }
+  else if op == C_T_PUSH { r = c_push(r, a, b); }
+  else if op == C_T_FORALL { r = c_t_forall(r, o, a, b); }
+  else if op == C_T_FRANGE { r = c_t_frange(r, o, a, b, c); }
+  else if op == C_T_FNAME { r = c_t_fname(r, o, a, b, c); }
+  else if op == C_T_FEND { r = c_t_fend(r, o, a, b); }
+  else { r = c_fail(r, 3); }
+  return r;
+}

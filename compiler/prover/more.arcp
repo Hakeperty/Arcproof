@@ -1,0 +1,152 @@
+// What the prover asks the simplex besides `s_require` and `s_solve`: `s_quick`, `limits`, `s_tight`, `s_whole_sum` and `highest`.
+// Nothing here is trusted.
+
+use "places.arcp";
+use "long.arcp";
+use "simplex.arcp";
+use "system.arcp";
+
+// ---- quick: is a column at most a number, as far as is known without looking further? ----
+
+// A sum of products for a moment, in an array of its own: S_Q_BAD digits in base S_UNIT, the lowest first, of any sign.
+const S_Q = 72;
+const S_Q_BAD = 70;   // at this place: 1 when the sum did not fit
+
+fn s_q_step(old: i64, by: i64, digit: i64, carry: i64) -> (t: i64)
+  requires -S_UNIT < old and old < S_UNIT and -S_UNIT < by and by < S_UNIT and -S_UNIT < digit and digit < S_UNIT and -S_UNIT < carry and carry < S_UNIT
+  ensures  t == old + by * digit + carry and -S_UNIT * S_UNIT < t and t < S_UNIT * S_UNIT
+{
+  return old + by * digit + carry;
+}
+
+// Adds the number at x * by * S_UNIT^shift to t.
+fn s_q_add_digit(t: [i64; S_Q], a: [i64; S_SIZE], x: i64, by: i64, shift: i64) -> (r: [i64; S_Q])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires forall i in 0..S_Q: -S_UNIT < t[i] and t[i] < S_UNIT
+  requires 0 <= x and x + S_LONG <= S_SIZE and -S_UNIT < by and by < S_UNIT and 0 <= shift and shift < S_LONG
+  ensures  forall i in 0..S_Q: -S_UNIT < r[i] and r[i] < S_UNIT
+{
+  let mut r = t;
+  let n = a[x];
+  if n < 0 or n >= S_LONG { r[S_Q_BAD] = 1; return r; }
+  let mut i = 0;
+  let mut carry = 0;
+  while i < n
+    invariant 0 <= i and i <= n and n < S_LONG and -S_UNIT < carry and carry < S_UNIT
+    invariant forall i0 in 0..S_Q: -S_UNIT < r[i0] and r[i0] < S_UNIT
+    decreases n - i
+  {
+    let u = s_q_step(r[i + shift], by, a[x + 1 + i], carry);
+    r[i + shift] = u % S_UNIT;
+    carry = u / S_UNIT;
+    i = i + 1;
+  }
+  let mut k = n + shift;
+  while carry != 0 and k < S_Q_BAD
+    invariant 0 <= k and k <= S_Q_BAD and -S_UNIT < carry and carry < S_UNIT
+    invariant forall i0 in 0..S_Q: -S_UNIT < r[i0] and r[i0] < S_UNIT
+    decreases S_Q_BAD - k
+  {
+    let v = r[k] + carry;
+    r[k] = v % S_UNIT;
+    carry = v / S_UNIT;
+    k = k + 1;
+  }
+  if carry != 0 { r[S_Q_BAD] = 1; }
+  return r;
+}
+
+// Adds the number at x times the number at y to t.
+fn s_q_add(t: [i64; S_Q], a: [i64; S_SIZE], x: i64, y: i64) -> (r: [i64; S_Q])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires forall i in 0..S_Q: -S_UNIT < t[i] and t[i] < S_UNIT
+  requires 0 <= x and x + S_LONG <= S_SIZE and 0 <= y and y + S_LONG <= S_SIZE
+  ensures  forall i in 0..S_Q: -S_UNIT < r[i] and r[i] < S_UNIT
+{
+  let mut r = t;
+  let m = a[y];
+  if m < 0 or m >= S_LONG { r[S_Q_BAD] = 1; return r; }
+  let mut j = 0;
+  while j < m
+    invariant 0 <= j and m < S_LONG
+    invariant forall i0 in 0..S_Q: -S_UNIT < r[i0] and r[i0] < S_UNIT
+    decreases m - j
+  {
+    let by = a[y + 1 + j];
+    r = s_q_add_digit(r, a, x, by, j);
+    j = j + 1;
+  }
+  return r;
+}
+
+// -1, 0 or 1: the sign of the highest digit that is not 0.
+fn s_q_sign(t: [i64; S_Q]) -> (r: i64)
+  ensures -1 <= r and r <= 1
+{
+  let mut j = S_Q_BAD;
+  while j > 0
+    invariant 0 <= j and j <= S_Q_BAD
+    decreases j
+  {
+    j = j - 1;
+    if t[j] > 0 { return 1; }
+    if t[j] < 0 { return -1; }
+  }
+  return 0;
+}
+
+// Is column c at most the number at `most`? 1 yes, 2 no, 0 not clear from the limits of c and of its variables.
+fn s_quick(a: [i64; S_SIZE], c: i64, most: i64) -> (r: i64)
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_COLS and 0 <= most and most + S_LONG <= S_SIZE
+  ensures  0 <= r and r <= 2
+{
+  if a[S_HIGH_WHY + c] >= 0 and s_long_compare(a, S_HIGHS + S_LONG * c, most) <= 0 { return 1; }
+  if a[S_LOW_WHY + c] >= 0 and s_long_compare(a, S_LOWS + S_LONG * c, most) > 0 { return 2; }
+  let form = a[S_FORM_AT + c];
+  if form < S_POOL or form + 5 > S_PLACES { return 0; }
+  let n = a[form];
+  if n < 0 or n > S_CAP { return 0; }
+  // A single variable has no parts to look at.
+  if n == 1 and a[form + 3] == 1 and a[form + 4] == 1 { return 0; }
+  let mut pass = 0;
+  while pass < 2
+    invariant 0 <= pass
+    decreases 2 - pass
+  {
+    let high = pass == 0;
+    let mut t = [0; S_Q];
+    let mut all = true;
+    let mut at = form + 1;
+    let mut k = 0;
+    while k < n
+      invariant 0 <= k and n <= S_CAP and S_POOL < at and at <= S_PLACES + S_LONG
+      invariant forall i0 in 0..S_Q: -S_UNIT < t[i0] and t[i0] < S_UNIT
+      decreases n - k
+    {
+      if at + 2 + S_LONG > S_PLACES { return 0; }
+      let p = a[at + 1];
+      let digits = a[at + 2];
+      if p < 0 or p >= S_COLS or digits <= 0 or digits >= S_LONG { return 0; }
+      let own = (a[at + 2 + digits] > 0) == high;
+      if a[(if own { S_HIGH_WHY } else { S_LOW_WHY }) + p] < 0 {
+        all = false;
+        k = n;
+      } else {
+        t = s_q_add(t, a, (if own { S_HIGHS } else { S_LOWS }) + S_LONG * p, at + 2);
+        at = at + 3 + digits;
+        k = k + 1;
+      }
+    }
+    if all {
+      t = s_q_add_digit(t, a, most, -1, 0);
+      if t[S_Q_BAD] == 0 {
+        let sign = s_q_sign(t);
+        if high and sign <= 0 { return 1; }
+        if not high and sign > 0 { return 2; }
+      }
+    }
+    pass = pass + 1;
+  }
+  return 0;
+}

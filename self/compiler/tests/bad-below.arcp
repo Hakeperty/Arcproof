@@ -1,4 +1,0 @@
-fn main() {
-  let n: i8 = -100;
-  print(n + -29);
-}

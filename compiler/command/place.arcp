@@ -1,0 +1,150 @@
+// Where a byte of the program is: which file, line and column, and how that line is shown.
+// Row i of the table of files starts at E_ROW * i; the first number of the table is how many there are.
+
+use "out.arcp";
+use "letters.arcp";
+
+const E_ROW = 8;
+const E_P_FROM = 0;
+const E_P_TO = 1;
+const E_P_NAME = 2;
+const E_P_NAME_TO = 3;
+const E_P_KEY = 4;    // the name from here on is the path seen from the folder of the main file
+const E_P_KIND = 5;   // 0 a file, 1 the library math, 2 the library text
+const E_P_LINES = 6;
+
+fn e_cell(p: [u64], i: u64, k: u64) -> (r: u64) {
+  if i >= p.len or k >= E_ROW { return 0; }
+  let at = E_ROW * i + k;
+  if at >= p.len { return 0; }
+  return p[at];
+}
+
+fn e_put_cell(p: [u64], i: u64, k: u64, v: u64) -> (r: [u64; p.len]) {
+  let mut r = p;
+  if i >= r.len or k >= E_ROW { return r; }
+  let at = E_ROW * i + k;
+  if at >= r.len { return r; }
+  r[at] = v;
+  return r;
+}
+
+fn e_part_of(parts: [u64], place: u64) -> (r: u64) {
+  let mut i = e_cell(parts, 0, 0);
+  if i > 1000000 { return 0; }
+  while i > 1 and e_cell(parts, i, E_P_FROM) > place decreases i { i -= 1; }
+  return i;
+}
+
+fn e_count_lines(t: [u8], from: u64, to: u64) -> (r: u64)
+  ensures r <= t.len
+{
+  let mut n: u64 = 0;
+  let mut k = from;
+  while k < to and k < t.len invariant n <= k and (n == 0 or n <= t.len) decreases t.len - k {
+    if t[k] == 10 { n += 1; }
+    k += 1;
+  }
+  return n;
+}
+
+// The first letter of the line that `place` is in. A mark for the order of bytes in front of the file does not count.
+fn e_line_start(t: [u8], from: u64, place: u64) -> (r: u64) {
+  let mut k = place;
+  if k > t.len { k = t.len; }
+  while k > from and k > 0 and e_byte_at(t, k - 1) != 10 invariant k <= t.len decreases k { k -= 1; }
+  if k == from and k + 3 <= t.len {
+    if t[k] == 239 and t[k + 1] == 187 and t[k + 2] == 191 { return k + 3; }
+  }
+  return k;
+}
+
+fn e_line_end(t: [u8], start: u64, to: u64) -> (r: u64)
+  ensures r <= t.len
+{
+  let mut k = start;
+  if k > t.len { return t.len; }
+  while k < to and k < t.len and e_byte_at(t, k) != 10 invariant k <= t.len decreases t.len - k { k += 1; }
+  while k > start and e_byte_at(t, k - 1) == 13 invariant k <= t.len decreases k { k -= 1; }
+  return k;
+}
+
+// How many letters are in t[from..to]?
+fn e_count_letters(t: [u8], from: u64, to: u64) -> (r: u64)
+  ensures r <= t.len
+{
+  let mut n: u64 = 0;
+  let mut k = from;
+  while k < to and k < t.len invariant n <= k and (n == 0 or n <= t.len) decreases t.len - k {
+    if t[k] < 128 or t[k] >= 192 { n += 1; }
+    k += 1;
+  }
+  return n;
+}
+
+// Takes away spaces at the end, but nothing in front of `low`.
+fn e_trim(o: [u8], low: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut n = e_used(r);
+  while n > low and n > 0 and e_byte_at(r, n - 1) == 32 decreases n { n -= 1; }
+  r = e_set_used(r, n);
+  return r;
+}
+
+// Only a part of a very long line is shown: from this letter on, when the mark is at letter `at`.
+fn e_first_shown(at: u64) -> (r: u64) ensures r <= at { if at > 100 { return at - 60; } return 0; }
+
+// Adds the line t[start..end], with the mark at letter `at`.
+fn e_add_line(o: [u8], t: [u8], start: u64, end: u64, at: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let low = e_used(r);
+  let first = e_first_shown(at);
+  let mut n: u64 = 0;
+  let mut k = start;
+  while k < end and k < t.len and n - (if n > first { first } else { n }) < 160 invariant n <= k decreases t.len - k {
+    let size = e_letter_size(t, k, t.len);
+    let step = if size == 0 { 1 } else { size };
+    if n >= first {
+      let c = e_letter(t, k, size);
+      if c == 9 { r = e_add_byte(r, 32); } else if e_is_hidden(c) or size == 0 { r = e_add_byte(r, 63); } else { r = e_add_part(r, t, k, k + step); }
+    }
+    n += 1;
+    k += step;
+  }
+  r = e_trim(r, low);
+  return r;
+}
+
+fn e_two_signs(a: u64, b: u64) -> (r: bool) =
+  b == 61 and (a == 61 or a == 33 or a == 60 or a == 62 or a == 43 or a == 45 or a == 42 or a == 47 or a == 37)
+  or a == 38 and b == 38 or a == 124 and b == 124 or a == 45 and b == 62 or a == 61 and b == 62 or a == 43 and b == 43;
+
+// Adds the mark below letter `at`, which is the byte `place`.
+fn e_add_mark(o: [u8], t: [u8], place: u64, end: u64, at: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut long: u64 = 0;
+  let mut k = place;
+  let mut going = true;
+  while going and k < end and k < t.len invariant long <= k decreases (t.len - k) * 2 + (if going { 1 } else { 0 }) {
+    let size = e_letter_size(t, k, t.len);
+    let c = e_letter(t, k, size);
+    if size > 0 and (e_is_letter(c) or c == 95) {
+      k += size;
+      long += 1;
+    } else {
+      going = false;
+    }
+  }
+  if long == 0 {
+    long = 1;
+    if place < end and end - place >= 2 and end <= t.len {
+      if e_two_signs(e_byte_at(t, place), e_byte_at(t, place + 1)) { long = 2; }
+    }
+  }
+  let before = at - e_first_shown(at);
+  let most = if before < 161 { 161 - before } else { 0 };
+  if long > most { long = most; }
+  r = e_add_many(r, 32, before);
+  r = e_add_many(r, 94, long);
+  return r;
+}

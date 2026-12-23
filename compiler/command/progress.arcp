@@ -1,0 +1,22 @@
+// The clock for the lines that say how far a long run is. The file `/proc/uptime` starts with the seconds since the computer started.
+
+const E_CLOCK = "/proc/uptime";
+
+// The whole seconds in it, or 0 when there is no clock.
+fn e_seconds(t: [u8; 64], size: i64) -> (r: u64) ensures r <= 1000000000000 {
+  let mut n: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 64 invariant n <= 1000000000000 decreases 64 - k {
+    if k as i64 >= size or t[k] < 48 or t[k] > 57 { return n; }
+    n = n * 10 + (t[k] - 48) as u64;
+    if n > 1000000000000 { return 0; }
+    k += 1;
+  }
+  return n;
+}
+
+// Is it time for a line? Every 20 seconds, and without a clock every 200 steps.
+fn e_is_time(now: u64, last: u64, steps: u64) -> (r: bool) {
+  if now == 0 { return steps % 200 == 0; }
+  return now >= last and now - last >= 20;
+}

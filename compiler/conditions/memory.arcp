@@ -1,0 +1,669 @@
+// The condition generator: it turns a function into the questions that have to be proven.
+//
+// It reads the tree of the parser (`o`, four numbers for each node) and what the types say about each node (`y`, four numbers:
+// the type, the node where the name or function is made, 1 2 3 4 for a fixed number, a fixed number below 0, false, true, and
+// the size of that number). It writes a question in the form that the checker reads (checker/checker.arcp):
+//
+//   question  = W  variables  formulas (the facts)  formula (the goal)  products
+//   variables = how many, then for each:  0 (yes/no)  |  1 low high
+//   formulas  = how many, then each of them
+//   formula   = 0 (true) | 1 (false) | 2 how-many k { variable factor } | 3 variable | 4 formula (not) | 5 formulas (and) | 6 formulas (or)
+//
+//   products  = how many, then for each three sums, each as after the 2 of a formula: the value, x and y, with value = x * y
+//
+// low, high, k and factor are W digits in base 2^31, the lowest first. Here every digit of a number has the sign of the
+// number, so each number is written in one way only.
+//
+// All that changes is in one array, `m`. Nothing here calls itself: what is left to do stands on a stack of tasks in `m`, and
+// `c_run` takes one task after the other until a question is ready. So a question can be handed on before the next one is made.
+//
+// What is proven about this file is only that it stays inside its arrays, that no calculation is too large and that it ends.
+// That its questions are the right ones is not proven. They were compared, number by number, with those of an older compiler that was
+// written on its own, for all files of this compiler.
+// `c_rd` gives 0 for a place outside or a number that is too large, and `c_wr` refuses both and notes an error, so nothing is
+// ever written that `c_rd` would change.
+
+use "walk.arcp";
+
+const C_BASE = 2147483648;
+const C_FAR = 1099511627776;
+const C_W = 14;
+// A variable and its factor.
+const C_TERM = C_W + 1;
+
+// m[C_ERR]: 0 fine, 2 no room left, 3 a mistake in this file or in the tree, 4 a number with more than W digits, 5 not done yet
+const C_ERR = 1;
+const C_NV = 2;      // how many variables
+const C_HP = 3;      // where the free part of the heap starts
+const C_FACTS = 4;   // the last fact that is known here; each has the one before it behind it
+const C_NB = 5;      // the names that can be seen: from here
+const C_NT = 6;      // to here
+const C_TP = 7;      // the end of the tasks
+const C_VP = 8;      // the end of the values
+const C_DEAD = 9;    // 1 when every path to here has returned
+const C_STATE = 10;  // 0 at work, 1 a question is ready, 2 all done
+const C_QCODE = 11;  // the question: 301 for AP0301
+const C_QNODE = 12;  // the node it is about
+const C_QGOAL = 13;
+const C_OUTN = 14;   // how many numbers the written question has
+const C_RET = 15;    // what the last function gave
+const C_RET2 = 16;
+const C_FN = 17;     // the function that is looked at
+const C_WP = 18;
+const C_LENS = 19;     // for arrays, see `c_lens_of`
+const C_THROUGH = 20;  // the call in a contract whose places are being asked about, or 0
+const C_ARRAYS = 21;    // all records, the last one first
+const C_ARRAY_COUNT = 22;
+const C_READS = 23;     // all elements that were read, the last one first: the record, the place, the variable
+const C_FORALLS = 24;   // all of them, the last one first, see `c_t_fend`
+const C_TABLES = 25;    // the constants that are arrays, as far as they were used: the node where it is made, and its value
+const C_DEPENDS = 26;   // the variables that depend on a name of the `forall` that is worked out
+const C_WITHIN = 27;    // the divisions in it that depend on a name
+const C_RENAME = 28;    // for comparing two of them: a variable of the first, and that of the second
+const C_WHOLE = 29;     // the call that is all of a statement: only there an array may be changed
+// Places for long numbers.
+const C_BA = 32;
+const C_BB = 46;
+const C_BC = 60;
+const C_BD = 74;
+const C_BLO = 88;
+const C_BHI = 102;
+const C_BM = 116;
+const C_PFIRST = 208;  // the products, from the first to the last
+const C_PLAST = 209;
+const C_PCOUNT = 210;
+const C_PARTS = 211;   // of which variables each product variable is made
+const C_DIVS = 212;    // each division so far
+const C_CALLS = 213;   // each call so far, and each call in a contract
+const C_WRITTEN = 214;
+// The variables: 0 or 1, low, high.
+const C_VAR0 = 256;
+const C_VS = 1 + 2 * C_W;
+const C_VARS = 20000;
+// The names: the node where it is made, its type, and its value as two numbers.
+const C_NAME0 = C_VAR0 + C_VS * C_VARS;
+const C_NAME_END = C_NAME0 + 80000;
+// The tasks: what to do, and three numbers for it.
+const C_TASK0 = C_NAME_END;
+const C_TASK_END = C_TASK0 + 200000;
+// The values: 1 and a sum, 2 and a formula, or 3 and any number.
+const C_VAL0 = C_TASK_END;
+const C_VAL_END = C_VAL0 + 100000;
+const C_WORK0 = C_VAL_END;
+const C_WORK_END = C_WORK0 + 100000;
+const C_HEAP0 = C_WORK_END;
+const C_HEAP_END = 4000000;
+const C_OUT0 = C_HEAP_END;
+const C_SIZE = 6000000;
+
+fn c_rd(m: [i64; C_SIZE], i: i64) -> (v: i64)
+  ensures -C_BASE < v and v < C_BASE
+{
+  if i < 0 or i >= C_SIZE { return 0; }
+  let v = m[i];
+  if v <= -C_BASE or v >= C_BASE { return 0; }
+  return v;
+}
+
+fn c_fail(m: [i64; C_SIZE], code: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if r[C_ERR] == 0 { r[C_ERR] = code; }
+  return r;
+}
+
+fn c_wr(m: [i64; C_SIZE], i: i64, v: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if i < 2 or i >= C_SIZE or v <= -C_BASE or v >= C_BASE {
+    if r[C_ERR] == 0 { r[C_ERR] = 3; }
+    return r;
+  }
+  r[i] = v;
+  return r;
+}
+
+// ---- long numbers ----
+
+// to = a + b, or a - b when `minus`. `to` can be a or b.
+fn c_big_add(m: [i64; C_SIZE], a: i64, b: i64, to: i64, minus: bool) -> (r: [i64; C_SIZE])
+  requires -C_FAR < a and a < C_FAR and -C_FAR < b and b < C_FAR and -C_FAR < to and to < C_FAR
+{
+  let mut r = m;
+  let mut j = 0;
+  let mut c = 0;
+  while j < C_W
+    invariant 0 <= j and j <= C_W and -4 <= c and c <= 4
+    decreases C_W - j
+  {
+    let y = c_rd(r, b + j);
+    let t = c_rd(r, a + j) + (if minus { -y } else { y }) + c;
+    let mut q = t / C_BASE;
+    let mut d = t % C_BASE;
+    if d < 0 { d = d + C_BASE; q = q - 1; }
+    r = c_wr(r, to + j, d);
+    c = q;
+    j = j + 1;
+  }
+  if c == 0 { return r; }
+  if c != -1 { r = c_fail(r, 4); return r; }
+  // Below 0: the digits stand for the number plus C_BASE to the power W.
+  let mut i = 0;
+  let mut carry = 1;
+  while i < C_W
+    invariant 0 <= i and i <= C_W and 0 <= carry and carry <= 1
+    decreases C_W - i
+  {
+    let mut e = C_BASE - 1 - c_rd(r, to + i) + carry;
+    carry = 0;
+    if e >= C_BASE { e = e - C_BASE; carry = 1; }
+    r = c_wr(r, to + i, -e);
+    i = i + 1;
+  }
+  if carry == 1 { r = c_fail(r, 4); }
+  return r;
+}
+
+fn c_big_copy(m: [i64; C_SIZE], from: i64, to: i64, minus: bool) -> (r: [i64; C_SIZE])
+  requires -C_FAR < from and from < C_FAR and -C_FAR < to and to < C_FAR
+{
+  let mut r = m;
+  let mut j = 0;
+  while j < C_W
+    invariant 0 <= j and j <= C_W
+    decreases C_W - j
+  {
+    let d = c_rd(r, from + j);
+    r = c_wr(r, to + j, if minus { -d } else { d });
+    j = j + 1;
+  }
+  return r;
+}
+
+// -1, 0 or 1.
+fn c_big_sign(m: [i64; C_SIZE], at: i64) -> (s: i64)
+  requires -C_FAR < at and at < C_FAR
+  ensures -1 <= s and s <= 1
+{
+  let mut j = C_W;
+  while j > 0
+    invariant 0 <= j and j <= C_W
+    decreases j
+  {
+    j = j - 1;
+    let d = c_rd(m, at + j);
+    if d > 0 { return 1; }
+    if d < 0 { return -1; }
+  }
+  return 0;
+}
+
+// -1 when the number at a is smaller than the one at b, 0 when they are equal, 1 when it is larger.
+fn c_big_cmp(m: [i64; C_SIZE], a: i64, b: i64) -> (s: i64)
+  requires -C_FAR < a and a < C_FAR and -C_FAR < b and b < C_FAR
+  ensures -1 <= s and s <= 1
+{
+  let mut j = C_W;
+  while j > 0
+    invariant 0 <= j and j <= C_W
+    decreases j
+  {
+    j = j - 1;
+    let x = c_rd(m, a + j);
+    let y = c_rd(m, b + j);
+    if x > y { return 1; }
+    if x < y { return -1; }
+  }
+  return 0;
+}
+
+// The number without its sign.
+fn c_big_abs(m: [i64; C_SIZE], from: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < from and from < C_FAR and -C_FAR < to and to < C_FAR
+{
+  let below = c_big_sign(m, from) < 0;
+  let mut r = m;
+  r = c_big_copy(r, from, to, below);
+  return r;
+}
+
+// Three digits and nothing above them.
+fn c_big3(m: [i64; C_SIZE], to: i64, d0: i64, d1: i64, d2: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < to and to < C_FAR
+{
+  let mut r = m;
+  let mut j = 3;
+  while j < C_W
+    invariant 3 <= j and j <= C_W
+    decreases C_W - j
+  {
+    r = c_wr(r, to + j, 0);
+    j = j + 1;
+  }
+  r = c_wr(r, to, d0);
+  r = c_wr(r, to + 1, d1);
+  r = c_wr(r, to + 2, d2);
+  return r;
+}
+
+fn c_big_u64(m: [i64; C_SIZE], to: i64, v: u64, minus: bool) -> (r: [i64; C_SIZE])
+  requires -C_FAR < to and to < C_FAR
+{
+  let mut r = m;
+  let d0 = (v % C_BASE) as i64;
+  let d1 = (v / C_BASE % C_BASE) as i64;
+  let d2 = (v / C_BASE / C_BASE) as i64;
+  if minus { r = c_big3(r, to, -d0, -d1, -d2); } else { r = c_big3(r, to, d0, d1, d2); }
+  return r;
+}
+
+// One digit of a product, with what was there before.
+fn c_step(old: i64, by: i64, digit: i64, carry: i64) -> (t: i64)
+  requires -C_BASE < old and old < C_BASE and -C_BASE < by and by < C_BASE and -C_BASE < digit and digit < C_BASE and -C_BASE < carry and carry < C_BASE
+  ensures  t == old + by * digit + carry and -C_BASE * C_BASE < t and t < C_BASE * C_BASE
+{
+  return old + by * digit + carry;
+}
+
+// to = a * b. `to` can be a or b.
+fn c_big_mul(m: [i64; C_SIZE], a: i64, b: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < a and a < C_FAR and -C_FAR < b and b < C_FAR and -C_FAR < to and to < C_FAR
+{
+  let mut r = m;
+  let mut z = 0;
+  while z < 2 * C_W
+    invariant 0 <= z and z <= 2 * C_W
+    decreases 2 * C_W - z
+  {
+    r = c_wr(r, C_BM + z, 0);
+    z = z + 1;
+  }
+  let mut i = 0;
+  while i < C_W
+    invariant 0 <= i and i <= C_W
+    decreases C_W - i
+  {
+    let x = c_rd(r, a + i);
+    let mut carry = 0;
+    let mut j = 0;
+    while j < C_W
+      invariant 0 <= j and j <= C_W and -C_BASE < carry and carry < C_BASE
+      decreases C_W - j
+    {
+      let t = c_step(c_rd(r, C_BM + i + j), x, c_rd(r, b + j), carry);
+      r = c_wr(r, C_BM + i + j, t % C_BASE);
+      carry = t / C_BASE;
+      j = j + 1;
+    }
+    r = c_wr(r, C_BM + i + C_W, carry);
+    i = i + 1;
+  }
+  let mut h = C_W;
+  while h < 2 * C_W
+    invariant C_W <= h and h <= 2 * C_W
+    decreases 2 * C_W - h
+  {
+    if c_rd(r, C_BM + h) != 0 { r = c_fail(r, 4); }
+    h = h + 1;
+  }
+  r = c_big_copy(r, C_BM, to, false);
+  return r;
+}
+
+// The lowest and the highest number of a type, at C_BLO and C_BHI. 2 to 5 are i8 to i64, 6 to 9 are u8 to u64.
+fn c_ty_range(m: [i64; C_SIZE], ty: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let c_top = C_BASE - 1;
+  if ty == 2 { r = c_big3(r, C_BLO, -128, 0, 0); r = c_big3(r, C_BHI, 127, 0, 0); }
+  else if ty == 3 { r = c_big3(r, C_BLO, -32768, 0, 0); r = c_big3(r, C_BHI, 32767, 0, 0); }
+  else if ty == 4 { r = c_big3(r, C_BLO, 0, -1, 0); r = c_big3(r, C_BHI, c_top, 0, 0); }
+  else if ty == 5 { r = c_big3(r, C_BLO, 0, 0, -2); r = c_big3(r, C_BHI, c_top, c_top, 1); }
+  else if ty == 6 { r = c_big3(r, C_BLO, 0, 0, 0); r = c_big3(r, C_BHI, 255, 0, 0); }
+  else if ty == 7 { r = c_big3(r, C_BLO, 0, 0, 0); r = c_big3(r, C_BHI, 65535, 0, 0); }
+  else if ty == 8 { r = c_big3(r, C_BLO, 0, 0, 0); r = c_big3(r, C_BHI, c_top, 1, 0); }
+  else if ty == 9 { r = c_big3(r, C_BLO, 0, 0, 0); r = c_big3(r, C_BHI, c_top, c_top, 3); }
+  else { r = c_fail(r, 5); }
+  return r;
+}
+
+// ---- the heap ----
+
+// n new places. Where they start is at C_RET.
+fn c_alloc(m: [i64; C_SIZE], n: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < n and n < C_FAR
+{
+  let mut r = m;
+  let at = c_rd(r, C_HP);
+  if n < 0 or at < C_HEAP0 or at + n > C_HEAP_END {
+    r = c_fail(r, 2);
+    r = c_wr(r, C_RET, C_HEAP0);
+    return r;
+  }
+  r = c_wr(r, C_HP, at + n);
+  r = c_wr(r, C_RET, at);
+  return r;
+}
+
+// Two numbers side by side: a formula with what it has, or a part of a list with the rest.
+fn c_pair(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_alloc(r, 2);
+  let at = c_rd(r, C_RET);
+  r = c_wr(r, at, a);
+  r = c_wr(r, at + 1, b);
+  return r;
+}
+
+// ---- variables ----
+
+// A new number between the numbers at C_BLO and C_BHI. Which variable it is, is at C_RET.
+fn c_fresh_num(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let v = c_rd(r, C_NV);
+  if v < 0 or v >= C_VARS { r = c_fail(r, 2); r = c_wr(r, C_RET, 0); return r; }
+  let at = C_VAR0 + v * C_VS;
+  r = c_wr(r, at, 1);
+  r = c_big_copy(r, C_BLO, at + 1, false);
+  r = c_big_copy(r, C_BHI, at + 1 + C_W, false);
+  r = c_wr(r, C_NV, v + 1);
+  r = c_wr(r, C_RET, v);
+  return r;
+}
+
+fn c_fresh_bool(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let v = c_rd(r, C_NV);
+  if v < 0 or v >= C_VARS { r = c_fail(r, 2); r = c_wr(r, C_RET, 0); return r; }
+  r = c_wr(r, C_VAR0 + v * C_VS, 0);
+  r = c_wr(r, C_NV, v + 1);
+  r = c_wr(r, C_RET, v);
+  return r;
+}
+
+// ---- sums: how many variables, k, and for each variable its number and its factor. The variables go up, no factor is 0 ----
+
+// The sum that is only the number at `from`.
+fn c_sum_num(m: [i64; C_SIZE], from: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < from and from < C_FAR
+{
+  let mut r = m;
+  r = c_alloc(r, 1 + C_W);
+  let at = c_rd(r, C_RET);
+  r = c_wr(r, at, 0);
+  r = c_big_copy(r, from, at + 1, false);
+  r = c_wr(r, C_RET, at);
+  return r;
+}
+
+fn c_sum_var(m: [i64; C_SIZE], v: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < v and v < C_FAR
+{
+  let mut r = m;
+  r = c_alloc(r, 1 + C_W + C_TERM);
+  let at = c_rd(r, C_RET);
+  r = c_wr(r, at, 1);
+  r = c_big3(r, at + 1, 0, 0, 0);
+  r = c_wr(r, at + 1 + C_W, v);
+  r = c_big3(r, at + 2 + C_W, 1, 0, 0);
+  r = c_wr(r, C_RET, at);
+  return r;
+}
+
+// Where variable i of the sum stands, and behind it its factor.
+fn c_term(s: i64, i: i64) -> (p: i64)
+  requires -C_FAR < s and s < C_FAR and 0 <= i and i < 4 * C_BASE
+  ensures p == s + 1 + C_W + i * C_TERM
+{
+  return s + 1 + C_W + i * C_TERM;
+}
+
+// a + b, or a - b when `minus`.
+fn c_sum_plus(m: [i64; C_SIZE], a: i64, b: i64, minus: bool) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  let na = c_rd(r, a);
+  let nb = c_rd(r, b);
+  if na < 0 or nb < 0 { r = c_fail(r, 3); r = c_wr(r, C_RET, C_HEAP0); return r; }
+  r = c_alloc(r, 1 + C_W + (na + nb) * C_TERM);
+  let at = c_rd(r, C_RET);
+  r = c_big_add(r, a + 1, b + 1, at + 1, minus);
+  let mut i = 0;
+  let mut j = 0;
+  let mut n = 0;
+  while i < na or j < nb
+    invariant 0 <= i and i <= na and 0 <= j and j <= nb and 0 <= n and n <= i + j
+    decreases na - i + nb - j
+  {
+    let pa = c_term(a, i);
+    let pb = c_term(b, j);
+    let to = c_term(at, n);
+    let va = if i < na { c_rd(r, pa) } else { C_BASE };
+    let vb = if j < nb { c_rd(r, pb) } else { C_BASE };
+    if va < vb {
+      r = c_wr(r, to, va);
+      r = c_big_copy(r, pa + 1, to + 1, false);
+      n = n + 1;
+      i = i + 1;
+    } else if vb < va {
+      r = c_wr(r, to, vb);
+      r = c_big_copy(r, pb + 1, to + 1, minus);
+      n = n + 1;
+      j = j + 1;
+    } else {
+      r = c_wr(r, to, va);
+      r = c_big_add(r, pa + 1, pb + 1, to + 1, minus);
+      if c_big_sign(r, to + 1) != 0 { n = n + 1; }
+      if i < na { i = i + 1; }
+      if j < nb { j = j + 1; }
+    }
+  }
+  r = c_wr(r, at, n);
+  r = c_wr(r, C_HP, c_term(at, n));
+  r = c_wr(r, C_RET, at);
+  return r;
+}
+
+// Are two sums the same, number by number?
+fn c_sum_same(m: [i64; C_SIZE], a: i64, b: i64) -> (same: bool)
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let n = c_rd(m, a);
+  if n != c_rd(m, b) or n < 0 { return false; }
+  let all = 1 + C_W + n * C_TERM;
+  let mut j = 0;
+  while j < all
+    invariant 0 <= j and j <= all
+    decreases all - j
+  {
+    if c_rd(m, a + j) != c_rd(m, b + j) { return false; }
+    j = j + 1;
+  }
+  return true;
+}
+
+// The furthest from zero that the sum can be, at `to`. Uses BA and BB.
+fn c_sum_size(m: [i64; C_SIZE], s: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE and -C_BASE < to and to < C_BASE
+{
+  let mut r = m;
+  let n = c_rd(r, s);
+  r = c_big_abs(r, s + 1, C_BC);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let p = c_term(s, i);
+    let v = c_rd(r, p);
+    if v < 0 or v >= C_VARS { r = c_fail(r, 3); return r; }
+    let at = C_VAR0 + v * C_VS;
+    r = c_big_abs(r, at + 1, C_BA);
+    r = c_big_abs(r, at + 1 + C_W, C_BB);
+    if c_big_cmp(r, C_BA, C_BB) > 0 { r = c_big_abs(r, p + 1, C_BB); r = c_big_mul(r, C_BA, C_BB, C_BA); }
+    else { r = c_big_abs(r, p + 1, C_BA); r = c_big_mul(r, C_BA, C_BB, C_BA); }
+    r = c_big_add(r, C_BC, C_BA, C_BC, false);
+    i = i + 1;
+  }
+  r = c_big_copy(r, C_BC, to, false);
+  return r;
+}
+
+// ---- formulas: 0 true, 1 false, 2 and a sum that is at most 0, 3 and a variable, 4 and a formula (not), 5 and a list (and),
+// 6 and a list (or). A list is a formula and the rest of the list, or 0 ----
+
+// a <= b, as the sum a - b.
+fn c_f_le(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  r = c_sum_plus(r, a, b, true);
+  let s = c_rd(r, C_RET);
+  r = c_pair(r, 2, s);
+  return r;
+}
+
+fn c_f_not(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_pair(r, 4, f);
+  return r;
+}
+
+// `and` (5) or `or` (6) of two formulas.
+fn c_f_two(m: [i64; C_SIZE], c_kind: i64, a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_pair(r, b, 0);
+  let rest = c_rd(r, C_RET);
+  r = c_pair(r, a, rest);
+  let list = c_rd(r, C_RET);
+  r = c_pair(r, c_kind, list);
+  return r;
+}
+
+fn c_f_implies(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_f_not(r, a);
+  let no = c_rd(r, C_RET);
+  r = c_f_two(r, 6, no, b);
+  return r;
+}
+
+fn c_f_iff(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_f_implies(r, a, b);
+  let x = c_rd(r, C_RET);
+  r = c_f_implies(r, b, a);
+  let y = c_rd(r, C_RET);
+  r = c_f_two(r, 5, x, y);
+  return r;
+}
+
+// a == b for two sums.
+fn c_f_eq(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  r = c_f_le(r, a, b);
+  let x = c_rd(r, C_RET);
+  r = c_f_le(r, b, a);
+  let y = c_rd(r, C_RET);
+  r = c_f_two(r, 5, x, y);
+  return r;
+}
+
+// The sum is in the range from C_BLO to C_BHI.
+fn c_f_fits(m: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = m;
+  r = c_sum_num(r, C_BLO);
+  let lo = c_rd(r, C_RET);
+  r = c_f_le(r, lo, s);
+  let x = c_rd(r, C_RET);
+  r = c_sum_num(r, C_BHI);
+  let hi = c_rd(r, C_RET);
+  r = c_f_le(r, s, hi);
+  let y = c_rd(r, C_RET);
+  r = c_f_two(r, 5, x, y);
+  return r;
+}
+
+// ---- facts ----
+
+fn c_learn(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let before = c_rd(r, C_FACTS);
+  r = c_pair(r, f, before);
+  let now = c_rd(r, C_RET);
+  r = c_wr(r, C_FACTS, now);
+  return r;
+}
+
+// The facts from `head` back to `stop`, which is not one of them, as a list in the order in which they were learned, with
+// `tail` behind them. The list is at C_RET, and how many facts it took at C_RET2.
+fn c_facts_from(m: [i64; C_SIZE], head: i64, stop: i64, tail: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let mut p = head;
+  let mut list = tail;
+  let mut n = 0;
+  while p != stop and p > 0 and p < C_SIZE and n < C_SIZE
+    invariant 0 <= n and n <= C_SIZE
+    decreases C_SIZE - n
+  {
+    let f = c_rd(r, p);
+    r = c_pair(r, f, list);
+    list = c_rd(r, C_RET);
+    p = c_rd(r, p + 1);
+    n = n + 1;
+  }
+  // It never came to `stop`: a mistake in this file.
+  if p != stop { r = c_fail(r, 3); }
+  r = c_wr(r, C_RET, list);
+  r = c_wr(r, C_RET2, n);
+  return r;
+}
+
+// Learns every formula of a list, in its order.
+fn c_learn_all(m: [i64; C_SIZE], list: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let mut p = list;
+  let mut n = 0;
+  while p > 0 and p < C_SIZE and n < C_SIZE
+    invariant 0 <= n and n <= C_SIZE
+    decreases C_SIZE - n
+  {
+    let f = c_rd(r, p);
+    r = c_learn(r, f);
+    p = c_rd(r, p + 1);
+    n = n + 1;
+  }
+  return r;
+}
+
+// A short name for a yes/no value, so that using it twice does not make the condition twice as long. It is at C_RET.
+fn c_short(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let c_kind = c_rd(r, f);
+  if c_kind == 0 or c_kind == 1 or c_kind == 3 { r = c_wr(r, C_RET, f); return r; }
+  r = c_fresh_bool(r);
+  let v = c_rd(r, C_RET);
+  r = c_pair(r, 3, v);
+  let b = c_rd(r, C_RET);
+  r = c_f_iff(r, b, f);
+  let same = c_rd(r, C_RET);
+  r = c_learn(r, same);
+  r = c_wr(r, C_RET, b);
+  return r;
+}

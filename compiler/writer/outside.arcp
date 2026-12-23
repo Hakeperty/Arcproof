@@ -1,0 +1,576 @@
+// The part of the writer that reaches outside: files, texts as inputs, and printing a part of a text.
+//
+// The system is asked directly. It gives a number below 0 for what went wrong, and never one below -4095. A call that a signal has
+// stopped is made again, and a read or a write of a part goes on with the rest. The routines at the end change no register except
+// rax. They are only written when the program needs them.
+
+use "code.arcp";
+use "x86.arcp";
+use "elf.arcp";
+use "tree.arcp";
+use "arrays.arcp";
+
+// All printing goes there until this is said again: 1 the output, 2 the error output. Nothing is waiting now.
+fn w_print_to(c: [u64], output: i32) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_put4(r, 73, 199, 132, 36);
+  r = w_put32(r, W_BUFFER);  // mov qword [r12 + W_BUFFER], n
+  r = w_put32(r, output);
+  return r;
+}
+
+// mov reg, n, for one of the registers that take 32 bits with one byte in front (185 rcx, 190 rsi)
+fn w_put_length(c: [u64], op: u8, long: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if long > 2147483647 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_put1(r, op);
+  r = w_put32(r, long as i32);
+  return r;
+}
+
+// `text, size = read_file(path);`, after the address of the path came into rax. `long` is the length of the path, `w_text` the
+// place of the text and `most` its length, and `w_size` the place of the size.
+fn w_read(c: [u64], long: u64, w_text: u64, most: u64, w_size: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_put3(r, 72, 137, 199);  // mov rdi, rax
+  r = w_put_length(r, 190, long);  // mov esi, n
+  r = w_address(r, W_RDX, w_text);
+  r = w_put_length(r, 185, most);  // mov ecx, n
+  r = w_call(r, W_READ_FILE);
+  r = w_use_place(r, 2, w_size);
+  return r;
+}
+
+// The body of `write_file` (way 0), `replace_file` (1) and `write_program` (2), for a path and data of these lengths.
+fn w_given(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if most > 2147483647 or way > 2 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_put4(r, 72, 139, 125, 16);  // mov rdi, [rbp + 16]: the path
+  r = w_put_length(r, 190, long);  // mov esi, n
+  r = w_put4(r, 72, 139, 85, 24);  // mov rdx, [rbp + 24]: the bytes
+  r = w_put4(r, 72, 139, 77, 32);  // mov rcx, [rbp + 32]: how many
+  r = w_compare_with(r, 1, most as i32);
+  r = w_jump_if(r, 135, W_STOP);  // ja
+  r = w_put2(r, 65, 184);
+  r = w_put32(r, way as i32);  // mov r8d, n
+  r = w_call(r, W_WRITE_FILE);
+  r = w_leave(r);
+  return r;
+}
+
+// `text[from..to]` in a `print`, up to where the address of the text is needed: `from` was pushed and `w_to` is in rax. Below 0 is a
+// very large number here.
+fn w_part_inside(c: [u64], long: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if long > 2147483647 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_pop_reg(r, 1);
+  r = w_put2(r, 72, 61);
+  r = w_put32(r, long as i32);  // cmp rax, n
+  r = w_jump_if(r, 135, W_STOP);  // ja
+  r = w_put3(r, 72, 137, 194);
+  r = w_put3(r, 72, 41, 202);  // mov rdx, rax; sub rdx, rcx
+  r = w_jump_if(r, 130, W_STOP);  // jc
+  return r;
+}
+
+// The rest of it, with the address of the text in rsi.
+fn w_print_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_put3(r, 72, 1, 206);  // add rsi, rcx
+  r = w_call(r, W_APPEND_LONG);
+  return r;
+}
+
+// An input of `main` that is a text: from the text at rsi to its own place, which is all 0 when the program starts. Leaves the
+// address of that place in rax.
+fn w_text_input(c: [u64], long: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if long > W_MOST {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  let w_to = w_next_place(r);
+  r = w_space(r, long);
+  r = w_address(r, W_RDI, w_to);
+  r = w_put_length(r, 185, long);  // mov ecx, n
+  let next = r[1];
+  r = w_label(r);
+  let end = r[1];
+  r = w_label(r);
+  r = w_here(r, next);
+  r = w_put4(r, 138, 6, 132, 192);  // mov al, [rsi]; test al, al
+  r = w_to2(r, 15, 132, end);
+  r = w_put2(r, 133, 201);  // test ecx, ecx: it is too long
+  r = w_to2(r, 15, 132, W_REFUSE);
+  r = w_put4(r, 136, 7, 72, 255);
+  r = w_put4(r, 198, 72, 255, 199);
+  r = w_put2(r, 255, 201);  // mov [rdi], al; inc rsi; inc rdi; dec ecx
+  r = w_to1(r, 233, next);
+  r = w_here(r, end);
+  r = w_address(r, W_RAX, w_to);
+  return r;
+}
+
+// The routines that were needed.
+fn w_outside_parts(c: [u64], reads: bool, writes: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if reads or writes {
+    r = w_copy_path(r);
+    r = w_system(r);
+  }
+  if reads {
+    r = w_read_file_part(r);
+  }
+  if writes {
+    r = w_write_file_part(r);
+  }
+  return r;
+}
+
+// Fill rdi with the path at rsi, which has at most rcx bytes: up to its first 0, and then a 0. rax is its length, or -36 when it is too long.
+fn w_copy_path(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let next = r[1];
+  r = w_label(r);
+  let long = r[1];
+  r = w_label(r);
+  let end = r[1];
+  r = w_label(r);
+  r = w_here(r, W_COPY_PATH);
+  r = w_put2(r, 49, 192);  // xor eax, eax
+  r = w_here(r, next);
+  r = w_put3(r, 72, 57, 200);  // cmp rax, rcx
+  r = w_to2(r, 15, 132, end);
+  r = w_put3(r, 138, 20, 6);  // mov dl, byte [rsi + rax]
+  r = w_put2(r, 132, 210);  // test dl, dl
+  r = w_to2(r, 15, 132, end);
+  r = w_put4(r, 61, 255, 15, 0);
+  r = w_put1(r, 0);  // cmp eax, 4095
+  r = w_to2(r, 15, 132, long);
+  r = w_put3(r, 136, 20, 7);  // mov byte [rdi + rax], dl
+  r = w_put3(r, 72, 255, 192);  // inc rax
+  r = w_to1(r, 233, next);
+  r = w_here(r, long);
+  r = w_put4(r, 72, 199, 192, 220);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -36
+  r = w_put1(r, 195);  // ret
+  r = w_here(r, end);
+  r = w_put4(r, 198, 4, 7, 0);  // mov byte [rdi + rax], 0
+  r = w_put1(r, 195);  // ret
+  return r;
+}
+
+// Ask the system for what rax says, and again when a signal came in between.
+fn w_system(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let again = r[1];
+  r = w_label(r);
+  r = w_here(r, W_SYSTEM);
+  r = w_put1(r, 80);  // push rax
+  r = w_here(r, again);
+  r = w_put4(r, 72, 139, 4, 36);  // mov rax, qword [rsp]
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put4(r, 72, 131, 248, 252);  // cmp rax, -4
+  r = w_to2(r, 15, 132, again);
+  r = w_put1(r, 89);  // pop rcx
+  r = w_put1(r, 195);  // ret
+  return r;
+}
+
+// Read the file with the path at rdi, of at most rsi bytes, into the rcx bytes at rdx. rax is how many there are, or what went wrong.
+fn w_read_file_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let more = r[1];
+  r = w_label(r);
+  let w_read = r[1];
+  r = w_label(r);
+  let large = r[1];
+  r = w_label(r);
+  let done = r[1];
+  r = w_label(r);
+  let w_close = r[1];
+  r = w_label(r);
+  let out = r[1];
+  r = w_label(r);
+  r = w_here(r, W_READ_FILE);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put4(r, 65, 82, 65, 83);
+  r = w_put4(r, 83, 85, 65, 84);
+  r = w_put4(r, 65, 85, 65, 86);
+  r = w_put2(r, 65, 87);  // push all of them
+  r = w_put4(r, 72, 129, 236, 0);
+  r = w_put3(r, 16, 0, 0);  // sub rsp, 4096
+  r = w_put3(r, 72, 137, 211);  // mov rbx, rdx: where the bytes go
+  r = w_put3(r, 73, 137, 204);  // mov r12, rcx: and how many fit
+  r = w_put3(r, 72, 137, 241);  // mov rcx, rsi
+  r = w_put3(r, 72, 137, 254);  // mov rsi, rdi
+  r = w_put3(r, 72, 137, 231);  // mov rdi, rsp
+  r = w_to1(r, 232, W_COPY_PATH);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_put3(r, 72, 137, 231);  // mov rdi, rsp
+  r = w_put4(r, 190, 0, 9, 8);
+  r = w_put1(r, 0);  // mov esi, 0x80900: to read only, not for other programs, not as our terminal, and without waiting for somebody at the other end
+  r = w_put2(r, 49, 210);  // xor edx, edx
+  r = w_put4(r, 184, 2, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 2: open
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_put3(r, 73, 137, 197);  // mov r13, rax: the file
+  r = w_put3(r, 76, 137, 239);  // mov rdi, r13
+  r = w_put3(r, 72, 137, 230);  // mov rsi, rsp
+  r = w_put4(r, 184, 5, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 5: fstat: about what was opened, so nothing can change in between
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, w_close);
+  r = w_put4(r, 139, 76, 36, 24);  // mov ecx, dword [rsp + 24]
+  r = w_put4(r, 129, 225, 0, 240);
+  r = w_put2(r, 0, 0);  // and ecx, 0xF000
+  r = w_put4(r, 72, 199, 192, 235);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -21
+  r = w_put4(r, 129, 249, 0, 64);
+  r = w_put2(r, 0, 0);  // cmp ecx, 0x4000: a folder
+  r = w_to2(r, 15, 132, w_close);
+  r = w_put4(r, 72, 199, 192, 161);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -95
+  r = w_put4(r, 129, 249, 0, 128);
+  r = w_put2(r, 0, 0);  // cmp ecx, 0x8000: is it an ordinary file?
+  r = w_to2(r, 15, 133, w_close);
+  r = w_put3(r, 69, 49, 246);  // xor r14d, r14d: how many bytes are there
+  r = w_here(r, more);
+  r = w_put3(r, 76, 137, 239);  // mov rdi, r13
+  r = w_put4(r, 74, 141, 52, 51);  // lea rsi, [rbx + r14]
+  r = w_put3(r, 76, 137, 226);  // mov rdx, r12
+  r = w_put3(r, 76, 41, 242);  // sub rdx, r14
+  r = w_to2(r, 15, 133, w_read);
+  r = w_put3(r, 72, 137, 230);  // mov rsi, rsp: the array is full: is there one more byte?
+  r = w_put4(r, 186, 1, 0, 0);
+  r = w_put1(r, 0);  // mov edx, 1
+  r = w_here(r, w_read);
+  r = w_put2(r, 49, 192);  // xor eax, eax: read
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, w_close);
+  r = w_to2(r, 15, 132, done);
+  r = w_put3(r, 77, 57, 230);  // cmp r14, r12
+  r = w_to2(r, 15, 132, large);
+  r = w_put3(r, 73, 1, 198);  // add r14, rax
+  r = w_to1(r, 233, more);
+  r = w_here(r, large);
+  r = w_put4(r, 72, 199, 192, 229);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -27
+  r = w_to1(r, 233, w_close);
+  r = w_here(r, done);
+  r = w_put3(r, 76, 137, 240);  // mov rax, r14
+  r = w_here(r, w_close);
+  r = w_put1(r, 80);  // push rax
+  r = w_put3(r, 76, 137, 239);  // mov rdi, r13
+  r = w_put4(r, 184, 3, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 3: close
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put1(r, 88);  // pop rax
+  r = w_here(r, out);
+  r = w_put4(r, 72, 129, 196, 0);
+  r = w_put3(r, 16, 0, 0);  // add rsp, 4096
+  r = w_put4(r, 65, 95, 65, 94);
+  r = w_put4(r, 65, 93, 65, 92);
+  r = w_put4(r, 93, 91, 65, 91);
+  r = w_put4(r, 65, 90, 65, 89);
+  r = w_put4(r, 65, 88, 95, 94);
+  r = w_put2(r, 90, 89);  // pop all of them
+  r = w_put1(r, 195);  // ret
+  return r;
+}
+
+// Write the rcx bytes at rdx to a file with the path at rdi, of at most rsi bytes. r8 is 1 when it may replace a file, and 2 when it writes a program, which gets the right to run. rax is 0, or what went wrong.
+// On the stack: the path, from 4096 on the name of the file beside it, and from 8224 on what the system says about the old file.
+fn w_write_file_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let free = r[1];
+  r = w_label(r);
+  let folder = r[1];
+  r = w_label(r);
+  let name = r[1];
+  r = w_label(r);
+  let letter = r[1];
+  r = w_label(r);
+  let plain = r[1];
+  r = w_label(r);
+  let open = r[1];
+  r = w_label(r);
+  let opened = r[1];
+  r = w_label(r);
+  let more = r[1];
+  r = w_label(r);
+  let stuck = r[1];
+  r = w_label(r);
+  let failed = r[1];
+  r = w_label(r);
+  let written = r[1];
+  r = w_label(r);
+  let sync = r[1];
+  r = w_label(r);
+  let remove = r[1];
+  r = w_label(r);
+  let there = r[1];
+  r = w_label(r);
+  let nothing = r[1];
+  r = w_label(r);
+  let out = r[1];
+  r = w_label(r);
+  r = w_here(r, W_WRITE_FILE);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put4(r, 65, 82, 65, 83);
+  r = w_put4(r, 83, 85, 65, 84);
+  r = w_put4(r, 65, 85, 65, 86);
+  r = w_put2(r, 65, 87);  // push all of them
+  r = w_put4(r, 72, 129, 236, 192);
+  r = w_put3(r, 32, 0, 0);  // sub rsp, 8384
+  r = w_put3(r, 72, 137, 211);  // mov rbx, rdx: the next byte
+  r = w_put3(r, 73, 137, 204);  // mov r12, rcx: how many are left
+  r = w_put3(r, 77, 137, 197);  // mov r13, r8
+  r = w_put3(r, 72, 137, 241);  // mov rcx, rsi
+  r = w_put3(r, 72, 137, 254);  // mov rsi, rdi
+  r = w_put3(r, 72, 137, 231);  // mov rdi, rsp
+  r = w_to1(r, 232, W_COPY_PATH);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_to2(r, 15, 132, nothing);
+  r = w_put3(r, 73, 137, 198);  // mov r14, rax: the length of the path
+  r = w_put4(r, 73, 199, 199, 255);
+  r = w_put3(r, 255, 255, 255);  // mov r15, -1: the permissions of the old file, or -1 when there is none
+  r = w_put3(r, 72, 137, 231);  // mov rdi, rsp
+  r = w_put4(r, 72, 141, 180, 36);
+  r = w_put4(r, 32, 32, 0, 0);  // lea rsi, [rsp + 8224]
+  r = w_put4(r, 184, 6, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 6: lstat: about a link itself
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put4(r, 72, 131, 248, 254);  // cmp rax, -2
+  r = w_to2(r, 15, 132, free);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_put4(r, 73, 131, 253, 1);  // cmp r13, 1: may it replace something?
+  r = w_to2(r, 15, 133, there);
+  r = w_put4(r, 139, 132, 36, 56);
+  r = w_put3(r, 32, 0, 0);  // mov eax, dword [rsp + 8248]
+  r = w_put3(r, 65, 137, 199);  // mov r15d, eax
+  r = w_put4(r, 65, 129, 231, 255);
+  r = w_put3(r, 1, 0, 0);  // and r15d, 0x1FF
+  r = w_put4(r, 37, 0, 240, 0);
+  r = w_put1(r, 0);  // and eax, 0xF000
+  r = w_put4(r, 61, 0, 128, 0);
+  r = w_put1(r, 0);  // cmp eax, 0x8000: is it an ordinary file?
+  r = w_to2(r, 15, 133, there);
+  r = w_put3(r, 72, 137, 231);  // mov rdi, rsp
+  r = w_put4(r, 190, 2, 0, 0);
+  r = w_put1(r, 0);  // mov esi, 2
+  r = w_put4(r, 184, 21, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 21: access: may it be written?
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_here(r, free);
+  r = w_put4(r, 66, 128, 124, 52);
+  r = w_put2(r, 255, 47);  // cmp byte [rsp + r14 - 1], 47: the folder ends behind the last `/`
+  r = w_to2(r, 15, 132, folder);
+  r = w_put3(r, 73, 255, 206);  // dec r14
+  r = w_to2(r, 15, 133, free);
+  r = w_here(r, folder);
+  r = w_put3(r, 76, 137, 241);  // mov rcx, r14
+  r = w_put3(r, 72, 137, 230);  // mov rsi, rsp
+  r = w_put4(r, 72, 141, 188, 36);
+  r = w_put4(r, 0, 16, 0, 0);  // lea rdi, [rsp + 4096]
+  r = w_put2(r, 243, 164);  // rep movsb
+  r = w_put4(r, 72, 184, 46, 97);
+  r = w_put4(r, 114, 99, 112, 114);
+  r = w_put2(r, 111, 111);  // movabs rax, 0x6F6F72706372612E: ".arcproo"
+  r = w_put2(r, 72, 171);  // stosq
+  r = w_put4(r, 102, 184, 102, 45);  // mov ax, 0x2D66: "f-"
+  r = w_put2(r, 102, 171);  // stosw
+  r = w_put3(r, 73, 137, 254);  // mov r14, rdi: where the letters go
+  r = w_put4(r, 184, 39, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 39: getpid
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put2(r, 137, 197);  // mov ebp, eax
+  r = w_put4(r, 65, 184, 100, 0);
+  r = w_put2(r, 0, 0);  // mov r8d, 100: so many names are tried
+  r = w_here(r, name);
+  r = w_put3(r, 76, 137, 247);  // mov rdi, r14
+  r = w_put2(r, 137, 234);  // mov edx, ebp
+  r = w_put4(r, 185, 8, 0, 0);
+  r = w_put1(r, 0);  // mov ecx, 8
+  r = w_here(r, letter);
+  r = w_put3(r, 193, 194, 4);  // rol edx, 4
+  r = w_put2(r, 137, 208);  // mov eax, edx
+  r = w_put3(r, 131, 224, 15);  // and eax, 15
+  r = w_put3(r, 131, 192, 97);  // add eax, 97
+  r = w_put1(r, 170);  // stosb
+  r = w_put2(r, 255, 201);  // dec ecx
+  r = w_to2(r, 15, 133, letter);
+  r = w_put3(r, 198, 7, 0);  // mov byte [rdi], 0
+  r = w_put4(r, 72, 141, 188, 36);
+  r = w_put4(r, 0, 16, 0, 0);  // lea rdi, [rsp + 4096]
+  r = w_put4(r, 190, 193, 1, 10);
+  r = w_put1(r, 0);  // mov esi, 0xA01C1: to write only, a new file, no link, not for other programs, not as our terminal
+  r = w_put4(r, 186, 182, 1, 0);
+  r = w_put1(r, 0);  // mov edx, 0x1B6: what the user allows by default
+  r = w_put4(r, 73, 131, 253, 2);  // cmp r13, 2
+  r = w_to2(r, 15, 133, plain);
+  r = w_put4(r, 186, 255, 1, 0);
+  r = w_put1(r, 0);  // mov edx, 0x1FF: the same, and it can be started
+  r = w_here(r, plain);
+  r = w_put3(r, 77, 133, 255);  // test r15, r15
+  r = w_to2(r, 15, 136, open);
+  r = w_put4(r, 186, 128, 1, 0);
+  r = w_put1(r, 0);  // mov edx, 0x180: nobody else, until it has the permissions of the old one
+  r = w_here(r, open);
+  r = w_put4(r, 184, 2, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 2: open
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put4(r, 72, 131, 248, 239);  // cmp rax, -17
+  r = w_to2(r, 15, 133, opened);
+  r = w_put2(r, 255, 197);  // inc ebp
+  r = w_put3(r, 65, 255, 200);  // dec r8d
+  r = w_to2(r, 15, 133, name);
+  r = w_here(r, opened);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_put3(r, 72, 137, 197);  // mov rbp, rax: the file
+  r = w_here(r, more);
+  r = w_put3(r, 77, 133, 228);  // test r12, r12
+  r = w_to2(r, 15, 132, written);
+  r = w_put3(r, 72, 137, 239);  // mov rdi, rbp
+  r = w_put3(r, 72, 137, 222);  // mov rsi, rbx
+  r = w_put3(r, 76, 137, 226);  // mov rdx, r12
+  r = w_put4(r, 184, 1, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 1: write
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, failed);
+  r = w_to2(r, 15, 132, stuck);
+  r = w_put3(r, 72, 1, 195);  // add rbx, rax
+  r = w_put3(r, 73, 41, 196);  // sub r12, rax
+  r = w_to1(r, 233, more);
+  r = w_here(r, stuck);
+  r = w_put4(r, 72, 199, 192, 251);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -5
+  r = w_here(r, failed);
+  r = w_put1(r, 80);  // push rax
+  r = w_put3(r, 72, 137, 239);  // mov rdi, rbp
+  r = w_put4(r, 184, 3, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 3: close
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put1(r, 88);  // pop rax
+  r = w_to1(r, 233, remove);
+  r = w_here(r, written);
+  r = w_put3(r, 77, 133, 255);  // test r15, r15
+  r = w_to2(r, 15, 136, sync);
+  r = w_put3(r, 72, 137, 239);  // mov rdi, rbp
+  r = w_put3(r, 68, 137, 254);  // mov esi, r15d
+  r = w_put4(r, 184, 91, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 91: fchmod
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, failed);
+  r = w_here(r, sync);
+  r = w_put3(r, 72, 137, 239);  // mov rdi, rbp
+  r = w_put4(r, 184, 74, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 74: fsync
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, failed);
+  r = w_put3(r, 72, 137, 239);  // mov rdi, rbp
+  r = w_put4(r, 184, 3, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 3: close
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put4(r, 72, 199, 199, 156);
+  r = w_put3(r, 255, 255, 255);  // mov rdi, -100: both paths start in the folder where the program runs
+  r = w_put4(r, 72, 141, 180, 36);
+  r = w_put4(r, 0, 16, 0, 0);  // lea rsi, [rsp + 4096]
+  r = w_put3(r, 72, 137, 250);  // mov rdx, rdi
+  r = w_put3(r, 73, 137, 226);  // mov r10, rsp
+  r = w_put3(r, 69, 49, 192);  // xor r8d, r8d
+  r = w_put4(r, 73, 131, 253, 1);  // cmp r13, 1
+  r = w_put4(r, 65, 15, 149, 192);  // setne r8b: 1: only when nothing is there
+  r = w_put4(r, 184, 60, 1, 0);
+  r = w_put1(r, 0);  // mov eax, 316: renameat2
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 132, out);
+  r = w_here(r, remove);
+  r = w_put1(r, 80);  // push rax
+  r = w_put4(r, 72, 141, 188, 36);
+  r = w_put4(r, 8, 16, 0, 0);  // lea rdi, [rsp + 4104]
+  r = w_put4(r, 184, 87, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 87: unlink
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put1(r, 88);  // pop rax
+  r = w_to1(r, 233, out);
+  r = w_here(r, there);
+  r = w_put4(r, 72, 199, 192, 239);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -17
+  r = w_to1(r, 233, out);
+  r = w_here(r, nothing);
+  r = w_put4(r, 72, 199, 192, 254);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -2
+  r = w_here(r, out);
+  r = w_put4(r, 72, 129, 196, 192);
+  r = w_put3(r, 32, 0, 0);  // add rsp, 8384
+  r = w_put4(r, 65, 95, 65, 94);
+  r = w_put4(r, 65, 93, 65, 92);
+  r = w_put4(r, 93, 91, 65, 91);
+  r = w_put4(r, 65, 90, 65, 89);
+  r = w_put4(r, 65, 88, 95, 94);
+  r = w_put2(r, 90, 89);  // pop all of them
+  r = w_put1(r, 195);  // ret
+  return r;
+}

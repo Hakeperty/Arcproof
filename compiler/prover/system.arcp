@@ -1,0 +1,292 @@
+// Reads a question of comparisons only, in the form that checker/checker.arcp reads, and writes the proof behind it.
+
+use "places.arcp";
+use "long.arcp";
+use "simplex.arcp";
+
+// A number of w digits from the data, which may have digits of different signs.
+fn s_read_long(a: [i64; S_SIZE], data: [i64], p: i64, w: i64, to: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and 1 <= w and w < S_LONG and p + w <= data.len and S_TERM <= to and to + S_LONG <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let mut n = 0;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w and 0 <= n and n <= j and w < S_LONG
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases w - j
+  {
+    let d = data[p + j];
+    if d <= -S_UNIT or d >= S_UNIT { return s_fail(s); }
+    s[to + 1 + j] = d;
+    j = j + 1;
+    if d != 0 { n = j; }
+  }
+  s[to] = n;
+  s = s_long_tidy(s, to);
+  return s;
+}
+
+// Reads a sum "k + factors * variables is at most 0" at p. S_TERMS, S_TERM and S_ALONE have it then.
+fn s_read_sum(a: [i64; S_SIZE], data: [i64], p: i64, w: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and 1 <= w and w < S_LONG and p <= data.len
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  if p + 1 + w > data.len as i64 { return s_fail(s); }
+  let n = data[p];
+  if n < 0 or n > S_CAP or n * (1 + w) > data.len as i64 - p - 1 - w { return s_fail(s); }
+  s = s_read_long(s, data, p + 1, w, S_ALONE);
+  s[S_TERMS] = n;
+  let mut k = 0;
+  let mut q = p + 1 + w;
+  while k < n
+    invariant 0 <= k and n <= S_CAP and 0 <= q and q <= data.len
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - k
+  {
+    if q + 1 + w > data.len as i64 { return s_fail(s); }
+    let v = data[q];
+    if v < 0 or v >= S_COLS { return s_fail(s); }
+    s = s_of_var(s, v);
+    s[S_TERM + S_S_TERM * k] = v;
+    s = s_read_long(s, data, q + 1, w, S_TERM + S_S_TERM * k + 1);
+    k = k + 1;
+    q = q + 1 + w;
+  }
+  return s;
+}
+
+// Makes the sum at S_TERM and S_ALONE one without a common factor that starts with a positive one, with its limit at S_LIMIT. Whole numbers let
+// "2x + 4y <= 7" be read as "x + 2y <= 3". S_LEFT says whether the limit is a high one (1) or a low one (0).
+fn s_primitive(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[S_TERMS];
+  if n < 0 or n > S_CAP { return s_fail(s); }
+  let turned = n > 0 and s_long_sign(s, S_TERM + 1) < 0;
+  s[S_T_G] = 0;
+  let mut k = 0;
+  while k < n and not (s[S_T_G] == 1 and s[S_T_G + 1] == 1)
+    invariant 0 <= k and n <= S_CAP
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - k
+  {
+    s = s_long_copy(s, S_TERM + S_S_TERM * k + 1, S_T_2);
+    if s_long_sign(s, S_T_2) < 0 { s = s_long_negate(s, S_T_2); }
+    s = s_long_gcd(s, S_T_G, S_T_2, S_T_3);
+    k = k + 1;
+  }
+  if s[S_T_G] == 0 { s = s_long_set(s, S_T_G, 1); }
+  let one = s[S_T_G] == 1 and s[S_T_G + 1] == 1;
+  let mut i = 0;
+  while i < n and (turned or not one)
+    invariant 0 <= i and n <= S_CAP
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - i
+  {
+    if not one { s = s_long_share(s, S_TERM + S_S_TERM * i + 1); }
+    if turned { s = s_long_negate(s, S_TERM + S_S_TERM * i + 1); }
+    i = i + 1;
+  }
+  s = s_long_copy(s, S_ALONE, S_LIMIT);
+  if not one {
+    // Rounded up: towards 0 for a negative one, and one more for a positive one that leaves something.
+    let above = s_long_sign(s, S_LIMIT) > 0;
+    if not above { s = s_long_negate(s, S_LIMIT); }
+    s = s_long_copy(s, S_T_G, S_T_4);
+    s = s_long_divide(s, S_LIMIT, S_T_4, S_T_3);
+    let more = above and s[S_LIMIT] != 0;
+    s = s_long_copy(s, S_T_3, S_LIMIT);
+    if more {
+      s = s_long_set(s, S_T_4, 1);
+      s = s_long_add(s, S_LIMIT, S_T_4, 1, 0);
+      s = s_long_tidy(s, S_LIMIT);
+    }
+    if not above { s = s_long_negate(s, S_LIMIT); }
+  }
+  if not turned { s = s_long_negate(s, S_LIMIT); }
+  s[S_LEFT] = if turned { 0 } else { 1 };
+  return s;
+}
+
+// Reads the question at `start` and looks for a contradiction. S_FOUND is 1 when there is one, 0 when there are values. s[LAST] is where
+// the question ends.
+fn s_settle(a: [i64; S_SIZE], data: [i64], start: i64, most: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s = s_again(s);
+  if start < 0 or start >= data.len as i64 - 2 { return s_fail(s); }
+  let w = data[start];
+  let vars = data[start + 1];
+  if w < 1 or w >= S_LONG or vars > 2000 { return s_fail(s); }
+  let mut p = start + 2;
+  let mut v = 0;
+  let mut fact = 0;
+  while v < vars and s[S_FOUND] == 0
+    invariant 0 <= v and v <= S_COLS and 0 <= p and p <= data.len and 0 <= fact and fact <= 2 * v and vars <= S_COLS
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases vars - v
+  {
+    if p + 1 + 2 * w > data.len as i64 { return s_fail(s); }
+    if data[p] != 1 { return s_fail(s); }
+    s = s_of_var(s, v);
+    let c = s[S_LEFT];
+    if c < 0 or c >= S_COLS { return s_fail(s); }
+    s = s_read_long(s, data, p + 1, w, S_LIMIT);
+    s = s_require(s, c, false, fact);
+    if s[S_FOUND] == 0 {
+      s = s_read_long(s, data, p + 1 + w, w, S_LIMIT);
+      s = s_require(s, c, true, fact + 1);
+    }
+    fact = fact + 2;
+    p = p + 1 + 2 * w;
+    v = v + 1;
+  }
+  if s[S_FOUND] == 1 or p >= data.len as i64 { return s; }
+  let facts = data[p];
+  if facts < 0 or facts > 1_000_000 { return s_fail(s); }
+  p = p + 1;
+  let mut k = 0;
+  while k < facts and s[S_FOUND] == 0
+    invariant 0 <= k and k <= 1_000_000 and 0 <= p and p <= data.len and 0 <= fact and fact <= 2 * S_COLS + k
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases facts - k
+  {
+    if p + 2 + w > data.len as i64 { return s_fail(s); }
+    if data[p] != 2 { return s_fail(s); }
+    let n = data[p + 1];
+    s = s_read_sum(s, data, p + 1, w);
+    s = s_primitive(s);
+    let high = s[S_LEFT] == 1;
+    s = s_column(s);
+    let c2 = s[S_LEFT];
+    if c2 < 0 or c2 >= S_COLS or n < 0 or n > S_CAP { return s_fail(s); }
+    s = s_require(s, c2, high, fact);
+    fact = fact + 1;
+    p = p + 2 + w + n * (1 + w);
+    if p > data.len as i64 { return s_fail(s); }
+    k = k + 1;
+  }
+  if s[S_FOUND] == 1 or s[S_FINE] == 0 { return s; }
+  return s_solve(s, most);
+}
+
+// Writes the contradiction as a proof at `at`. How long it is: 2 + S_PARTS * (1 + w).
+fn s_write_proof(old: [i64], a: [i64; S_SIZE], at: i64, w: i64) -> (data: [i64; old.len])
+  requires 1 <= w and w < S_LONG
+{
+  let mut data = old;
+  let n = a[S_PARTS];
+  if at < 0 or n < 0 or n > S_CAP + 1 or at > data.len as i64 - 2 - n * (1 + w) { return data; }
+  data[at] = 2;
+  data[at + 1] = n;
+  let mut k = 0;
+  let mut q = at + 2;
+  while k < n
+    invariant 0 <= k and n <= S_CAP + 1 and 2 <= q and q <= data.len + 2
+    decreases n - k
+  {
+    if q > data.len as i64 - 1 - w { return data; }
+    let t = S_PART + S_S_TERM * k;
+    data[q] = a[t];
+    let digits = a[t + 1];
+    let mut j = 0;
+    while j < w
+      invariant 0 <= j and w < S_LONG and q + 1 + w <= data.len and 2 <= q and S_PART <= t and t + S_S_TERM <= S_T
+      decreases w - j
+    {
+      data[q + 1 + j] = if j < digits { a[t + 2 + j] } else { 0 };
+      j = j + 1;
+    }
+    q = q + 1 + w;
+    k = k + 1;
+  }
+  return data;
+}
+
+fn s_mix(h: i64, x: i64) -> (r: i64)
+  requires 0 <= h and h < S_UNIT and -S_UNIT < x and x < S_UNIT
+  ensures  0 <= r and r < S_UNIT
+{
+  return (h * 31 + x + S_UNIT) % S_UNIT;
+}
+
+fn s_mix_long(a: [i64; S_SIZE], h: i64, p: i64) -> (r: i64)
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= h and h < S_UNIT and 0 <= p and p + S_LONG <= S_SIZE
+  ensures  0 <= r and r < S_UNIT
+{
+  let n = a[p];
+  let mut r = s_mix(h, n);
+  let mut j = 1;
+  while j <= n and j < S_LONG
+    invariant 1 <= j and 0 <= r and r < S_UNIT
+    decreases n - j
+  {
+    r = s_mix(r, a[p + j]);
+    j = j + 1;
+  }
+  return r;
+}
+
+// One number for the whole answer, to compare two answers in a test. It goes to S_LEFT.
+fn s_answer(a: [i64; S_SIZE], vars: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let mut h = s[S_FOUND];
+  if h < 0 { return s_fail(s); }
+  if h == 1 {
+    let n = s[S_PARTS];
+    let mut k = 0;
+    while k < n and k <= S_CAP
+      invariant 0 <= k and 0 <= h and h < S_UNIT
+      decreases n - k
+    {
+      h = s_mix(h, s[S_PART + S_S_TERM * k]);
+      h = s_mix_long(s, h, S_PART + S_S_TERM * k + 1);
+      k = k + 1;
+    }
+    s[S_LEFT] = h;
+    return s;
+  }
+  let mut v = 0;
+  while v < vars and v < S_COLS
+    invariant 0 <= v and 0 <= h and h < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases vars - v
+  {
+    let c = s[S_OF_VAR + v] - 1;
+    if c >= 0 and c < S_COLS {
+      // Value and lower part without their common divisor.
+      let q = s[S_ROW_OF + c];
+      s = s_long_set(s, S_T_G, 1);
+      s = s_long_set(s, S_T_1, 1);
+      if q != 0 {
+        let under = s_place(s, q - 1) + S_R_UNDER;
+        s = s_long_copy(s, under, S_T_G);
+        s = s_long_copy(s, S_VALUES + S_LONG * c, S_T_2);
+        if s_long_sign(s, S_T_2) < 0 { s = s_long_negate(s, S_T_2); }
+        s = s_long_gcd(s, S_T_G, S_T_2, S_T_3);
+        s = s_long_copy(s, under, S_T_1);
+        s = s_long_share(s, S_T_1);
+      }
+      s = s_long_copy(s, S_VALUES + S_LONG * c, S_T_2);
+      s = s_long_share(s, S_T_2);
+      h = s_mix_long(s, h, S_T_2);
+      h = s_mix_long(s, h, S_T_1);
+    }
+    v = v + 1;
+  }
+  s[S_LEFT] = h;
+  return s;
+}

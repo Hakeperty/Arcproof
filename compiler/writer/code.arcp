@@ -1,0 +1,513 @@
+// The machine code that is being written, with its labels and jumps.
+//
+// Everything is in one array of u64, because a function gives back one array and there are no structs yet:
+//
+//   c[0]  how many bytes of code there are          c[4]  how many far places
+//   c[1]  how many labels                           c[5]  how many texts and tables
+//   c[2]  how many jumps                            c[6]  how many bytes of them are kept
+//   c[3]  0, or what went wrong (see below)         c[7]  how much memory the arrays need
+//   W_LAB + l            the place of label l plus 1, or 0 when it has none yet
+//   W_JMP + 2 * j        where the four bytes of jump j are, and then its label
+//   W_FAR + 2 * j        where the four bytes of far place j are, and then how far into the memory for arrays
+//   W_NOTE + 4 * j       text or table j: its label, where its bytes start in the kept bytes, how many, and 0 for a text, 1 for a table
+//   W_KEEP + i           a kept byte
+//   W_CODE + i           a byte of the code
+//
+// No function here asks for more than `c.len >= W_CODE`. Whatever does not fit or makes no sense sets c[3] and writes nothing more,
+// so a caller never has to prove that there is room, and the one who takes the code looks at c[3] once:
+//   1 no room for code, 2 too many labels, 3 too many jumps, 4 a label that was never made, 5 a label without a place,
+//   6 a number that does not fit 32 bits, 7 a distance that does not fit, 8 too many far places, 9 too many texts,
+//   10 no room for the bytes of texts, 11 a register or width that does not exist, 12 a jump outside the code.
+
+const W_HEAD = 16;
+const W_LABELS = 65536;
+const W_JUMPS = 131072;
+const W_FARS = 32768;
+const W_NOTES = 16384;
+const W_KEPT = 1048576;
+const W_LAB = W_HEAD;
+const W_JMP = W_LAB + W_LABELS;
+const W_FAR = W_JMP + 2 * W_JUMPS;
+const W_NOTE = W_FAR + 2 * W_FARS;
+const W_KEEP = W_NOTE + 4 * W_NOTES;
+const W_CODE = W_KEEP + W_KEPT;
+
+// The labels that every program has. `w_labels` makes them first, so these are their numbers. Function f has label W_FIRST + f.
+const W_STOP = 0;
+const W_REFUSE = 1;
+const W_APPEND = 2;
+const W_PRINT_NUMBER = 3;
+const W_PRINT_NEGATIVE = 4;
+const W_FLUSH = 5;
+const W_APPEND_LONG = 6;
+const W_COPY_PATH = 7;
+const W_SYSTEM = 8;
+const W_READ_FILE = 9;
+const W_WRITE_FILE = 10;
+const W_FIRST = 11;
+
+// Space for what is waiting to be printed. Behind it stands where the printing goes: 1 for the output, 2 for the error output.
+const W_BUFFER = 8192;
+
+// Say that something went wrong. The first one stays.
+fn w_wrong(c: [u64], what: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  requires what > 0
+  ensures r[3] != 0
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[0] == c[0]
+  ensures forall i in 0..c.len: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  if r[3] == 0 {
+    r[3] = what;
+  }
+  return r;
+}
+
+// One byte of code.
+fn w_put1(c: [u64], b: u8) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 1
+  ensures r[3] == 0 implies c[0] < c.len - W_CODE
+  ensures (r[3] == 0 and c[0] < c.len - W_CODE) implies r[W_CODE + c[0]] == b
+  ensures r[3] != 0 implies r[0] == c[0]
+  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  let n = r[0];
+  if r[3] != 0 {
+    return r;
+  }
+  if n >= r.len - W_CODE {
+    r[3] = 1;
+    return r;
+  }
+  r[W_CODE + n] = b as u64;
+  r[0] = n + 1;
+  return r;
+}
+
+fn w_put2(c: [u64], b0: u8, b1: u8) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 2
+  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  r = w_put1(r, b0);
+  r = w_put1(r, b1);
+  return r;
+}
+
+fn w_put3(c: [u64], b0: u8, b1: u8, b2: u8) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 3
+  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  r = w_put1(r, b0);
+  r = w_put1(r, b1);
+  r = w_put1(r, b2);
+  return r;
+}
+
+fn w_put4(c: [u64], b0: u8, b1: u8, b2: u8, b3: u8) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 4
+  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  r = w_put1(r, b0);
+  r = w_put1(r, b1);
+  r = w_put1(r, b2);
+  r = w_put1(r, b3);
+  return r;
+}
+
+// The four bytes of a number of 32 bits, the lowest first. A number below 0 is written as 4294967296 more.
+fn w_put32(c: [u64], v: i32) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 4
+  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  let u: i64 = if v >= 0 { v as i64 } else { v as i64 + 4294967296 };
+  let b0 = u % 256;
+  let rest1 = u / 256;
+  let b1 = rest1 % 256;
+  let rest2 = rest1 / 256;
+  let b2 = rest2 % 256;
+  let b3 = rest2 / 256;
+  r = w_put4(r, b0 as u8, b1 as u8, b2 as u8, b3 as u8);
+  return r;
+}
+
+// The same for a number that may not fit: then c[3] says so. Up to 4294967295 is let through, and written without a sign.
+fn w_put32_of(c: [u64], v: i64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 4
+  ensures r[3] == 0 implies (-2147483648 <= v and v <= 4294967295)
+  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  if v < -2147483648 or v > 4294967295 {
+    r = w_wrong(r, 6);
+    return r;
+  }
+  if v > 2147483647 {
+    r = w_put32(r, (v - 4294967296) as i32);
+    return r;
+  }
+  r = w_put32(r, v as i32);
+  return r;
+}
+
+// The eight bytes of a number of 64 bits, the lowest first. A number below 0 is written as 2 to the power 64 more.
+fn w_put64(c: [u64], v: i64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 8
+  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  let mut rest: u64 = 0;
+  if v >= 0 {
+    rest = v as u64;
+  } else {
+    rest = (v + 9223372036854775807 + 1) as u64 + 9223372036854775808;
+  }
+  let mut k: u64 = 0;
+  while k < 8
+    invariant k <= 8
+    invariant c[3] != 0 implies r[3] == c[3]
+    invariant r[3] == 0 implies r[0] == c[0] + k
+    invariant forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+    decreases 8 - k
+  {
+    r = w_put1(r, (rest % 256) as u8);
+    rest = rest / 256;
+    k = k + 1;
+  }
+  return r;
+}
+
+// The lowest `bytes` bytes of v, the lowest first.
+fn w_put_low(c: [u64], v: u64, bytes: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  requires bytes <= 8
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + bytes
+  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+{
+  let mut r = c;
+  let mut rest = v;
+  let mut k: u64 = 0;
+  while k < bytes
+    invariant k <= bytes
+    invariant c[3] != 0 implies r[3] == c[3]
+    invariant r[3] == 0 implies r[0] == c[0] + k
+    invariant forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
+    decreases bytes - k
+  {
+    r = w_put1(r, (rest % 256) as u8);
+    rest = rest / 256;
+    k = k + 1;
+  }
+  return r;
+}
+
+// A new label. Its number is what c[1] was before: `let l = c[1]; c = w_label(c);`.
+fn w_label(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies (r[1] == c[1] + 1 and c[1] < W_LABELS)
+  ensures r[0] == c[0] and r[2] == c[2]
+{
+  let mut r = c;
+  let l = r[1];
+  if r[3] != 0 {
+    return r;
+  }
+  if l >= W_LABELS {
+    r[3] = 2;
+    return r;
+  }
+  r[W_LAB + l] = 0;
+  r[1] = l + 1;
+  return r;
+}
+
+// Label l is here, where the next byte of code comes.
+fn w_here(c: [u64], l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies (l < W_LABELS and l < c[1] and r[W_LAB + l] == c[0] + 1)
+  ensures r[0] == c[0] and r[1] == c[1] and r[2] == c[2]
+{
+  let mut r = c;
+  if r[3] != 0 {
+    return r;
+  }
+  if l >= W_LABELS or l >= r[1] {
+    r[3] = 4;
+    return r;
+  }
+  let n = r[0];
+  if n >= r.len {
+    r[3] = 1;
+    return r;
+  }
+  r[W_LAB + l] = n + 1;
+  return r;
+}
+
+// Four bytes that will hold the distance from behind them to label l. Filled in by `w_finish`.
+fn w_to(c: [u64], l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies (r[0] == c[0] + 4 and r[2] == c[2] + 1 and c[2] < W_JUMPS)
+  ensures (r[3] == 0 and c[2] < W_JUMPS) implies (r[W_JMP + 2 * c[2]] == c[0] and r[W_JMP + 2 * c[2] + 1] == l)
+  ensures r[1] == c[1]
+{
+  let mut r = c;
+  let j = r[2];
+  let n = r[0];
+  if r[3] != 0 {
+    return r;
+  }
+  if j >= W_JUMPS {
+    r[3] = 3;
+    return r;
+  }
+  r = w_put4(r, 0, 0, 0, 0);
+  if r[3] != 0 {
+    return r;
+  }
+  r[W_JMP + 2 * j] = n;
+  r[W_JMP + 2 * j + 1] = l;
+  r[2] = j + 1;
+  return r;
+}
+
+// An instruction of one, two or three bytes that ends with the distance to a label.
+fn w_to1(c: [u64], b0: u8, l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 5
+{
+  let mut r = c;
+  r = w_put1(r, b0);
+  r = w_to(r, l);
+  return r;
+}
+
+fn w_to2(c: [u64], b0: u8, b1: u8, l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 6
+{
+  let mut r = c;
+  r = w_put2(r, b0, b1);
+  r = w_to(r, l);
+  return r;
+}
+
+fn w_to3(c: [u64], b0: u8, b1: u8, b2: u8, l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 7
+{
+  let mut r = c;
+  r = w_put3(r, b0, b1, b2);
+  r = w_to(r, l);
+  return r;
+}
+
+// Write a number of 32 bits over the four bytes of code at `at`, the lowest byte first.
+fn w_fill32(c: [u64], at: u64, v: i32) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  requires at <= c.len - W_CODE - 4
+  ensures v >= 0 implies v == r[W_CODE + at] + 256 * r[W_CODE + at + 1] + 65536 * r[W_CODE + at + 2] + 16777216 * r[W_CODE + at + 3]
+  ensures v < 0 implies v + 4294967296 == r[W_CODE + at] + 256 * r[W_CODE + at + 1] + 65536 * r[W_CODE + at + 2] + 16777216 * r[W_CODE + at + 3]
+  ensures forall i in 0..W_CODE + at: r[i] == c[i]
+  ensures forall i in W_CODE + at + 4..c.len: r[i] == c[i]
+{
+  let mut r = c;
+  let u: u64 = if v >= 0 { v as u64 } else { (v as i64 + 4294967296) as u64 };
+  let b0 = u % 256;
+  let rest1 = u / 256;
+  let b1 = rest1 % 256;
+  let rest2 = rest1 / 256;
+  let b2 = rest2 % 256;
+  let b3 = rest2 / 256;
+  r[W_CODE + at] = b0;
+  r[W_CODE + at + 1] = b1;
+  r[W_CODE + at + 2] = b2;
+  r[W_CODE + at + 3] = b3;
+  return r;
+}
+
+// Fill in the distance of every jump. Each one is proven to fit its four bytes, or c[3] says that it does not.
+fn w_finish(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[0] == c[0]
+{
+  let mut r = c;
+  let n = r[0];
+  let jumps = r[2];
+  let w_labels = r[1];
+  if r[3] != 0 {
+    return r;
+  }
+  if n > r.len - W_CODE or n > 2147483647 or jumps > W_JUMPS or w_labels > W_LABELS {
+    r[3] = 1;
+    return r;
+  }
+  let mut j: u64 = 0;
+  while j < jumps
+    invariant j <= jumps
+    invariant r[0] == c[0]
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases jumps - j
+  {
+    let at = r[W_JMP + 2 * j];
+    let l = r[W_JMP + 2 * j + 1];
+    if l >= w_labels {
+      r = w_wrong(r, 4);
+      return r;
+    }
+    let place = r[W_LAB + l];
+    if place == 0 {
+      r = w_wrong(r, 5);
+      return r;
+    }
+    if at > n or n - at < 4 or place - 1 > n {
+      r = w_wrong(r, 12);
+      return r;
+    }
+    let distance = (place - 1) as i64 - (at as i64 + 4);
+    r = w_fill32(r, at, distance as i32);
+    j = j + 1;
+  }
+  return r;
+}
+
+// Byte i of the code, or 0 when there is none.
+fn w_byte(c: [u64], i: u64) -> (r: u8)
+  requires c.len >= W_CODE
+{
+  if i >= c.len - W_CODE or i >= c[0] {
+    return 0;
+  }
+  return (c[W_CODE + i] % 256) as u8;
+}
+
+// A new text (kind 0) or table (kind 1), still empty, with a label of its own. The number of that label is what c[1] was before.
+fn w_note(c: [u64], w_kind: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[0] == c[0] and r[2] == c[2]
+  ensures r[3] == 0 implies (r[1] == c[1] + 1 and c[1] < W_LABELS)
+{
+  let mut r = c;
+  let j = r[5];
+  let l = r[1];
+  let w_start = r[6];
+  if r[3] != 0 {
+    return r;
+  }
+  if j >= W_NOTES {
+    r[3] = 9;
+    return r;
+  }
+  r = w_label(r);
+  if r[3] != 0 {
+    return r;
+  }
+  r[W_NOTE + 4 * j] = l;
+  r[W_NOTE + 4 * j + 1] = w_start;
+  r[W_NOTE + 4 * j + 2] = 0;
+  r[W_NOTE + 4 * j + 3] = w_kind;
+  r[5] = j + 1;
+  return r;
+}
+
+// One more byte for the text or table that was made last.
+fn w_keep(c: [u64], b: u8) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[0] == c[0] and r[1] == c[1] and r[2] == c[2]
+{
+  let mut r = c;
+  let j = r[5];
+  let k = r[6];
+  if r[3] != 0 {
+    return r;
+  }
+  if j == 0 or j > W_NOTES {
+    r[3] = 9;
+    return r;
+  }
+  let w_start = r[W_NOTE + 4 * (j - 1) + 1];
+  if k >= W_KEPT or w_start > k {
+    r[3] = 10;
+    return r;
+  }
+  r[W_KEEP + k] = b as u64;
+  r[6] = k + 1;
+  r[W_NOTE + 4 * (j - 1) + 2] = k + 1 - w_start;
+  return r;
+}
+
+// Put all texts (kind 0) or all tables (kind 1) into the code, each at its label, in the order in which they were made.
+fn w_write_notes(c: [u64], w_kind: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let notes = r[5];
+  if r[3] != 0 {
+    return r;
+  }
+  if notes > W_NOTES {
+    r[3] = 9;
+    return r;
+  }
+  let mut j: u64 = 0;
+  while j < notes
+    invariant j <= notes
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases notes - j
+  {
+    if r[W_NOTE + 4 * j + 3] == w_kind {
+      let l = r[W_NOTE + 4 * j];
+      let w_start = r[W_NOTE + 4 * j + 1];
+      let many = r[W_NOTE + 4 * j + 2];
+      if w_start > W_KEPT or many > W_KEPT - w_start {
+        r = w_wrong(r, 10);
+        return r;
+      }
+      r = w_here(r, l);
+      let mut k: u64 = 0;
+      while k < many
+        invariant k <= many
+        invariant c[3] != 0 implies r[3] == c[3]
+        decreases many - k
+      {
+        // Read first: with this inside the call, all of r would be copied for every byte.
+        let next = (r[W_KEEP + w_start + k] % 256) as u8;
+        r = w_put1(r, next);
+        k = k + 1;
+      }
+    }
+    j = j + 1;
+  }
+  return r;
+}

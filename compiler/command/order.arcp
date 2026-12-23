@@ -1,0 +1,156 @@
+// The parts behind the parser read a constant before they know what it is used for, so in the list of the file the constants come first,
+// each behind those that it needs. A file sees the constants of the files it uses, wherever they stand. The
+// functions keep their order, which is that of the machine code. (A constant above its use in one file is asked for in command/one.arcp.)
+//
+// The tree has four numbers for each node: the kind + 128 * its size, its token, and two others. A list has nodes 37: what is in it, and
+// the rest of the list or 0. Only what is in the nodes of the list of the file changes places.
+
+const E_N_ITEM = 37;
+const E_NAMES = 1000001;  // a name has a number below it
+const E_N_NAME = 4;
+const E_N_CAPITAL = 5;  // the name of a constant where it is used
+const E_N_FUNCTION = 55;
+const E_N_CONSTANT = 56;
+const E_N_USE = 57;
+const E_N_TYPED = 39;
+
+fn e_of(n: [u64], i: u64, j: u64) -> (r: u64) {
+  if i >= 1000000000 or j > 3 or 4 * i + j >= n.len { return 0; }
+  return n[4 * i + j];
+}
+
+fn e_kind_of(n: [u64], i: u64) -> (r: u64) { return e_of(n, i, 0) % 128; }
+
+// The token with the name of the constant that this node makes.
+fn e_constant_name(n: [u64], one: u64) -> (r: u64) {
+  let a = e_of(n, one, 2);
+  if e_kind_of(n, a) == E_N_TYPED { return e_of(n, e_of(n, a, 2), 1); }
+  return e_of(n, a, 1);
+}
+
+// The number of the name that this token is: `words` of the parser has it above the code of the word.
+fn e_name_number(w: [u64], token: u64) -> (r: u64) {
+  if token >= w.len { return 0; }
+  return w[token] / 256;
+}
+
+// The tree with the constants first. The parser writes 4 for a constant that it has not seen yet, and here that becomes 5.
+// `w` are the words. `room` is as long as the list of the file at least; without that nothing changes.
+fn e_constants_first(n: [u64], w: [u64], room: [u64]) -> (r: [u64; n.len]) {
+  let mut r = n;
+  let start = e_of(r, e_of(r, 0, 2), 3);
+  let mut constants = room;
+  let mut others = room;
+  let mut many: u64 = 0;
+  let mut rest: u64 = 0;
+  let mut at = start;
+  let mut left = room.len;
+  while at != 0 and left > 0 invariant many + rest + left == room.len decreases left {
+    left -= 1;
+    if e_kind_of(r, at) != E_N_ITEM { return r; }
+    let one = e_of(r, at, 2);
+    if e_kind_of(r, one) == E_N_CONSTANT { constants[many] = one; many += 1; } else { others[rest] = one; rest += 1; }
+    at = e_of(r, at, 3);
+  }
+  if at != 0 { return r; }
+  // The place + 1 of the constant with this name. A name that is there twice is refused by the types.
+  let mut place = [0u64; E_NAMES];
+  let mut i: u64 = 0;
+  while i < many invariant many <= room.len decreases many - i {
+    let y = e_name_number(w, e_constant_name(r, constants[i]));
+    if y < place.len { place[y] = i + 1; }
+    i += 1;
+  }
+  // Who needs whom: pairs of places in `constants`.
+  let mut who = room;
+  let mut whom = room;
+  let mut pairs: u64 = 0;
+  i = 0;
+  while i < many invariant many <= room.len and pairs <= room.len decreases many - i {
+    // The nodes of a constant stand in front of its own, back to those of the item before it.
+    let mut x = constants[i];
+    while x > 1 and e_kind_of(r, x - 1) != E_N_FUNCTION and e_kind_of(r, x - 1) != E_N_CONSTANT and e_kind_of(r, x - 1) != E_N_USE invariant pairs <= room.len decreases x {
+      x -= 1;
+      if (e_kind_of(r, x) == E_N_NAME or e_kind_of(r, x) == E_N_CAPITAL) and e_of(r, x, 1) != e_constant_name(r, constants[i]) {
+        let y = e_name_number(w, e_of(r, x, 1));
+        let j = if y < place.len { place[y] } else { 0 };
+        if j > 0 and j <= many {
+          if pairs == room.len { return r; }
+          who[pairs] = i;
+          whom[pairs] = j - 1;
+          pairs += 1;
+        }
+      }
+    }
+    i += 1;
+  }
+  // Round by round those that wait for none. What is left then needs itself, and the types refuse it.
+  let mut done = room;
+  i = 0;
+  while i < done.len decreases done.len - i { done[i] = 0; i += 1; }
+  let mut sorted = room;
+  let mut placed: u64 = 0;
+  let mut going = true;
+  let mut rounds = many + 1;
+  while going and rounds > 0 and placed < many invariant many <= room.len and pairs <= room.len and placed <= many decreases rounds {
+    rounds -= 1;
+    going = false;
+    let mut waits = room;
+    let mut k: u64 = 0;
+    while k < many decreases many - k { waits[k] = 0; k += 1; }
+    k = 0;
+    while k < pairs decreases pairs - k {
+      if whom[k] < done.len and who[k] < waits.len { if done[whom[k]] == 0 { waits[who[k]] = 1; } }
+      k += 1;
+    }
+    k = 0;
+    while k < many invariant placed <= many decreases many - k {
+      if placed < many and done[k] == 0 and waits[k] == 0 {
+        sorted[placed] = constants[k];
+        done[k] = 1;
+        placed += 1;
+        going = true;
+      }
+      k += 1;
+    }
+  }
+  if placed != many { return r; }
+  // The list has many + rest nodes, and gets what was in it.
+  i = 0;
+  at = start;
+  while at != 0 and i < room.len decreases room.len - i {
+    let next = if i < many { sorted[i] } else if i - many < room.len { others[i - many] } else { 0 };
+    if at < 1000000000 and 4 * at + 3 < r.len { r[4 * at + 2] = next; }
+    at = e_of(r, at, 3);
+    i += 1;
+  }
+  i = 1;
+  while i < e_of(r, 0, 0) and i < 1000000000 and 4 * i + 3 < r.len decreases r.len - i {
+    if r[4 * i] % 128 == E_N_NAME {
+      let y = e_name_number(w, r[4 * i + 1]);
+      let j = if y < place.len { place[y] } else { 0 };
+      if j > 0 and j <= many { if e_constant_name(r, constants[j - 1]) != r[4 * i + 1] and r[4 * i] < 1000000000 { r[4 * i] = r[4 * i] + (E_N_CAPITAL - E_N_NAME); } }
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// The list of the file in the order of the text again, for the parts behind the types: there a function starts behind the item before it.
+fn e_text_order(n: [u64]) -> (r: [u64; n.len]) {
+  let mut r = n;
+  let mut at = e_of(r, e_of(r, 0, 2), 3);
+  let count = e_of(r, 0, 0);
+  let mut i: u64 = 1;
+  while i < count and i < 1000000000 and 4 * i < r.len decreases r.len - i {
+    let kind = r[4 * i] % 128;
+    if (kind == E_N_FUNCTION or kind == E_N_CONSTANT or kind == E_N_USE) and at != 0 and at < 1000000000 {
+      if 4 * at + 3 < r.len {
+        r[4 * at + 2] = i;
+        at = r[4 * at + 3];
+      }
+    }
+    i += 1;
+  }
+  return r;
+}

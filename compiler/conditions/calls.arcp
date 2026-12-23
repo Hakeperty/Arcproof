@@ -1,0 +1,1355 @@
+// Part 4 of the condition generator: products, division, calls and loops.
+
+use "memory.arcp";
+use "divide.arcp";
+use "walk.arcp";
+use "arrays.arcp";
+use "forall.arcp";
+
+// ---- products: a list of value, x, y and the next one. First the parts that a product variable is made of: how many variables,
+// the product variable, the next entry, and then the variables, which go up ----
+
+// a before b (-1), the same (0) or behind it (1), in the order that sums have everywhere: first the terms, then the number.
+fn c_sum_cmp(m: [i64; C_SIZE], a: i64, b: i64) -> (s: i64)
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let na = c_rd(m, a);
+  let nb = c_rd(m, b);
+  let mut i = 0;
+  while i < na and i < nb
+    invariant 0 <= i
+    decreases na - i
+  {
+    let pa = c_term(a, i);
+    let pb = c_term(b, i);
+    if c_rd(m, pa) < c_rd(m, pb) { return -1; }
+    if c_rd(m, pa) > c_rd(m, pb) { return 1; }
+    let c = c_big_cmp(m, pa + 1, pb + 1);
+    if c != 0 { return c; }
+    i = i + 1;
+  }
+  if na < nb { return -1; }
+  if na > nb { return 1; }
+  return c_big_cmp(m, a + 1, b + 1);
+}
+
+// The sum times the number at `by`.
+fn c_sum_times(m: [i64; C_SIZE], s: i64, by: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE and -C_FAR < by and by < C_FAR
+{
+  let mut r = m;
+  let mut n = c_rd(r, s);
+  if n < 0 { r = c_fail(r, 3); return r; }
+  if c_big_sign(r, by) == 0 { n = 0; }
+  r = c_alloc(r, 1 + C_W + n * C_TERM);
+  let at = c_rd(r, C_RET);
+  r = c_wr(r, at, n);
+  r = c_big_mul(r, s + 1, by, at + 1);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let from = c_term(s, i);
+    let to = c_term(at, i);
+    let v = c_rd(r, from);
+    r = c_wr(r, to, v);
+    r = c_big_mul(r, from + 1, by, to + 1);
+    i = i + 1;
+  }
+  r = c_wr(r, C_RET, at);
+  return r;
+}
+
+fn c_sum_small(m: [i64; C_SIZE], v: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_big3(r, C_BA, v, 0, 0);
+  r = c_sum_num(r, C_BA);
+  return r;
+}
+
+fn c_sum_minus(m: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = m;
+  r = c_sum_small(r, 0);
+  let zero = c_rd(r, C_RET);
+  r = c_sum_plus(r, zero, s, true);
+  return r;
+}
+
+// A new variable that is not further from zero than the size of x times the size of y.
+fn c_fresh_product(m: [i64; C_SIZE], x: i64, y: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < y and y < C_BASE
+{
+  let mut r = m;
+  r = c_sum_size(r, x, C_BLO);
+  r = c_sum_size(r, y, C_BHI);
+  r = c_big_mul(r, C_BLO, C_BHI, C_BHI);
+  r = c_big_copy(r, C_BHI, C_BLO, true);
+  r = c_fresh_num(r);
+  return r;
+}
+
+fn c_product_find(m: [i64; C_SIZE], x: i64, y: i64) -> (at: i64)
+  requires -C_BASE < x and x < C_BASE and -C_BASE < y and y < C_BASE
+  ensures -C_BASE < at and at < C_BASE
+{
+  let mut p = c_rd(m, C_PFIRST);
+  let mut n = c_rd(m, C_PCOUNT);
+  while n > 0 and p != 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases n
+  {
+    if c_sum_same(m, c_rd(m, p + 1), x) and c_sum_same(m, c_rd(m, p + 2), y) { return p; }
+    p = c_rd(m, p + 3);
+    n = n - 1;
+  }
+  return 0;
+}
+
+// Notes that `value` stands for x * y. When these two have an entry already, it is the same value.
+fn c_product_add(m: [i64; C_SIZE], value: i64, x: i64, y: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < value and value < C_BASE and -C_BASE < x and x < C_BASE and -C_BASE < y and y < C_BASE
+{
+  let mut r = m;
+  let old = c_product_find(r, x, y);
+  if old != 0 {
+    if not c_sum_same(r, c_rd(r, old), value) { r = c_fail(r, 3); }
+    return r;
+  }
+  r = c_alloc(r, 4);
+  let at = c_rd(r, C_RET);
+  r = c_wr(r, at, value);
+  r = c_wr(r, at + 1, x);
+  r = c_wr(r, at + 2, y);
+  r = c_wr(r, at + 3, 0);
+  let last = c_rd(r, C_PLAST);
+  if last == 0 { r = c_wr(r, C_PFIRST, at); } else { r = c_wr(r, last + 3, at); }
+  r = c_wr(r, C_PLAST, at);
+  let n = c_rd(r, C_PCOUNT);
+  r = c_wr(r, C_PCOUNT, n + 1);
+  return r;
+}
+
+// The entry with the parts of a product variable, or 0.
+fn c_parts_of(m: [i64; C_SIZE], v: i64) -> (at: i64)
+  ensures -C_BASE < at and at < C_BASE
+{
+  let mut p = c_rd(m, C_PARTS);
+  let mut fuel = C_VARS;
+  while p != 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    if c_rd(m, p + 1) == v { return p; }
+    p = c_rd(m, p + 2);
+    fuel = fuel - 1;
+  }
+  return 0;
+}
+
+// Puts v between the n variables that start at `from`, where the order needs it.
+fn c_parts_put(m: [i64; C_SIZE], from: i64, n: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < from and from < C_FAR and 0 <= n and n < C_BASE
+{
+  let mut r = m;
+  let mut i = n;
+  while i > 0 and c_rd(r, from + i - 1) > v
+    invariant 0 <= i and i <= n
+    decreases i
+  {
+    let u = c_rd(r, from + i - 1);
+    r = c_wr(r, from + i, u);
+    i = i - 1;
+  }
+  r = c_wr(r, from + i, v);
+  return r;
+}
+
+// Adds v to the entry that is being made at `at`: its parts when it is a product, or else itself.
+fn c_parts_add(m: [i64; C_SIZE], at: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  let p = c_parts_of(r, v);
+  let count = if p == 0 { 1 } else { c_rd(r, p) };
+  let mut i = 0;
+  while i < count
+    invariant 0 <= i
+    decreases count - i
+  {
+    let u = if p == 0 { v } else { c_rd(r, p + 3 + i) };
+    let n = c_rd(r, at);
+    if n < 0 { r = c_fail(r, 3); return r; }
+    r = c_parts_put(r, at + 3, n, u);
+    r = c_wr(r, at, n + 1);
+    i = i + 1;
+  }
+  return r;
+}
+
+fn c_parts_same(m: [i64; C_SIZE], a: i64, b: i64) -> (same: bool)
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let n = c_rd(m, a);
+  if n != c_rd(m, b) { return false; }
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    if c_rd(m, a + 3 + i) != c_rd(m, b + 3 + i) { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+// The variable for v * w, as a sum. When one of them is a product already, all its parts count, so (a * b) * c is a * (b * c).
+fn c_pair_product(m: [i64; C_SIZE], v: i64, w: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < v and v < C_BASE and -C_BASE < w and w < C_BASE
+{
+  let mut r = m;
+  let low = if v < w { v } else { w };
+  let high = if v < w { w } else { v };
+  r = c_sum_var(r, low);
+  let x = c_rd(r, C_RET);
+  r = c_sum_var(r, high);
+  let y = c_rd(r, C_RET);
+  let pv = c_parts_of(r, v);
+  let pw = c_parts_of(r, w);
+  let nv = if pv == 0 { 1 } else { c_rd(r, pv) };
+  let nw = if pw == 0 { 1 } else { c_rd(r, pw) };
+  r = c_alloc(r, 3 + nv + nw);
+  let at = c_rd(r, C_RET);
+  r = c_wr(r, at, 0);
+  r = c_parts_add(r, at, v);
+  r = c_parts_add(r, at, w);
+  let mut p = c_rd(r, C_PARTS);
+  let mut fuel = C_VARS;
+  while p != 0 and fuel > 0 and not c_parts_same(r, p, at)
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    p = c_rd(r, p + 2);
+    fuel = fuel - 1;
+  }
+  if p == 0 {
+    r = c_fresh_product(r, x, y);
+    let new = c_rd(r, C_RET);
+    let rest = c_rd(r, C_PARTS);
+    r = c_wr(r, at + 1, new);
+    r = c_wr(r, at + 2, rest);
+    r = c_wr(r, C_PARTS, at);
+    p = at;
+  }
+  let var = c_rd(r, p + 1);
+  r = c_sum_var(r, var);
+  let value = c_rd(r, C_RET);
+  r = c_product_add(r, value, x, y);
+  r = c_wr(r, C_RET, value);
+  return r;
+}
+
+// a * b, at C_RET. The same two values always get the same variables, so a contract can name a product that the body calculates.
+fn c_multiply(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  if c_rd(r, a) == 0 { r = c_sum_times(r, b, a + 1); return r; }
+  if c_rd(r, b) == 0 { r = c_sum_times(r, a, b + 1); return r; }
+  let turn = c_sum_cmp(r, a, b) > 0;
+  let x = if turn { b } else { a };
+  let y = if turn { a } else { b };
+  let old = c_product_find(r, x, y);
+  if old != 0 {
+    let value = c_rd(r, old);
+    r = c_wr(r, C_RET, value);
+    return r;
+  }
+  let nx = c_rd(r, x);
+  let ny = c_rd(r, y);
+  if nx < 1 or ny < 1 { r = c_fail(r, 3); return r; }
+  let mut sum = 0;
+  if nx <= 16 and ny <= 16 and nx * ny <= 16 {
+    // Written out as a sum of products of single variables: ky * x + kx * y - kx * ky, and then those products.
+    r = c_sum_times(r, x, y + 1);
+    let one = c_rd(r, C_RET);
+    r = c_sum_times(r, y, x + 1);
+    let two = c_rd(r, C_RET);
+    r = c_sum_plus(r, one, two, false);
+    sum = c_rd(r, C_RET);
+    r = c_big_mul(r, x + 1, y + 1, C_BA);
+    r = c_sum_num(r, C_BA);
+    let twice = c_rd(r, C_RET);
+    r = c_sum_plus(r, sum, twice, true);
+    sum = c_rd(r, C_RET);
+    let mut i = 0;
+    while i < nx
+      invariant 0 <= i and -C_BASE < sum and sum < C_BASE
+      decreases nx - i
+    {
+      let mut j = 0;
+      while j < ny
+        invariant 0 <= j and -C_BASE < sum and sum < C_BASE
+        decreases ny - j
+      {
+        let px = c_term(x, i);
+        let py = c_term(y, j);
+        let v = c_rd(r, px);
+        let w = c_rd(r, py);
+        r = c_pair_product(r, v, w);
+        let both = c_rd(r, C_RET);
+        r = c_big_mul(r, px + 1, py + 1, C_BA);
+        r = c_sum_times(r, both, C_BA);
+        let more = c_rd(r, C_RET);
+        r = c_sum_plus(r, sum, more, false);
+        sum = c_rd(r, C_RET);
+        j = j + 1;
+      }
+      i = i + 1;
+    }
+  } else {
+    r = c_fresh_product(r, x, y);
+    let v = c_rd(r, C_RET);
+    r = c_sum_var(r, v);
+    sum = c_rd(r, C_RET);
+  }
+  r = c_product_add(r, sum, x, y);
+  r = c_wr(r, C_RET, sum);
+  return r;
+}
+
+// ---- are two formulas the same? ----
+
+fn c_compare(m: [i64; C_SIZE], list: i64, a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let wp = c_rd(r, C_WP);
+  if wp < C_WORK0 or wp + 3 > C_WORK_END { r = c_fail(r, 2); return r; }
+  r = c_wr(r, wp, list);
+  r = c_wr(r, wp + 1, a);
+  r = c_wr(r, wp + 2, b);
+  r = c_wr(r, C_WP, wp + 3);
+  return r;
+}
+
+// 1 at C_RET when they are the same, part by part, or else 0.
+fn c_f_same(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_compare(r, 0, a, b);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let list = c_rd(r, wp - 3);
+    let x = c_rd(r, wp - 2);
+    let y = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 3);
+    r = c_wr(r, C_RET, 0);
+    if x != y {
+      if list == 1 {
+        if x == 0 or y == 0 { return r; }
+        let xr = c_rd(r, x + 1);
+        let yr = c_rd(r, y + 1);
+        let xf = c_rd(r, x);
+        let yf = c_rd(r, y);
+        r = c_compare(r, 1, xr, yr);
+        r = c_compare(r, 0, xf, yf);
+      } else {
+        let k = c_rd(r, x);
+        if k != c_rd(r, y) { return r; }
+        let u = c_rd(r, x + 1);
+        let v = c_rd(r, y + 1);
+        if k == 2 {
+          if not c_sum_same(r, u, v) { return r; }
+        } else if k == 3 {
+          if u != v { return r; }
+        } else if k == 4 {
+          r = c_compare(r, 0, u, v);
+        } else if k == 5 or k == 6 {
+          r = c_compare(r, 1, u, v);
+        } else if k != 0 and k != 1 {
+          r = c_fail(r, 3);
+        }
+      }
+    }
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+// Learns the formulas of a list that are not known here yet.
+fn c_learn_new(m: [i64; C_SIZE], list: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < list and list < C_BASE
+{
+  let mut r = m;
+  let mut p = list;
+  let mut n = 0;
+  while p > 0 and n < C_SIZE
+    invariant 0 <= n and n <= C_SIZE and -C_BASE < p and p < C_BASE
+    decreases C_SIZE - n
+  {
+    let f = c_rd(r, p);
+    let mut q = c_rd(r, C_FACTS);
+    let mut there = false;
+    let mut fuel = C_SIZE;
+    while q > 0 and not there and fuel > 0
+      invariant 0 <= fuel and -C_BASE < q and q < C_BASE
+      decreases fuel
+    {
+      let g = c_rd(r, q);
+      r = c_f_same(r, f, g);
+      there = c_rd(r, C_RET) == 1;
+      q = c_rd(r, q + 1);
+      fuel = fuel - 1;
+    }
+    if not there { r = c_learn(r, f); }
+    p = c_rd(r, p + 1);
+    n = n + 1;
+  }
+  return r;
+}
+
+// ---- division. C_DIVS is a list of x, n, the quotient, the rest, what is known about them, and the next one ----
+
+// v <= a, for a small number v.
+fn c_at_least(m: [i64; C_SIZE], a: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE
+{
+  let mut r = m;
+  r = c_sum_small(r, v);
+  let n = c_rd(r, C_RET);
+  r = c_f_le(r, n, a);
+  return r;
+}
+
+fn c_at_most(m: [i64; C_SIZE], a: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE
+{
+  let mut r = m;
+  r = c_sum_small(r, v);
+  let n = c_rd(r, C_RET);
+  r = c_f_le(r, a, n);
+  return r;
+}
+
+// a and b and c and d.
+fn c_f_four(m: [i64; C_SIZE], a: i64, b: i64, c: i64, d: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_pair(r, d, 0);
+  let l3 = c_rd(r, C_RET);
+  r = c_pair(r, c, l3);
+  let l2 = c_rd(r, C_RET);
+  r = c_pair(r, b, l2);
+  let l1 = c_rd(r, C_RET);
+  r = c_pair(r, a, l1);
+  let l0 = c_rd(r, C_RET);
+  r = c_pair(r, 5, l0);
+  return r;
+}
+
+// Two new variables, the first not further from zero than the number at C_BHI, the second not further than the one at BD.
+fn c_fresh_two(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_big_copy(r, C_BHI, C_BLO, true);
+  r = c_fresh_num(r);
+  let v = c_rd(r, C_RET);
+  r = c_sum_var(r, v);
+  let q = c_rd(r, C_RET);
+  r = c_big_copy(r, C_BD, C_BHI, false);
+  r = c_big_copy(r, C_BD, C_BLO, true);
+  r = c_fresh_num(r);
+  let w = c_rd(r, C_RET);
+  r = c_sum_var(r, w);
+  let rest = c_rd(r, C_RET);
+  r = c_wr(r, C_RET, q);
+  r = c_wr(r, C_RET2, rest);
+  return r;
+}
+
+// x = n * q + rest, with the rest closer to zero than n and never of the other sign than x, for a number n that is not 0.
+fn c_divide_fixed(m: [i64; C_SIZE], x: i64, n: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < n and n < C_BASE
+{
+  let mut r = m;
+  if c_rd(r, x) == 0 {
+    r = c_big_divrem(r, x + 1, n + 1, C_BLO, C_BHI);
+    r = c_sum_num(r, C_BLO);
+    let q = c_rd(r, C_RET);
+    r = c_sum_num(r, C_BHI);
+    let rest = c_rd(r, C_RET);
+    r = c_wr(r, C_RET, q);
+    r = c_wr(r, C_RET2, rest);
+    return r;
+  }
+  r = c_sum_size(r, x, C_BLO);
+  r = c_big_abs(r, n + 1, C_BD);
+  r = c_big_divrem(r, C_BLO, C_BD, C_BHI, C_BA);
+  r = c_big3(r, C_BA, 1, 0, 0);
+  r = c_big_add(r, C_BD, C_BA, C_BD, true);
+  r = c_fresh_two(r);
+  let q = c_rd(r, C_RET);
+  let rest = c_rd(r, C_RET2);
+  r = c_sum_times(r, q, n + 1);
+  let most = c_rd(r, C_RET);
+  r = c_sum_plus(r, most, rest, false);
+  let all = c_rd(r, C_RET);
+  r = c_f_eq(r, x, all);
+  let same = c_rd(r, C_RET);
+  r = c_learn(r, same);
+  r = c_at_least(r, x, 0);
+  let a = c_rd(r, C_RET);
+  r = c_at_least(r, rest, 0);
+  let b = c_rd(r, C_RET);
+  r = c_f_two(r, 5, a, b);
+  let up = c_rd(r, C_RET);
+  r = c_at_most(r, x, 0);
+  let c = c_rd(r, C_RET);
+  r = c_at_most(r, rest, 0);
+  let d = c_rd(r, C_RET);
+  r = c_f_two(r, 5, c, d);
+  let down = c_rd(r, C_RET);
+  r = c_f_two(r, 6, up, down);
+  let signs = c_rd(r, C_RET);
+  r = c_learn(r, signs);
+  r = c_wr(r, C_RET, q);
+  r = c_wr(r, C_RET2, rest);
+  return r;
+}
+
+// `s`, which is 0 or more, is closer to zero than n.
+fn c_closer(m: [i64; C_SIZE], s: i64, n: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE and -C_BASE < n and n < C_BASE
+{
+  let mut r = m;
+  r = c_sum_small(r, 1);
+  let one = c_rd(r, C_RET);
+  r = c_sum_plus(r, s, one, false);
+  let more = c_rd(r, C_RET);
+  r = c_at_least(r, n, 1);
+  let a = c_rd(r, C_RET);
+  r = c_f_le(r, more, n);
+  let b = c_rd(r, C_RET);
+  r = c_f_two(r, 5, a, b);
+  let up = c_rd(r, C_RET);
+  r = c_at_most(r, n, -1);
+  let c = c_rd(r, C_RET);
+  r = c_sum_minus(r, n);
+  let below = c_rd(r, C_RET);
+  r = c_f_le(r, more, below);
+  let d = c_rd(r, C_RET);
+  r = c_f_two(r, 5, c, d);
+  let down = c_rd(r, C_RET);
+  r = c_f_two(r, 6, up, down);
+  return r;
+}
+
+// The same for an n that is known to be other than 0.
+fn c_divide_by(m: [i64; C_SIZE], x: i64, n: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < n and n < C_BASE
+{
+  let mut r = m;
+  if c_rd(r, n) == 0 and c_big_sign(r, n + 1) != 0 { r = c_divide_fixed(r, x, n); return r; }
+  r = c_sum_size(r, n, C_BD);
+  r = c_sum_size(r, x, C_BHI);
+  r = c_fresh_two(r);
+  let q = c_rd(r, C_RET);
+  let rest = c_rd(r, C_RET2);
+  r = c_multiply(r, q, n);
+  let most = c_rd(r, C_RET);
+  r = c_sum_plus(r, most, rest, false);
+  let all = c_rd(r, C_RET);
+  r = c_f_eq(r, x, all);
+  let same = c_rd(r, C_RET);
+  r = c_learn(r, same);
+  // The rest is on the same side of zero as x, not further from it than x, and closer to it than n.
+  r = c_at_least(r, x, 0);
+  let a = c_rd(r, C_RET);
+  r = c_at_least(r, rest, 0);
+  let b = c_rd(r, C_RET);
+  r = c_f_le(r, rest, x);
+  let c = c_rd(r, C_RET);
+  r = c_closer(r, rest, n);
+  let d = c_rd(r, C_RET);
+  r = c_f_four(r, a, b, c, d);
+  let up = c_rd(r, C_RET);
+  r = c_at_most(r, x, -1);
+  let e = c_rd(r, C_RET);
+  r = c_at_most(r, rest, 0);
+  let f = c_rd(r, C_RET);
+  r = c_f_le(r, x, rest);
+  let g = c_rd(r, C_RET);
+  r = c_sum_minus(r, rest);
+  let turned = c_rd(r, C_RET);
+  r = c_closer(r, turned, n);
+  let h = c_rd(r, C_RET);
+  r = c_f_four(r, e, f, g, h);
+  let down = c_rd(r, C_RET);
+  r = c_f_two(r, 6, up, down);
+  let signs = c_rd(r, C_RET);
+  r = c_learn(r, signs);
+  r = c_wr(r, C_RET, q);
+  r = c_wr(r, C_RET2, rest);
+  return r;
+}
+
+// x / n at C_RET and x % n at C_RET2. The same division always gets the same two. What is known about them is said again where it is
+// needed, because it may have been learned on another path.
+fn c_divide(m: [i64; C_SIZE], x: i64, n: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < n and n < C_BASE
+{
+  let mut r = m;
+  let mut p = c_rd(r, C_DIVS);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0 and not (c_sum_same(r, c_rd(r, p), x) and c_sum_same(r, c_rd(r, p + 1), n))
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    p = c_rd(r, p + 5);
+    fuel = fuel - 1;
+  }
+  if p <= 0 {
+    let facts = c_rd(r, C_FACTS);
+    r = c_wr(r, C_FACTS, 0);
+    r = c_divide_by(r, x, n);
+    let q = c_rd(r, C_RET);
+    let rest = c_rd(r, C_RET2);
+    let last = c_rd(r, C_FACTS);
+    r = c_facts_from(r, last, 0, 0);
+    let known = c_rd(r, C_RET);
+    r = c_wr(r, C_FACTS, facts);
+    r = c_alloc(r, 6);
+    p = c_rd(r, C_RET);
+    let next = c_rd(r, C_DIVS);
+    r = c_wr(r, p, x);
+    r = c_wr(r, p + 1, n);
+    r = c_wr(r, p + 2, q);
+    r = c_wr(r, p + 3, rest);
+    r = c_wr(r, p + 4, known);
+    r = c_wr(r, p + 5, next);
+    r = c_wr(r, C_DIVS, p);
+  }
+  let known = c_rd(r, p + 4);
+  r = c_learn_new(r, known);
+  let q = c_rd(r, p + 2);
+  let rest = c_rd(r, p + 3);
+  r = c_wr(r, C_RET, q);
+  r = c_wr(r, C_RET2, rest);
+  return r;
+}
+
+// Is it a fixed number: written in the program, or a calculation with only such numbers? 1 or 0 at C_RET. (The length of an array
+// comes in here too, when arrays are written.)
+fn c_fixed_tree(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 0, node);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let e = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    let k = c_kind(o, e);
+    if k == 10 {
+      r = c_work(r, 0, c_kb(o, e));
+    } else if k == 26 {
+      r = c_work(r, 0, c_ka(o, e));
+    } else if k >= 12 and k <= 16 {
+      r = c_work(r, 0, c_ka(o, e));
+      r = c_work(r, 0, c_kb(o, e));
+    } else if not (k == 28 and c_length_of(y, c_kb(o, e)) > 0 and c_length_of(y, c_kb(o, e)) < C_BASE or k == 1 or k == 9 or k == 5 and (c_y_fixed(y, e) == 1 or c_y_fixed(y, e) == 2)) {
+      r = c_wr(r, C_RET, 0);
+      return r;
+    }
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+fn c_t_mul(m: [i64; C_SIZE], y: [u64], node: i64, flags: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let b = c_top(r, 0);
+  let a = c_top(r, 1);
+  r = c_drop(r, 2);
+  r = c_multiply(r, a, b);
+  let s = c_rd(r, C_RET);
+  r = c_push(r, 1, s);
+  if flags % 2 == 0 { r = c_ask_fits(r, s, c_y_type(y, node), 301, node); }
+  return r;
+}
+
+// `/` and `%`, when both sides are known: first the question whether the right one can be 0. The two values stay.
+fn c_t_div0(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64, op: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE and 0 <= op and op < 100
+{
+  let mut r = m;
+  r = c_fixed_tree(r, o, y, c_kb(o, node));
+  let fixed = c_rd(r, C_RET);
+  r = c_task(r, C_T_DIV, node, flags, 2 * op + fixed);
+  let b = c_top(r, 0);
+  if fixed == 1 {
+    if c_rd(r, b) != 0 or c_big_sign(r, b + 1) == 0 { r = c_fail(r, 3); }
+    return r;
+  }
+  r = c_sum_small(r, 0);
+  let zero = c_rd(r, C_RET);
+  r = c_f_eq(r, b, zero);
+  let same = c_rd(r, C_RET);
+  r = c_f_not(r, same);
+  let goal = c_rd(r, C_RET);
+  r = c_ask(r, goal, 306, node);
+  return r;
+}
+
+fn c_t_div(m: [i64; C_SIZE], y: [u64], node: i64, flags: i64, op: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let b = c_top(r, 0);
+  let a = c_top(r, 1);
+  r = c_drop(r, 2);
+  if flags / 8 % 2 == 1 and c_depends_on_name(r, a) { r = c_divide_in_forall(r, a, b, flags); } else { r = c_divide(r, a, b); }
+  let q = c_rd(r, C_RET);
+  let rest = c_rd(r, C_RET2);
+  if op / 2 == 15 { r = c_push(r, 1, q); } else { r = c_push(r, 1, rest); }
+  if flags % 2 == 1 { return r; }
+  // The lowest number divided by -1 is the one quotient that can be too large. Its rest is refused too, because processors
+  // calculate both at once and fail.
+  let ty = c_y_type(y, node);
+  if ty >= 6 and ty <= 9 { return r; }
+  r = c_big3(r, C_BA, -1, 0, 0);
+  if op % 2 == 0 or c_big_cmp(r, b + 1, C_BA) == 0 { r = c_ask_fits(r, q, ty, 301, node); }
+  return r;
+}
+
+// ---- calls. C_CALLS and C_WRITTEN are lists of the function, the kind and the value of the result, what is known about it, the
+// next one, how many inputs, and kind and value of each ----
+
+// How many entries a list of the tree has.
+fn c_count_list(o: [u64], at: i64) -> (n: i64)
+  requires -C_BASE < at and at < C_BASE
+  ensures 0 <= n and n <= 100000
+{
+  let mut p = at;
+  let mut n = 0;
+  while p != 0 and n < 100000
+    invariant 0 <= n and n <= 100000 and -C_BASE < p and p < C_BASE
+    decreases 100000 - n
+  {
+    p = c_kb(o, p);
+    n = n + 1;
+  }
+  return n;
+}
+
+// The entry for function g with the n inputs that start at `from`, or 0.
+fn c_call_find(m: [i64; C_SIZE], head: i64, g: i64, from: i64, n: i64) -> (at: i64)
+  requires -C_BASE < head and head < C_BASE and -C_FAR < from and from < C_FAR and n <= 100000
+  ensures 0 <= at and at < C_BASE
+{
+  let mut p = head;
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    if c_rd(m, p) == g and c_rd(m, p + 5) == n {
+      let mut same = true;
+      let mut i = 0;
+      while i < n and same
+        invariant 0 <= i
+        decreases n - i
+      {
+        same = c_same_value(m, c_rd(m, p + 6 + 2 * i), c_rd(m, p + 7 + 2 * i), c_rd(m, from + 2 * i), c_rd(m, from + 2 * i + 1));
+        i = i + 1;
+      }
+      if same { return p; }
+    }
+    p = c_rd(m, p + 4);
+    fuel = fuel - 1;
+  }
+  return 0;
+}
+
+fn c_call_add(m: [i64; C_SIZE], head: i64, g: i64, from: i64, n: i64, k: i64, v: i64, known: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < from and from < C_FAR and 0 <= n and n <= 100000
+{
+  let mut r = m;
+  r = c_alloc(r, 6 + 2 * n);
+  let at = c_rd(r, C_RET);
+  let next = c_rd(r, head);
+  r = c_wr(r, at, g);
+  r = c_wr(r, at + 1, k);
+  r = c_wr(r, at + 2, v);
+  r = c_wr(r, at + 3, known);
+  r = c_wr(r, at + 4, next);
+  r = c_wr(r, at + 5, n);
+  let mut i = 0;
+  while i < 2 * n
+    invariant 0 <= i
+    decreases 2 * n - i
+  {
+    let u = c_rd(r, from + i);
+    r = c_wr(r, at + 6 + i, u);
+    i = i + 1;
+  }
+  r = c_wr(r, head, at);
+  return r;
+}
+
+// The inputs of a call, one after the other. A yes/no value gets a short name.
+fn c_t_args(m: [i64; C_SIZE], o: [u64], node: i64, flags: i64, at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  if at == 0 { r = c_task(r, C_T_CALL, node, flags, 0); return r; }
+  r = c_task(r, C_T_ARGS, node, flags, c_kb(o, at));
+  r = c_task(r, C_T_STORED, 0, 0, 0);
+  r = c_task(r, C_T_EVAL, c_ka(o, at), flags, 0);
+  return r;
+}
+
+// From here on only the inputs of function g can be seen, with the last n values as theirs. What could be seen before is kept
+// on the values: three of them, which `c_unscope` takes off again.
+fn c_scope(m: [i64; C_SIZE], o: [u64], y: [u64], g: i64, n: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < g and g < C_BASE and 0 <= n and n <= 100000
+{
+  let mut r = m;
+  let from = c_rd(r, C_VP) - 2 * n;
+  let c_start = c_rd(r, C_NB);
+  let end = c_rd(r, C_NT);
+  let lens = c_rd(r, C_LENS);
+  r = c_push(r, 3, c_start);
+  r = c_push(r, 3, end);
+  r = c_push(r, 3, lens);
+  r = c_wr(r, C_NB, end);
+  let mut p = c_kb(o, g);
+  let mut i = 0;
+  while p != 0 and i < n and c_input_of(o, c_ka(o, p)) != 0
+    invariant 0 <= i and 0 <= p and p < C_BASE
+    decreases n - i
+  {
+    let e = c_input_of(o, c_ka(o, p));
+    let k = c_rd(r, from + 2 * i);
+    let v = c_rd(r, from + 2 * i + 1);
+    r = c_name_add(r, e, c_y_type(y, e), k, v);
+    p = c_kb(o, p);
+    i = i + 1;
+  }
+  // The call has as many inputs as the function.
+  if i != n or p != 0 and c_input_of(o, c_ka(o, p)) != 0 { r = c_fail(r, 3); }
+  let new = c_rd(r, C_NT);
+  r = c_lens_of(r, end, new);
+  return r;
+}
+
+fn c_unscope(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let lens = c_top(r, 0);
+  let end = c_top(r, 1);
+  let c_start = c_top(r, 2);
+  r = c_drop(r, 3);
+  r = c_wr(r, C_LENS, lens);
+  r = c_wr(r, C_NT, end);
+  r = c_wr(r, C_NB, c_start);
+  return r;
+}
+
+// A call, when its inputs are known. In a contract it is only another way to write what the one-line function calculates, so
+// nothing is asked there and nothing is believed.
+fn c_t_call(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE and 0 <= flags and flags < 16
+{
+  let mut r = m;
+  let g = c_y_made(y, node);
+  if c_kind(o, g) != 55 { r = c_fail(r, 3); return r; }
+  let n = c_count_list(o, c_kb(o, node));
+  let known = c_fn_flags(y, g);
+  if known == 0 { r = c_fail(r, 5); return r; }
+  // What reaches outside or changes an array has no place in a contract, and an array only changes where the call is all of a statement.
+  if flags % 2 == 1 and (known / 2 % 2 == 1 or c_changes(o, g)) { r = c_fail(r, 3); return r; }
+  if c_changes(o, g) and c_rd(r, C_WHOLE) != node { r = c_fail(r, 3); return r; }
+  if flags % 2 == 0 {
+    r = c_scope(r, o, y, g, n);
+    r = c_task(r, C_T_CRES, node, n, 0);
+    r = c_task(r, C_T_CREQ, node, c_kb(o, g), 0);
+    return r;
+  }
+  let own = c_fn_item(o, g, 54);
+  if own == 0 { r = c_fail(r, 3); return r; }
+  if flags / 4 % 2 == 1 {
+    // Whether its places are inside depends on what is known here. So nothing of this is kept for other places.
+    let through = c_rd(r, C_THROUGH);
+    r = c_scope(r, o, y, g, n);
+    r = c_push(r, 3, through);
+    if through == 0 { r = c_wr(r, C_THROUGH, node); }
+    r = c_task(r, C_T_ASKED, n, 0, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, own), 7, 0);
+    return r;
+  }
+  let old = c_call_find(r, c_rd(r, C_WRITTEN), g, c_rd(r, C_VP) - 2 * n, n);
+  if old != 0 {
+    let k = c_rd(r, old + 1);
+    let v = c_rd(r, old + 2);
+    let facts = c_rd(r, old + 3);
+    r = c_drop(r, n);
+    r = c_push(r, k, v);
+    r = c_learn_new(r, facts);
+    return r;
+  }
+  r = c_scope(r, o, y, g, n);
+  let facts = c_rd(r, C_FACTS);
+  r = c_push(r, 3, facts);
+  r = c_wr(r, C_FACTS, 0);
+  r = c_task(r, C_T_WRITTEN, g, n, 0);
+  r = c_task(r, C_T_EVAL, c_kb(o, own), 3, 0);
+  return r;
+}
+
+fn c_t_asked(m: [i64; C_SIZE], n: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if n < 0 or n > 100000 { r = c_fail(r, 3); return r; }
+  let k = c_top_kind(r, 0);
+  let v = c_top(r, 0);
+  let through = c_top(r, 1);
+  r = c_drop(r, 2);
+  r = c_wr(r, C_THROUGH, through);
+  r = c_unscope(r);
+  r = c_drop(r, n);
+  r = c_push(r, k, v);
+  return r;
+}
+
+// The value of a call in a contract is written out. What was learned there only gives names to parts, such as the rest of a
+// division, which exist for all inputs.
+fn c_t_written(m: [i64; C_SIZE], g: i64, n: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if n < 0 or n > 100000 { r = c_fail(r, 3); return r; }
+  r = c_stored(r);
+  let last = c_rd(r, C_FACTS);
+  r = c_facts_from(r, last, 0, 0);
+  let known = c_rd(r, C_RET);
+  let k = c_top_kind(r, 0);
+  let v = c_top(r, 0);
+  let facts = c_top(r, 1);
+  r = c_drop(r, 2);
+  r = c_wr(r, C_FACTS, facts);
+  r = c_unscope(r);
+  let from = c_rd(r, C_VP) - 2 * n;
+  r = c_call_add(r, C_WRITTEN, g, from, n, k, v, known);
+  r = c_drop(r, n);
+  r = c_push(r, k, v);
+  r = c_learn_new(r, known);
+  return r;
+}
+
+// Each `requires` of the function that is called is a question.
+fn c_t_creq(m: [i64; C_SIZE], o: [u64], node: i64, at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  if at == 0 { return r; }
+  r = c_task(r, C_T_CREQ, node, c_kb(o, at), 0);
+  let e = c_ka(o, at);
+  if c_kind(o, e) == 52 {
+    r = c_task(r, C_T_ASK, 302, node, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, e), 1, 0);
+  }
+  return r;
+}
+
+// A call that changes arrays, when its `requires` are asked for. From here on each array that it changes is another one of the same
+// length, of which only the `ensures` is known. All other arrays stay the same, because no two names are one array.
+fn c_new_arrays(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, g: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE and -C_BASE < g and g < C_BASE
+{
+  let mut r = m;
+  // The names where the call stands are kept below: they are what the caller sees.
+  let c_start = c_top(r, 2);
+  let end = c_top(r, 1);
+  if c_start < C_NAME0 or end > C_NAME_END { r = c_fail(r, 3); return r; }
+  let mut p = c_kb(o, g);
+  let mut q = c_kb(o, node);
+  let mut n = 0;
+  while q != 0 and n < 100000
+    invariant 0 <= n and 0 <= p and p < C_BASE and 0 <= q and q < C_BASE
+    decreases 100000 - n
+  {
+    let e = c_input_of(o, c_ka(o, p));
+    let arg = c_ka(o, q);
+    if (c_kind(o, e) == 69) != (c_kind(o, arg) == 66) or e == 0 { r = c_fail(r, 3); return r; }
+    if c_kind(o, e) == 69 {
+      let inside = c_name_find(r, e);
+      let made = c_y_made(y, arg);
+      let mut at = c_start;
+      while at < end and c_rd(r, at) != made
+        invariant c_start <= at and C_NAME0 <= c_start and end <= C_NAME_END
+        decreases end - at
+      {
+        at = at + 4;
+      }
+      if at >= end or inside == 0 { r = c_fail(r, 3); return r; }
+      let before = c_rd(r, inside + 3);
+      // The name has to hold just what was given, or something changed on the way to here.
+      if c_rd(r, at + 2) != 4 or c_rd(r, inside + 2) != 4 or c_rd(r, at + 3) != before { r = c_fail(r, 3); return r; }
+      r = c_another(r, before);
+      let new = c_rd(r, C_RET);
+      r = c_wr(r, inside + 3, new);
+      r = c_name_add(r, -e, c_y_type(y, e), 4, before);
+      r = c_wr(r, at + 3, new);
+    }
+    p = c_kb(o, p);
+    q = c_kb(o, q);
+    n = n + 1;
+  }
+  if q != 0 { r = c_fail(r, 2); }
+  return r;
+}
+
+// The result of a call. A function that only calculates gives the same result for the same inputs. What its contract says is said
+// again, because it may have been learned on another path. One that reaches outside, or changes an array, can give another result
+// each time.
+fn c_t_cres(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, n: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  if n < 0 or n > 100000 { r = c_fail(r, 3); return r; }
+  let g = c_y_made(y, node);
+  let result = c_fn_item(o, g, 51);
+  let known = c_fn_flags(y, g);
+  if known == 0 or result == 0 and not c_changes(o, g) { r = c_fail(r, 3); return r; }
+  let calculates = known / 2 % 2 == 0 and not c_changes(o, g);
+  if c_changes(o, g) { r = c_new_arrays(r, o, y, node, g); }
+  // The inputs stand below the three values of `c_scope`.
+  let from = c_rd(r, C_VP) - 6 - 2 * n;
+  let old = if calculates { c_call_find(r, c_rd(r, C_CALLS), g, from, n) } else { 0 };
+  let mut k = 0;
+  let mut v = 0;
+  if result == 0 {
+    // Nobody looks at this value.
+    r = c_pair(r, 0, 0);
+    v = c_rd(r, C_RET);
+    k = 2;
+  } else if old != 0 {
+    k = c_rd(r, old + 1);
+    v = c_rd(r, old + 2);
+  } else {
+    r = c_fresh_any(r, y, c_y_type(y, result));
+    v = c_rd(r, C_RET);
+    k = c_rd(r, C_RET2);
+    if calculates { r = c_call_add(r, C_CALLS, g, from, n, k, v, 0); }
+  }
+  if result != 0 { r = c_name_add(r, result, c_y_type(y, result), k, v); }
+  r = c_push(r, k, v);
+  r = c_task(r, C_T_CEND, n, 0, 0);
+  r = c_task(r, C_T_CENS, c_kb(o, g), 0, 0);
+  let own = c_fn_item(o, g, 54);
+  if own != 0 {
+    r = c_push(r, k, v);
+    r = c_task(r, C_T_FACT, 0, 0, 0);
+    r = c_task(r, C_T_TWO, node, 1, 17);
+    r = c_task(r, C_T_EVAL, c_kb(o, own), 3, 0);
+  }
+  return r;
+}
+
+fn c_t_cens(m: [i64; C_SIZE], o: [u64], at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  if at == 0 { return r; }
+  r = c_task(r, C_T_CENS, c_kb(o, at), 0, 0);
+  let e = c_ka(o, at);
+  if c_kind(o, e) == 53 {
+    r = c_task(r, C_T_FACT, 0, 0, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, e), 1, 0);
+  }
+  return r;
+}
+
+fn c_t_cend(m: [i64; C_SIZE], n: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if n < 0 or n > 100000 { r = c_fail(r, 3); return r; }
+  let k = c_top_kind(r, 0);
+  let v = c_top(r, 0);
+  r = c_drop(r, 1);
+  r = c_unscope(r);
+  r = c_drop(r, n);
+  r = c_push(r, k, v);
+  return r;
+}
+
+// ---- loops. The body is looked at once, for a pass that can be any of them: what the loop changes has values there of which only
+// the invariants are known. What it does not change keeps its value ----
+
+// The rules of a loop: what `mode` 1 asks before the loop, 2 learns, and 3 asks after a pass.
+fn c_t_rules(m: [i64; C_SIZE], o: [u64], at: i64, mode: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  if at == 0 { return r; }
+  r = c_task(r, C_T_RULES, c_kb(o, at), mode, 0);
+  r = c_task(r, C_T_RULE, c_ka(o, at), mode, 0);
+  return r;
+}
+
+// `a and b` is two rules, so that an error can say which of them it is.
+fn c_t_rule(m: [i64; C_SIZE], o: [u64], e: i64, mode: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < e and e < C_BASE
+{
+  let mut r = m;
+  if c_kind(o, e) == 23 {
+    r = c_task(r, C_T_RULE, c_kb(o, e), mode, 0);
+    r = c_task(r, C_T_RULE, c_ka(o, e), mode, 0);
+    return r;
+  }
+  if mode == 1 { r = c_task(r, C_T_ASK, 310, e, 0); }
+  else if mode == 2 { r = c_task(r, C_T_FACT, 0, 0, 0); }
+  else { r = c_task(r, C_T_ASK, 307, e, 0); }
+  r = c_task(r, C_T_EVAL, e, 1, 0);
+  if mode != 3 { r = c_task(r, C_T_PLACES, e, 0, 0); }
+  return r;
+}
+
+fn c_loop_rules(o: [u64], node: i64) -> (at: i64)
+  requires -C_BASE < node and node < C_BASE
+  ensures 0 <= at and at < C_BASE
+{
+  return c_ka(o, c_kb(o, node));
+}
+
+fn c_loop_measure(o: [u64], node: i64) -> (at: i64)
+  requires -C_BASE < node and node < C_BASE
+  ensures 0 <= at and at < C_BASE
+{
+  return c_ka(o, c_kb(o, c_kb(o, node)));
+}
+
+fn c_loop_body(o: [u64], node: i64) -> (at: i64)
+  requires -C_BASE < node and node < C_BASE
+  ensures 0 <= at and at < C_BASE
+{
+  return c_kb(o, c_kb(o, c_kb(o, node)));
+}
+
+fn c_t_loop1(m: [i64; C_SIZE], o: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  if c_kind(o, c_kb(o, node)) != 47 or c_kind(o, c_kb(o, c_kb(o, node))) != 48 { r = c_fail(r, 3); return r; }
+  r = c_task(r, C_T_LOOP2, node, 0, 0);
+  r = c_task(r, C_T_RULES, c_loop_rules(o, node), 1, 0);
+  return r;
+}
+
+// The name that is made at this node gets 10 more as its kind, when it can be seen here.
+fn c_mark(m: [i64; C_SIZE], made: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let at = c_name_find(r, made);
+  if at != 0 {
+    let old = c_rd(r, at + 2);
+    if old < 10 { r = c_wr(r, at + 2, old + 10); }
+  }
+  return r;
+}
+
+// The arrays that a call changes: those that are given with `mut`. `c_t_stmt` and `t_call` see to it that no other call changes one.
+fn c_mark_given(m: [i64; C_SIZE], o: [u64], y: [u64], call: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < call and call < C_BASE
+{
+  let mut r = m;
+  if c_kind(o, call) != 29 { return r; }
+  let mut p = c_kb(o, call);
+  let mut n = 0;
+  while p != 0 and n < 100000
+    invariant 0 <= n and 0 <= p and p < C_BASE
+    decreases 100000 - n
+  {
+    if c_kind(o, c_ka(o, p)) == 66 { r = c_mark(r, c_y_made(y, c_ka(o, p))); }
+    p = c_kb(o, p);
+    n = n + 1;
+  }
+  if p != 0 { r = c_fail(r, 2); }
+  return r;
+}
+
+// Every name that can be seen and that a block gives a new value gets 10 more as its kind. A statement that is not known here is
+// an error and is never skipped: a name that is missed would keep a value that it does not have.
+fn c_mark_changed(m: [i64; C_SIZE], o: [u64], y: [u64], body: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 0, body);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let s = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    let k = c_kind(o, s);
+    if k == 40 or k == 41 or k == 44 or k == 68 or k == 42 { r = c_mark_given(r, o, y, c_kb(o, s)); }
+    if s == 0 or k == 40 or k == 41 or k == 43 or k == 44 or k == 63 or k == 68 {
+      // Nothing else that is seen outside changes here.
+    } else if k == 64 {
+      let two = c_ka(o, s);
+      if c_kind(o, two) != 65 { r = c_fail(r, 3); return r; }
+      r = c_mark(r, c_y_made(y, c_ka(o, two)));
+      r = c_mark(r, c_y_made(y, c_kb(o, two)));
+    } else if k == 49 {
+      r = c_work(r, 0, c_kb(o, s));
+    } else if k == 37 or k == 33 {
+      r = c_work(r, 0, c_kb(o, s));
+      r = c_work(r, 0, c_ka(o, s));
+    } else if k == 45 {
+      r = c_work(r, 0, c_kb(o, s));
+    } else if k == 46 {
+      r = c_work(r, 0, c_loop_body(o, s));
+    } else if k == 42 and (c_kind(o, c_ka(o, s)) == 4 or c_kind(o, c_ka(o, s)) == 27 and c_kind(o, c_ka(o, c_ka(o, s))) == 4) {
+      // With `a[i] = v;` that is the array.
+      let left = c_ka(o, s);
+      r = c_mark(r, c_y_made(y, if c_kind(o, left) == 27 { c_ka(o, left) } else { left }));
+    } else {
+      r = c_fail(r, 5);
+    }
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  return r;
+}
+
+// The invariants hold before the loop. What it changes gets new values, of which only they are known.
+fn c_t_loop2(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  r = c_mark_changed(r, o, y, c_loop_body(o, node));
+  let end = c_rd(r, C_NT);
+  let mut p = c_rd(r, C_NB);
+  while p < end
+    invariant -C_BASE < p
+    decreases end - p
+  {
+    if c_rd(r, p + 2) >= 10 {
+      let ty = c_rd(r, p + 1);
+      r = c_fresh_any(r, y, ty);
+      let v = c_rd(r, C_RET);
+      let k = c_rd(r, C_RET2);
+      r = c_wr(r, p + 2, k);
+      r = c_wr(r, p + 3, v);
+    }
+    p = p + 4;
+  }
+  r = c_task(r, C_T_LOOP3, node, 0, 0);
+  r = c_task(r, C_T_EVAL, c_ka(o, node), 0, 0);
+  r = c_task(r, C_T_RULES, c_loop_rules(o, node), 2, 0);
+  return r;
+}
+
+// The test is worked out before every pass and once more at the end, always with only the invariants known. How it is there after
+// the loop is kept on the values, and the body gets a copy of the names.
+fn c_t_loop3(m: [i64; C_SIZE], o: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let t = c_top(r, 0);
+  r = c_drop(r, 1);
+  let facts = c_rd(r, C_FACTS);
+  let c_start = c_rd(r, C_NB);
+  let end = c_rd(r, C_NT);
+  r = c_push(r, 3, facts);
+  r = c_push(r, 3, t);
+  r = c_push(r, 3, c_start);
+  r = c_push(r, 3, end);
+  r = c_names_copy(r, c_start, end);
+  r = c_learn(r, t);
+  r = c_task(r, C_T_LOOP4, node, 0, 0);
+  r = c_task(r, C_T_EVAL, c_loop_measure(o, node), 1, 0);
+  r = c_task(r, C_T_PLACES, c_loop_measure(o, node), 0, 0);
+  return r;
+}
+
+fn c_t_loop4(m: [i64; C_SIZE], o: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let first = c_top(r, 0);
+  r = c_task(r, C_T_LOOP5, node, 0, 0);
+  r = c_task(r, C_T_BLOCK, c_loop_body(o, node), 0, 0);
+  r = c_at_least(r, first, 0);
+  let goal = c_rd(r, C_RET);
+  r = c_ask(r, goal, 308, c_loop_measure(o, node));
+  return r;
+}
+
+// The body is done. When every path through it returns, there is no next pass to say anything about.
+fn c_t_loop5(m: [i64; C_SIZE], o: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  r = c_task(r, C_T_LOOP7, 0, 0, 0);
+  if c_rd(r, C_DEAD) == 0 {
+    r = c_task(r, C_T_LOOP6, c_loop_measure(o, node), 0, 0);
+    r = c_task(r, C_T_EVAL, c_loop_measure(o, node), 1, 0);
+    r = c_task(r, C_T_RULES, c_loop_rules(o, node), 3, 0);
+  }
+  return r;
+}
+
+fn c_t_loop6(m: [i64; C_SIZE], measure: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let last = c_top(r, 0);
+  let first = c_top(r, 1);
+  r = c_drop(r, 1);
+  r = c_f_le(r, first, last);
+  let not_smaller = c_rd(r, C_RET);
+  r = c_f_not(r, not_smaller);
+  let goal = c_rd(r, C_RET);
+  r = c_ask(r, goal, 309, measure);
+  return r;
+}
+
+// Behind the loop: the names and facts as before a pass, and the test is false.
+fn c_t_loop7(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let end = c_top(r, 1);
+  let c_start = c_top(r, 2);
+  let t = c_top(r, 3);
+  let facts = c_top(r, 4);
+  r = c_drop(r, 5);
+  r = c_wr(r, C_NB, c_start);
+  r = c_wr(r, C_NT, end);
+  r = c_wr(r, C_FACTS, facts);
+  r = c_wr(r, C_DEAD, 0);
+  r = c_f_not(r, t);
+  let no = c_rd(r, C_RET);
+  r = c_learn(r, no);
+  return r;
+}

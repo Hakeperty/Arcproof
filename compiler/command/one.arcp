@@ -1,0 +1,307 @@
+// Makes one program of all files. Everything keeps its place in the texts, so that errors still find their line: what does not
+// belong to the program (`use` lines, the `main` of a used file, functions of a library that nothing calls) becomes spaces.
+//
+// The table of items has one row for each function and constant, from 1 on; its first number is how many there are.
+
+use "out.arcp";
+use "letters.arcp";
+use "place.arcp";
+use "show.arcp";
+use "files.arcp";
+
+const E_I_FROM = 0;   // `fn` or `const`
+const E_I_TO = 1;     // where the next item starts, or the file ends
+const E_I_NAME = 2;
+const E_I_NAME_TO = 3;
+const E_I_CONST = 4;  // 1 for a constant
+const E_I_PART = 5;
+const E_I_OUT = 6;    // 1: it does not belong to the program, 2: another file has the same name
+const E_MOST_ITEMS = 40000;
+// Where the rows of items end and a table by name starts: at most one of three places in it is taken.
+const E_BY_NAME = 320008;
+const E_PLACES = 131071;
+
+// The next word from k on that is in no comment and no text, or `to`.
+fn e_next_word(t: [u8], from: u64, to: u64) -> (r: u64)
+  ensures r == to or r < to and r < t.len and from <= r
+{
+  let mut k = from;
+  // 0 plain, 1 in a comment, 2 in a text, 3 behind a `\` in it, 4 in a number or a word that was there before
+  let mut in_what: u64 = 0;
+  if k > 0 and e_is_word_byte(e_byte_at(t, k - 1)) { in_what = 4; }
+  while k < to and k < t.len invariant from <= k decreases t.len - k {
+    let c = t[k] as u64;
+    if c == 10 { in_what = 0; }
+    else if in_what == 1 { }
+    else if in_what == 2 { if c == 92 { in_what = 3; } else if c == 34 { in_what = 0; } }
+    else if in_what == 3 { in_what = 2; }
+    else if e_is_word_byte(c) {
+      if in_what == 0 { if not e_is_digit(c) { return k; } in_what = 4; }
+    } else {
+      in_what = 0;
+      if c == 34 { in_what = 2; } else if c == 47 and e_byte_at(t, k + 1) == 47 { in_what = 1; }
+    }
+    k += 1;
+  }
+  return to;
+}
+
+fn e_is_fn(t: [u8], k: u64, e: u64) -> (r: bool) {
+  if k > t.len or e < k { return false; }
+  return e - k == 2 and e_byte_at(t, k) == 102 and e_byte_at(t, k + 1) == 110;
+}
+
+fn e_is_const(t: [u8], k: u64, e: u64) -> (r: bool) {
+  if k > t.len or e < k { return false; }
+  return e - k == 5 and e_byte_at(t, k) == 99 and e_byte_at(t, k + 1) == 111 and e_byte_at(t, k + 2) == 110 and e_byte_at(t, k + 3) == 115 and e_byte_at(t, k + 4) == 116;
+}
+
+fn e_is_main(t: [u8], k: u64, e: u64) -> (r: bool) {
+  if k > t.len or e < k { return false; }
+  return e - k == 4 and e_byte_at(t, k) == 109 and e_byte_at(t, k + 1) == 97 and e_byte_at(t, k + 2) == 105 and e_byte_at(t, k + 3) == 110;
+}
+
+// A number for a word, from 0 to E_PLACES - 1.
+fn e_word_number(t: [u8], from: u64, to: u64) -> (r: u64) ensures r < E_PLACES {
+  let mut n: u64 = 7;
+  let mut k = from;
+  while k < to and k < t.len invariant n < E_PLACES decreases t.len - k {
+    n = (n * 257 + t[k] as u64) % E_PLACES;
+    k += 1;
+  }
+  return n;
+}
+
+// The item with this name, or 0.
+fn e_find_item(t: [u8], items: [u64], from: u64, to: u64) -> (r: u64) {
+  let mut at = e_word_number(t, from, to);
+  let mut left: u64 = E_PLACES;
+  while left > 0 invariant at < E_PLACES decreases left {
+    let place = E_BY_NAME + at;
+    let i = if place < items.len { items[place] } else { 0 };
+    if i == 0 { return 0; }
+    if e_same_parts(t, e_cell(items, i, E_I_NAME), e_cell(items, i, E_I_NAME_TO), from, to) { return i; }
+    at = if at + 1 < E_PLACES { at + 1 } else { 0 };
+    left -= 1;
+  }
+  return 0;
+}
+
+fn e_put_by_name(t: [u8], items: [u64], i: u64) -> (r: [u64; items.len]) {
+  let mut r = items;
+  let mut at = e_word_number(t, e_cell(r, i, E_I_NAME), e_cell(r, i, E_I_NAME_TO));
+  let mut left: u64 = E_PLACES;
+  while left > 0 invariant at < E_PLACES decreases left {
+    let place = E_BY_NAME + at;
+    if place >= r.len { return r; }
+    if r[place] == 0 { r[place] = i; return r; }
+    at = if at + 1 < E_PLACES { at + 1 } else { 0 };
+    left -= 1;
+  }
+  return r;
+}
+
+// All functions and constants of all files. `fn` and `const` cannot be names, so each of these words starts one.
+fn e_read_items(all: [u8], parts: [u64], old: [u64]) -> (r: [u64; old.len]) {
+  let mut r = old;
+  let files = e_cell(parts, 0, 0);
+  let mut n: u64 = 0;
+  let mut i: u64 = 1;
+  while i <= files and i <= 1000000 invariant n <= E_MOST_ITEMS decreases 1000001 - i {
+    let to = e_cell(parts, i, E_P_TO);
+    let mut k = e_next_word(all, e_cell(parts, i, E_P_FROM), to);
+    let mut turns = all.len;
+    while k < to and turns > 0 invariant n <= E_MOST_ITEMS decreases turns {
+      turns -= 1;
+      let e = e_word_end(all, k, to);
+      let mut next = e_next_word(all, e, to);
+      let constant = e_is_const(all, k, e);
+      if constant or e_is_fn(all, k, e) {
+        if n > 0 and e_cell(r, n, E_I_PART) == i { r = e_put_cell(r, n, E_I_TO, k); }
+        if next < to and n < E_MOST_ITEMS {
+          n += 1;
+          r = e_put_cell(r, n, E_I_FROM, k);
+          r = e_put_cell(r, n, E_I_TO, to);
+          r = e_put_cell(r, n, E_I_NAME, next);
+          r = e_put_cell(r, n, E_I_NAME_TO, e_word_end(all, next, to));
+          r = e_put_cell(r, n, E_I_CONST, if constant { 1 } else { 0 });
+          r = e_put_cell(r, n, E_I_PART, i);
+          r = e_put_cell(r, n, E_I_OUT, if i > 1 and not constant and e_is_main(all, next, e_word_end(all, next, to)) { 1 } else { 0 });
+        }
+      }
+      k = next;
+    }
+    i += 1;
+  }
+  r = e_put_cell(r, 0, 0, n);
+  return r;
+}
+
+// Does file i use file j?
+fn e_uses_file(uses: [u64], i: u64, j: u64) -> (r: bool) {
+  if uses.len < 4 { return false; }
+  let n = uses[0];
+  let mut k: u64 = 0;
+  while k < n and k < (uses.len - 2) / 2 decreases uses.len - k {
+    if uses[2 + 2 * k] == i and uses[3 + 2 * k] == j { return true; }
+    k += 1;
+  }
+  return false;
+}
+
+// Puts every name into the table by name. A name in two files is an error at the place that is not in a library.
+fn e_add_twice(errors: [u64], all: [u8], parts: [u64], items: [u64]) -> (r: [u64; errors.len]) {
+  let mut r = errors;
+  let mut table = items;
+  let n = e_cell(items, 0, 0);
+  let mut i: u64 = 1;
+  while i <= n and i <= E_MOST_ITEMS decreases E_MOST_ITEMS + 1 - i {
+    if e_cell(table, i, E_I_OUT) == 0 {
+      let j = e_find_item(all, table, e_cell(table, i, E_I_NAME), e_cell(table, i, E_I_NAME_TO));
+      if j == 0 { table = e_put_by_name(all, table, i); }
+      else if e_cell(table, j, E_I_PART) != e_cell(table, i, E_I_PART) {
+        let library = e_cell(parts, e_cell(table, i, E_I_PART), E_P_KIND) != 0;
+        let here = if library { j } else { i };
+        let other = if library { i } else { j };
+        let text: u64 = if e_cell(table, other, E_I_CONST) == 1 { 102001 } else { 102002 };
+        let hint: u64 = if e_cell(parts, e_cell(table, other, E_I_PART), E_P_KIND) != 0 { 900013 } else { 900014 };
+        r = e_add_error(r, [102, e_cell(table, here, E_I_NAME), text, e_cell(table, here, E_I_NAME), e_cell(table, here, E_I_NAME_TO), e_cell(table, other, E_I_NAME), 0, hint]);
+      }
+    }
+    i += 1;
+  }
+  return r;
+}
+
+fn e_put_names(all: [u8], items: [u64]) -> (r: [u64; items.len]) {
+  let mut r = items;
+  let n = e_cell(r, 0, 0);
+  let mut i: u64 = 1;
+  while i <= n and i <= E_MOST_ITEMS decreases E_MOST_ITEMS + 1 - i {
+    if e_cell(r, i, E_I_OUT) == 0 {
+      if e_find_item(all, r, e_cell(r, i, E_I_NAME), e_cell(r, i, E_I_NAME_TO)) == 0 { r = e_put_by_name(all, r, i); }
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// A file sees only its own names and those of the files that it uses. A function counts where it is called, a constant everywhere.
+// (An input or a `let` with the name of a constant in a file that is not used is refused too, though it would be right.)
+fn e_add_unseen(errors: [u64], all: [u8], parts: [u64], items: [u64], uses: [u64]) -> (r: [u64; errors.len]) {
+  let mut r = errors;
+  let files = e_cell(parts, 0, 0);
+  let mut i: u64 = 1;
+  while i <= files and i <= 1000000 decreases 1000001 - i {
+    let to = e_cell(parts, i, E_P_TO);
+    let mut k = e_next_word(all, e_cell(parts, i, E_P_FROM), to);
+    let mut turns = all.len;
+    while k < to and turns > 0 decreases turns {
+      turns -= 1;
+      let e = e_word_end(all, k, to);
+      let j = e_find_item(all, items, k, e);
+      if j > 0 {
+        let part = e_cell(items, j, E_I_PART);
+        // The parts behind this one see the constants of all files first, so a constant that is used above itself has to be found here.
+        if part == i and e_cell(items, j, E_I_CONST) == 1 and k < e_cell(items, j, E_I_NAME) {
+          r = e_add_error(r, [101, k, 101002, k, e, e_cell(items, j, E_I_NAME), 0, 900019]);
+        }
+        let called = e_byte_at(all, e_skip_space(all, e, to)) == 40;
+        if part != i and not e_is_main(all, k, e) and (called or e_cell(items, j, E_I_CONST) == 1) and not e_uses_file(uses, i, part) {
+          let kind = e_cell(parts, part, E_P_KIND);
+          let constant = e_cell(items, j, E_I_CONST) == 1;
+          let text: u64 = if not constant { 101001 } else if called { 101003 } else { 101002 };
+          let hint: u64 = if constant { 900018 } else if kind == 1 { 900015 } else if kind == 2 { 900016 } else { 900017 };
+          r = e_add_error(r, [101, k, text, k, e, e_cell(items, j, E_I_NAME), 0, hint]);
+        }
+      }
+      k = e_next_word(all, e, to);
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// Copies t[from..to] into the program.
+fn e_put_back(o: [u8], t: [u8], from: u64, to: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k = from;
+  while k < to and k < t.len and k < r.len decreases t.len - k {
+    r[k] = t[k];
+    k += 1;
+  }
+  return r;
+}
+
+fn e_blank(o: [u8], from: u64, to: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k = from;
+  while k < to and k < r.len decreases r.len - k {
+    if r[k] != 10 { r[k] = 32; }
+    k += 1;
+  }
+  return r;
+}
+
+// The text of the whole program. What is needed of a library is found from the names in the rest, over any number of calls.
+fn e_one_text(all: [u8], parts: [u64], items: [u64]) -> (r: [u8; all.len]) {
+  let mut r = all;
+  let files = e_cell(parts, 0, 0);
+  let n = e_cell(items, 0, 0);
+  // `needed[i]` is 1 when item i is wanted, and 2 when its own names have been looked at too.
+  let mut needed = [0u8; 40001];
+  let mut i: u64 = 1;
+  while i <= files and i <= 1000000 decreases 1000001 - i {
+    let to = e_cell(parts, i, E_P_TO);
+    if e_cell(parts, i, E_P_KIND) != 0 { r = e_blank(r, e_cell(parts, i, E_P_FROM), to); }
+    else {
+      let mut st = [i, e_cell(parts, i, E_P_FROM), 1, 0, 0, 0, 0, 0];
+      let mut turns = all.len;
+      while st[E_ST_KIND] != 0 and turns > 0 decreases turns {
+        turns -= 1;
+        st = e_next_use(all, parts, st);
+        if st[E_ST_KIND] != 0 { r = e_blank(r, st[E_ST_PLACE], st[E_ST_AT]); }
+      }
+      let from = e_cell(parts, i, E_P_FROM);
+      if e_line_start(all, from, from) != from { r = e_blank(r, from, e_line_start(all, from, from)); }
+    }
+    i += 1;
+  }
+  i = 1;
+  while i <= n and i <= E_MOST_ITEMS decreases E_MOST_ITEMS + 1 - i {
+    let library = e_cell(parts, e_cell(items, i, E_I_PART), E_P_KIND) != 0;
+    if e_cell(items, i, E_I_OUT) == 1 { r = e_blank(r, e_cell(items, i, E_I_FROM), e_cell(items, i, E_I_TO)); }
+    else if not library { needed[i] = 1; }
+    i += 1;
+  }
+  let mut more = true;
+  let mut rounds: u64 = E_MOST_ITEMS;
+  while more and rounds > 0 decreases rounds {
+    rounds -= 1;
+    more = false;
+    i = 1;
+    while i <= n and i <= E_MOST_ITEMS decreases E_MOST_ITEMS + 1 - i {
+      if needed[i] == 1 {
+        needed[i] = 2;
+        more = true;
+        let to = e_cell(items, i, E_I_TO);
+        let mut k = e_next_word(all, e_cell(items, i, E_I_FROM), to);
+        let mut turns = all.len;
+        while k < to and turns > 0 decreases turns {
+          turns -= 1;
+          let e = e_word_end(all, k, to);
+          let j = e_find_item(all, items, k, e);
+          if 0 < j and j <= E_MOST_ITEMS {
+            if needed[j] == 0 {
+              needed[j] = 1;
+              r = e_put_back(r, all, e_cell(items, j, E_I_FROM), e_cell(items, j, E_I_TO));
+            }
+          }
+          k = e_next_word(all, e, to);
+        }
+      }
+      i += 1;
+    }
+  }
+  return r;
+}

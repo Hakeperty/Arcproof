@@ -1,0 +1,39 @@
+// Writes a built program to `path`. Something that is there already is only replaced when this compiler made it.
+// 0 it is written, 1 something else is there, and below 0 what the system said.
+
+use "files.arcp";
+use "out.arcp";
+use text;
+use "show.arcp";
+
+fn e_save(path: [u8; 4096], bin: [u8], n: u64) -> (r: i64)
+  requires n <= bin.len
+  ensures -4095 <= r and r <= 1
+{
+  let first = write_program(path, bin, n);
+  if first != -17 { return first; }
+  let mut old = [0u8; 33554432];
+  let mut size = 0;
+  old, size = read_file(path);
+  if size < 0 { return 1; }
+  if not e_is_ours(old, size as u64) { return 1; }
+  let second = replace_file(path, bin, n);
+  if second == -17 { return 1; }
+  return second;
+}
+
+// What to say about it.
+fn e_add_saved(o: [u8], path: [u8; 4096], result: i64) -> (r: [u8; o.len])
+  requires -4095 <= result and result <= 1
+{
+  let mut r = o;
+  if result == 0 { r = e_add_text(r, "proven and built: "); } else if result < 0 { r = e_add_text(r, "cannot write "); }
+  r = e_add_part(r, path, 0, text_end(path));
+  if result == 1 { r = e_add_text(r, " is already there and was not made by ArcProof, so it is not replaced"); }
+  if result < 0 {
+    r = e_add_text(r, ": ");
+    r = e_add_reason(r, (0 - result) as u64);
+  }
+  r = e_add_text(r, "\n");
+  return r;
+}

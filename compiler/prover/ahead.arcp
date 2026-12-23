@@ -1,0 +1,535 @@
+// Looking ahead: what follows from an "or" whichever part is true. After `if c { t = t + 1; }`
+// that is "t did not go down" and "t went up by at most 1". Without these, many `if`s in a row would mean trying all combinations.
+//
+// For each "or" that holds: the sums that its parts speak about, and how far each can go in every part. Only suggestions: each
+// gets a proof, as a case in which it is not true, and then it is a fact.
+
+use "places.arcp";
+use "long.arcp";
+use "simplex.arcp";
+use "system.arcp";
+use "more.arcp";
+use "nodes.arcp";
+use "search.arcp";
+
+const S_TRY = 33;         // 0: search without looking ahead, 1: it was done
+const S_AHEAD_ON = 34;    // 1 while it is done
+const S_AHEAD_OR = 35;    // the next place on the list S_ORS
+const S_AHEAD_NEXT = 36;  // the next suggestion: 2 * sum, and 1 more for its high end
+const S_AHEAD_SUMS = 37;  // how many sums
+const S_AHEAD_FACT = 38;  // the "or"
+const S_AHEAD_LIST = 39;  // how many columns stand at S_AHEAD_COLS
+const S_M_AHEAD = 7;      // S_MODE
+const S_TRY_FIRST = 100;  // so many contradictions before it is done
+
+const S_MOST_SUMS = 40;
+const S_A_SUM = S_F_MARK + S_FACT_MOST;       // the column of each sum
+const S_A_LOW = S_A_SUM + S_MOST_SUMS;        // 1 when it has a lowest value in all parts, 2 when nothing was looked at yet, 0 when not
+const S_A_HIGH = S_A_LOW + S_MOST_SUMS;
+const S_A_LOWS = S_A_HIGH + S_MOST_SUMS;      // these ends, long numbers
+const S_A_HIGHS = S_A_LOWS + S_MOST_SUMS * S_LONG;
+const S_A_SEEN = S_A_HIGHS + S_MOST_SUMS * S_LONG;  // for each column of a variable: in how many parts it is
+const S_A_PART = S_A_SEEN + S_COLS;         // and the last part it was seen in
+const S_AHEAD_COLS = S_A_PART + S_COLS;     // the columns that a part limits
+const S_A_LIST_MOST = 4000;
+const S_A_POSSIBLE = S_AHEAD_COLS + S_A_LIST_MOST;  // for each part whether it can be true
+const S_A_PARTS = 2000;
+const S_TOP_COL = S_COLS - 1;             // the column of the sum that `s_farthest` looks at
+
+// Does the limit of column r stop the sum? With row r at `row`, where k has the number at i, and k going up or down. When it stops
+// earlier than S_T_BEST / S_T_OVER, it goes there, and LEFT is 1.
+fn s_stops(a: [i64; S_SIZE], r: i64, row: i64, i: i64, up: bool) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= r and r < S_COLS and S_PLACES <= row and row + S_R_SIZE <= S_TERM and 0 <= i and i < S_CAP
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let w = s[row + S_R_WIDTH];
+  s[S_LEFT] = 0;
+  s = s_cell_out(s, row, w, i, S_T_2);
+  let plus = s_long_sign(s, S_T_2) > 0;
+  let rises = plus == up;
+  let why = s[(if rises { S_HIGH_WHY } else { S_LOW_WHY }) + r];
+  if why < 0 { return s; }
+  if not plus { s = s_long_negate(s, S_T_2); }
+  // (limit * lower part - value) / number, all above or at 0
+  s[S_T_1] = 0;
+  s = s_long_add_product(s, S_T_1, (if rises { S_HIGHS } else { S_LOWS }) + S_LONG * r, row + S_R_UNDER);
+  s = s_long_add(s, S_T_1, S_VALUES + S_LONG * r, -1, 0);
+  s = s_long_tidy(s, S_T_1);
+  if not rises { s = s_long_negate(s, S_T_1); }
+  s = s_sooner(s, r);
+  return s;
+}
+
+// Is S_T_1 / S_T_2 before S_T_BEST / S_T_OVER (0 there: nothing yet)? The same is only better with a lower column. LEFT is 1 then. s[S_BEST] has the column.
+fn s_sooner(a: [i64; S_SIZE], r: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= r and r < S_COLS
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s[S_LEFT] = 0;
+  if s[S_T_OVER] != 0 {
+    s[S_T_3] = 0;
+    s = s_long_add_product(s, S_T_3, S_T_1, S_T_OVER);
+    s = s_long_tidy(s, S_T_3);
+    s[S_T_4] = 0;
+    s = s_long_add_product(s, S_T_4, S_T_BEST, S_T_2);
+    s = s_long_tidy(s, S_T_4);
+    let order = s_long_compare(s, S_T_3, S_T_4);
+    if order > 0 or order == 0 and r >= s[S_BEST] { return s; }
+  }
+  s = s_long_copy(s, S_T_1, S_T_BEST);
+  s = s_long_copy(s, S_T_2, S_T_OVER);
+  s[S_BEST] = r;
+  s[S_LEFT] = 1;
+  return s;
+}
+
+// Raises the sum of S_TOP_COL as far as the limits allow, or lowers it. S_FOUND is 1 when there is an end: its value is that of S_TOP_COL then.
+// Call it after `s_solve`.
+fn s_farthest(a: [i64; S_SIZE], form: i64, up: bool) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_POOL <= form and form < S_PLACES
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s[S_LOW_WHY + S_TOP_COL] = -1;
+  s[S_HIGH_WHY + S_TOP_COL] = -1;
+  s[S_ROW_OF + S_TOP_COL] = 0;
+  s = s_wake(s, S_TOP_COL, form);
+  s = s_judge(s, S_TOP_COL);
+  let mut steps = 5000;
+  while steps > 0 and s[S_FINE] == 1
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases steps
+  {
+    steps = steps - 1;
+    let top_row = s_place(s, s[S_ROW_OF + S_TOP_COL] - 1);
+    // The first one that can still move it.
+    let k = s_helper(s, top_row, up);
+    if k < 0 { s[S_FOUND] = 1; return s; }
+    let at = s_find(s, top_row, k);
+    if at < 0 { return s_fail(s); }
+    let k_up = (s_cell_sign(s, top_row, s[top_row + S_R_WIDTH], at) > 0) == up;
+    s[S_T_OVER] = 0;
+    s[S_BEST] = S_COLS;
+    let mut to = 0;
+    if s[(if k_up { S_HIGH_WHY } else { S_LOW_WHY }) + k] >= 0 {
+      to = (if k_up { S_HIGHS } else { S_LOWS }) + S_LONG * k;
+      s = s_long_copy(s, to, S_T_1);
+      s = s_long_add(s, S_T_1, S_VALUES + S_LONG * k, -1, 0);
+      s = s_long_tidy(s, S_T_1);
+      if not k_up { s = s_long_negate(s, S_T_1); }
+      s = s_long_set(s, S_T_2, 1);
+      s = s_sooner(s, k);
+    }
+    let most = s[S_COLUMNS];
+    let mut r = 0;
+    while r < most and r < S_TOP_COL
+      invariant 0 <= r and (to == 0 or S_LOWS <= to and to + S_LONG <= S_HAS)
+      invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+      decreases most - r
+    {
+      let q = s[S_ROW_OF + r] - 1;
+      if q >= 0 and q < S_ROWS {
+        if s[S_HAS + S_ROWS * k + q] != 0 {
+          let row = s_place(s, q);
+          let i = s_find(s, row, k);
+          if i < 0 { return s_fail(s); }
+          s = s_stops(s, r, row, i, k_up);
+          if s[S_LEFT] == 1 {
+            let plus = s_cell_sign(s, row, s[row + S_R_WIDTH], i) > 0;
+            to = (if plus == k_up { S_HIGHS } else { S_LOWS }) + S_LONG * r;
+          }
+        }
+      }
+      r = r + 1;
+    }
+    let best = s[S_BEST];
+    if best < 0 or best >= S_COLS or to == 0 { s[S_FOUND] = 0; return s; }
+    if best == k { s = s_move_to(s, k, to); } else { s = s_swap(s, best, k, to); }
+  }
+  s[S_FOUND] = 0;
+  return s;
+}
+
+// The lowest or the highest whole value of column c: S_FOUND is 1 when there is one, at S_T_2.
+fn s_end_of(a: [i64; S_SIZE], c: i64, up: bool) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_COLS
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let form = s[S_FORM_AT + c];
+  if form < S_POOL or form >= S_PLACES { return s_fail(s); }
+  s = s_farthest(s, form, up);
+  let found = s[S_FOUND];
+  if found == 1 {
+    s = s_whole_value(s, S_TOP_COL);
+    if not up and s[S_LEFT] == 0 {
+      s = s_long_set(s, S_T_4, 1);
+      s = s_long_add(s, S_T_2, S_T_4, 1, 0);
+      s = s_long_tidy(s, S_T_2);
+    }
+  }
+  if s[S_ROW_OF + S_TOP_COL] != 0 { s = s_rest_column(s, S_TOP_COL); }
+  s[S_FOUND] = found;
+  return s;
+}
+
+// All comparisons of this lit hold now. S_FOUND is 1 when that cannot be. S_AHEAD_COLS gets their columns.
+fn s_enter_part(a: [i64; S_SIZE], lit: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  if lit < 0 or lit >= S_UNIT { return s_fail(s); }
+  s[S_FLAT] = lit;
+  s[S_AHEAD_LIST] = 0;
+  s[S_FOUND] = 0;
+  let mut open = 1;
+  let mut steps = 100_000;
+  let mut wrong = false;
+  while open > 0 and steps > 0 and not wrong and s[S_FINE] == 1
+    invariant 0 <= open and open <= S_LIST_MOST
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases steps
+  {
+    steps = steps - 1;
+    open = open - 1;
+    let now = s[S_FLAT + open];
+    let n = now / 2;
+    let yes = now % 2 == 1;
+    let kind = s_kind_of(s, n);
+    if kind == 0 and not yes { wrong = true; }
+    if kind == 1 {
+      let c = s[S_N_A + n];
+      let most = s[S_N_B + n];
+      if c < 0 or c >= S_COLS or most < S_POOL or most + S_LONG > S_PLACES { return s_fail(s); }
+      s = s_long_copy(s, most, S_LIMIT);
+      if not yes {
+        s = s_long_set(s, S_T_1, 1);
+        s = s_long_add(s, S_LIMIT, S_T_1, 1, 0);
+        s = s_long_tidy(s, S_LIMIT);
+      }
+      let have = s[S_AHEAD_LIST];
+      if have >= 0 and have < S_A_LIST_MOST { s[S_AHEAD_COLS + have] = c; s[S_AHEAD_LIST] = have + 1; }
+      s = s_require(s, c, yes, 0);
+      if s[S_FOUND] == 1 { wrong = true; }
+    }
+    if kind == 3 and yes {
+      let from = s[S_N_A + n];
+      let count = s[S_N_B + n];
+      if from < 0 or count < 0 or from + count > S_LITS_MOST or open + count > S_LIST_MOST { return s_fail(s); }
+      let base = open;
+      let mut k = 0;
+      while k < count
+        invariant 0 <= k and k <= count and 0 <= from and from + count <= S_LITS_MOST and base + count <= S_LIST_MOST and 0 <= base
+        invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+        decreases count - k
+      {
+        s[S_FLAT + base + k] = s[S_LITS + from + count - 1 - k];
+        k = k + 1;
+      }
+      open = base + count;
+    }
+  }
+  if not wrong and s[S_FINE] == 1 {
+    s = s_solve(s, 20_000);
+    wrong = s[S_FOUND] != 0;
+  }
+  s[S_FOUND] = if wrong { 1 } else { 0 };
+  return s;
+}
+
+// The columns at S_AHEAD_COLS are about these variables: count each once for part `part`.
+fn s_see_variables(a: [i64; S_SIZE], part: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= part and part < S_A_PARTS
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[S_AHEAD_LIST];
+  let mut j = 0;
+  while j < n and j < S_A_LIST_MOST
+    invariant 0 <= j
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - j
+  {
+    let c = s[S_AHEAD_COLS + j];
+    if c < 0 or c >= S_COLS { return s_fail(s); }
+    let form = s[S_FORM_AT + c];
+    if form < S_POOL or form >= S_PLACES { return s_fail(s); }
+    let count = s[form];
+    let mut at = form + 1;
+    let mut k = 0;
+    while k < count
+      invariant 0 <= k and S_POOL < at and at <= S_PLACES + 8
+      invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+      decreases count - k
+    {
+      if at + 2 + S_LONG > S_PLACES { return s_fail(s); }
+      let v = s[at + 1];
+      let digits = s[at + 2];
+      if v < 0 or v >= S_COLS or digits < 0 or digits >= S_LONG { return s_fail(s); }
+      if s[S_A_PART + v] != part + 1 {
+        s[S_A_PART + v] = part + 1;
+        if s[S_A_SEEN + v] < S_A_PARTS { s[S_A_SEEN + v] = s[S_A_SEEN + v] + 1; }
+      }
+      at = at + 3 + digits;
+      k = k + 1;
+    }
+    j = j + 1;
+  }
+  return s;
+}
+
+// Another sum to look at, when it is not there yet and has only variables that more than one part speaks about.
+fn s_new_sum(a: [i64; S_SIZE], c: i64, least: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= c and c < S_COLS
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[S_AHEAD_SUMS];
+  if n < 0 or n >= S_MOST_SUMS { return s; }
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and n < S_MOST_SUMS
+    decreases n - i
+  {
+    if s[S_A_SUM + i] == c { return s; }
+    i = i + 1;
+  }
+  let form = s[S_FORM_AT + c];
+  if form < S_POOL or form >= S_PLACES { return s_fail(s); }
+  let count = s[form];
+  if count < 1 { return s; }
+  let mut at = form + 1;
+  let mut k = 0;
+  while k < count
+    invariant 0 <= k and S_POOL < at and at <= S_PLACES + 8
+    decreases count - k
+  {
+    if at + 2 + S_LONG > S_PLACES { return s_fail(s); }
+    let v = s[at + 1];
+    let digits = s[at + 2];
+    if v < 0 or v >= S_COLS or digits < 0 or digits >= S_LONG { return s_fail(s); }
+    if s[S_A_SEEN + v] < least { return s; }
+    at = at + 3 + digits;
+    k = k + 1;
+  }
+  s[S_A_SUM + n] = c;
+  s[S_A_LOW + n] = 2;
+  s[S_A_HIGH + n] = 2;
+  s[S_AHEAD_SUMS] = n + 1;
+  return s;
+}
+
+// Takes the end at S_T_2 (or none, when S_FOUND is 0) together with that of the parts before: the lower low one, the higher high one.
+fn s_join_end(a: [i64; S_SIZE], i: i64, up: bool) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= i and i < S_MOST_SUMS
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let has = (if up { S_A_HIGH } else { S_A_LOW }) + i;
+  let to = (if up { S_A_HIGHS } else { S_A_LOWS }) + S_LONG * i;
+  if s[S_FOUND] == 0 or s[has] == 0 { s[has] = 0; return s; }
+  if s[has] == 1 {
+    let order = s_long_compare(s, S_T_2, to);
+    if up and order <= 0 or not up and order >= 0 { return s; }
+  }
+  s = s_long_copy(s, S_T_2, to);
+  s[has] = 1;
+  return s;
+}
+
+// Part k of the "or" that this node is, as a lit. -1 when it is not there.
+fn s_part_of(a: [i64; S_SIZE], n: i64, k: i64) -> (lit: i64)
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= n and n < S_NODE_MOST and 0 <= k
+{
+  let at = a[S_N_A + n];
+  if at < 0 or k >= a[S_N_B + n] or at + k >= S_LITS_MOST { return -1; }
+  let part = a[S_LITS + at + k];
+  return if part % 2 == 1 { part - 1 } else { part + 1 };
+}
+
+// The sums for the "or" of node n and their ends.
+fn s_common_ends(a: [i64; S_SIZE], n: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= n and n < S_NODE_MOST
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s[S_AHEAD_SUMS] = 0;
+  s[S_AHEAD_NEXT] = 0;
+  let count = s[S_N_B + n];
+  let mark = s[S_TRAIL_END];
+  if count < 1 or count > S_A_PARTS or mark < 0 { return s; }
+  let mut c = 0;
+  while c < S_COLS
+    invariant 0 <= c
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_COLS - c
+  {
+    s[S_A_SEEN + c] = 0;
+    s[S_A_PART + c] = 0;
+    c = c + 1;
+  }
+  let mut possible = 0;
+  let mut k = 0;
+  while k < count and s[S_FINE] == 1
+    invariant 0 <= k and count <= S_A_PARTS and 0 <= possible and possible <= k
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases count - k
+  {
+    let lit = s_part_of(s, n, k);
+    s = s_enter_part(s, lit);
+    s[S_A_POSSIBLE + k] = 0;
+    if s[S_FOUND] == 0 {
+      s[S_A_POSSIBLE + k] = 1;
+      possible = possible + 1;
+      s = s_see_variables(s, k);
+    }
+    s = s_back_to(s, mark);
+    k = k + 1;
+  }
+  let least = if possible == 1 { 1 } else { 2 };
+  // The sums of the parts, then the variables.
+  let mut p = 0;
+  while p < count and s[S_FINE] == 1
+    invariant 0 <= p and count <= S_A_PARTS
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases count - p
+  {
+    if s[S_A_POSSIBLE + p] == 1 {
+      let lit2 = s_part_of(s, n, p);
+      s = s_enter_part(s, lit2);
+      s = s_back_to(s, mark);
+      let have = s[S_AHEAD_LIST];
+      let mut j = 0;
+      while j < have and j < S_A_LIST_MOST
+        invariant 0 <= j
+        invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+        decreases have - j
+      {
+        let c2 = s[S_AHEAD_COLS + j];
+        if c2 < 0 or c2 >= S_COLS { return s_fail(s); }
+        s = s_new_sum(s, c2, least);
+        j = j + 1;
+      }
+    }
+    p = p + 1;
+  }
+  let mut v = 0;
+  while v < S_COLS
+    invariant 0 <= v
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_COLS - v
+  {
+    if s[S_A_SEEN + v] >= least { s = s_new_sum(s, v, least); }
+    v = v + 1;
+  }
+  let sums = s[S_AHEAD_SUMS];
+  let mut e = 0;
+  while e < count and s[S_FINE] == 1
+    invariant 0 <= e and count <= S_A_PARTS
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases count - e
+  {
+    if s[S_A_POSSIBLE + e] == 1 {
+      let lit3 = s_part_of(s, n, e);
+      s = s_enter_part(s, lit3);
+      let mut i = 0;
+      while i < sums and i < S_MOST_SUMS and s[S_FINE] == 1
+        invariant 0 <= i
+        invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+        decreases sums - i
+      {
+        let c3 = s[S_A_SUM + i];
+        if c3 < 0 or c3 >= S_COLS { return s_fail(s); }
+        s = s_end_of(s, c3, false);
+        s = s_join_end(s, i, false);
+        s = s_end_of(s, c3, true);
+        s = s_join_end(s, i, true);
+        i = i + 1;
+      }
+      s = s_back_to(s, mark);
+    }
+    e = e + 1;
+  }
+  return s;
+}
+
+// The next suggestion as a lit: S_LEFT, or -1 when it is known already or there is none.
+fn s_suggestion(a: [i64; S_SIZE], i: i64, up: bool) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= i and i < S_MOST_SUMS
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let c = s[S_A_SUM + i];
+  let has = s[(if up { S_A_HIGH } else { S_A_LOW }) + i];
+  s[S_LEFT] = -1;
+  if c < 0 or c >= S_COLS or has != 1 { return s; }
+  s = s_long_copy(s, (if up { S_A_HIGHS } else { S_A_LOWS }) + S_LONG * i, S_LIMIT);
+  if not up {
+    // "At least low" is the opposite of "at most low - 1".
+    s = s_long_set(s, S_T_1, 1);
+    s = s_long_add(s, S_LIMIT, S_T_1, -1, 0);
+    s = s_long_tidy(s, S_LIMIT);
+  }
+  if s_quick(s, c, S_LIMIT) == (if up { 1 } else { 2 }) { return s; }
+  s = s_node(s, 1, c, S_LIMIT);
+  let made = s[S_LEFT];
+  if made < 0 or made >= S_NODE_MOST { return s_fail(s); }
+  s[S_LEFT] = 2 * made + (if up { 1 } else { 0 });
+  return s;
+}
+
+// One step of looking ahead, outside all cases: the next suggestion gets its proof, or the next "or" its suggestions.
+fn s_ahead(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let next = s[S_AHEAD_NEXT];
+  let choice = s[S_AHEAD_FACT];
+  if next >= 0 and next < 2 * s[S_AHEAD_SUMS] and next < 2 * S_MOST_SUMS {
+    s[S_AHEAD_NEXT] = next + 1;
+    s = s_suggestion(s, next / 2, next % 2 == 1);
+    let lit = s[S_LEFT];
+    if lit < 0 or choice < 0 or choice >= S_FACT_MOST { return s; }
+    let n = s[S_F_LIT + choice] / 2;
+    if n < 0 or n >= S_NODE_MOST { return s_fail(s); }
+    let count = s[S_N_B + n];
+    if count < 0 { return s_fail(s); }
+    // The case that it is not true, and in it the parts of the "or".
+    s = s_open_frame(s, 5, if lit % 2 == 1 { lit - 1 } else { (lit + 1) % S_UNIT }, 1, true);
+    if s[S_MODE] == S_M_LOOK { s = s_open_frame(s, 3, choice, count, false); }
+    return s;
+  }
+  let k = s[S_AHEAD_OR];
+  if k < 0 or k >= s[S_ORS_END] or k >= S_LIST_MOST {
+    s[S_AHEAD_ON] = 0;
+    s[S_MODE] = S_M_LOOK;
+    return s;
+  }
+  s[S_AHEAD_OR] = k + 1;
+  let id = s[S_ORS + k];
+  s[S_AHEAD_FACT] = id;
+  s[S_AHEAD_SUMS] = 0;
+  s[S_AHEAD_NEXT] = 0;
+  if id < 0 or id >= S_FACT_MOST { return s_fail(s); }
+  let n2 = s[S_F_LIT + id] / 2;
+  if n2 < 0 or n2 >= S_NODE_MOST { return s_fail(s); }
+  // The values have to be inside all limits first.
+  s = s_solve(s, 100_000);
+  if s[S_FOUND] != 0 { s[S_AHEAD_ON] = 0; s[S_MODE] = S_M_LOOK; return s; }
+  s = s_common_ends(s, n2);
+  return s;
+}

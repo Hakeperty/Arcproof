@@ -1,0 +1,349 @@
+// Finds the files that a program uses. The state has 8 numbers.
+
+use "data.arcp";
+use "out.arcp";
+use "letters.arcp";
+use "place.arcp";
+use "show.arcp";
+
+const E_ST_PART = 0;  // the file whose `use` lines are read now
+const E_ST_AT = 1;    // the byte in it where the next one is looked for
+const E_ST_KIND = 2;  // what was found: 0 no more in this file, 1 a library, 2 a file
+const E_ST_FROM = 3;  // its name in the texts, without quotes
+const E_ST_TO = 4;
+const E_ST_PLACE = 5; // the word `use`
+
+const E_LARGEST = 1048576;
+const E_LARGEST_ALL = 16777216;
+const E_MOST_FILES = 1000;
+// Stands at the end of every program that is built.
+const E_MARK = "made by the ArcProof compiler";
+
+// Skips spaces and comments.
+fn e_skip_space(t: [u8], from: u64, to: u64) -> (r: u64)
+  ensures from <= t.len implies from <= r and r <= t.len
+{
+  let mut k = from;
+  let mut comment = false;
+  while k < to and k < t.len invariant from <= k and (from <= t.len implies k <= t.len) decreases t.len - k {
+    let c = t[k];
+    if comment { if c == 10 { comment = false; } }
+    else if c == 47 and e_byte_at(t, k + 1) == 47 and k + 1 < to { comment = true; }
+    else if not (c == 32 or c == 9 or c == 10 or c == 13 or c == 12) { return k; }
+    k += 1;
+  }
+  return k;
+}
+
+fn e_word_end(t: [u8], from: u64, to: u64) -> (r: u64)
+  ensures from <= t.len implies from <= r and r <= t.len
+{
+  let mut k = from;
+  while k < to and k < t.len and e_is_word_byte(e_byte_at(t, k)) invariant from <= k and (from <= t.len implies k <= t.len) decreases t.len - k { k += 1; }
+  return k;
+}
+
+// The closing " of the text that starts at `from`, or `to` when there is none on this line.
+fn e_quote_end(t: [u8], from: u64, to: u64) -> (r: u64)
+  ensures from <= t.len implies r <= t.len or r <= to
+{
+  let mut k = from;
+  let mut escaped = false;
+  while k < to and k < t.len decreases t.len - k {
+    let c = t[k];
+    if c == 10 { return to; }
+    if escaped { escaped = false; } else if c == 92 { escaped = true; } else if c == 34 { return k; }
+    k += 1;
+  }
+  return to;
+}
+
+// The next `use` of this file. What is no whole `use` line ends the search, because the parser says what is wrong with it.
+fn e_next_use(t: [u8], parts: [u64], st: [u64; 8]) -> (r: [u64; 8]) {
+  let mut r = st;
+  let to = e_cell(parts, r[E_ST_PART], E_P_TO);
+  r[E_ST_KIND] = 0;
+  let mut k = r[E_ST_AT];
+  if to > t.len or k > to { return r; }
+  k = e_skip_space(t, k, to);
+  if k == e_cell(parts, r[E_ST_PART], E_P_FROM) and k + 3 <= t.len {
+    if t[k] == 239 and t[k + 1] == 187 and t[k + 2] == 191 { k = e_skip_space(t, k + 3, to); }
+  }
+  let mut e = e_word_end(t, k, to);
+  if k > t.len or e - k != 3 { return r; }
+  if t[k] != 117 or t[k + 1] != 115 or t[k + 2] != 101 { return r; }
+  r[E_ST_PLACE] = k;
+  k = e_skip_space(t, e, to);
+  if e_byte_at(t, k) == 34 and k < to {
+    e = e_quote_end(t, k + 1, to);
+    if e >= to { return r; }
+    r[E_ST_FROM] = k + 1;
+    r[E_ST_TO] = e;
+    if e >= t.len { return r; }
+    k = e_skip_space(t, e + 1, to);
+    if e_byte_at(t, k) != 59 or k >= to { return r; }
+    r[E_ST_KIND] = 2;
+  } else {
+    e = e_word_end(t, k, to);
+    if e == k or e_is_digit(e_byte_at(t, k)) { return r; }
+    r[E_ST_FROM] = k;
+    r[E_ST_TO] = e;
+    k = e_skip_space(t, e, to);
+    if e_byte_at(t, k) != 59 or k >= to { return r; }
+    r[E_ST_KIND] = 1;
+  }
+  if k < t.len { r[E_ST_AT] = k + 1; }
+  return r;
+}
+
+// Adds a text from the program as the compiler understands it: `\\` is one `\`.
+fn e_add_value(o: [u8], t: [u8], from: u64, to: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k = from;
+  let mut escaped = false;
+  while k < to and k < t.len decreases t.len - k {
+    let c = t[k];
+    if escaped {
+      escaped = false;
+      if c == 110 { r = e_add_byte(r, 10); } else if c == 116 { r = e_add_byte(r, 9); } else { r = e_add_byte(r, c); }
+    } else if c == 92 { escaped = true; } else { r = e_add_byte(r, c); }
+    k += 1;
+  }
+  return r;
+}
+
+// Which library this is: 1 math, 2 text, 0 none.
+fn e_library_number(t: [u8], from: u64, to: u64) -> (r: u64) ensures r <= 2 {
+  if to > t.len or from > to { return 0; }
+  if to - from != 4 { return 0; }
+  if t[from] == 109 and t[from + 1] == 97 and t[from + 2] == 116 and t[from + 3] == 104 { return 1; }
+  if t[from] == 116 and t[from + 1] == 101 and t[from + 2] == 120 and t[from + 3] == 116 { return 2; }
+  return 0;
+}
+
+// The first letter that cannot be in a path, or `to`.
+fn e_bad_letter(t: [u8], from: u64, to: u64) -> (r: u64) {
+  let mut k = from;
+  while k < to and k < t.len decreases t.len - k {
+    let size = e_letter_size(t, k, t.len);
+    let c = e_letter(t, k, size);
+    if size == 0 or not (e_is_letter(c) or c == 32 or c == 46 or c == 95 or c == 45 or c == 47) { return k; }
+    k += size;
+  }
+  return to;
+}
+
+fn e_has_byte(t: [u8], from: u64, to: u64, b: u8) -> (r: bool) {
+  let mut k = from;
+  while k < to and k < t.len decreases t.len - k {
+    if t[k] == b { return true; }
+    k += 1;
+  }
+  return false;
+}
+
+fn e_ends_in_arcp(t: [u8], from: u64, to: u64) -> (r: bool) {
+  if to > t.len or from > to { return false; }
+  if to - from < 5 { return false; }
+  return t[to - 5] == 46 and t[to - 4] == 97 and t[to - 3] == 114 and t[to - 2] == 99 and t[to - 1] == 112;
+}
+
+// How many folders deep is the path t[from..to]? One for each `/`.
+fn e_depth(t: [u8], from: u64, to: u64) -> (r: u64) ensures r <= t.len {
+  let mut n: u64 = 0;
+  let mut k = from;
+  while k < to and k < t.len invariant n <= k and (n == 0 or n <= t.len) decreases t.len - k {
+    if t[k] == 47 { n += 1; }
+    k += 1;
+  }
+  return n;
+}
+
+// What is wrong with the path t[from..to] in a file that is `deep` folders down? 0 nothing, 5 an empty part, 6 it leads out.
+fn e_wrong_part(t: [u8], from: u64, to: u64, deep: u64) -> (r: u64) ensures r == 0 or r == 5 or r == 6 {
+  if to > t.len or from > to or deep > 4000000000 { return 5; }
+  let mut left = deep;
+  let mut start = from;
+  let mut k = from;
+  while k <= to invariant start <= k and k <= to + 1 and left <= deep + k decreases to + 1 - k {
+    if k == to or e_byte_at(t, k) == 47 {
+      let size = k - start;
+      let dot = e_byte_at(t, start) == 46;
+      if size == 0 or size == 1 and dot { return 5; }
+      if size == 2 and dot and e_byte_at(t, start + 1) == 46 {
+        if left == 0 { return 6; }
+        left -= 1;
+      } else { left += 1; }
+      start = k + 1;
+    }
+    k += 1;
+  }
+  return 0;
+}
+
+// The number of the message about this path, or 0 when it can be used.
+fn e_wrong_path(t: [u8], from: u64, to: u64, deep: u64) -> (r: u64) ensures r <= 6 {
+  if e_has_byte(t, from, to, 92) { return 1; }
+  if e_byte_at(t, from) == 47 and from < to or e_has_byte(t, from, to, 58) { return 2; }
+  if e_bad_letter(t, from, to) != to { return 3; }
+  if not e_ends_in_arcp(t, from, to) { return 4; }
+  return e_wrong_part(t, from, to, deep);
+}
+
+// The end of the folder part of t[from..to]: behind its last `/`, or `from`.
+fn e_folder_end(t: [u8], from: u64, to: u64) -> (r: u64) {
+  let mut k = to;
+  while k > from and k > 0 and e_byte_at(t, k - 1) != 47 decreases k { k -= 1; }
+  return k;
+}
+
+// Adds a part of the same text again. (With `e_add_part` the whole text would be copied first.)
+fn e_add_own(o: [u8], from: u64, to: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k = from;
+  while k < to and k < r.len decreases r.len - k {
+    let b = r[k];
+    r = e_add_byte(r, b);
+    k += 1;
+  }
+  return r;
+}
+
+// Goes from the folder that ends `o` along the path o[from..to], which stands in front of `low`. Nothing there is taken away.
+fn e_add_way(o: [u8], low: u64, from: u64, to: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  if to > r.len or from > to { return r; }
+  let mut start = from;
+  let mut k = from;
+  while k < to invariant from <= start and start <= k and k <= to decreases to - k {
+    if r[k] == 47 {
+      if k - start == 2 and r[start] == 46 and e_byte_at(r, start + 1) == 46 {
+        let end = e_used(r);
+        if end > low and end > 0 { r = e_set_used(r, e_folder_end(r, low, end - 1)); }
+      } else { r = e_add_own(r, start, k + 1); }
+      start = k + 1;
+    }
+    k += 1;
+  }
+  r = e_add_own(r, start, to);
+  return r;
+}
+
+fn e_same_parts(t: [u8], a: u64, a_to: u64, b: u64, b_to: u64) -> (r: bool) {
+  if a > a_to or a_to > t.len or b > b_to or b_to > t.len { return false; }
+  if a_to - a != b_to - b { return false; }
+  let mut k: u64 = 0;
+  while k < a_to - a decreases a_to - a - k {
+    if t[a + k] != t[b + k] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+// The file with this path from the folder of the main file, or 0.
+fn e_find_file(parts: [u64], names: [u8], from: u64, to: u64) -> (r: u64) {
+  let n = e_cell(parts, 0, 0);
+  let mut i: u64 = 1;
+  while i <= n and i <= 100000 decreases 100001 - i {
+    if e_cell(parts, i, E_P_KIND) == 0 and e_same_parts(names, e_cell(parts, i, E_P_KEY), e_cell(parts, i, E_P_NAME_TO), from, to) { return i; }
+    i += 1;
+  }
+  return 0;
+}
+
+fn e_find_library(parts: [u64], kind: u64) -> (r: u64) {
+  let n = e_cell(parts, 0, 0);
+  let mut i: u64 = 1;
+  while i <= n and i <= 100000 decreases 100001 - i {
+    if e_cell(parts, i, E_P_KIND) == kind { return i; }
+    i += 1;
+  }
+  return 0;
+}
+
+// Where the text of the next file goes: behind the last one, with a line end between them.
+fn e_next_place(parts: [u64]) -> (r: u64) {
+  let n = e_cell(parts, 0, 0);
+  let to = e_cell(parts, n, E_P_TO);
+  if n == 0 or to > 4000000000 { return 0; }
+  return to + 1;
+}
+
+fn e_put_file(all: [u8], at: u64, data: [u8], size: u64) -> (r: [u8; all.len]) {
+  let mut r = all;
+  let mut k: u64 = 0;
+  while k < size and k < data.len and k < r.len and at < r.len - k decreases r.len - k {
+    r[at + k] = data[k];
+    k += 1;
+  }
+  if k == size and k < r.len and at < r.len - k { r[at + k] = 10; }
+  return r;
+}
+
+// One more file in the table. `lines`: how many line ends are in front of it.
+fn e_add_file(parts: [u64], from: u64, size: u64, name: u64, name_to: u64, key: u64, kind: u64, lines: u64) -> (r: [u64; parts.len]) {
+  let mut r = parts;
+  let n = e_cell(r, 0, 0);
+  if n > 100000 or from > 4000000000 or size > 4000000000 { return r; }
+  r = e_put_cell(r, n + 1, E_P_FROM, from);
+  r = e_put_cell(r, n + 1, E_P_TO, from + size);
+  r = e_put_cell(r, n + 1, E_P_NAME, name);
+  r = e_put_cell(r, n + 1, E_P_NAME_TO, name_to);
+  r = e_put_cell(r, n + 1, E_P_KEY, key);
+  r = e_put_cell(r, n + 1, E_P_KIND, kind);
+  r = e_put_cell(r, n + 1, E_P_LINES, lines);
+  r = e_put_cell(r, 0, 0, n + 1);
+  return r;
+}
+
+// The row that the next file gets.
+fn e_next_row(parts: [u64]) -> (r: u64) {
+  let n = e_cell(parts, 0, 0);
+  if n > 100000 { return 0; }
+  return n + 1;
+}
+
+fn e_lines_before(all: [u8], parts: [u64]) -> (r: u64) {
+  let n = e_cell(parts, 0, 0);
+  let old = e_cell(parts, n, E_P_LINES);
+  if n == 0 or old > 4000000000 { return 0; }
+  let k = e_count_lines(all, e_cell(parts, n, E_P_FROM), e_cell(parts, n, E_P_TO));
+  if k > 4000000000 { return 0; }
+  return old + k + 1;
+}
+
+// The path as the system wants it: zeros behind it. Empty when it is too long, and then nothing can be read there.
+fn e_path_of(t: [u8], from: u64, to: u64) -> (r: [u8; 4096]) {
+  let mut r = [0u8; 4096];
+  if to > t.len or from > to { return r; }
+  if to - from > 4095 { return r; }
+  let mut k: u64 = 0;
+  while k < to - from decreases to - from - k {
+    r[k] = t[from + k];
+    k += 1;
+  }
+  return r;
+}
+
+// The folder of the main file, with a `/` at its end, as paths into it are shown.
+fn e_add_root(o: [u8], path: [u8], size: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k = e_folder_end(path, 0, size);
+  if k == 0 { return r; }
+  while k > 0 and (e_byte_at(path, k - 1) == 47 or e_byte_at(path, k - 1) == 46 and k > 1 and e_byte_at(path, k - 2) == 47) decreases k { k -= 1; }
+  r = e_add_part(r, path, 0, k);
+  r = e_add_byte(r, 47);
+  return r;
+}
+
+// Is it a program that this compiler made? Only such a file is ever replaced.
+fn e_is_ours(data: [u8], size: u64) -> (r: bool) {
+  if size > data.len or size < E_MARK.len or size < 4 { return false; }
+  if data[0] != 127 or data[1] != 69 or data[2] != 76 or data[3] != 70 { return false; }
+  let mut k: u64 = 0;
+  while k < E_MARK.len and size >= E_MARK.len and size <= data.len invariant k <= E_MARK.len decreases E_MARK.len - k {
+    if data[size - E_MARK.len + k] != E_MARK[k] { return false; }
+    k += 1;
+  }
+  return true;
+}

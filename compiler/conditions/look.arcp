@@ -1,0 +1,1748 @@
+// Part 8: chooses which facts about arrays and `forall` a condition gets. The facts themselves are made in
+// conditions/known.arcp, and any choice is right, so this file can only make a proof fail, never make a wrong one.
+//
+// The condition was settled without them, and there are values for all variables that break it. From those it makes whole
+// arrays: an element that was read has its value, and one that was not has the value of the nearest one before it that was.
+// Then it looks what is wrong there: an element that is not what the program put in it, or a `forall` that is false at some
+// place. Exactly those facts are added. When nothing is wrong, the values are a real example.
+//
+//   k = c_look_begin(k);                       once for each question, behind c_known_begin
+//   k = c_look(k, model);                      model: W digits for each variable
+//   k[C_LOOK_NEXT]                             1 facts were added: settle it again, 2 the values are real, 3 it is not clear: stop
+//
+// The places of this part are in the same array, behind the written question.
+
+use "memory.arcp";
+use "divide.arcp";
+use "walk.arcp";
+use "calls.arcp";
+use "arrays.arcp";
+use "known.arcp";
+
+const C_LOOK0 = 4600000;
+const C_LOOK_NEXT = C_LOOK0;
+const C_LOOK_ROUND = C_LOOK0 + 1;    // how many times it has looked at this question
+const C_LOOK_ADDED = C_LOOK0 + 2;    // 1 when a fact was added this time
+const C_LOOK_OLD = C_LOOK0 + 3;      // how many variables the values are for
+const C_LOOK_OPEN = C_LOOK0 + 5;     // how many reads are on the stack C_L_OPEN
+const C_LOOK_FULL = C_LOOK0 + 6;     // 1 when a list was too short, so that not all places were looked at
+const C_LOOK_FOUND = C_LOOK0 + 7;    // how many wrong places of a `forall` were found
+const C_LOOK_WHOLE = C_LOOK0 + 8;    // 1 when every place that can be wrong was looked at
+const C_LOOK_HAD = C_LOOK0 + 9;
+const C_LOOK_SIMPLE = C_LOOK0 + 10;
+const C_LOOK_LINES = C_LOOK0 + 11;   // how many sums are on the list C_L_LINE
+const C_LOOK_NEW = C_LOOK0 + 12;     // how many reads there were when the look started
+const C_LOOK_CLEAR = C_LOOK0 + 13;   // 0 when not every place could be looked at
+const C_LOOK_TERMS = C_LOOK0 + 14;   // how many sums are on the list C_L_TERM, for each name
+const C_LOOK_COUNTS = C_LOOK0 + 20;  // how many numbers are on each of the lists C_L_LIST
+// Long numbers, 16 places for each.
+const C_LN = C_LOOK0 + 64;
+const C_LN_ONE = C_LN;
+const C_LN_P = C_LN + 16;     // c_lk_number, lk_list
+const C_LN_Q = C_LN + 32;     // c_lk_floor
+const C_LN_R = C_LN + 48;
+const C_LN_E = C_LN + 64;     // c_lk_element
+const C_LN_F = C_LN + 80;     // c_lk_fill
+const C_LN_G = C_LN + 96;
+const C_LN_LO = C_LN + 112;   // c_lk_wrong
+const C_LN_HI = C_LN + 128;
+const C_LN_FROM = C_LN + 144; // c_lk_turns: only numbers from here
+const C_LN_TO = C_LN + 160;   // to here
+const C_LN_REST = C_LN + 176;
+const C_LN_BY = C_LN + 192;
+const C_LN_N = C_LN + 208;    // c_lk_near, c_lk_corner
+const C_LN_V = C_LN + 224;
+const C_LN_C = C_LN + 240;
+const C_LN_S = C_LN + 256;    // c_lk_search: where the first name starts
+const C_LN_T = C_LN + 272;    // and ends
+const C_LN_U = C_LN + 288;    // the same for the second
+const C_LN_X = C_LN + 304;
+const C_LN_Z = C_LN + 320;
+const C_L_AT = C_LN + 336;    // the values of the two names
+const C_L_AT2 = C_L_AT + 16;
+const C_L_MODEL = C_LOOK0 + 1000;
+const C_L_USED = C_L_MODEL + C_VARS * C_W;     // 1 when the condition is about this variable
+const C_L_SHOWN = C_L_USED + C_VARS;         // 1 when the `forall` with this variable got values that show that it is false
+const C_L_READ_MOST = 20000;
+const C_L_NEXT = C_L_SHOWN + C_VARS;           // 1 + the next read of the same array, by place, or 0
+const C_L_WHERE = C_L_NEXT + C_L_READ_MOST;  // the place of each
+const C_L_OPEN = C_L_WHERE + C_L_READ_MOST * C_W;
+const C_L_ARRAY_MOST = 5000;
+const C_L_FIRST = C_L_OPEN + C_L_READ_MOST;    // 1 + its first read, or 0
+const C_L_MARK = C_L_FIRST + C_L_ARRAY_MOST;   // 1 for the arrays that some array was made from
+const C_L_MEETS = C_L_MARK + C_L_ARRAY_MOST;   // 1 for the arrays that were made from one of those
+const C_L_LIST_MOST = 4000;
+const C_L_LIST = C_L_MEETS + C_L_ARRAY_MOST;   // four lists of numbers going up: the first names, the second names, new ones, ends
+const C_L_LIST_SIZE = C_L_LIST_MOST * C_W;
+const C_L_HAD_MOST = 2000;
+const C_L_HAD = C_L_LIST + 4 * C_L_LIST_SIZE;  // places that were tried, two numbers for each
+const C_L_TERM_MOST = 2000;
+const C_L_TERM = C_L_HAD + 2 * C_W * C_L_HAD_MOST;
+const C_L_WRONG_MOST = 400;
+const C_L_WRONG = C_L_TERM + 2 * C_L_TERM_MOST;  // two sums for each wrong place, the second 0 when there is one name
+const C_L_LINE_MOST = 5000;
+const C_L_LINE = C_L_WRONG + 2 * C_L_WRONG_MOST;
+const C_L_KEEP = C_L_LINE + C_L_LINE_MOST;
+const C_L_KEEP_MOST = 40000;
+const C_L_END = C_L_KEEP + C_L_KEEP_MOST;
+// How many wrong places of one `forall` are looked at in one round, and up to how many places all are tried.
+const C_AT_ONCE = 6;
+const C_FEW = 5000;
+
+// ---- values ----
+
+// 1 or -1 when that is the number, or else 0.
+fn c_lk_unit(m: [i64; C_SIZE], at: i64) -> (u: i64)
+  requires -C_FAR < at and at < C_FAR
+{
+  let d = c_rd(m, at);
+  if d != 1 and d != -1 { return 0; }
+  let mut j = 1;
+  while j < C_W
+    invariant 1 <= j
+    decreases C_W - j
+  {
+    if c_rd(m, at + j) != 0 { return 0; }
+    j = j + 1;
+  }
+  return d;
+}
+
+// The value of a sum.
+fn c_lk_number(m: [i64; C_SIZE], s: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE and -C_BASE < to and to < C_BASE
+{
+  let mut r = m;
+  let n = c_rd(r, s);
+  r = c_big_copy(r, s + 1, to, false);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let p = c_term(s, i);
+    let v = c_rd(r, p);
+    // Most factors are 1 or -1, and then nothing has to be multiplied.
+    let unit = c_lk_unit(r, p + 1);
+    if unit != 0 { r = c_big_add(r, to, C_L_MODEL + C_W * v, to, unit < 0); }
+    else {
+      r = c_big_mul(r, p + 1, C_L_MODEL + C_W * v, C_LN_P);
+      r = c_big_add(r, to, C_LN_P, to, false);
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// Is the formula true? 1 or 0 at C_RET. The stack of tasks: 0 a formula, 1 turn the answer round, 2 and 3 the rest of an `and`, `or`.
+fn c_lk_holds(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 0, f);
+  let mut yes = 0;
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel and 0 <= yes and yes <= 1
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let what = c_rd(r, wp - 2);
+    let g = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    let a = c_rd(r, g);
+    let b = c_rd(r, g + 1);
+    if what == 1 { yes = 1 - yes; }
+    else if what == 2 or what == 3 {
+      if g != 0 and (yes == 1) == (what == 2) { r = c_work(r, what, b); r = c_work(r, 0, a); }
+    }
+    else if a == 0 { yes = 1; }
+    else if a == 1 { yes = 0; }
+    else if a == 2 {
+      r = c_lk_number(r, b, C_LN_V);
+      yes = if c_big_sign(r, C_LN_V) <= 0 { 1 } else { 0 };
+    }
+    else if a == 3 { yes = if c_big_sign(r, C_L_MODEL + C_W * b) != 0 { 1 } else { 0 }; }
+    else if a == 4 { r = c_work(r, 1, 0); r = c_work(r, 0, b); }
+    else if a == 5 { yes = 1; r = c_work(r, 2, b); }
+    else if a == 6 { yes = 0; r = c_work(r, 3, b); }
+    else { r = c_fail(r, 3); }
+  }
+  r = c_wr(r, C_RET, yes);
+  return r;
+}
+
+// The value of an element: a sum, or a formula in a yes/no array.
+fn c_lk_value(m: [i64; C_SIZE], elem: i64, v: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < v and v < C_BASE and -C_BASE < to and to < C_BASE
+{
+  let mut r = m;
+  if elem != 1 { r = c_lk_number(r, v, to); return r; }
+  r = c_lk_holds(r, v);
+  let yes = c_rd(r, C_RET);
+  r = c_big3(r, to, yes, 0, 0);
+  return r;
+}
+
+// The number when it is 0 or more and one digit, or else -1.
+fn c_lk_small(m: [i64; C_SIZE], at: i64) -> (v: i64)
+  requires -C_BASE < at and at < C_BASE
+  ensures -1 <= v and v < C_BASE
+{
+  let mut j = 1;
+  while j < C_W
+    invariant 1 <= j
+    decreases C_W - j
+  {
+    if c_rd(m, at + j) != 0 { return -1; }
+    j = j + 1;
+  }
+  let d = c_rd(m, at);
+  if d < 0 { return -1; }
+  return d;
+}
+
+// The read of an array that nothing is known about by itself that says what it has at this place: 1 + its number, or 0.
+fn c_lk_nearest(m: [i64; C_SIZE], id: i64, at: i64) -> (i: i64)
+  requires -C_BASE < id and id < C_BASE and -C_BASE < at and at < C_BASE
+  ensures -C_BASE < i and i < C_BASE
+{
+  let mut best = c_rd(m, C_L_FIRST + id);
+  let mut i = best;
+  let mut fuel = C_L_READ_MOST;
+  while i > 0 and fuel > 0
+    invariant -C_BASE < i and i < C_BASE and -C_BASE < best and best < C_BASE
+    decreases fuel
+  {
+    if c_big_cmp(m, C_L_WHERE + C_W * (i - 1), at) > 0 { return best; }
+    best = i;
+    i = c_rd(m, C_L_NEXT + i - 1);
+    fuel = fuel - 1;
+  }
+  return best;
+}
+
+// What the array of this record has at a place.
+fn c_lk_element(m: [i64; C_SIZE], record: i64, at: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < record and record < C_BASE and -C_BASE < at and at < C_BASE and -C_BASE < to and to < C_BASE
+{
+  let mut r = m;
+  let mut rec = record;
+  let mut fuel = C_L_ARRAY_MOST;
+  while fuel > 0
+    invariant -C_BASE < rec and rec < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let elem = c_rd(r, rec + 1);
+    let made = c_rd(r, rec + C_A_KIND);
+    let a = c_rd(r, rec + C_A_A);
+    let b = c_rd(r, rec + C_A_B);
+    let c = c_rd(r, rec + C_A_C);
+    if made == 0 {
+      let i = c_lk_nearest(r, c_rd(r, rec), at);
+      if i <= 0 { r = c_big3(r, to, 0, 0, 0); return r; }
+      let e = c_known_read(r, i - 1);
+      let v = c_rd(r, e + 2);
+      r = c_big_copy(r, C_L_MODEL + C_W * v, to, false);
+      return r;
+    } else if made == 1 {
+      r = c_lk_number(r, b, C_LN_E);
+      if c_big_cmp(r, C_LN_E, at) == 0 { r = c_lk_value(r, elem, c, to); return r; }
+      rec = a;
+    } else if made == 2 {
+      r = c_lk_value(r, elem, a, to);
+      return r;
+    } else if made == 3 {
+      let i = c_lk_small(r, at);
+      let v = c_rd(r, b + (if 0 <= i and i < a { i } else { 0 }));
+      r = c_lk_value(r, elem, v, to);
+      return r;
+    } else if made == 4 {
+      rec = if c_big_sign(r, C_L_MODEL + C_W * a) == 0 { c } else { b };
+    } else { r = c_fail(r, 3); return r; }
+  }
+  r = c_fail(r, 3);
+  return r;
+}
+
+// to = the largest whole number that is not above x / y. y is not 0.
+fn c_lk_floor(m: [i64; C_SIZE], x: i64, y: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < y and y < C_BASE and -C_BASE < to and to < C_BASE
+{
+  let mut r = m;
+  let one = c_rd(r, y);
+  let unit = one == 1 or one == -1;
+  r = c_big3(r, C_LN_Q, one, 0, 0);
+  if unit and c_big_cmp(r, C_LN_Q, y) == 0 { r = c_big_copy(r, x, to, one == -1); return r; }
+  r = c_big_divrem(r, x, y, C_LN_Q, C_LN_R);
+  if c_big_sign(r, C_LN_R) * c_big_sign(r, y) < 0 { r = c_big_add(r, C_LN_Q, C_LN_ONE, C_LN_Q, true); }
+  r = c_big_copy(r, C_LN_Q, to, false);
+  return r;
+}
+
+// ---- a `forall` ----
+
+// The values of everything in it that depends on its names, for the values that they have now.
+fn c_lk_fill(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  let mut p = c_rd(r, f + 3);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let d = c_rd(r, p);
+    let a = c_rd(r, d + 1);
+    if c_rd(r, d) == 1 {
+      let rec = c_rd(r, a);
+      let at = c_rd(r, a + 1);
+      let v = c_rd(r, a + 2);
+      r = c_lk_number(r, at, C_LN_F);
+      r = c_lk_element(r, rec, C_LN_F, C_LN_G);
+      r = c_big_copy(r, C_LN_G, C_L_MODEL + C_W * v, false);
+    } else {
+      let by = c_rd(r, d + 2);
+      let q = c_rd(r, d + 3);
+      let rest = c_rd(r, d + 4);
+      r = c_lk_number(r, a, C_LN_F);
+      r = c_big_divrem(r, C_LN_F, by, C_L_MODEL + C_W * q, C_L_MODEL + C_W * rest);
+    }
+    p = c_rd(r, p + 1);
+  }
+  return r;
+}
+
+// Gives both names the values at C_L_AT.
+fn c_lk_names(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  let n = c_rd(r, f + 1);
+  let x = c_rd(r, f + 4);
+  let y = c_rd(r, f + 7);
+  r = c_big_copy(r, C_L_AT, C_L_MODEL + C_W * x, false);
+  if n > 1 { r = c_big_copy(r, C_L_AT2, C_L_MODEL + C_W * y, false); }
+  r = c_lk_fill(r, f);
+  return r;
+}
+
+// Are the values at C_L_AT in the ranges, and is the test false for them? 1 or 0 at C_RET.
+fn c_lk_wrong(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  let n = c_rd(r, f + 1);
+  let mut i = 0;
+  while i < n and i < 2
+    invariant 0 <= i
+    decreases n - i
+  {
+    let v = c_rd(r, f + 4 + 3 * i);
+    let lo = c_rd(r, f + 5 + 3 * i);
+    let hi = c_rd(r, f + 6 + 3 * i);
+    r = c_lk_number(r, lo, C_LN_LO);
+    r = c_lk_number(r, hi, C_LN_HI);
+    if c_big_cmp(r, C_L_AT + 16 * i, C_LN_LO) < 0 or c_big_cmp(r, C_L_AT + 16 * i, C_LN_HI) >= 0 { r = c_wr(r, C_RET, 0); return r; }
+    r = c_big_copy(r, C_L_AT + 16 * i, C_L_MODEL + C_W * v, false);
+    r = c_lk_fill(r, f);
+    i = i + 1;
+  }
+  let test = c_rd(r, f + 2);
+  r = c_lk_holds(r, test);
+  let yes = c_rd(r, C_RET);
+  r = c_wr(r, C_RET, 1 - yes);
+  return r;
+}
+
+// ---- lists of numbers going up ----
+
+// Where number i of a list stands.
+fn c_lk_place(list: i64, i: i64) -> (p: i64)
+  requires 0 <= list and list <= 3 and -C_BASE < i and i < C_BASE
+  ensures -C_FAR < p and p < C_FAR
+{
+  return C_L_LIST + C_L_LIST_SIZE * list + C_W * i;
+}
+
+// Puts a number in its place, when it is not there yet.
+fn c_lk_add(m: [i64; C_SIZE], list: i64, from: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= list and list <= 3 and -C_FAR < from and from < C_FAR
+{
+  let mut r = m;
+  let n = c_rd(r, C_LOOK_COUNTS + list);
+  // The first that is not below it.
+  let mut lo = 0;
+  let mut hi = n;
+  while lo < hi
+    invariant 0 <= lo and lo < C_BASE and hi <= n
+    decreases hi - lo
+  {
+    let mid = lo + (hi - lo) / 2;
+    if c_big_cmp(r, c_lk_place(list, mid), from) < 0 { lo = mid + 1; } else { hi = mid; }
+  }
+  if lo < n { if c_big_cmp(r, c_lk_place(list, lo), from) == 0 { return r; } }
+  if n < 0 or n >= C_L_LIST_MOST { r = c_wr(r, C_LOOK_FULL, 1); return r; }
+  let mut i = n;
+  while i > lo
+    invariant lo <= i or i == n
+    invariant i <= n
+    decreases i - lo
+  {
+    r = c_big_copy(r, c_lk_place(list, i - 1), c_lk_place(list, i), false);
+    i = i - 1;
+  }
+  r = c_big_copy(r, from, c_lk_place(list, lo), false);
+  r = c_wr(r, C_LOOK_COUNTS + list, n + 1);
+  return r;
+}
+
+// Adds the number when it is from C_LN_FROM to C_LN_TO.
+fn c_lk_inside(m: [i64; C_SIZE], list: i64, from: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= list and list <= 3 and -C_FAR < from and from < C_FAR
+{
+  let mut r = m;
+  if c_big_cmp(r, C_LN_FROM, from) > 0 or c_big_cmp(r, from, C_LN_TO) > 0 { return r; }
+  r = c_lk_add(r, list, from);
+  return r;
+}
+
+// The number at C_LN_N, the one before it and the one behind it.
+fn c_lk_near(m: [i64; C_SIZE], list: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= list and list <= 3
+{
+  let mut r = m;
+  r = c_lk_inside(r, list, C_LN_N);
+  r = c_big_add(r, C_LN_N, C_LN_ONE, C_LN_X, false);
+  r = c_lk_inside(r, list, C_LN_X);
+  r = c_big_add(r, C_LN_N, C_LN_ONE, C_LN_X, true);
+  r = c_lk_inside(r, list, C_LN_X);
+  return r;
+}
+
+// The number at C_LN_C is a place where an array turns: the name is (that - C_LN_REST) * C_LN_BY there.
+fn c_lk_corner(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_big_add(r, C_LN_C, C_LN_REST, C_LN_N, true);
+  r = c_big_mul(r, C_LN_N, C_LN_BY, C_LN_N);
+  r = c_lk_near(r, 1);
+  return r;
+}
+
+// ---- arrays that belong together ----
+
+// Marks the arrays that this one was made from, and itself. An array has a higher number than what it was made from.
+fn c_lk_family(m: [i64; C_SIZE], record: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_ARRAY_COUNT);
+  let mut j = 0;
+  while j < n and j < C_L_ARRAY_MOST
+    invariant 0 <= j
+    decreases n - j
+  {
+    r = c_wr(r, C_L_MARK + j, 0);
+    j = j + 1;
+  }
+  let id = c_rd(r, record);
+  r = c_wr(r, C_L_MARK + id, 1);
+  let mut i = id;
+  while i >= 0
+    invariant i <= id
+    decreases i + 1
+  {
+    if c_rd(r, C_L_MARK + i) == 1 {
+      let rec = c_known_array(r, i);
+      let made = c_rd(r, rec + C_A_KIND);
+      let a = c_rd(r, rec + C_A_A);
+      let b = c_rd(r, rec + C_A_B);
+      let c = c_rd(r, rec + C_A_C);
+      if made == 1 { let x = c_rd(r, a); r = c_wr(r, C_L_MARK + x, 1); }
+      if made == 4 { let x = c_rd(r, b); let y = c_rd(r, c); r = c_wr(r, C_L_MARK + x, 1); r = c_wr(r, C_L_MARK + y, 1); }
+    }
+    i = i - 1;
+  }
+  return r;
+}
+
+// Marks at C_L_MEETS the arrays whose family has something in common with the marked one.
+fn c_lk_meets(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_ARRAY_COUNT);
+  let mut i = 0;
+  while i < n and i < C_L_ARRAY_MOST
+    invariant 0 <= i
+    decreases n - i
+  {
+    let rec = c_known_array(r, i);
+    let made = c_rd(r, rec + C_A_KIND);
+    let a = c_rd(r, rec + C_A_A);
+    let b = c_rd(r, rec + C_A_B);
+    let c = c_rd(r, rec + C_A_C);
+    let mut yes = c_rd(r, C_L_MARK + i);
+    if made == 1 { if c_rd(r, C_L_MEETS + c_rd(r, a)) == 1 { yes = 1; } }
+    if made == 4 { if c_rd(r, C_L_MEETS + c_rd(r, b)) == 1 or c_rd(r, C_L_MEETS + c_rd(r, c)) == 1 { yes = 1; } }
+    r = c_wr(r, C_L_MEETS + i, yes);
+    i = i + 1;
+  }
+  return r;
+}
+
+// The places where something other than its neighbours can stand in one of the marked arrays: each goes through c_lk_corner.
+fn c_lk_corners(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_ARRAY_COUNT);
+  let mut i = 0;
+  while i < n and i < C_L_ARRAY_MOST
+    invariant 0 <= i
+    decreases n - i
+  {
+    if c_rd(r, C_L_MARK + i) == 1 {
+      let rec = c_known_array(r, i);
+      let made = c_rd(r, rec + C_A_KIND);
+      let a = c_rd(r, rec + C_A_A);
+      let b = c_rd(r, rec + C_A_B);
+      if made == 0 {
+        let mut q = c_rd(r, C_L_FIRST + i);
+        let mut fuel = C_L_READ_MOST;
+        while q > 0 and fuel > 0
+          invariant -C_BASE < q and q < C_BASE
+          decreases fuel
+        {
+          r = c_big_copy(r, C_L_WHERE + C_W * (q - 1), C_LN_C, false);
+          r = c_lk_corner(r);
+          q = c_rd(r, C_L_NEXT + q - 1);
+          fuel = fuel - 1;
+        }
+      } else if made == 1 {
+        r = c_lk_number(r, b, C_LN_C);
+        r = c_lk_corner(r);
+        r = c_big_add(r, C_LN_C, C_LN_ONE, C_LN_C, false);
+        r = c_lk_corner(r);
+      } else if made == 3 {
+        let mut j = 0;
+        while j <= a and r[C_LOOK_FULL] == 0
+          invariant 0 <= j
+          decreases a - j + 1
+        {
+          r = c_big3(r, C_LN_C, j, 0, 0);
+          r = c_lk_corner(r);
+          j = j + 1;
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// The place of the factor of a variable in a sum, or 0.
+fn c_lk_factor(m: [i64; C_SIZE], s: i64, v: i64) -> (p: i64)
+  requires -C_BASE < s and s < C_BASE
+  ensures -C_BASE < p and p < C_BASE
+{
+  let n = c_rd(m, s);
+  let mut i = 0;
+  while i < n and i < C_SIZE
+    invariant 0 <= i
+    decreases n - i
+  {
+    let p = c_term(s, i);
+    if p <= 0 or p >= C_SIZE { return 0; }
+    if c_rd(m, p) == v { return p + 1; }
+    i = i + 1;
+  }
+  return 0;
+}
+
+fn c_lk_line(m: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_LOOK_LINES);
+  if n < 0 or n >= C_L_LINE_MOST { r = c_wr(r, C_LOOK_FULL, 1); return r; }
+  r = c_wr(r, C_L_LINE + n, s);
+  r = c_wr(r, C_LOOK_LINES, n + 1);
+  return r;
+}
+
+// The sums of all comparisons in the test, and the ranges of the names behind `name`, go on the list C_L_LINE.
+fn c_lk_lines(m: [i64; C_SIZE], f: i64, name: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  r = c_wr(r, C_LOOK_LINES, 0);
+  let test = c_rd(r, f + 2);
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 0, test);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let is_list = c_rd(r, wp - 2);
+    let g = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    let a = c_rd(r, g);
+    let b = c_rd(r, g + 1);
+    if is_list == 1 {
+      if g != 0 { r = c_work(r, 1, b); r = c_work(r, 0, a); }
+    }
+    else if a == 2 { r = c_lk_line(r, b); }
+    else if a == 4 { r = c_work(r, 0, b); }
+    else if a == 5 or a == 6 { r = c_work(r, 1, b); }
+  }
+  if name == 0 and c_rd(r, f + 1) > 1 {
+    let lo = c_rd(r, f + 8);
+    let hi = c_rd(r, f + 9);
+    r = c_lk_line(r, lo);
+    r = c_lk_line(r, hi);
+  }
+  return r;
+}
+
+// Where the test can change from true to false when only this name moves, with the others as at C_L_AT: list 1. When the elements
+// at two such places next to each other are the same, all between them are too.
+fn c_lk_turns(m: [i64; C_SIZE], f: i64, name: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE and 0 <= name and name <= 1
+{
+  let mut r = m;
+  r = c_wr(r, C_LOOK_COUNTS + 1, 0);
+  let x = c_rd(r, f + 4 + 3 * name);
+  let lo = c_rd(r, f + 5 + 3 * name);
+  let hi = c_rd(r, f + 6 + 3 * name);
+  r = c_lk_names(r, f);
+  r = c_lk_number(r, lo, C_LN_FROM);
+  r = c_lk_number(r, hi, C_LN_TO);
+  r = c_big_add(r, C_LN_TO, C_LN_ONE, C_LN_TO, true);
+  if c_big_cmp(r, C_LN_FROM, C_LN_TO) > 0 { return r; }
+  r = c_lk_add(r, 1, C_LN_FROM);
+  r = c_lk_add(r, 1, C_LN_TO);
+  let mut p = c_rd(r, f + 3);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let d = c_rd(r, p);
+    let e = c_rd(r, d + 1);
+    if c_rd(r, d) == 1 {
+      let at = c_rd(r, e + 1);
+      let by = c_lk_factor(r, at, x);
+      if by != 0 {
+        r = c_big_copy(r, by, C_LN_BY, false);
+        r = c_big3(r, C_L_MODEL + C_W * x, 0, 0, 0);
+        r = c_lk_number(r, at, C_LN_REST);
+        let rec = c_rd(r, e);
+        r = c_lk_family(r, rec);
+        r = c_lk_corners(r);
+      }
+    }
+    p = c_rd(r, p + 1);
+  }
+  // Between those the elements stay the same, so each comparison is one of a sum in which only this name moves.
+  r = c_lk_lines(r, f, name);
+  let lines = c_rd(r, C_LOOK_LINES);
+  r = c_wr(r, C_LOOK_COUNTS + 2, 0);
+  let n = c_rd(r, C_LOOK_COUNTS + 1);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_big_copy(r, c_lk_place(1, i), C_L_MODEL + C_W * x, false);
+    r = c_lk_fill(r, f);
+    let mut j = 0;
+    while j < lines
+      invariant 0 <= j
+      decreases lines - j
+    {
+      let s = c_rd(r, C_L_LINE + j);
+      let c = c_lk_factor(r, s, x);
+      if c != 0 {
+        r = c_lk_number(r, s, C_LN_V);
+        r = c_lk_floor(r, C_LN_V, c, C_LN_C);
+        r = c_big_add(r, c_lk_place(1, i), C_LN_C, C_LN_N, true);
+        r = c_lk_near(r, 2);
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  let more = c_rd(r, C_LOOK_COUNTS + 2);
+  let mut k = 0;
+  while k < more
+    invariant 0 <= k
+    decreases more - k
+  {
+    r = c_lk_add(r, 1, c_lk_place(2, k));
+    k = k + 1;
+  }
+  return r;
+}
+
+// How many whole numbers there are from the one at lo up to the one at hi, the end not included, or -1 when there are more than C_FEW.
+fn c_lk_span(m: [i64; C_SIZE], lo: i64, hi: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < lo and lo < C_BASE and -C_BASE < hi and hi < C_BASE
+{
+  let mut r = m;
+  r = c_big_add(r, hi, lo, C_LN_Z, true);
+  let mut n = 0;
+  if c_big_sign(r, C_LN_Z) > 0 {
+    n = c_lk_small(r, C_LN_Z);
+    if n > C_FEW { n = -1; }
+  }
+  r = c_wr(r, C_RET, n);
+  return r;
+}
+
+// Notes the values at C_L_AT as a wrong place, as sums.
+fn c_lk_found(m: [i64; C_SIZE], names: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_LOOK_FOUND);
+  if n < 0 or n >= C_L_WRONG_MOST { return r; }
+  r = c_sum_num(r, C_L_AT);
+  let a = c_rd(r, C_RET);
+  r = c_wr(r, C_L_WRONG + 2 * n, a);
+  let mut b = 0;
+  if names > 1 { r = c_sum_num(r, C_L_AT2); b = c_rd(r, C_RET); }
+  r = c_wr(r, C_L_WRONG + 2 * n + 1, b);
+  r = c_wr(r, C_LOOK_FOUND, n + 1);
+  return r;
+}
+
+// Is it so that every element in it moves one place when a name moves one, and that nothing is divided?
+fn c_lk_simple(m: [i64; C_SIZE], f: i64) -> (yes: bool)
+  requires -C_BASE < f and f < C_BASE
+{
+  let names = c_rd(m, f + 1);
+  let mut p = c_rd(m, f + 3);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let d = c_rd(m, p);
+    if c_rd(m, d) != 1 { return false; }
+    let at = c_rd(m, c_rd(m, d + 1) + 1);
+    let mut i = 0;
+    while i < names
+      invariant 0 <= i
+      decreases names - i
+    {
+      let by = c_lk_factor(m, at, c_rd(m, f + 4 + 3 * i));
+      if by != 0 {
+        if c_lk_small(m, by) != 1 and not (c_rd(m, by) == -1 and c_big_cmp(m, by + 1, C_LN_ONE + 1) == 0) { return false; }
+      }
+      i = i + 1;
+    }
+    p = c_rd(m, p + 1);
+  }
+  return true;
+}
+
+// Is there at most one comparison between the two names?
+fn c_lk_one_line(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  r = c_lk_lines(r, f, 0);
+  let x = c_rd(r, f + 4);
+  let y = c_rd(r, f + 7);
+  let n = c_rd(r, C_LOOK_LINES);
+  let mut both = 0;
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and 0 <= both and both <= i
+    decreases n - i
+  {
+    let s = c_rd(r, C_L_LINE + i);
+    if c_lk_factor(r, s, x) != 0 and c_lk_factor(r, s, y) != 0 { both = both + 1; }
+    i = i + 1;
+  }
+  r = c_wr(r, C_RET, if both <= 1 { 1 } else { 0 });
+  return r;
+}
+
+// Places where a `forall` with one name is false. C_LOOK_WHOLE says whether all were looked at.
+fn c_lk_search_one(m: [i64; C_SIZE], f: i64, most: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  r = c_lk_span(r, C_LN_S, C_LN_T);
+  let span = c_rd(r, C_RET);
+  let mut n = span;
+  if span < 0 {
+    r = c_big_copy(r, C_LN_S, C_L_AT, false);
+    r = c_lk_turns(r, f, 0);
+    n = c_rd(r, C_LOOK_COUNTS + 1);
+    let simple = c_rd(r, C_LOOK_SIMPLE);
+    r = c_wr(r, C_LOOK_WHOLE, simple);
+  }
+  let mut i = 0;
+  while i < n and c_rd(r, C_LOOK_FOUND) < most and r[C_ERR] == 0
+    invariant 0 <= i
+    decreases n - i
+  {
+    if span < 0 { r = c_big_copy(r, c_lk_place(1, i), C_L_AT, false); }
+    else { r = c_big3(r, C_LN_X, i, 0, 0); r = c_big_add(r, C_LN_S, C_LN_X, C_L_AT, false); }
+    r = c_lk_wrong(r, f);
+    if c_rd(r, C_RET) == 1 { r = c_lk_found(r, 1); }
+    i = i + 1;
+  }
+  return r;
+}
+
+// The first names that are worth trying, on list 0: where the second name starts, ends or turns, the first can turn too.
+fn c_lk_firsts(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  r = c_wr(r, C_LOOK_COUNTS, 0);
+  r = c_wr(r, C_LOOK_COUNTS + 3, 0);
+  r = c_big_copy(r, C_LN_S, C_L_AT, false);
+  r = c_big_copy(r, C_LN_S, C_L_AT2, false);
+  let mut round = 0;
+  while round < 2
+    invariant 0 <= round
+    decreases 2 - round
+  {
+    r = c_lk_turns(r, f, 1);
+    let n = c_rd(r, C_LOOK_COUNTS + 1);
+    let mut i = 0;
+    while i < n and c_rd(r, C_LOOK_COUNTS + 3) < 200
+      invariant 0 <= i
+      decreases n - i
+    {
+      r = c_lk_add(r, 3, c_lk_place(1, i));
+      i = i + 1;
+    }
+    r = c_big_add(r, C_LN_T, C_LN_ONE, C_L_AT, true);
+    r = c_big_copy(r, C_L_AT, C_L_AT2, false);
+    round = round + 1;
+  }
+  r = c_big_copy(r, C_LN_S, C_L_AT, false);
+  r = c_lk_add(r, 3, C_LN_S);
+  let ends = c_rd(r, C_LOOK_COUNTS + 3);
+  let mut k = 0;
+  while k < ends
+    invariant 0 <= k
+    decreases ends - k
+  {
+    r = c_big_copy(r, C_LN_S, C_L_AT, false);
+    r = c_big_copy(r, c_lk_place(3, k), C_L_AT2, false);
+    r = c_lk_turns(r, f, 0);
+    let n = c_rd(r, C_LOOK_COUNTS + 1);
+    let mut i = 0;
+    while i < n
+      invariant 0 <= i
+      decreases n - i
+    {
+      r = c_lk_add(r, 0, c_lk_place(1, i));
+      i = i + 1;
+    }
+    k = k + 1;
+  }
+  return r;
+}
+
+// The same for a `forall` with two names.
+fn c_lk_search_two(m: [i64; C_SIZE], f: i64, most: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  let simple = c_rd(r, C_LOOK_SIMPLE);
+  let lo = c_rd(r, f + 8);
+  let hi = c_rd(r, f + 9);
+  r = c_lk_span(r, C_LN_S, C_LN_T);
+  let span = c_rd(r, C_RET);
+  let mut n = span;
+  if span < 0 {
+    r = c_lk_firsts(r, f);
+    n = c_rd(r, C_LOOK_COUNTS);
+    r = c_lk_one_line(r, f);
+    let one = c_rd(r, C_RET);
+    r = c_wr(r, C_LOOK_WHOLE, if simple == 1 and one == 1 { 1 } else { 0 });
+  }
+  let mut budget = 40 * C_FEW;
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i and budget <= 40 * C_FEW and -C_BASE < budget
+    decreases n - i
+  {
+    if budget <= 0 { r = c_wr(r, C_LOOK_WHOLE, 0); return r; }
+    if span < 0 { r = c_big_copy(r, c_lk_place(0, i), C_L_AT, false); }
+    else { r = c_big3(r, C_LN_X, i, 0, 0); r = c_big_add(r, C_LN_S, C_LN_X, C_L_AT, false); }
+    r = c_big_copy(r, C_L_AT, C_L_AT2, false);
+    r = c_lk_names(r, f);
+    r = c_lk_number(r, lo, C_LN_U);
+    r = c_lk_number(r, hi, C_LN_V);
+    r = c_lk_span(r, C_LN_U, C_LN_V);
+    let wide = c_rd(r, C_RET);
+    let mut second = wide;
+    let turns = wide < 0 or wide >= budget;
+    if turns {
+      if simple == 0 { r = c_wr(r, C_LOOK_WHOLE, 0); }
+      r = c_lk_turns(r, f, 1);
+      second = c_rd(r, C_LOOK_COUNTS + 1);
+    }
+    budget = budget - (if 0 <= second and second <= C_SIZE { second } else { C_SIZE });
+    let mut j = 0;
+    while j < second and r[C_ERR] == 0
+      invariant 0 <= j
+      decreases second - j
+    {
+      if turns { r = c_big_copy(r, c_lk_place(1, j), C_L_AT2, false); }
+      else { r = c_big3(r, C_LN_X, j, 0, 0); r = c_big_add(r, C_LN_U, C_LN_X, C_L_AT2, false); }
+      r = c_lk_wrong(r, f);
+      if c_rd(r, C_RET) == 1 {
+        r = c_lk_found(r, 2);
+        if c_rd(r, C_LOOK_FOUND) >= most { r = c_wr(r, C_LOOK_WHOLE, 1); return r; }
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+fn c_lk_search(m: [i64; C_SIZE], f: i64, most: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  r = c_wr(r, C_LOOK_FOUND, 0);
+  r = c_wr(r, C_LOOK_FULL, 0);
+  r = c_wr(r, C_LOOK_WHOLE, 1);
+  let simple = c_lk_simple(r, f);
+  r = c_wr(r, C_LOOK_SIMPLE, if simple { 1 } else { 0 });
+  let names = c_rd(r, f + 1);
+  let lo = c_rd(r, f + 5);
+  let hi = c_rd(r, f + 6);
+  r = c_lk_number(r, lo, C_LN_S);
+  r = c_lk_number(r, hi, C_LN_T);
+  if names == 1 { r = c_lk_search_one(r, f, most); }
+  else if names == 2 { r = c_lk_search_two(r, f, most); }
+  else { r = c_wr(r, C_LOOK_WHOLE, 0); }
+  if c_rd(r, C_LOOK_FULL) == 1 { r = c_wr(r, C_LOOK_WHOLE, 0); }
+  return r;
+}
+
+// ---- sums that may stand for a name ----
+
+// a sum with its factors and its number all divided by the number at `by`, at C_RET, or 0 when that is not whole.
+fn c_lk_divided(m: [i64; C_SIZE], s: i64, by: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE and -C_BASE < by and by < C_BASE
+{
+  let mut r = m;
+  if c_lk_small(r, by) == 1 { r = c_wr(r, C_RET, s); return r; }
+  let n = c_rd(r, s);
+  if n < 0 or n > C_SIZE or s > C_SIZE { r = c_fail(r, 3); return r; }
+  r = c_alloc(r, 1 + C_W + n * C_TERM);
+  let to = c_rd(r, C_RET);
+  if to > C_SIZE { return r; }
+  r = c_wr(r, to, n);
+  let mut i = 0;
+  while i <= n
+    invariant 0 <= i
+    decreases n - i + 1
+  {
+    // First the number, then each factor.
+    let p = if i == 0 { 1 } else { 1 + C_W + (i - 1) * C_TERM + 1 };
+    if i > 0 { let v = c_rd(r, s + p - 1); r = c_wr(r, to + p - 1, v); }
+    r = c_lk_floor(r, s + p, by, to + p);
+    r = c_big_mul(r, to + p, by, C_LN_X);
+    if c_big_cmp(r, C_LN_X, s + p) != 0 { r = c_wr(r, C_RET, 0); return r; }
+    i = i + 1;
+  }
+  r = c_wr(r, C_RET, to);
+  return r;
+}
+
+// Does the sum have a quotient or a rest in it that depends on a name of the `forall`?
+fn c_lk_has_division(m: [i64; C_SIZE], f: i64, s: i64) -> (yes: bool)
+  requires -C_BASE < f and f < C_BASE and -C_BASE < s and s < C_BASE
+{
+  let mut p = c_rd(m, f + 3);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let d = c_rd(m, p);
+    if c_rd(m, d) == 2 {
+      if c_lk_factor(m, s, c_rd(m, d + 3)) != 0 or c_lk_factor(m, s, c_rd(m, d + 4)) != 0 { return true; }
+    }
+    p = c_rd(m, p + 1);
+  }
+  return false;
+}
+
+fn c_lk_term(m: [i64; C_SIZE], name: i64, s: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= name and name <= 1
+{
+  let mut r = m;
+  let n = c_rd(r, C_LOOK_TERMS + name);
+  if s <= 0 or n < 0 or n >= C_L_TERM_MOST { return r; }
+  r = c_wr(r, C_L_TERM + C_L_TERM_MOST * name + n, s);
+  r = c_wr(r, C_LOOK_TERMS + name, n + 1);
+  return r;
+}
+
+// From `name * by + rest` at a known place to the name, where that is a sum.
+fn c_lk_solve(m: [i64; C_SIZE], name: i64, at: i64, rest: i64, by: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= name and name <= 1 and -C_BASE < at and at < C_BASE and -C_BASE < rest and rest < C_BASE and -C_BASE < by and by < C_BASE
+{
+  let mut r = m;
+  r = c_sum_plus(r, at, rest, true);
+  let e = c_rd(r, C_RET);
+  r = c_lk_divided(r, e, by);
+  let s = c_rd(r, C_RET);
+  r = c_lk_term(r, name, s);
+  return r;
+}
+
+// Sums that may stand for a name of the `forall`: where the condition reads arrays of the same family, and the ends.
+fn c_lk_terms(m: [i64; C_SIZE], f: i64, name: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE and 0 <= name and name <= 1
+{
+  let mut r = m;
+  r = c_wr(r, C_LOOK_TERMS + name, 0);
+  let x = c_rd(r, f + 4 + 3 * name);
+  let mut p = c_rd(r, f + 3);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let d = c_rd(r, p);
+    let e = c_rd(r, d + 1);
+    let at = c_rd(r, e + 1);
+    let by = if c_rd(r, d) == 1 { c_lk_factor(r, at, x) } else { 0 };
+    if by != 0 {
+      // `at` without the name.
+      r = c_sum_var(r, x);
+      let one = c_rd(r, C_RET);
+      r = c_big_copy(r, by, one + 2 + C_W, false);
+      r = c_sum_plus(r, at, one, true);
+      let rest = c_rd(r, C_RET);
+      if not c_lk_has_division(r, f, rest) {
+        let rec = c_rd(r, e);
+        r = c_lk_family(r, rec);
+        r = c_lk_meets(r);
+        let reads = c_rd(r, C_KN_READS);
+        let mut i = 0;
+        while i < reads
+          invariant 0 <= i
+          decreases reads - i
+        {
+          let q = c_known_read(r, i);
+          let v = c_rd(r, q + 2);
+          if v < C_VARS and c_rd(r, C_L_USED + v) == 1 and c_rd(r, C_L_MEETS + c_rd(r, c_rd(r, q))) == 1 {
+            let place = c_rd(r, q + 1);
+            r = c_lk_solve(r, name, place, rest, by);
+          }
+          i = i + 1;
+        }
+        let arrays = c_rd(r, C_ARRAY_COUNT);
+        let mut k = 0;
+        while k < arrays and k < C_L_ARRAY_MOST
+          invariant 0 <= k
+          decreases arrays - k
+        {
+          let a = c_known_array(r, k);
+          if c_rd(r, C_L_MARK + k) == 1 and c_rd(r, a + C_A_KIND) == 1 {
+            let place = c_rd(r, a + C_A_B);
+            r = c_lk_solve(r, name, place, rest, by);
+          }
+          k = k + 1;
+        }
+      }
+    }
+    p = c_rd(r, p + 1);
+  }
+  let lo = c_rd(r, f + 5 + 3 * name);
+  let hi = c_rd(r, f + 6 + 3 * name);
+  if not c_lk_has_division(r, f, lo) { r = c_lk_term(r, name, lo); }
+  if not c_lk_has_division(r, f, hi) {
+    r = c_sum_num(r, C_LN_ONE);
+    let one = c_rd(r, C_RET);
+    r = c_sum_plus(r, hi, one, true);
+    let end = c_rd(r, C_RET);
+    r = c_lk_term(r, name, end);
+  }
+  return r;
+}
+
+// The sum with another one in the place of a variable.
+fn c_lk_put_in(m: [i64; C_SIZE], s: i64, v: i64, by: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < v and v < C_BASE and -C_BASE < s and s < C_BASE and -C_BASE < by and by < C_BASE
+{
+  let mut r = m;
+  let c = c_lk_factor(r, s, v);
+  if c == 0 { r = c_wr(r, C_RET, s); return r; }
+  r = c_big_copy(r, c, C_LN_X, false);
+  r = c_sum_var(r, v);
+  let one = c_rd(r, C_RET);
+  r = c_big_copy(r, C_LN_X, one + 2 + C_W, false);
+  r = c_sum_plus(r, s, one, true);
+  let rest = c_rd(r, C_RET);
+  r = c_sum_times(r, by, C_LN_X);
+  let more = c_rd(r, C_RET);
+  r = c_sum_plus(r, rest, more, false);
+  return r;
+}
+
+// Was the place at C_L_AT tried before? If not, it is now. 1 or 0 at C_RET.
+fn c_lk_had(m: [i64; C_SIZE], names: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_LOOK_HAD);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let p = C_L_HAD + 2 * C_W * i;
+    if c_big_cmp(r, p, C_L_AT) == 0 {
+      if names < 2 { r = c_wr(r, C_RET, 1); return r; }
+      if c_big_cmp(r, p + C_W, C_L_AT2) == 0 { r = c_wr(r, C_RET, 1); return r; }
+    }
+    i = i + 1;
+  }
+  r = c_wr(r, C_RET, 0);
+  if n < 0 or n >= C_L_HAD_MOST { return r; }
+  r = c_big_copy(r, C_L_AT, C_L_HAD + 2 * C_W * n, false);
+  r = c_big_copy(r, C_L_AT2, C_L_HAD + 2 * C_W * n + C_W, false);
+  r = c_wr(r, C_LOOK_HAD, n + 1);
+  return r;
+}
+
+// Notes the sums a and b as a wrong place, when they are one that was not tried before.
+fn c_lk_try(m: [i64; C_SIZE], f: i64, names: i64, a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE and -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  r = c_lk_number(r, a, C_L_AT);
+  if names > 1 { r = c_lk_number(r, b, C_L_AT2); }
+  r = c_lk_had(r, names);
+  if c_rd(r, C_RET) == 1 { return r; }
+  r = c_lk_wrong(r, f);
+  let n = c_rd(r, C_LOOK_FOUND);
+  if c_rd(r, C_RET) != 1 or n < 0 or n >= C_L_WRONG_MOST { return r; }
+  r = c_wr(r, C_L_WRONG + 2 * n, a);
+  r = c_wr(r, C_L_WRONG + 2 * n + 1, if names > 1 { b } else { 0 });
+  r = c_wr(r, C_LOOK_FOUND, n + 1);
+  return r;
+}
+
+// Looks where the condition already talks about.
+fn c_lk_known_places(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  r = c_wr(r, C_LOOK_FOUND, 0);
+  r = c_wr(r, C_LOOK_HAD, 0);
+  let names = c_rd(r, f + 1);
+  let x = c_rd(r, f + 4);
+  r = c_lk_terms(r, f, 0);
+  if names > 1 { r = c_lk_terms(r, f, 1); }
+  let n = c_rd(r, C_LOOK_TERMS);
+  let other = if names > 1 { c_rd(r, C_LOOK_TERMS + 1) } else { 1 };
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let a = c_rd(r, C_L_TERM + i);
+    let mut j = 0;
+    while j < other and c_rd(r, C_LOOK_FOUND) < C_AT_ONCE and r[C_ERR] == 0
+      invariant 0 <= j
+      decreases other - j
+    {
+      let heap = c_rd(r, C_HP);
+      let before = c_rd(r, C_LOOK_FOUND);
+      let mut b = 0;
+      if names > 1 {
+        let s = c_rd(r, C_L_TERM + C_L_TERM_MOST + j);
+        r = c_lk_put_in(r, s, x, a);
+        b = c_rd(r, C_RET);
+      }
+      r = c_lk_try(r, f, names, a, b);
+      if c_rd(r, C_LOOK_FOUND) == before { r = c_wr(r, C_HP, heap); }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// ---- one look ----
+
+fn c_lk_use(m: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = m;
+  let n = c_rd(r, s);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let v = c_rd(r, c_term(s, i));
+    if v < 0 or v >= C_VARS { r = c_fail(r, 3); return r; }
+    r = c_wr(r, C_L_USED + v, 1);
+    i = i + 1;
+  }
+  return r;
+}
+
+// Marks the variables of the formulas on the stack of tasks.
+fn c_lk_use_work(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let is_list = c_rd(r, wp - 2);
+    let g = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    let a = c_rd(r, g);
+    let b = c_rd(r, g + 1);
+    if is_list == 1 {
+      if g != 0 { r = c_work(r, 1, b); r = c_work(r, 0, a); }
+    }
+    else if a == 2 { r = c_lk_use(r, b); }
+    else if a == 3 { if b < 0 or b >= C_VARS { r = c_fail(r, 3); } else { r = c_wr(r, C_L_USED + b, 1); } }
+    else if a == 4 { r = c_work(r, 0, b); }
+    else if a == 5 or a == 6 { r = c_work(r, 1, b); }
+  }
+  return r;
+}
+
+// Has a variable of the sum a mark?
+fn c_lk_marked(m: [i64; C_SIZE], s: i64) -> (yes: bool)
+  requires -C_BASE < s and s < C_BASE
+{
+  let n = c_rd(m, s);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    if c_rd(m, C_L_USED + c_rd(m, c_term(s, i))) == 1 { return true; }
+    i = i + 1;
+  }
+  return false;
+}
+
+// Marks at C_L_USED the variables that the condition is about. A product that it is about is also about what is multiplied in it.
+fn c_lk_uses(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let mut i = 0;
+  while i < C_VARS
+    invariant 0 <= i
+    decreases C_VARS - i
+  {
+    r = c_wr(r, C_L_USED + i, 0);
+    i = i + 1;
+  }
+  r = c_wr(r, C_WP, C_WORK0);
+  let facts = c_rd(r, C_FACTS);
+  let goal = c_rd(r, C_QGOAL);
+  r = c_work(r, 1, facts);
+  r = c_work(r, 0, goal);
+  r = c_lk_use_work(r);
+  // The products stand from the first to the last, and one can have another in it that stands before it, so this can take rounds.
+  let mut rounds = C_VARS;
+  let mut more = true;
+  while more and rounds > 0 and r[C_ERR] == 0
+    decreases rounds
+  {
+    rounds = rounds - 1;
+    more = false;
+    let mut n = c_rd(r, C_PCOUNT);
+    let mut p = c_rd(r, C_PFIRST);
+    while n > 0
+      invariant -C_BASE < p and p < C_BASE
+      decreases n
+    {
+      let value = c_rd(r, p);
+      let x = c_rd(r, p + 1);
+      let y = c_rd(r, p + 2);
+      if c_lk_marked(r, value) and not (c_lk_all_marked(r, x) and c_lk_all_marked(r, y)) {
+        r = c_lk_use(r, x);
+        r = c_lk_use(r, y);
+        more = true;
+      }
+      p = c_rd(r, p + 3);
+      n = n - 1;
+    }
+  }
+  return r;
+}
+
+// Have all of them one?
+fn c_lk_all_marked(m: [i64; C_SIZE], s: i64) -> (yes: bool)
+  requires -C_BASE < s and s < C_BASE
+{
+  let n = c_rd(m, s);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    if c_rd(m, C_L_USED + c_rd(m, c_term(s, i))) != 1 { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+// The values, W digits for each variable.
+fn c_lk_load(m: [i64; C_SIZE], model: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = C_W * c_rd(r, C_LOOK_OLD);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_wr(r, C_L_MODEL + i, if i < model.len as i64 { model[i] } else { 0 });
+    i = i + 1;
+  }
+  return r;
+}
+
+fn c_lk_added(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if c_rd(r, C_KN_ADDED) == 1 { r = c_wr(r, C_LOOK_ADDED, 1); }
+  return r;
+}
+
+// Puts read i among the others of its array, by place. When there is one at the same place with another value, that is wrong.
+fn c_lk_point(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= i and i < C_L_READ_MOST
+{
+  let mut r = m;
+  let e = c_known_read(r, i);
+  let id = c_rd(r, c_rd(r, e));
+  let at = c_rd(r, e + 1);
+  let v = c_rd(r, e + 2);
+  let where = C_L_WHERE + C_W * i;
+  r = c_lk_number(r, at, where);
+  let first = c_rd(r, C_L_FIRST + id);
+  let near = c_lk_nearest(r, id, where);
+  let order = if near > 0 { c_big_cmp(r, C_L_WHERE + C_W * (near - 1), where) } else { 1 };
+  if order == 0 {
+    let w = c_rd(r, c_known_read(r, near - 1) + 2);
+    if c_big_cmp(r, C_L_MODEL + C_W * w, C_L_MODEL + C_W * v) != 0 {
+      r = c_known_same(r, near - 1, i);
+      r = c_lk_added(r);
+    }
+  } else if order > 0 {
+    r = c_wr(r, C_L_NEXT + i, first);
+    r = c_wr(r, C_L_FIRST + id, i + 1);
+  } else {
+    let next = c_rd(r, C_L_NEXT + near - 1);
+    r = c_wr(r, C_L_NEXT + i, next);
+    r = c_wr(r, C_L_NEXT + near - 1, i + 1);
+  }
+  return r;
+}
+
+fn c_lk_open(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_LOOK_OPEN);
+  if n < 0 or n >= C_L_READ_MOST { r = c_fail(r, 2); return r; }
+  r = c_wr(r, C_L_OPEN + n, i);
+  r = c_wr(r, C_LOOK_OPEN, n + 1);
+  return r;
+}
+
+// Is the variable of this read one that the condition is about?
+fn c_lk_read_used(m: [i64; C_SIZE], i: i64) -> (yes: bool)
+{
+  let v = c_rd(m, c_known_read(m, i) + 2);
+  return v >= 0 and v < C_VARS and c_rd(m, C_L_USED + v) == 1;
+}
+
+// The points of the arrays that nothing is known about by itself. The other reads go on the stack.
+fn c_lk_points(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_wr(r, C_LOOK_OPEN, 0);
+  let arrays = c_rd(r, C_ARRAY_COUNT);
+  let count = c_rd(r, C_LOOK_NEW);
+  if arrays > C_L_ARRAY_MOST or count > C_L_READ_MOST { r = c_fail(r, 2); return r; }
+  let mut j = 0;
+  while j < arrays
+    invariant 0 <= j
+    decreases arrays - j
+  {
+    r = c_wr(r, C_L_FIRST + j, 0);
+    j = j + 1;
+  }
+  let mut i = 0;
+  while i < count
+    invariant 0 <= i
+    decreases count - i
+  {
+    if c_lk_read_used(r, i) {
+      if c_rd(r, c_rd(r, c_known_read(r, i)) + C_A_KIND) != 0 { r = c_lk_open(r, i); }
+      else if i < C_L_READ_MOST { r = c_lk_point(r, i); }
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// An element that no fact is about can have any value in the model, so here it gets the one that belongs there. What an element
+// was made from was read before it.
+fn c_lk_unused(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let count = c_rd(r, C_LOOK_NEW);
+  let mut i = 0;
+  while i < count
+    invariant 0 <= i
+    decreases count - i
+  {
+    if not c_lk_read_used(r, i) {
+      let e = c_known_read(r, i);
+      let rec = c_rd(r, e);
+      let at = c_rd(r, e + 1);
+      let v = c_rd(r, e + 2);
+      r = c_lk_number(r, at, C_LN_F);
+      r = c_lk_element(r, rec, C_LN_F, C_LN_G);
+      r = c_big_copy(r, C_LN_G, C_L_MODEL + C_W * v, false);
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// `c_known_made` has read the array `record` at the place `at`, past the changes at other places. When that read is new, it is
+// looked at too.
+fn c_lk_before(m: [i64; C_SIZE], record: i64, at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < record and record < C_BASE and -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  let mut rec = record;
+  let mut fuel = C_L_ARRAY_MOST;
+  let heap = c_rd(r, C_HP);
+  let mut going = true;
+  while going and fuel > 0
+    invariant -C_BASE < rec and rec < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    going = false;
+    if c_rd(r, rec + C_A_KIND) == 1 {
+      let i = c_rd(r, rec + C_A_B);
+      r = c_sum_plus(r, i, at, true);
+      let apart = c_rd(r, C_RET);
+      if c_rd(r, apart) == 0 and c_big_sign(r, apart + 1) != 0 { rec = c_rd(r, rec + C_A_A); going = true; }
+      r = c_wr(r, C_HP, heap);
+    }
+  }
+  let n = c_rd(r, C_KN_READS);
+  let mut j = c_rd(r, C_LOOK_NEW);
+  while j < n
+    decreases n - j
+  {
+    let e = c_known_read(r, j);
+    if c_rd(r, e) == rec and c_sum_same(r, c_rd(r, e + 1), at) { r = c_lk_open(r, j); return r; }
+    j = j + 1;
+  }
+  return r;
+}
+
+// What was put in an array, down to the one that it was made from: one read of the stack.
+fn c_lk_made(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < i and i < C_BASE
+{
+  let mut r = m;
+  let e = c_known_read(r, i);
+  let rec = c_rd(r, e);
+  let at = c_rd(r, e + 1);
+  let v = c_rd(r, e + 2);
+  r = c_lk_number(r, at, C_LN_S);
+  if v < c_rd(r, C_LOOK_OLD) {
+    r = c_lk_element(r, rec, C_LN_S, C_LN_G);
+    if c_big_cmp(r, C_LN_G, C_L_MODEL + C_W * v) == 0 { return r; }
+  }
+  let made = c_rd(r, rec + C_A_KIND);
+  let a = c_rd(r, rec + C_A_A);
+  let b = c_rd(r, rec + C_A_B);
+  let c = c_rd(r, rec + C_A_C);
+  let mut next = 0;
+  if made == 0 {
+    // A new read. If its place was read before, say at once that it is the same.
+    let near = c_lk_nearest(r, c_rd(r, rec), C_LN_S);
+    if near > 0 {
+      if c_big_cmp(r, C_L_WHERE + C_W * (near - 1), C_LN_S) == 0 {
+        r = c_known_same(r, near - 1, i);
+        r = c_lk_added(r);
+      }
+    }
+    return r;
+  }
+  if made == 1 {
+    r = c_lk_number(r, b, C_LN_E);
+    if c_big_cmp(r, C_LN_E, C_LN_S) != 0 { next = a; }
+  }
+  if made == 4 { next = if c_big_sign(r, C_L_MODEL + C_W * a) == 0 { c } else { b }; }
+  let small = c_lk_small(r, C_LN_S);
+  let place = if small < 0 { 0 } else { small };
+  r = c_known_made(r, i, place);
+  r = c_lk_added(r);
+  if next != 0 { r = c_lk_before(r, next, at); }
+  return r;
+}
+
+// Puts the sums of the wrong places at the start of the heap that was free before, so that all others are gone.
+fn c_lk_keep(m: [i64; C_SIZE], heap: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < heap and heap < C_BASE
+{
+  let mut r = m;
+  let n = 2 * c_rd(r, C_LOOK_FOUND);
+  let mut c_long = 0;
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and 0 <= c_long and c_long <= C_L_KEEP_MOST
+    decreases n - i
+  {
+    let s = c_rd(r, C_L_WRONG + i);
+    if s != 0 {
+      let size = 1 + C_W + c_rd(r, s) * C_TERM;
+      if size < 0 or c_long + size > C_L_KEEP_MOST { return r; }
+      let mut j = 0;
+      while j < size
+        invariant 0 <= j
+        decreases size - j
+      {
+        let d = c_rd(r, s + j);
+        r = c_wr(r, C_L_KEEP + c_long + j, d);
+        j = j + 1;
+      }
+      c_long = c_long + size;
+    }
+    i = i + 1;
+  }
+  r = c_wr(r, C_HP, heap);
+  r = c_alloc(r, c_long);
+  let to = c_rd(r, C_RET);
+  let mut j = 0;
+  while j < c_long
+    invariant 0 <= j
+    decreases c_long - j
+  {
+    let d = c_rd(r, C_L_KEEP + j);
+    r = c_wr(r, to + j, d);
+    j = j + 1;
+  }
+  let mut p = to;
+  i = 0;
+  while i < n
+    invariant 0 <= i and -C_BASE < p and p < C_BASE
+    decreases n - i
+  {
+    if c_rd(r, C_L_WRONG + i) != 0 {
+      r = c_wr(r, C_L_WRONG + i, p);
+      let next = p + 1 + C_W + c_rd(r, p) * C_TERM;
+      if next <= p or next > C_SIZE { r = c_fail(r, 3); return r; }
+      p = next;
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// One `forall`: adds the cases of it that are wrong. C_LOOK_CLEAR becomes 0 when not every place could be looked at.
+fn c_lk_forall(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let f = c_known_forall(r, i);
+  let yes = c_rd(r, f);
+  if yes < 0 or yes >= C_VARS { r = c_fail(r, 3); return r; }
+  if c_rd(r, C_L_USED + yes) != 1 { return r; }
+  if c_big_sign(r, C_L_MODEL + C_W * yes) == 0 {
+    if c_rd(r, C_L_SHOWN + yes) != 1 {
+      r = c_wr(r, C_L_SHOWN + yes, 1);
+      r = c_known_witness(r, i);
+      r = c_wr(r, C_LOOK_ADDED, 1);
+    }
+    return r;
+  }
+  let heap = c_rd(r, C_HP);
+  // First where the condition already talks about.
+  r = c_lk_known_places(r, f);
+  if c_rd(r, C_LOOK_FOUND) == 0 and c_rd(r, C_LOOK_ADDED) == 0 {
+    let mut most = C_AT_ONCE;
+    let mut j = c_rd(r, C_LOOK_ROUND);
+    if j > 6 { j = 6; }
+    while j > 0
+      invariant j <= 6 and 0 <= most and most <= 400
+      decreases j
+    {
+      most = if most <= 192 { 2 * most } else { most };
+      j = j - 1;
+    }
+    r = c_lk_search(r, f, most);
+    if c_rd(r, C_LOOK_WHOLE) == 0 { r = c_wr(r, C_LOOK_CLEAR, 0); }
+  }
+  r = c_lk_keep(r, heap);
+  let n = c_rd(r, C_LOOK_FOUND);
+  let mut j = 0;
+  while j < n and r[C_ERR] == 0
+    invariant 0 <= j
+    decreases n - j
+  {
+    let a = c_rd(r, C_L_WRONG + 2 * j);
+    let b = c_rd(r, C_L_WRONG + 2 * j + 1);
+    r = c_known_instance(r, i, a, b);
+    r = c_lk_added(r);
+    j = j + 1;
+  }
+  return r;
+}
+
+// Do the values break the condition, with every number in its range and every product right? 1 or 0 at C_RET.
+fn c_lk_real(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let vars = c_rd(r, C_NV);
+  let mut v = 0;
+  while v < vars
+    invariant 0 <= v
+    decreases vars - v
+  {
+    let p = C_VAR0 + C_VS * v;
+    let x = C_L_MODEL + C_W * v;
+    if c_rd(r, p) == 1 {
+      if c_big_cmp(r, p + 1, x) > 0 or c_big_cmp(r, x, p + 1 + C_W) > 0 { r = c_wr(r, C_RET, 0); return r; }
+    }
+    v = v + 1;
+  }
+  let mut p = c_rd(r, C_FACTS);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    let g = c_rd(r, p);
+    r = c_lk_holds(r, g);
+    if c_rd(r, C_RET) != 1 { return r; }
+    p = c_rd(r, p + 1);
+    fuel = fuel - 1;
+  }
+  let goal = c_rd(r, C_QGOAL);
+  r = c_lk_holds(r, goal);
+  if c_rd(r, C_RET) != 0 { r = c_wr(r, C_RET, 0); return r; }
+  let mut n = c_rd(r, C_PCOUNT);
+  let mut q = c_rd(r, C_PFIRST);
+  while n > 0
+    invariant -C_BASE < q and q < C_BASE
+    decreases n
+  {
+    let value = c_rd(r, q);
+    let x = c_rd(r, q + 1);
+    let y = c_rd(r, q + 2);
+    if c_lk_marked(r, value) {
+      r = c_lk_number(r, value, C_LN_G);
+      r = c_lk_number(r, x, C_LN_E);
+      r = c_lk_number(r, y, C_LN_F);
+      r = c_big_mul(r, C_LN_E, C_LN_F, C_LN_E);
+      if c_big_cmp(r, C_LN_E, C_LN_G) != 0 { r = c_wr(r, C_RET, 0); return r; }
+    }
+    q = c_rd(r, q + 3);
+    n = n - 1;
+  }
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+// Once for each question.
+fn c_look_begin(k: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_wr(r, C_LOOK_ROUND, 0);
+  let mut i = 0;
+  while i < C_VARS
+    invariant 0 <= i
+    decreases C_VARS - i
+  {
+    r = c_wr(r, C_L_SHOWN + i, 0);
+    i = i + 1;
+  }
+  return r;
+}
+
+// Adds what is wrong with these values.
+fn c_look(k: [i64; C_SIZE], model: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_wr(r, C_LOOK_NEXT, 3);
+  r = c_wr(r, C_LOOK_ADDED, 0);
+  r = c_wr(r, C_LOOK_CLEAR, 1);
+  r = c_big3(r, C_LN_ONE, 1, 0, 0);
+  let vars = c_rd(r, C_NV);
+  let reads = c_rd(r, C_KN_READS);
+  if vars > C_VARS or reads < 0 { r = c_fail(r, 2); return r; }
+  r = c_wr(r, C_LOOK_OLD, vars);
+  r = c_wr(r, C_LOOK_NEW, reads);
+  r = c_lk_load(r, model);
+  r = c_lk_uses(r);
+  r = c_lk_points(r);
+  r = c_lk_unused(r);
+  let mut fuel = C_SIZE;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_LOOK_OPEN) > 0
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let n = c_rd(r, C_LOOK_OPEN);
+    r = c_wr(r, C_LOOK_OPEN, n - 1);
+    let i = c_rd(r, C_L_OPEN + n - 1);
+    r = c_lk_made(r, i);
+  }
+  let foralls = c_rd(r, C_KN_FORALLS);
+  let mut i = 0;
+  while i < foralls and r[C_ERR] == 0
+    invariant 0 <= i
+    decreases foralls - i
+  {
+    r = c_lk_forall(r, i);
+    i = i + 1;
+  }
+  let round = c_rd(r, C_LOOK_ROUND);
+  r = c_wr(r, C_LOOK_ROUND, round + 1);
+  if r[C_ERR] != 0 { return r; }
+  if c_rd(r, C_LOOK_ADDED) == 1 { r = c_wr(r, C_LOOK_NEXT, 1); return r; }
+  if c_rd(r, C_LOOK_CLEAR) == 0 { return r; }
+  // An example is only shown when it is one, whatever happened above. The names of a `forall` got other values on the way.
+  r = c_lk_load(r, model);
+  r = c_lk_unused(r);
+  r = c_lk_real(r);
+  if c_rd(r, C_RET) == 1 and r[C_ERR] == 0 { r = c_wr(r, C_LOOK_NEXT, 2); }
+  return r;
+}

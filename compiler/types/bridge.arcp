@@ -1,0 +1,107 @@
+// Between the parts: what one part gives in the form that the next one reads.
+
+use "types.arcp";
+
+// The form Y: what is known of each node, 4 numbers from 4 * i on. Conditions and the machine code read it.
+//   0  its type, 1 bool, 2 to 5 i8 to i64, 6 to 9 u8 to u64, and for an array 2 to the power 32 times its length more
+//   1  the node where the name, constant or function is made
+//   2  0 when it is no fixed number, 1 a number, 2 a number below 0, 3 false, 4 true, 5 a number that has more than 64 bits
+//   3  the size of that number; for a comparison the type of both its sides
+// `n` are the nodes of the parser, `m` what the type checker made of them. Only a value that stands there as one counts as fixed, or a
+// constant, or a length: not a sum of those.
+fn known(m: [u32], n: [u64], old: [u64]) -> (r: [u64; old.len])
+  requires n.len >= 4 and n.len <= 1000000000 and old.len == n.len
+{
+  let mut r = old;
+  let many = if n[0] < n.len / 4 { n[0] } else { n.len / 4 };
+  let mut i: u64 = 1;
+  while i < many
+    invariant 1 <= i and many <= n.len / 4
+    decreases many - i
+  {
+    let kind = n[4 * i] % 128;
+    r[4 * i] = t_nget(m, T_FLAT, i) + 4294967296 * t_nget(m, T_LONG, i);
+    r[4 * i + 1] = t_nget(m, T_REF, i);
+    r[4 * i + 2] = 0;
+    r[4 * i + 3] = 0;
+    // The array in `a[i] = v` can still have its open type there: then it is the type of where it is made.
+    let open = t_nget(m, T_FLAT, i);
+    if open >= 16 and kind == 4 { r[4 * i] = t_nget(m, T_FLAT, t_nget(m, T_REF, i)) + 4294967296 * t_nget(m, T_LONG, t_nget(m, T_REF, i)); }
+    if kind == 2 { r[4 * i + 2] = 4; }
+    if kind == 3 { r[4 * i + 2] = 3; }
+    if 17 <= kind and kind <= 22 { r[4 * i + 3] = t_nget(m, T_OWN, i); }
+    if kind == 1 or kind == 5 or kind == 9 or kind == 28 {
+      let v = t_nget(m, T_FIX, i);
+      if v != 0 {
+        let a = t_load(m, v);
+        if a[2] >= 4 or a[3] != 0 or a[4] != 0 {
+          r[4 * i + 2] = 5;
+          r[4 * i + 3] = v;
+        } else {
+          r[4 * i + 2] = if t_is_minus(m, v) { 2 } else { 1 };
+          r[4 * i + 3] = a[0] + 2147483648 * a[1] + 4611686018427387904 * a[2];
+        }
+      } else if kind == 5 and t_nget(m, T_FLAT, i) == 1 {
+        // A constant that is true or false: REF of the constant is the node that says it.
+        let what = t_nget(m, T_REF, t_nget(m, T_REF, i));
+        if what < many {
+          if n[4 * what] % 128 == 2 { r[4 * i + 2] = 4; }
+          if n[4 * what] % 128 == 3 { r[4 * i + 2] = 3; }
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// The node of the function `main`, or 0.
+fn main_node(m: [u32]) -> (r: u64) {
+  let name = t_get(m, T_MAIN);
+  if name == 0 { return 0; }
+  return t_tget(m, T_FUNCTION, name - 1);
+}
+
+// The form that the machine code writer reads. 0 the type (1 bool, 8 to 64 without a sign, 108 to 164 with one,
+// 1000 more for an array of these), 1 whether it is fixed or how long the array is, 2 its value as 64 bits hold it, 3 where it is made (for a call: the number of the function).
+fn for_writer(n: [u64], y: [u64], old: [u64]) -> (r: [u64; old.len])
+  requires n.len >= 4 and n.len <= 1000000000 and old.len == n.len and y.len == n.len
+{
+  let mut r = old;
+  let many = if n[0] < n.len / 4 { n[0] } else { n.len / 4 };
+  let mut i: u64 = 1;
+  while i < many
+    invariant 1 <= i and many <= n.len / 4
+    decreases many - i
+  {
+    let ty = y[4 * i];
+    let mut code: u64 = 0;
+    if ty == 1 { code = 1; }
+    if ty == 2 { code = 108; }
+    if ty == 3 { code = 116; }
+    if ty == 4 { code = 132; }
+    if ty == 5 or ty == 15 { code = 164; }
+    if ty == 6 { code = 8; }
+    if ty == 7 { code = 16; }
+    if ty == 8 { code = 32; }
+    if ty == 9 { code = 64; }
+    r[4 * i] = code;
+    let flag = y[4 * i + 2];
+    let size = y[4 * i + 3];
+    r[4 * i + 1] = if flag != 0 { 1 } else { 0 };
+    r[4 * i + 2] = 0;
+    if flag == 1 or (flag == 2 and size == 0) { r[4 * i + 2] = size; }
+    if flag == 2 and size > 0 { r[4 * i + 2] = 18446744073709551615 - size + 1; }
+    if flag == 4 { r[4 * i + 2] = 1; }
+    r[4 * i + 3] = y[4 * i + 1];
+    if ty >= 4294967296 {
+      // An array: 1000 and the type of an element, and its length.
+      let e = ty % 4294967296;
+      r[4 * i] = if e == 1 { 1001 } else if e == 2 { 1108 } else if e == 3 { 1116 } else if e == 4 { 1132 } else if e == 5 { 1164 }
+        else if e == 6 { 1008 } else if e == 7 { 1016 } else if e == 8 { 1032 } else { 1064 };
+      r[4 * i + 1] = ty / 4294967296;
+    }
+    i = i + 1;
+  }
+  return r;
+}

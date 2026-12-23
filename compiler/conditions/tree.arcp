@@ -1,0 +1,107 @@
+// Between types and conditions: the tree and Y in the form that the conditions read.
+// `n` are the nodes of the parser, `m` what the type checker made of them.
+
+use "../types/types.arcp";
+
+fn set_node(n: [u64], x: u64, kind: u64, a: u64, b: u64) -> (r: [u64; n.len])
+{
+  let mut r = n;
+  if x < n.len / 4 {
+    r[4 * x] = kind;
+    r[4 * x + 1] = 0;
+    r[4 * x + 2] = a;
+    r[4 * x + 3] = b;
+  }
+  return r;
+}
+
+// The type checker puts write_file and the like behind the nodes of the program, as a function without a body: 9 nodes, the last one
+// is the function. Here they get their contract too:
+//   fn (path: [u8], data: [u8], n: u64) -> (failed: i64) requires n <= data.len ensures -4095 <= failed and failed <= 0
+// Without room the tree stays as it is; then a call of one has no function, and that is an error in the conditions.
+fn conditions_tree(n: [u64]) -> (r: [u64; n.len])
+  requires n.len >= 4 and n.len <= 1000000000
+{
+  let mut r = n;
+  let x = n[0];
+  if x > n.len / 4 or n.len / 4 - x < 24 { return r; }
+  r = set_node(r, x, 50, 0, 0);
+  r = set_node(r, x + 1, 50, 0, 0);
+  r = set_node(r, x + 2, 50, 0, 0);
+  r = set_node(r, x + 3, 51, 0, 0);
+  r = set_node(r, x + 4, 37, x + 3, x + 21);
+  r = set_node(r, x + 5, 37, x + 2, x + 4);
+  r = set_node(r, x + 6, 37, x + 1, x + 5);
+  r = set_node(r, x + 7, 37, x, x + 6);
+  r = set_node(r, x + 8, 55, 0, x + 7);
+  r = set_node(r, x + 9, 4, 0, 0);
+  r = set_node(r, x + 10, 4, 0, 0);
+  r = set_node(r, x + 11, 28, 0, x + 10);
+  r = set_node(r, x + 12, 20, x + 9, x + 11);
+  r = set_node(r, x + 13, 52, 0, x + 12);
+  r = set_node(r, x + 14, 9, 0, 0);
+  r = set_node(r, x + 15, 4, 0, 0);
+  r = set_node(r, x + 16, 20, x + 14, x + 15);
+  r = set_node(r, x + 17, 1, 0, 0);
+  r = set_node(r, x + 18, 20, x + 15, x + 17);
+  r = set_node(r, x + 19, 23, x + 16, x + 18);
+  r = set_node(r, x + 20, 53, 0, x + 19);
+  r = set_node(r, x + 21, 37, x + 13, x + 22);
+  r = set_node(r, x + 22, 37, x + 20, 0);
+  r[0] = x + 23;
+  return r;
+}
+
+// What `known` gives, with three things more: for a function (55) at place 2 the number 8, and 1 more for `main`, and 2 more when it
+// reaches outside of the program; for a text (60) at place 1 the byte where it starts; and what is known of the 23 nodes of
+// `conditions_tree`. `n` is the tree of the parser, `main` the node of the function `main`.
+fn conditions_known(y: [u64], m: [u32], n: [u64], toks: [u64], main: u64) -> (r: [u64; y.len])
+  requires n.len >= 4 and n.len <= 1000000000 and y.len == n.len
+{
+  let mut r = y;
+  let x = n[0];
+  let many = if x < n.len / 4 { x } else { n.len / 4 };
+  let mut i: u64 = 1;
+  while i < many
+    invariant 1 <= i and many <= n.len / 4
+    decreases many - i
+  {
+    let kind = n[4 * i] % 128;
+    if kind == 55 { r[4 * i + 2] = 8 + (if i == main { 1 } else { 0 }) + (if t_nget(m, T_OUTSIDE, i) != 0 { 2 } else { 0 }); }
+    if kind == 60 {
+      let t = n[4 * i + 1];
+      r[4 * i + 1] = if t < toks.len / 3 { toks[3 * t + 1] } else { 0 };
+    }
+    i += 1;
+  }
+  if x > n.len / 4 or n.len / 4 - x < 24 { return r; }
+  let bytes: u64 = 6 + 4294967296 * 2147483648;
+  r = set_node(r, x, bytes, 0, 0);
+  r = set_node(r, x + 1, bytes + 4294967296, 0, 0);
+  r = set_node(r, x + 2, 9, 0, 0);
+  r = set_node(r, x + 3, 5, 0, 0);
+  i = 4;
+  while i < 23
+    invariant 4 <= i and x + 24 <= n.len / 4
+    decreases 23 - i
+  {
+    r = set_node(r, x + i, 0, 0, 0);
+    i += 1;
+  }
+  // Always outside: two calls of one of them are never the same.
+  r = set_node(r, x + 8, 0, 10, 0);
+  // Names: the type, and the node where each is made.
+  r = known_name(r, x + 9, 9, x + 2);
+  r = known_name(r, x + 10, bytes + 4294967296, x + 1);
+  r = known_name(r, x + 15, 5, x + 3);
+  r = set_node(r, x + 14, 0, 2, 4095);
+  r = set_node(r, x + 17, 0, 1, 0);
+  return r;
+}
+
+fn known_name(y: [u64], x: u64, ty: u64, made: u64) -> (r: [u64; y.len])
+{
+  let mut r = y;
+  if x < y.len / 4 { r[4 * x] = ty; r[4 * x + 1] = made; }
+  return r;
+}

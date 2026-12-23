@@ -1,0 +1,408 @@
+// The parts that every program has: starting, reading the inputs, printing and stopping.
+
+use "code.arcp";
+use "x86.arcp";
+use "outside.arcp";
+
+// What a program ends with when something it printed could not be written, and when it does not get the inputs that `main` asks for.
+const W_NOT_WRITTEN = 74;
+const W_WRONG_INPUTS = 64;
+
+// A type is a number here: 1 is `bool`, 8, 16, 32 and 64 are u8 to u64, and 108, 116, 132 and 164 are i8 to i64.
+fn w_is_signed(ty: u64) -> (r: bool)
+  ensures r == (ty > 100)
+{
+  return ty > 100;
+}
+
+fn w_bits_of(ty: u64) -> (r: u64)
+  ensures ty > 100 implies r == ty - 100
+  ensures ty <= 100 implies r == ty
+{
+  if ty > 100 {
+    return ty - 100;
+  }
+  return ty;
+}
+
+// The labels above, and one for each of the `w_functions` functions.
+fn w_labels(c: [u64], w_functions: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if w_functions > W_LABELS {
+    r = w_wrong(r, 2);
+    return r;
+  }
+  let mut k: u64 = 0;
+  while k < W_FIRST + w_functions
+    invariant k <= W_FIRST + w_functions
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases W_FIRST + w_functions - k
+  {
+    r = w_label(r);
+    k = k + 1;
+  }
+  return r;
+}
+
+// Stop unless rax holds a value of this type: jump to `stop` when it does not. `flags`: the last instruction was the calculation,
+// in 64 bits.
+fn w_in_type(c: [u64], ty: u64, flags: bool, stop: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let signed = w_is_signed(ty);
+  let bits = w_bits_of(ty);
+  if bits == 64 {
+    if flags {
+      if signed {
+        r = w_to2(r, 15, 128, stop);  // jo
+      } else {
+        r = w_to2(r, 15, 130, stop);  // jc
+      }
+    }
+    return r;
+  }
+  if bits != 8 and bits != 16 and bits != 32 {
+    r = w_wrong(r, 11);
+    return r;
+  }
+  r = w_extend_check(r, signed, bits as u8);
+  r = w_to2(r, 15, 133, stop);  // jne
+  return r;
+}
+
+// The start of every program: make the print buffer on the stack. `inputs`: `main` takes some.
+fn w_start(c: [u64], inputs: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if inputs {
+    r = w_put3(r, 73, 137, 230);  // mov r14, rsp: how many texts the program was started with, and then where each is
+  }
+  r = w_put4(r, 49, 237, 72, 129);
+  r = w_put1(r, 236);
+  r = w_put32(r, W_BUFFER + 16);  // xor ebp, ebp; sub rsp, n
+  r = w_put4(r, 73, 137, 228, 49);
+  r = w_put4(r, 219, 69, 49, 237);  // mov r12, rsp; xor ebx, ebx; xor r13d, r13d
+  r = w_print_to(r, 1);
+  return r;
+}
+
+// Before the inputs are read: are there as many as `main` takes? The last `optional` ones may be missing.
+fn w_inputs_count(c: [u64], w_count: u64, optional: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if w_count > 1000000 or optional > w_count {
+    r = w_wrong(r, 6);
+    return r;
+  }
+  r = w_put3(r, 73, 129, 62);
+  r = w_put32(r, (w_count + 1) as i32);  // cmp qword [r14], n: the name of the program counts too
+  r = w_to2(r, 15, 135, W_REFUSE);  // ja
+  r = w_put3(r, 73, 129, 62);
+  r = w_put32(r, (w_count + 1 - optional) as i32);
+  r = w_to2(r, 15, 130, W_REFUSE);  // jb
+  return r;
+}
+
+// Read input i of `main`, which has type `ty`, from its text, and push it. `digits` is the label of the part that reads digits.
+// `long`: how many bytes there are at most, when it is a text. `may_miss`: it can be missing, and then it is the text at `missing`.
+fn w_input(c: [u64], i: u64, ty: u64, digits: u64, long: u64, may_miss: bool, missing: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if i > 1000000 {
+    r = w_wrong(r, 6);
+    return r;
+  }
+  r = w_put3(r, 73, 139, 182);
+  r = w_put32(r, (16 + 8 * i) as i32);  // mov rsi, [r14 + n]
+  if may_miss {
+    let there = r[1];
+    r = w_label(r);
+    r = w_put3(r, 73, 129, 62);
+    r = w_put32(r, (i + 2) as i32);  // cmp qword [r14], n
+    r = w_to2(r, 15, 131, there);  // jae
+    r = w_to3(r, 72, 141, 53, missing);  // lea rsi, [an empty text]
+    r = w_here(r, there);
+  }
+  let end = r[1];
+  r = w_label(r);
+  if ty == 1 {
+    let no = r[1];
+    r = w_label(r);
+    r = w_put4(r, 129, 62, 116, 114);
+    r = w_put2(r, 117, 101);  // cmp dword [rsi], "true"
+    r = w_to2(r, 15, 133, no);
+    r = w_put4(r, 128, 126, 4, 0);  // cmp byte [rsi + 4], 0
+    r = w_to2(r, 15, 133, W_REFUSE);
+    r = w_put1(r, 184);
+    r = w_put32(r, 1);
+    r = w_to1(r, 233, end);
+    r = w_here(r, no);
+    r = w_put4(r, 129, 62, 102, 97);
+    r = w_put2(r, 108, 115);  // cmp dword [rsi], "fals"
+    r = w_to2(r, 15, 133, W_REFUSE);
+    r = w_put4(r, 102, 129, 126, 4);
+    r = w_put2(r, 101, 0);  // cmp word [rsi + 4], "e" and the end
+    r = w_to2(r, 15, 133, W_REFUSE);
+    r = w_put2(r, 49, 192);  // xor eax, eax
+  } else if ty >= 1000 {
+    r = w_text_input(r, long);
+  } else {
+    let plus = r[1];
+    r = w_label(r);
+    let fits = r[1];
+    r = w_label(r);
+    if w_is_signed(ty) {
+      r = w_put3(r, 128, 62, 45);  // cmp byte [rsi], '-'
+      r = w_to2(r, 15, 133, plus);
+      r = w_put3(r, 72, 255, 198);  // inc rsi
+      r = w_to1(r, 232, digits);
+      r = w_put4(r, 72, 247, 216, 72);
+      r = w_put2(r, 133, 192);  // neg rax; test rax, rax
+      r = w_to2(r, 15, 143, W_REFUSE);  // jg: it was more than 2^63
+      r = w_to1(r, 233, fits);
+    }
+    r = w_here(r, plus);
+    r = w_to1(r, 232, digits);
+    if w_is_signed(ty) {
+      r = w_put3(r, 72, 133, 192);  // test rax, rax
+      r = w_to2(r, 15, 136, W_REFUSE);  // js: 2^63 or more
+    }
+    r = w_here(r, fits);
+    r = w_in_type(r, ty, false, W_REFUSE);
+  }
+  r = w_here(r, end);
+  r = w_put1(r, 80);  // push rax
+  return r;
+}
+
+// After the inputs: the part that reads digits, and the part that says what is needed and ends the program. `u` holds that text
+// in its first `many` bytes.
+fn w_inputs_end(c: [u64], digits: u64, u: [u8], many: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if many > u.len or many > W_KEPT {
+    r = w_wrong(r, 10);
+    return r;
+  }
+  let started = r[1];
+  r = w_label(r);
+  r = w_to1(r, 233, started);
+
+  // The digits at rsi, up to the end of the text, as a number in rax. There has to be at least one.
+  r = w_here(r, digits);
+  let next = r[1];
+  r = w_label(r);
+  let done = r[1];
+  r = w_label(r);
+  r = w_put4(r, 49, 192, 65, 184);
+  r = w_put4(r, 10, 0, 0, 0);  // xor eax, eax; mov r8d, 10
+  r = w_put3(r, 128, 62, 0);  // cmp byte [rsi], 0
+  r = w_to2(r, 15, 132, W_REFUSE);
+  r = w_here(r, next);
+  r = w_put4(r, 15, 182, 14, 133);
+  r = w_put1(r, 201);  // movzx ecx, byte [rsi]; test ecx, ecx
+  r = w_to2(r, 15, 132, done);
+  r = w_put4(r, 131, 233, 48, 131);
+  r = w_put2(r, 249, 9);  // sub ecx, '0'; cmp ecx, 9
+  r = w_to2(r, 15, 135, W_REFUSE);  // ja
+  r = w_put3(r, 73, 247, 224);  // mul r8
+  r = w_to2(r, 15, 130, W_REFUSE);  // jc
+  r = w_put3(r, 72, 1, 200);  // add rax, rcx
+  r = w_to2(r, 15, 130, W_REFUSE);  // jc
+  r = w_put3(r, 72, 255, 198);  // inc rsi
+  r = w_to1(r, 233, next);
+  r = w_here(r, done);
+  r = w_put1(r, 195);  // ret
+
+  // Say on the error output what is needed, and end.
+  r = w_here(r, W_REFUSE);
+  let w_text = r[1];
+  r = w_note(r, 0);
+  let mut k: u64 = 0;
+  while k < many
+    invariant k <= many
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases many - k
+  {
+    r = w_keep(r, u[k]);
+    k = k + 1;
+  }
+  r = w_to3(r, 72, 141, 53, w_text);  // lea rsi, [text]
+  r = w_put1(r, 186);
+  r = w_put32(r, many as i32);  // mov edx, length
+  r = w_put1(r, 191);
+  r = w_put32(r, 2);  // to the error output
+  r = w_put1(r, 184);
+  r = w_put32(r, 1);  // write
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put1(r, 191);
+  r = w_put32(r, W_WRONG_INPUTS);  // mov edi, n
+  r = w_put1(r, 184);
+  r = w_put32(r, 231);  // exit_group
+  r = w_put2(r, 15, 5);
+  r = w_here(r, started);
+  return r;
+}
+
+// Run `main`, which has the label `main`, and end with 0, or with what it returns when it `gives` something, when everything was
+// written. Then the parts that stop and print.
+fn w_runtime(c: [u64], main: u64, gives: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_to1(r, 232, main);
+  if gives {
+    r = w_put3(r, 69, 133, 237);  // test r13d, r13d
+    r = w_put4(r, 68, 15, 68, 232);  // cmovz r13d, eax
+  }
+  r = w_put3(r, 68, 137, 239);  // mov edi, r13d
+  r = w_put1(r, 184);
+  r = w_put32(r, 231);  // exit_group
+  r = w_put2(r, 15, 5);  // syscall
+
+  r = w_here(r, W_STOP);
+  r = w_put2(r, 15, 11);  // ud2
+
+  // Add rdx bytes from rsi to what is waiting.
+  r = w_here(r, W_APPEND);
+  let room = r[1];
+  r = w_label(r);
+  r = w_put4(r, 72, 141, 4, 19);  // lea rax, [rbx + rdx]
+  r = w_put2(r, 72, 61);
+  r = w_put32(r, W_BUFFER);  // cmp rax, n
+  r = w_to2(r, 15, 134, room);  // jbe
+  r = w_put2(r, 86, 82);  // push rsi; push rdx
+  r = w_to1(r, 232, W_FLUSH);
+  r = w_put2(r, 90, 94);  // pop rdx; pop rsi
+  r = w_here(r, room);
+  r = w_put4(r, 73, 141, 60, 28);  // lea rdi, [r12 + rbx]
+  r = w_put3(r, 72, 1, 211);  // add rbx, rdx
+  r = w_put4(r, 72, 137, 209, 243);
+  r = w_put2(r, 164, 195);  // mov rcx, rdx; rep movsb; ret
+
+  // The same for any number of bytes.
+  r = w_here(r, W_APPEND_LONG);
+  let last = r[1];
+  r = w_label(r);
+  r = w_put3(r, 72, 129, 250);
+  r = w_put32(r, 4096);  // cmp rdx, n: half of W_BUFFER
+  r = w_to2(r, 15, 134, last);  // jbe
+  r = w_put2(r, 86, 82);  // push rsi; push rdx
+  r = w_put1(r, 186);
+  r = w_put32(r, 4096);  // mov edx, n
+  r = w_to1(r, 232, W_APPEND);
+  r = w_put2(r, 90, 94);  // pop rdx; pop rsi
+  r = w_put3(r, 72, 129, 198);
+  r = w_put32(r, 4096);  // add rsi, n
+  r = w_put3(r, 72, 129, 234);
+  r = w_put32(r, 4096);  // sub rdx, n
+  r = w_to1(r, 233, W_APPEND_LONG);
+  r = w_here(r, last);
+  r = w_to1(r, 233, W_APPEND);
+
+  // Write everything that is waiting. When that fails it is dropped, and the program ends with W_NOT_WRITTEN.
+  r = w_here(r, W_FLUSH);
+  let again = r[1];
+  r = w_label(r);
+  let failed = r[1];
+  r = w_label(r);
+  let done = r[1];
+  r = w_label(r);
+  r = w_put4(r, 76, 137, 230, 72);
+  r = w_put2(r, 137, 218);  // mov rsi, r12; mov rdx, rbx
+  r = w_here(r, again);
+  r = w_put3(r, 72, 133, 210);  // test rdx, rdx
+  r = w_to2(r, 15, 132, done);
+  r = w_put1(r, 184);
+  r = w_put32(r, 1);  // write
+  r = w_put4(r, 73, 139, 188, 36);
+  r = w_put32(r, W_BUFFER);  // mov rdi, [r12 + W_BUFFER]: to where the printing goes
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put4(r, 72, 131, 248, 252);  // cmp rax, -4: interrupted, so try again
+  r = w_to2(r, 15, 132, again);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 142, failed);  // jle
+  r = w_put4(r, 72, 1, 198, 72);
+  r = w_put2(r, 41, 194);  // add rsi, rax; sub rdx, rax
+  r = w_to1(r, 233, again);
+  r = w_here(r, failed);
+  // An output that does not wait is full for now: poll it until there is room.
+  let lost = r[1];
+  r = w_label(r);
+  r = w_put4(r, 72, 131, 248, 245);  // cmp rax, -11
+  r = w_to2(r, 15, 133, lost);
+  r = w_put2(r, 86, 82);  // push rsi; push rdx
+  r = w_put4(r, 72, 184, 0, 0);
+  r = w_put4(r, 0, 0, 4, 0);
+  r = w_put2(r, 0, 0);  // mov rax, { fd: 0, events: POLLOUT }
+  r = w_put4(r, 73, 11, 132, 36);
+  r = w_put32(r, W_BUFFER);  // or rax, [r12 + W_BUFFER]: which output it is
+  r = w_put1(r, 80);  // push rax
+  r = w_put3(r, 72, 137, 231);  // mov rdi, rsp
+  r = w_put1(r, 190);
+  r = w_put32(r, 1);  // mov esi, 1
+  r = w_put1(r, 186);
+  r = w_put32(r, -1);  // mov edx, -1: for as long as it takes
+  r = w_put1(r, 184);
+  r = w_put32(r, 7);  // poll
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put3(r, 88, 90, 94);  // pop rax; pop rdx; pop rsi
+  r = w_to1(r, 233, again);
+  r = w_here(r, lost);
+  r = w_put2(r, 65, 189);
+  r = w_put32(r, W_NOT_WRITTEN);  // mov r13d, n
+  r = w_here(r, done);
+  r = w_put3(r, 49, 219, 195);  // xor ebx, ebx; ret
+
+  // Print rax, which has a sign: a "-" first when it is below zero.
+  r = w_here(r, W_PRINT_NEGATIVE);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 137, W_PRINT_NUMBER);  // jns
+  r = w_put4(r, 72, 247, 216, 80);  // neg rax; push rax
+  let minus = r[1];
+  r = w_note(r, 0);
+  r = w_keep(r, 45);
+  r = w_to3(r, 72, 141, 53, minus);  // lea rsi, [text]
+  r = w_put1(r, 186);
+  r = w_put32(r, 1);
+  r = w_to1(r, 232, W_APPEND);
+  r = w_put1(r, 88);  // pop rax
+
+  // Print rax, which has no sign. The digits are made from the last to the first, below the return address.
+  r = w_here(r, W_PRINT_NUMBER);
+  let digit = r[1];
+  r = w_label(r);
+  r = w_put4(r, 73, 137, 224, 72);
+  r = w_put3(r, 131, 236, 24);  // mov r8, rsp; sub rsp, 24
+  r = w_put1(r, 185);
+  r = w_put32(r, 10);  // mov ecx, 10
+  r = w_here(r, digit);
+  r = w_put4(r, 49, 210, 72, 247);
+  r = w_put1(r, 241);  // xor edx, edx; div rcx
+  r = w_put3(r, 128, 194, 48);  // add dl, '0'
+  r = w_put4(r, 73, 255, 200, 65);
+  r = w_put2(r, 136, 16);  // dec r8; mov [r8], dl
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 133, digit);
+  r = w_put3(r, 76, 137, 198);  // mov rsi, r8
+  r = w_put4(r, 72, 141, 84, 36);
+  r = w_put4(r, 24, 76, 41, 194);  // lea rdx, [rsp + 24]; sub rdx, r8
+  r = w_to1(r, 232, W_APPEND);
+  r = w_put4(r, 72, 131, 196, 24);
+  r = w_put1(r, 195);  // add rsp, 24; ret
+  return r;
+}

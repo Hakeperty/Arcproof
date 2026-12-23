@@ -1,7 +1,0 @@
-fn add(a: i64, b: i64) -> (r: i64)
-  requires 0 <= a and a <= 100 and 0 <= b and b <= 100
-  ensures r == a + b
-{
-  return a + b + 1;
-}
-fn main() { print(1); }

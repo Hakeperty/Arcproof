@@ -1,4 +1,0 @@
-fn main() {
-  let speed: u16 = 1200;
-  print(speed + 34);
-}

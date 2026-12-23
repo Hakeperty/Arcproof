@@ -1,0 +1,569 @@
+// The command `arcproof`. An input that is not given is an empty text.
+
+use "parser/lexer.arcp";
+use "parser/words.arcp";
+use "parser/parser.arcp";
+use "types/types.arcp";
+use "types/bridge.arcp";
+use "conditions/tree.arcp";
+use "conditions/memory.arcp";
+use "conditions/divide.arcp";
+use "conditions/walk.arcp";
+use "conditions/calls.arcp";
+use "conditions/arrays.arcp";
+use "conditions/forall.arcp";
+use "conditions/known.arcp";
+use "conditions/look.arcp";
+use "types/lengths.arcp";
+use "prover/places.arcp";
+use "prover/long.arcp";
+use "prover/simplex.arcp";
+use "prover/system.arcp";
+use "checker/checker.arcp";
+use "checker/question.arcp";
+use "prover/search.arcp";
+use "prover/prover.arcp";
+use "prover/proof.arcp";
+use "prover/products.arcp";
+use "prover/values.arcp";
+use "writer/code.arcp";
+use "writer/elf.arcp";
+use "writer/walk.arcp";
+use "writer/given.arcp";
+use "writer/usage.arcp";
+use "command/order.arcp";
+use "command/progress.arcp";
+use "sizes.arcp";
+use "command/save.arcp";
+use text;
+use "command/data.arcp";
+use "command/out.arcp";
+use "command/letters.arcp";
+use "command/place.arcp";
+use "command/show.arcp";
+use "command/files.arcp";
+use "command/one.arcp";
+
+const E_C_USAGE = 0;
+const E_C_CHECK = 1;
+const E_C_BUILD = 2;
+const E_C_RUN = 3;
+const E_C_CONTRACT = 4;
+const E_C_EXPLAIN = 5;
+const E_C_LIBRARY = 6;
+const E_JSON = 16;
+
+fn e_is(a: [u8; 4096], w: [u8]) -> (r: bool) { return is_word(a, 0, text_end(a), w); }
+
+// Which command it is, and + JSON when the answer is for tools. The option can stand anywhere, but only `check` has it.
+fn e_command(a: [u8; 4096], b: [u8; 4096], c: [u8; 4096], d: [u8; 4096]) -> (r: u64) {
+  let n: u64 = if a[0] == 0 { 0 } else if b[0] == 0 { 1 } else if c[0] == 0 { 2 } else if d[0] == 0 { 3 } else { 4 };
+  if e_is(a, "run") { if n >= 2 { return E_C_RUN; } return E_C_USAGE; }
+  let ja = e_is(a, "--json");
+  let jb = e_is(b, "--json");
+  let jc = e_is(c, "--json");
+  if ja or jb or jc or e_is(d, "--json") {
+    if n != 3 { return E_C_USAGE; }
+    let check = if ja { e_is(b, "check") } else { e_is(a, "check") };
+    if check { return E_C_CHECK + E_JSON; }
+    return E_C_USAGE;
+  }
+  if n == 2 {
+    if e_is(a, "check") { return E_C_CHECK; }
+    if e_is(a, "build") { return E_C_BUILD; }
+    if e_is(a, "contract") { return E_C_CONTRACT; }
+    if e_is(a, "explain") { return E_C_EXPLAIN; }
+    if e_is(a, "library") { return E_C_LIBRARY; }
+  }
+  if n == 4 and e_is(a, "build") and e_is(c, "-o") { return E_C_BUILD; }
+  return E_C_USAGE;
+}
+
+// Where the page of this code starts in PAGES, or its end when there is none. Every page has a byte 1 in front.
+fn e_page_of(code: [u8; 4096]) -> (r: u64) ensures r <= E_PAGES.len {
+  if text_end(code) != 6 { return E_PAGES.len; }
+  let mut k: u64 = 0;
+  while k + 7 < E_PAGES.len invariant k <= E_PAGES.len decreases E_PAGES.len - k {
+    if E_PAGES[k] == 1 {
+      let mut same = true;
+      let mut i: u64 = 0;
+      while i < 6 decreases 6 - i {
+        let c = code[i];
+        let big = if 97 <= c and c <= 122 { c - 32 } else { c };
+        if big != E_PAGES[k + 1 + i] { same = false; }
+        i += 1;
+      }
+      if same { return k + 1; }
+    }
+    k += 1;
+  }
+  return E_PAGES.len;
+}
+
+fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096] = "") -> (code: u8) {
+  let what = e_command(a, b, c, d);
+  let mut o = [0u8; 1000000];
+  if what == E_C_USAGE { print_error(E_USAGE[0..E_USAGE.len - 1]); return 2; }
+  if what == E_C_EXPLAIN {
+    let from = e_page_of(b);
+    if from >= E_PAGES.len {
+      o = e_add_text(o, "there is no error with the code ");
+      o = e_add_quoted(o, b, 0, text_end(b), 34);
+      print_error(o[4..if e_used(o) >= 4 { e_used(o) } else { 4 }]);
+      return 2;
+    }
+    let to = find_byte(E_PAGES, from, E_PAGES.len, 1);
+    if to > from { print(E_PAGES[from..to - 1]); }
+    return 0;
+  }
+  if what == E_C_LIBRARY {
+    if e_is(b, "math") { print(E_MATH[0..E_MATH.len - 1]); return 0; }
+    if e_is(b, "text") { print(E_TEXTS[0..E_TEXTS.len - 1]); return 0; }
+    o = e_add_text(o, "there is no library called ");
+    o = e_add_quoted(o, b, 0, text_end(b), 34);
+    print_error(o[4..if e_used(o) >= 4 { e_used(o) } else { 4 }]);
+    return 2;
+  }
+  let mut path = b;
+  if e_is(a, "--json") or e_is(b, "--json") { path = c; }
+
+  // All texts behind each other, the main file first. Behind them are spaces, so that a reader of all of it finds nothing more.
+  let mut all = [32u8; TEXT];
+  // Paths as they are shown.
+  let mut names = [0u8; 4000000];
+  let mut parts = [0u64; 8024];
+  let mut errors = [0u64; 1608];
+  // Which file uses which: pairs from 2 on, the first number is how many.
+  let mut uses = [0u64; 200002];
+  names = e_add_root(names, path, text_end(path));
+  let root = e_used(names);
+  names = e_add_part(names, path, 0, text_end(path));
+  let mut data = [0u8; 1048576];
+  let mut size = 0;
+  data, size = read_file(path);
+  let mut length: u64 = if size > 0 { size as u64 } else { 0 };
+  let at_name = E_NAMED + root;
+  let name_end = E_NAMED + e_used(names);
+  // Its first line is shown.
+  if size == -27 { length = 1000; errors = e_add_error(errors, [2, 0, 2001, 0, 0, 0, 0, 900001]); }
+  else if size < 0 { errors = e_add_error(errors, [130, 0, 130001, at_name, name_end, (0 - size) as u64, 0, 0]); }
+  else if not e_is_text(data, 0, length) { length = 0; errors = e_add_error(errors, [130, 0, 130002, at_name, name_end, 0, 0, 0]); }
+  parts = e_add_file(parts, 0, length, root, e_used(names), e_folder_end(names, root, e_used(names)), 0, 0);
+  all = e_put_file(all, 0, data, length);
+
+  let mut st = [1, 0u64, 0, 0, 0, 0, 0, 0];
+  let mut turns: u64 = 20000000;
+  let mut taken = length;
+  while turns > 0 and st[E_ST_PART] <= e_cell(parts, 0, 0) and e_cell(errors, 0, 0) < E_MOST_ERRORS decreases turns {
+    turns -= 1;
+    st = e_next_use(all, parts, st);
+    let i = st[E_ST_PART];
+    let mut j: u64 = 0;
+    if st[E_ST_KIND] == 0 {
+      if i < 100000 { st[E_ST_PART] = i + 1; st[E_ST_AT] = e_cell(parts, i + 1, E_P_FROM); } else { turns = 0; }
+    } else if st[E_ST_KIND] == 1 {
+      let l = e_library_number(all, st[E_ST_FROM], st[E_ST_TO]);
+      if l == 0 {
+        errors = e_add_error(errors, [132, st[E_ST_PLACE], 132001, st[E_ST_FROM], st[E_ST_TO], 0, 0, 900011]);
+      } else {
+        j = e_find_library(parts, l);
+        if j == 0 {
+          j = e_next_row(parts);
+          let place = e_next_place(parts);
+          let lines = e_lines_before(all, parts);
+          let from = e_used(names);
+          if l == 1 {
+            names = e_add_text(names, "<math>");
+            parts = e_add_file(parts, place, E_MATH.len, from, e_used(names), from, 1, lines);
+            all = e_put_file(all, place, E_MATH, E_MATH.len);
+          } else {
+            names = e_add_text(names, "<text>");
+            parts = e_add_file(parts, place, E_TEXTS.len, from, e_used(names), from, 2, lines);
+            all = e_put_file(all, place, E_TEXTS, E_TEXTS.len);
+          }
+        }
+      }
+    } else {
+      let from = e_used(names);
+      names = e_add_value(names, all, st[E_ST_FROM], st[E_ST_TO]);
+      let to = e_used(names);
+      let folder = e_cell(parts, i, E_P_KEY);
+      let folder_to = e_folder_end(names, folder, e_cell(parts, i, E_P_NAME_TO));
+      let wrong = e_wrong_path(names, from, to, e_depth(names, folder, folder_to));
+      if to + 20000 > names.len {
+        errors = e_add_error(errors, [2, st[E_ST_PLACE], 2003, 0, 0, 0, 0, 0]);
+        turns = 0;
+      } else if wrong > 0 {
+        let bad = e_bad_letter(names, from, to);
+        let bad_size = e_letter_size(names, bad, to);
+        let hint: u64 = if wrong == 1 { 900004 } else if wrong == 2 { 900005 } else if wrong == 3 { 900006 } else if wrong == 5 { 900009 } else if wrong == 6 { 900010 }
+          else if e_library_number(names, from, to) > 0 { 900008 } else { 900007 };
+        errors = e_add_error(errors, [131, st[E_ST_PLACE], 131000 + wrong, E_NAMED + from, E_NAMED + to, if bad <= to { E_NAMED + bad } else { 0 }, if bad <= to { E_NAMED + bad + bad_size } else { 0 }, hint]);
+      } else {
+        names = e_add_own(names, E_HEAD, root);
+        let key = e_used(names);
+        names = e_add_own(names, folder, folder_to);
+        names = e_add_way(names, key, from, to);
+        let shown = to;
+        let end = e_used(names);
+        j = e_find_file(parts, names, key, end);
+        if j == 0 {
+          let long = end - (if shown <= end { shown } else { end }) > 4095;
+          data, size = read_file(e_path_of(names, shown, end));
+          if long { size = -36; }
+          length = if size > 0 { size as u64 } else { 0 };
+          let first = E_NAMED + shown;
+          let last = E_NAMED + end;
+          let p = st[E_ST_PLACE];
+          if size == -27 { errors = e_add_error(errors, [2, p, 2002, first, last, 0, 0, 900002]); }
+          else if size == -21 or size == -95 or size == -6 { errors = e_add_error(errors, [130, p, 130003, first, last, 0, 0, 0]); }
+          else if size < 0 { errors = e_add_error(errors, [130, p, 130001, first, last, (0 - size) as u64, 0, if size == -13 { 0 } else { 900003 }]); }
+          else if length > E_LARGEST_ALL - (if taken < E_LARGEST_ALL { taken } else { E_LARGEST_ALL }) or e_cell(parts, 0, 0) >= E_MOST_FILES { errors = e_add_error(errors, [2, p, 2003, 0, 0, 0, 0, 0]); }
+          else if not e_is_text(data, 0, length) { errors = e_add_error(errors, [130, p, 130004, first, last, 0, 0, 0]); }
+          else {
+            j = e_next_row(parts);
+            let place = e_next_place(parts);
+            parts = e_add_file(parts, place, length, shown, end, key, 0, e_lines_before(all, parts));
+            all = e_put_file(all, place, data, length);
+            if taken < E_LARGEST_ALL { taken += length; }
+          }
+        }
+      }
+    }
+    if j > 0 {
+      let n = uses[0];
+      if n < 100000 {
+        uses[2 + 2 * n] = i;
+        uses[3 + 2 * n] = j;
+        uses[0] = n + 1;
+      }
+    }
+  }
+
+  // What does not fit in `all` was not kept, and nothing may be left out without a word.
+  if e_next_place(parts) > all.len { errors = e_add_error(errors, [2, 0, 2004, 0, 0, 0, 0, 900001]); }
+
+  if turns == 0 and e_exit_number(errors) == 0 { errors = e_add_error(errors, [2, 0, 2003, 0, 0, 0, 0, 0]); }
+  let mut text = [32u8; TEXT];
+  if e_exit_number(errors) == 0 {
+    let mut items = [0u64; 451079];
+    items = e_read_items(all, parts, items);
+    if e_cell(items, 0, 0) >= E_MOST_ITEMS { errors = e_add_error(errors, [2, 0, 2, 0, 0, 0, 0, 0]); }
+    errors = e_add_twice(errors, all, parts, items);
+    items = e_put_names(all, items);
+    // Which of two a name means is not known, so nothing more is said then.
+    if e_exit_number(errors) == 0 { errors = e_add_unseen(errors, all, parts, items, uses); }
+    text = e_one_text(all, parts, items);
+  }
+
+  let bad = e_exit_number(errors);
+  if what >= E_JSON and bad > 0 {
+    o = e_add_answer_json(o, errors, parts, all, names);
+    let end = e_used(o);
+    if end > 4 { print(o[4..end - 1]); }
+    return bad;
+  }
+  if bad > 0 {
+    o = e_add_errors(o, errors, parts, all, names);
+    let end = e_used(o);
+    if end > 4 { print_error(o[4..end - 1]); }
+    return bad;
+  }
+  // The chain, from chain.part.
+  let end_of_all = e_next_place(parts);
+  let whole: u64 = if end_of_all < TEXT { end_of_all } else { TEXT };
+  // What does not fit was cut off, so nothing may be said about the rest: neither the first file nor the library has another check.
+  if end_of_all == 0 or end_of_all > TEXT { errors = e_add_error(errors, [2, 0, 2, 0, 0, 0, 0, 0]); }
+  if e_cell(errors, 0, 0) > 0 {
+    let ended = e_exit_number(errors);
+    if what >= E_JSON { o = e_add_answer_json(o, errors, parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    let end = e_used(o);
+    if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
+    return ended;
+  }
+  // ---- tokens, words, tree ----
+  let toks = p_tokens(text, [0; 3 * TEXT + 3]);
+  let mut last: u64 = 0;
+  while last < TEXT and toks[3 * last] != 6
+    invariant last <= TEXT
+    decreases TEXT - last
+  {
+    last += 1;
+  }
+  let w = p_words(text, toks, [0; TEXT + 1], [0; 1000003]);
+  let slip = p_first_slip(text, toks, last + 1);
+  let mut n = p_parse(w, last, [0; NODES], [0; 200000], [0; TEXT + 1]);
+  if n[1] % 16 >= 2 { print_error("the parser has no room"); return 3; }
+  // How many functions the text has, whatever happens to the list of the file later. All of them have to be proven.
+  let must = function_nodes(n);
+  let mut wrong: u64 = 0;
+  let mut place: u64 = TEXT;
+  if n[1] != 0 {
+    wrong = n[1] / 16;
+    let t = n[3] / 2;
+    if t <= last { place = if n[3] % 2 == 0 { toks[3 * t + 1] } else { toks[3 * t + 2] }; }
+  }
+  if slip <= TEXT and slip <= place { wrong = 1; place = slip; }
+
+  // Every part from here on sees the constants of all files first.
+  if wrong == 0 and parts[0] > 1 { n = e_constants_first(n, w, [0; 40000]); }
+
+  // ---- types ----
+  let mut m = [0u32; T_SIZE];
+  if wrong == 0 {
+    m = t_check_types(m, text, toks, n);
+    if m[T_FULL] != 0 or m[T_WRONG] != 0 { print_error("the types have no room: ", m[T_FULL], " ", m[T_WRONG]); return 3; }
+    if m[T_USES] != 0 { print_error("a program of several files cannot be read yet"); return 3; }
+    if m[T_CODE] != 0 {
+      wrong = m[T_CODE] as u64;
+      let t = m[T_PLACE] as u64;
+      if 1 <= t and t <= last + 1 { place = toks[3 * (t - 1) + 1]; }
+      if t == 0 { place = 0; }  // no place: there is no function at all
+    }
+  }
+  if wrong != 0 {
+    errors = e_add_error(errors, [wrong, if place < whole { place } else { whole }, 0, 0, 0, 0, 0, 0]);
+  }
+  if e_cell(errors, 0, 0) > 0 {
+    let ended = e_exit_number(errors);
+    if what >= E_JSON { o = e_add_answer_json(o, errors, parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    let end = e_used(o);
+    if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
+    return ended;
+  }
+  if parts[0] > 1 { n = e_text_order(n); }
+  let main = main_node(m);
+  let mut y = known(m, n, [0; NODES]);
+  // What the writer reads comes first, because the conditions get a few nodes more behind the tree. Each of n, y and v is there only once.
+  let mut v = for_writer(n, y, [0; NODES]);
+  let says = w_usage(n, y, toks, text, main);
+  y = conditions_known(y, m, n, toks, main);
+  n = conditions_tree(n);
+
+  // ---- conditions, prover, checker: function by function, question by question ----
+  let mut q = [0i64; ROOM];
+  let mut part = [0i64; ROOM];
+  let mut g = [0i64; C_SIZE];
+  let mut s = [0i64; S_SIZE];
+  s = s_first_time(s);
+  let mut proof = [0i64; PROOF];
+  let mut k = [0i64; K_SIZE];
+  let mut facts = [0i64; C_SIZE];
+  let mut values = [0i64; VALUES];
+  let mut false_ones = false;
+  let mut unknown = false;
+  let mut asked: u64 = 0;
+  // The clock, for a line every 20 seconds: a large program takes long.
+  let mut clock = [0u8; 64];
+  let mut ticks = 0;
+  let mut steps: u64 = 0;
+  let mut started: u64 = 0;
+  let mut said: u64 = 0;
+  if whole > 100000 { clock, ticks = read_file(E_CLOCK); started = e_seconds(clock, ticks); said = started; }
+  let mut name_from: u64 = 0;
+  let mut name_to: u64 = 0;
+  let mut cell: u64 = 0;
+  if n[2] < NODES / 4 { cell = n[4 * n[2] + 3]; }
+  let mut functions: u64 = 0;
+  let mut through: u64 = 0;  // functions whose questions were all asked
+  while cell != 0 and cell < NODES / 4 and functions < NODES
+    invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+    invariant forall x in 0..K_SIZE: -K_BASE < k[x] and k[x] < K_BASE
+    invariant functions <= NODES and asked <= 1000000 * functions
+    decreases NODES - functions
+  {
+    functions += 1;
+    let one = n[4 * cell + 2];
+    cell = n[4 * cell + 3];
+    if one < NODES / 4 {
+      if n[4 * one] % 128 == 55 {
+        g = c_start(g, n, y, one as i64);
+        let mut going = true;
+        let mut done = false;
+        let mut turn: u64 = 0;
+        // Its name.
+        name_from = 0;
+        name_to = 0;
+        let token = n[4 * one + 1];
+        if token <= last { if toks[3 * token + 1] <= toks[3 * token + 2] and toks[3 * token + 2] <= TEXT { name_from = toks[3 * token + 1]; name_to = toks[3 * token + 2]; } }
+        while going and turn < 1000000
+          invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+          invariant forall x in 0..K_SIZE: -K_BASE < k[x] and k[x] < K_BASE
+          invariant turn <= 1000000 and 1 <= functions and functions <= NODES and asked <= 1000000 * (functions - 1) + turn
+          decreases 1000000 - turn
+        {
+          turn += 1;
+          g = c_run(g, n, y, text);
+          if g[C_ERR] == 0 and g[C_STATE] == 1 { g = c_write(g); g = c_write_arrays(g); }
+          if g[C_ERR] != 0 or g[C_STATE] != 1 {
+            going = false;
+            done = g[C_ERR] == 0 and g[C_STATE] == 2;
+          } else {
+            asked += 1;
+            let code = g[C_QCODE];
+            // The question, from the array of the conditions into the one that the prover and the checker read.
+            let long = g[C_OUTN];
+            // As PR_RESULT in products: 1 proven, 2 the checker refuses the proof, 3 values that break it, 4 gave up, 5 cannot be settled.
+            let mut answer = 4;
+            if 0 <= long and long <= ROOM - 100 and long <= C_SIZE - C_OUT0 {
+              let mut j = 0;
+              while j < long
+                invariant 0 <= j and long <= ROOM - 100 and long <= C_SIZE - C_OUT0
+                decreases long - j
+              {
+                q[j] = g[C_OUT0 + j];
+                j += 1;
+              }
+              // Facts about arrays and `forall` are only given when there are any, and only those that the values of the last round break.
+              let has = g[C_READS] != 0 or g[C_FORALLS] != 0 or g[C_ARRAY_COUNT] != 0;
+              let mut round = 0;
+              let mut asked_long = long;
+              let mut again = true;
+              while again and round < 60
+                invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+                invariant forall x in 0..K_SIZE: -K_BASE < k[x] and k[x] < K_BASE
+                invariant 0 <= round and round <= 60
+                decreases 60 - round
+              {
+                again = false;
+                s = s_pr_begin_to(s, q, 0, asked_long);
+                let mut more = 0;
+                while s[S_PR_STATE] != 0 and more < 10000
+                  invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+                  invariant forall x in 0..K_SIZE: -K_BASE < k[x] and k[x] < K_BASE
+                  decreases 10000 - more
+                {
+                  more += 1;
+                  if whole > 100000 {
+                    if steps < 1000000000 { steps += 1; } else { steps = 0; }
+                    clock, ticks = read_file(E_CLOCK);
+                    let now = e_seconds(clock, ticks);
+                    if e_is_time(now, said, steps) {
+                      said = now;
+                      if name_from <= name_to and name_to <= TEXT {
+                        print_error(if now >= started { now - started } else { 0 }, " s: function ", functions, " ", text[name_from..name_to], " at byte ", name_from, " of ", whole, ", its question ", turn, ", ", asked, " in all");
+                      }
+                    }
+                  }
+                  part = s_pr_question(part, s);
+                  let mut one_answer = 4;
+                  if part[0] != 0 {
+                    s = s_prove(s, part, 0, 200000);
+                    if s[S_FINE] == 1 and s[S_FOUND] == 1 {
+                      s = s_mark_proof(s, s_question_wide(part, 0));
+                      proof = s_whole_proof(proof, part, 0, s);
+                      // From here on nothing trusts the prover: the checker decides, about the question that was asked.
+                      if proof[0] != 0 {
+                        k = k_check(k, proof, 0);
+                        one_answer = if k[K_FINE] == 1 and same_question(part, proof) { 1 } else { 2 };
+                      }
+                    } else if s[S_FINE] == 1 and s[S_FOUND] == 0 {
+                      s = s_pr_values(s);
+                      one_answer = 3;
+                    }
+                  }
+                  s = s_pr_next(s, one_answer);
+                }
+                answer = if s[S_PR_STATE] == 0 { s[S_PR_RESULT] } else { 4 };
+                if answer == 3 and has {
+                  // Are these values a real example? If not, the facts that they break come to the question.
+                  if round == 0 { facts = c_known_begin(facts, q, 0); facts = c_look_begin(facts); }
+                  answer = 6;
+                  values = values_of(values, s);
+                  facts = c_look(facts, values);
+                  if facts[C_ERR] == 0 and facts[C_LOOK_NEXT] == 2 { answer = 3; }
+                  if facts[C_ERR] == 0 and facts[C_LOOK_NEXT] == 1 {
+                    facts = c_write(facts);
+                    q = c_known_question(q, facts);
+                    if q[0] != 0 { again = true; asked_long = facts[C_OUTN]; }
+                  }
+                }
+                round += 1;
+              }
+              if again { answer = 6; }
+            }
+            // For AP0304 the question is whether the requires can never be true, so a proof is a mistake of the user.
+            let right = if code == 304 { answer == 3 } else { answer == 1 };
+            if not right {
+              let node = g[C_QNODE];
+              let mut where: u64 = TEXT;
+              if 0 <= node and node < NODES / 4 {
+                let t = n[4 * node + 1];
+                if t <= last { where = toks[3 * t + 1]; }
+              }
+              if where > whole { where = whole; }
+              if answer != 1 and answer != 3 {
+                unknown = true;
+                errors = e_add_error(errors, [if answer == 2 { 391 } else if answer == 5 { 392 } else if answer == 6 { 393 } else { 390 }, where, 0, 0, 0, 0, 0, 0]);
+              } else {
+                false_ones = true;
+                errors = e_add_error(errors, [if code >= 0 { code as u64 } else { 391 }, where, 0, 0, 0, 0, 0, 0]);
+                if code == 304 { going = false; done = true; }
+              }
+            }
+          }
+        }
+        if done { if through < NODES { through += 1; } }
+        if not done {
+          unknown = true;
+          print_error("the conditions stopped: ", g[C_ERR], " in function ", functions);
+          if one < NODES / 4 { let t = n[4 * one + 1]; let where: u64 = if t <= last { toks[3 * t + 1] } else { 0 }; errors = e_add_error(errors, [390, where, 0, 0, 0, 0, 0, 0]); }
+        }
+      }
+    }
+  }
+  if cell != 0 or through != must {
+    unknown = true;
+    print_error("not every function was looked at: ", through, " of ", must);
+  }
+  if e_cell(errors, 0, 0) > 0 {
+    let ended = e_exit_number(errors);
+    if what >= E_JSON { o = e_add_answer_json(o, errors, parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    let end = e_used(o);
+    if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
+    return ended;
+  }
+  if false_ones or unknown { return 3; }
+
+  // ---- the program ----
+  if what == E_C_CHECK { print("proven"); return 0; }
+  if what != E_C_BUILD { print_error("this command is not there yet"); return 2; }
+  if d[0] == 0 { print_error("say where the program goes: build <file> -o <program>"); return 2; }
+  if main == 0 { errors = e_add_error(errors, [109, 0, 109001, 0, 0, 0, 0, 0]); }
+  if e_cell(errors, 0, 0) > 0 {
+    let ended = e_exit_number(errors);
+    if what >= E_JSON { o = e_add_answer_json(o, errors, parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    let end = e_used(o);
+    if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
+    return 4;
+  }
+  n = w_given_tree(n, toks, text);
+  v = w_given_known(v, n, toks, text);
+  let plan = l_plan([0; L_ROOM + NODES / 4], n, v, main);
+  if plan[0] != 0 { print_error("no room for the lengths of arrays: ", plan[0]); return 3; }
+  v = l_known(v, n, plan);
+  n = l_tree(n, plan);
+  let mut made = [0u64; CODES];
+  if says[W_USAGE_WRONG] != 0 { print_error("cannot write what `main` requires yet"); return 3; }
+  made = w_program(made, n, v, toks, text, plan[4], [0; 300002], [0; NODES], says, w_usage_long(says));
+  made = w_close(made);
+  if made[3] != 0 { print_error("the program cannot be written: ", made[3]); return 3; }
+  let head = w_elf_head(made, [0; 232]);
+  let long = w_file_size(made);
+  if long > OUT { print_error("the program is too large"); return 3; }
+  let mut bin = [0u8; OUT];
+  let mut i: u64 = 0;
+  while i < long
+    invariant i <= long and long <= OUT
+    decreases long - i
+  {
+    bin[i] = w_file_byte(made, head, i);
+    i += 1;
+  }
+  let saved = e_save(d, bin, long);
+  o = e_add_saved(o, d, saved);
+  let end = e_used(o);
+  if saved != 0 { if end > 4 { print_error(o[4..end - 1]); } return 4; }
+  if end > 4 { print(o[4..end - 1]); }
+  return 0;
+}

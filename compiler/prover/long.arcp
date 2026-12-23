@@ -1,0 +1,393 @@
+// Whole numbers of any size inside one large array, for the prover.
+//
+// A number at place p: s[p] = how many digits, then the digits in base S_UNIT, the lowest first. All digits have the sign of the
+// number, and the last one is not 0, so each number is written in one way only ("tidy"). While something is added up, digits may have
+// different signs for a moment; `s_long_tidy` puts that right.
+//
+// Nothing here is trusted. When a number gets too long, s[S_FINE] becomes 0 and the prover gives up.
+
+use "places.arcp";
+
+const S_UNIT = 2147483648;
+
+// The result is 1 at least, also for 0 and 0.
+fn s_small_gcd(x: i64, y: i64) -> (g: i64)
+  requires 0 <= x and x < S_UNIT and 0 <= y and y < S_UNIT
+  ensures  1 <= g and g < S_UNIT
+{
+  let mut b = x;
+  let mut c = y;
+  while c != 0
+    invariant 0 <= b and b < S_UNIT and 0 <= c and c < S_UNIT
+    decreases c
+  {
+    let d = b % c;
+    b = c;
+    c = d;
+  }
+  if b == 0 { return 1; }
+  return b;
+}
+
+fn s_fail(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s[S_FINE] = 0;
+  return s;
+}
+
+// One digit as a number.
+fn s_long_set(a: [i64; S_SIZE], to: i64, v: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= to and to + S_LONG <= S_SIZE and -S_UNIT < v and v < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  s[to + 1] = v;
+  s[to] = if v == 0 { 0 } else { 1 };
+  return s;
+}
+
+fn s_long_copy(a: [i64; S_SIZE], from: i64, to: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= from and from + S_LONG <= S_SIZE and 0 <= to and to + S_LONG <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[from];
+  if n >= S_LONG { s[S_FINE] = 0; return s; }
+  s[to] = n;
+  let mut j = 1;
+  while j <= n
+    invariant 1 <= j and n < S_LONG
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - j
+  {
+    s[to + j] = s[from + j];
+    j = j + 1;
+  }
+  return s;
+}
+
+// -1, 0 or 1. Also right when the digits have different signs.
+fn s_long_sign(a: [i64; S_SIZE], p: i64) -> (r: i64)
+  requires 0 <= p and p + S_LONG <= S_SIZE
+  ensures  -1 <= r and r <= 1
+{
+  let n = a[p];
+  if n <= 0 or n >= S_LONG { return 0; }
+  if a[p + n] < 0 { return -1; }
+  return 1;
+}
+
+// -1, 0 or 1: is x smaller than y, the same, or larger? Both are tidy.
+fn s_long_compare(a: [i64; S_SIZE], x: i64, y: i64) -> (r: i64)
+  requires 0 <= x and x + S_LONG <= S_SIZE and 0 <= y and y + S_LONG <= S_SIZE
+  ensures  -1 <= r and r <= 1
+{
+  let n = a[x];
+  let m = a[y];
+  if n < 0 or n >= S_LONG or m < 0 or m >= S_LONG { return 0; }
+  if n > m { return s_long_sign(a, x); }
+  if n < m { return -s_long_sign(a, y); }
+  let mut j = n;
+  while j > 0
+    invariant 0 <= j and j <= n and n < S_LONG
+    decreases j
+  {
+    if a[x + j] < a[y + j] { return -1; }
+    if a[x + j] > a[y + j] { return 1; }
+    j = j - 1;
+  }
+  return 0;
+}
+
+fn s_long_negate(a: [i64; S_SIZE], p: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and p + S_LONG <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[p];
+  let mut j = 1;
+  while j <= n and j < S_LONG
+    invariant 1 <= j and j <= S_LONG
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_LONG - j
+  {
+    s[p + j] = -s[p + j];
+    j = j + 1;
+  }
+  return s;
+}
+
+// Adds x * by * S_UNIT^shift to the number at `to`. Not tidy after it.
+fn s_long_add(a: [i64; S_SIZE], to: i64, x: i64, by: i64, shift: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= to and to + S_LONG <= S_SIZE and 0 <= x and x + S_LONG <= S_SIZE and -S_UNIT < by and by < S_UNIT and 0 <= shift and shift < S_LONG
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[x];
+  let mut have = s[to];
+  if by == 0 or n == 0 { return s; }
+  if n < 0 or have < 0 or have >= S_LONG or n + shift >= S_LONG { s[S_FINE] = 0; return s; }
+  while have < n + shift
+    invariant 0 <= have and have < S_LONG and n + shift < S_LONG
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n + shift - have
+  {
+    have = have + 1;
+    s[to + have] = 0;
+  }
+  let at = to + shift;
+  let mut j = 1;
+  let mut carry = 0;
+  while j <= n
+    invariant 1 <= j and j <= n + 1 and at == to + shift and n + shift < S_LONG and -S_UNIT < carry and carry < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - j
+  {
+    let t = s[at + j] + by * s[x + j] + carry;
+    s[at + j] = t % S_UNIT;
+    carry = t / S_UNIT;
+    j = j + 1;
+  }
+  while carry != 0
+    invariant 1 <= j and j + shift <= S_LONG and 0 <= have and have < S_LONG and -S_UNIT < carry and carry < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases S_LONG - j - shift
+  {
+    let i = shift + j;
+    if i >= S_LONG { s[S_FINE] = 0; return s; }
+    if i > have { have = i; s[to + i] = 0; }
+    let u = s[to + i] + carry;
+    s[to + i] = u % S_UNIT;
+    carry = u / S_UNIT;
+    j = j + 1;
+  }
+  while have > 0 and s[to + have] == 0
+    invariant 0 <= have and have < S_LONG
+    decreases have
+  { have = have - 1; }
+  s[to] = have;
+  return s;
+}
+
+// Gives all digits the sign of the number.
+fn s_long_tidy(a: [i64; S_SIZE], p: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and p + S_LONG <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let mut n = s[p];
+  if n <= 1 { return s; }
+  if n >= S_LONG { s[S_FINE] = 0; return s; }
+  let up = s[p + n] > 0;
+  let mut j = 1;
+  let mut borrow = 0;
+  while j <= n
+    invariant 1 <= j and n < S_LONG and 0 <= borrow and borrow <= 1
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - j
+  {
+    if up {
+      let d = s[p + j] - borrow;
+      if d < 0 { s[p + j] = d + S_UNIT; borrow = 1; } else { s[p + j] = d; borrow = 0; }
+    } else {
+      let e = s[p + j] + borrow;
+      if e > 0 { s[p + j] = e - S_UNIT; borrow = 1; } else { s[p + j] = e; borrow = 0; }
+    }
+    j = j + 1;
+  }
+  while n > 0 and s[p + n] == 0
+    invariant 0 <= n and n < S_LONG
+    decreases n
+  { n = n - 1; }
+  s[p] = n;
+  return s;
+}
+
+// Adds x * y to the number at `to`, which is at another place. Not tidy after it.
+fn s_long_add_product(a: [i64; S_SIZE], to: i64, x: i64, y: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= to and to + S_LONG <= S_SIZE and 0 <= x and x + S_LONG <= S_SIZE and 0 <= y and y + S_LONG <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[y];
+  if n >= S_LONG { s[S_FINE] = 0; return s; }
+  let mut j = 1;
+  while j <= n
+    invariant 1 <= j and n < S_LONG
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - j
+  {
+    let by = s[y + j];
+    s = s_long_add(s, to, x, by, j - 1);
+    j = j + 1;
+  }
+  return s;
+}
+
+// Divides by one digit above 0, rounded towards 0. What is left is in s[S_LEFT].
+fn s_long_divide_small(a: [i64; S_SIZE], p: i64, by: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and p + S_LONG <= S_SIZE and 1 <= by and by < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[p];
+  let mut left = 0;
+  if n >= S_LONG { s[S_FINE] = 0; return s; }
+  let mut j = n;
+  while j > 0
+    invariant j <= n and n < S_LONG and -by < left and left < by
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases j
+  {
+    let t = left * S_UNIT + s[p + j];
+    let q = t / by;
+    left = t % by;
+    if q <= -S_UNIT or q >= S_UNIT { s[S_FINE] = 0; return s; }
+    s[p + j] = q;
+    j = j - 1;
+  }
+  if n > 0 and s[p + n] == 0 { s[p] = n - 1; }
+  s[S_LEFT] = left;
+  return s;
+}
+
+// Divides the number at x by the one at y, both tidy and y above 0, x not below 0. The answer goes to `to`, what is left stays at x.
+// As in school, with a guess for each digit that is at most two too large ("The Art of Computer Programming", 4.3.1).
+fn s_long_divide(a: [i64; S_SIZE], x: i64, y: i64, to: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= x and x + S_LONG <= S_SIZE and 0 <= y and y + S_LONG <= S_SIZE and 0 <= to and to + S_LONG <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let m = s[y];
+  if m <= 0 or m >= S_LONG { s[S_FINE] = 0; return s; }
+  if s[y + m] <= 0 { s[S_FINE] = 0; return s; }
+  if m == 1 {
+    s = s_long_copy(s, x, to);
+    let one = s[y + 1];
+    if one <= 0 { s[S_FINE] = 0; return s; }
+    s = s_long_divide_small(s, to, one);
+    let left = s[S_LEFT];
+    s = s_long_set(s, x, left);
+    return s;
+  }
+  // The first digit of y has to be large for a good guess.
+  let f = S_UNIT / (s[y + m] + 1);
+  if f < 1 or f >= S_UNIT { s[S_FINE] = 0; return s; }
+  s = s_long_scale(s, y, f);
+  s = s_long_scale(s, x, f);
+  let s_top = s[y + m];
+  if s_top <= 0 { s[S_FINE] = 0; return s; }
+  let n = s[x];
+  if n < 0 or n >= S_LONG { s[S_FINE] = 0; return s; }
+  s[to] = 0;
+  let mut j = n - m;
+  while j >= 0
+    invariant j <= n - m and 2 <= m and n < S_LONG and 0 < s_top and s_top < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases j + 1
+  {
+    let have = s[x];
+    let high = if have > j + m and have < S_LONG { s[x + j + m + 1] } else { 0 };
+    let next = if have >= j + m and have < S_LONG { s[x + j + m] } else { 0 };
+    let mut q = (high * S_UNIT + next) / s_top;
+    if q >= S_UNIT { q = S_UNIT - 1; }
+    if q < 0 { s[S_FINE] = 0; return s; }
+    if q > 0 {
+      s = s_long_add(s, x, y, -q, j);
+      let mut tries = 3;
+      while tries > 0 and q > 0 and s_long_sign(s, x) < 0
+        invariant 0 <= q and q < S_UNIT and 0 <= j
+        invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+        decreases tries
+      {
+        s = s_long_add(s, x, y, 1, j);
+        q = q - 1;
+        tries = tries - 1;
+      }
+      s = s_long_tidy(s, x);
+    }
+    s[to + j + 1] = q;
+    if s[to] == 0 and q > 0 { s[to] = j + 1; }
+    j = j - 1;
+  }
+  s = s_long_divide_small(s, x, f);
+  s = s_long_divide_small(s, y, f);
+  return s;
+}
+
+// Times one digit, at its own place. The number is tidy, and is so after it.
+fn s_long_scale(a: [i64; S_SIZE], p: i64, by: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and p + S_LONG <= S_SIZE and -S_UNIT < by and by < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let n = s[p];
+  if by == 1 { return s; }
+  if by == 0 { s[p] = 0; return s; }
+  if n >= S_LONG { s[S_FINE] = 0; return s; }
+  let mut carry = 0;
+  let mut j = 1;
+  while j <= n
+    invariant 1 <= j and (j <= n + 1 or j == 1) and n < S_LONG and -S_UNIT < carry and carry < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n - j
+  {
+    let t = s[p + j] * by + carry;
+    s[p + j] = t % S_UNIT;
+    carry = t / S_UNIT;
+    j = j + 1;
+  }
+  if carry != 0 {
+    if j >= S_LONG { s[S_FINE] = 0; return s; }
+    s[p + j] = carry;
+    s[p] = j;
+  }
+  return s;
+}
+
+// The greatest common divisor of the numbers at x and y, both tidy and not below 0. It goes to x. What was at y and `other` is lost.
+fn s_long_gcd(a: [i64; S_SIZE], x: i64, y: i64, other: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= x and x + S_LONG <= S_SIZE and 0 <= y and y + S_LONG <= S_SIZE and 0 <= other and other + S_LONG <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  // Every two steps make a number less than half as large, so this is always enough.
+  let mut steps = 2000;
+  let mut turned = false;
+  while steps > 0
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases steps
+  {
+    steps = steps - 1;
+    let p = if turned { y } else { x };
+    let q = if turned { x } else { y };
+    if s[p] <= 1 and s[q] <= 1 {
+      let b = if s[p] == 1 { s[p + 1] } else { 0 };
+      let c = if s[q] == 1 { s[q + 1] } else { 0 };
+      if b < 0 or c < 0 { s[S_FINE] = 0; return s; }
+      s = s_long_set(s, x, s_small_gcd(b, c));
+      return s;
+    }
+    if s[q] == 0 {
+      if turned { s = s_long_copy(s, y, x); }
+      return s;
+    }
+    s = s_long_divide(s, p, q, other);
+    turned = not turned;
+  }
+  s[S_FINE] = 0;
+  return s;
+}

@@ -1,0 +1,299 @@
+// The table of errors: row i starts at E_ROW * i, sorted by place; the first number of the table is how many there are.
+
+use "data.arcp";
+use "out.arcp";
+use "letters.arcp";
+use "place.arcp";
+
+const E_CODE = 0;   // 103 for AP0103
+const E_PLACE = 1;  // a byte in the texts of all files
+const E_TEXT = 2;   // number of the message, see messages.txt
+const E_A = 3;      // a name for the message, from and to. From E_NAMED on it is in `names` and not in the texts
+const E_A_TO = 4;
+const E_B = 5;      // a second name, or a number with 0 behind it
+const E_B_TO = 6;
+const E_HINT = 7;   // number of the hint, or 0
+const E_NAMED = 4294967296;
+const E_MOST_ERRORS = 200;
+const E_MOST_SHOWN = 20;
+
+// One more error. An earlier one at the same place stays in front of it.
+fn e_add_error(errors: [u64], row: [u64; 8]) -> (r: [u64; errors.len]) {
+  let mut r = errors;
+  let n = e_cell(r, 0, 0);
+  if n >= E_MOST_ERRORS { return r; }
+  let mut i = n + 1;
+  while i > 1 and e_cell(r, i - 1, E_PLACE) > row[E_PLACE] invariant i <= E_MOST_ERRORS decreases i {
+    let mut k: u64 = 0;
+    while k < E_ROW decreases E_ROW - k {
+      r = e_put_cell(r, i, k, e_cell(r, i - 1, k));
+      k += 1;
+    }
+    i -= 1;
+  }
+  let mut k: u64 = 0;
+  while k < E_ROW decreases E_ROW - k {
+    r = e_put_cell(r, i, k, row[k]);
+    k += 1;
+  }
+  r = e_put_cell(r, 0, 0, n + 1);
+  return r;
+}
+
+fn e_exit_number(errors: [u64]) -> (r: u8) ensures r <= 3 {
+  let n = e_cell(errors, 0, 0);
+  if n == 0 { return 0; }
+  let mut open = true;
+  let mut i: u64 = 1;
+  while i <= n and i <= E_MOST_ERRORS decreases E_MOST_ERRORS + 1 - i {
+    let code = e_cell(errors, i, E_CODE);
+    if code < 300 { return 2; }
+    if code != 390 and code != 392 and code != 393 { open = false; }
+    i += 1;
+  }
+  if open { return 3; }
+  return 1;
+}
+
+// Where the text with this number starts: each line is `number|text`. The end when there is none.
+fn e_find_text(t: [u8], wanted: u64) -> (r: u64) ensures r <= t.len {
+  let mut k: u64 = 0;
+  let mut n: u64 = 0;
+  let mut counting = true;
+  while k < t.len invariant k <= t.len decreases t.len - k {
+    let b = t[k];
+    if b == 10 { n = 0; counting = true; }
+    else if counting and b == 124 {
+      if n == wanted { return k + 1; }
+      counting = false;
+    } else if counting and 48 <= b and b <= 57 and n < 100000000 { n = n * 10 + (b - 48) as u64; }
+    k += 1;
+  }
+  return k;
+}
+
+// A name from the texts or from `names`.
+fn e_add_name(o: [u8], all: [u8], names: [u8], from: u64, to: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  if from >= E_NAMED and to >= E_NAMED { r = e_add_part(r, names, from - E_NAMED, to - E_NAMED); } else { r = e_add_part(r, all, from, to); }
+  return r;
+}
+
+// The same between two `quote`, with a `\` in front of what cannot stand there.
+fn e_add_quoted(o: [u8], t: [u8], from: u64, to: u64, quote: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_byte(r, quote);
+  let mut k = from;
+  while k < to and k < t.len decreases t.len - k {
+    let b = t[k];
+    if b == quote or b == 92 { r = e_add_byte(r, 92); r = e_add_byte(r, b); }
+    else if b == 10 { r = e_add_text(r, "\\n"); }
+    else if b == 13 { r = e_add_text(r, "\\r"); }
+    else if b == 9 { r = e_add_text(r, "\\t"); }
+    else if b == 0 { r = e_add_text(r, "\\0"); }
+    else if b < 32 or b == 127 {
+      r = e_add_text(r, "\\u{");
+      if b >= 16 { r = e_add_byte(r, e_hex(b as u64 / 16)); }
+      r = e_add_byte(r, e_hex(b as u64 % 16));
+      r = e_add_byte(r, 125);
+    } else { r = e_add_byte(r, b); }
+    k += 1;
+  }
+  r = e_add_byte(r, quote);
+  return r;
+}
+
+fn e_add_name_quoted(o: [u8], all: [u8], names: [u8], from: u64, to: u64, quote: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  if from >= E_NAMED and to >= E_NAMED { r = e_add_quoted(r, names, from - E_NAMED, to - E_NAMED, quote); } else { r = e_add_quoted(r, all, from, to, quote); }
+  return r;
+}
+
+// Why the system did not do it, in its own words.
+fn e_add_reason(o: [u8], number: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  if number == 2 { r = e_add_text(r, "No such file or directory"); }
+  else if number == 5 { r = e_add_text(r, "Input/output error"); }
+  else if number == 13 { r = e_add_text(r, "Permission denied"); }
+  else if number == 20 { r = e_add_text(r, "Not a directory"); }
+  else if number == 21 { r = e_add_text(r, "Is a directory"); }
+  else if number == 22 { r = e_add_text(r, "Invalid argument"); }
+  else if number == 36 { r = e_add_text(r, "File name too long"); }
+  else if number == 40 { r = e_add_text(r, "Too many levels of symbolic links"); }
+  else { r = e_add_text(r, "the system refused it"); }
+  r = e_add_text(r, " (os error ");
+  r = e_add_number(r, number);
+  r = e_add_text(r, ")");
+  return r;
+}
+
+// The usual text of a code has the code as its number.
+fn e_text_number(errors: [u64], i: u64) -> (r: u64) {
+  if e_cell(errors, i, E_TEXT) == 0 { return e_cell(errors, i, E_CODE); }
+  return e_cell(errors, i, E_TEXT);
+}
+
+// Adds the text with this number, with the names of this error in it: {a} and {b} as they are, {q} the first between two ",
+// {c} the second between two ', {n} the second as a number, {e} the second as a reason of the system,
+// {f} and {l} the file and the line of the second, which is then a place in the texts.
+fn e_add_message(o: [u8], number: u64, errors: [u64], i: u64, parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let a = e_cell(errors, i, E_A);
+  let a_to = e_cell(errors, i, E_A_TO);
+  let b = e_cell(errors, i, E_B);
+  let b_to = e_cell(errors, i, E_B_TO);
+  let mut k = e_find_text(E_MESSAGES, number);
+  while k < E_MESSAGES.len and e_byte_at(E_MESSAGES, k) != 10 decreases E_MESSAGES.len - k {
+    let c = e_byte_at(E_MESSAGES, k);
+    let what = if c == 123 and k + 2 < E_MESSAGES.len and e_byte_at(E_MESSAGES, k + 2) == 125 { e_byte_at(E_MESSAGES, k + 1) } else { 0 };
+    if what == 97 { r = e_add_name(r, all, names, a, a_to); }
+    else if what == 98 { r = e_add_name(r, all, names, b, b_to); }
+    else if what == 113 { r = e_add_name_quoted(r, all, names, a, a_to, 34); }
+    else if what == 99 { r = e_add_name_quoted(r, all, names, b, b_to, 39); }
+    else if what == 110 { r = e_add_number(r, b); }
+    else if what == 101 { r = e_add_reason(r, b); }
+    else if what == 102 { let p = e_part_of(parts, b); r = e_add_part(r, names, e_cell(parts, p, E_P_NAME), e_cell(parts, p, E_P_NAME_TO)); }
+    else if what == 108 { r = e_add_number(r, e_count_lines(all, e_cell(parts, e_part_of(parts, b), E_P_FROM), b) + 1); }
+    else { r = e_add_byte(r, E_MESSAGES[k]); }
+    if what == 102 or what == 108 or what == 97 or what == 98 or what == 113 or what == 99 or what == 110 or what == 101 { k += 3; } else { k += 1; }
+  }
+  return r;
+}
+
+fn e_add_code(o: [u8], code: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_text(r, "AP");
+  r = e_add_byte(r, (48 + code / 1000 % 10) as u8);
+  r = e_add_byte(r, (48 + code / 100 % 10) as u8);
+  r = e_add_byte(r, (48 + code / 10 % 10) as u8);
+  r = e_add_byte(r, (48 + code % 10) as u8);
+  return r;
+}
+
+// t[from..to] for tools: in quotes, and only with plain signs.
+fn e_add_json(o: [u8], t: [u8], from: u64, to: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_byte(r, 34);
+  let mut k = from;
+  while k < to and k < t.len decreases t.len - k {
+    let size = e_letter_size(t, k, t.len);
+    let c = e_letter(t, k, size);
+    if size == 0 { r = e_add_text(r, "\\ufffd"); }
+    else if c == 34 or c == 92 { r = e_add_byte(r, 92); r = e_add_byte(r, t[k]); }
+    else if 32 <= c and c < 127 { r = e_add_byte(r, t[k]); }
+    else if c < 65536 { r = e_add_hex4(r, c); }
+    else {
+      r = e_add_hex4(r, 55296 + (c - 65536) / 1024);
+      r = e_add_hex4(r, 56320 + (c - 65536) % 1024);
+    }
+    k += if size == 0 { 1 } else { size };
+  }
+  r = e_add_byte(r, 34);
+  return r;
+}
+
+// One error as people read it. `kind` is empty or says that it is a remark.
+fn e_add_error_text(o: [u8], errors: [u64], i: u64, parts: [u64], all: [u8], names: [u8], remark: bool) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let place = e_cell(errors, i, E_PLACE);
+  let part = e_part_of(parts, place);
+  let from = e_cell(parts, part, E_P_FROM);
+  let start = e_line_start(all, from, place);
+  let end = e_line_end(all, start, e_cell(parts, part, E_P_TO));
+  let line = e_count_lines(all, from, place) + 1;
+  let at = e_count_letters(all, start, if place < end { place } else { end });
+  r = e_add_part(r, names, e_cell(parts, part, E_P_NAME), e_cell(parts, part, E_P_NAME_TO));
+  r = e_add_text(r, ":");
+  r = e_add_number(r, line);
+  r = e_add_text(r, ":");
+  r = e_add_number(r, e_count_letters(all, start, place) + 1);
+  r = e_add_text(r, ": ");
+  if remark { r = e_add_text(r, "remark "); }
+  r = e_add_code(r, e_cell(errors, i, E_CODE));
+  r = e_add_text(r, " ");
+  r = e_add_message(r, e_text_number(errors, i), errors, i, parts, all, names);
+  r = e_add_text(r, "\n");
+  let mut shown = [0u8; 700];
+  shown = e_set_used(shown, E_HEAD);
+  shown = e_add_line(shown, all, start, end, at);
+  if e_used(shown) > E_HEAD {
+    r = e_add_number_wide(r, line, 6);
+    r = e_add_text(r, " | ");
+    r = e_add_part(r, shown, E_HEAD, e_used(shown));
+    r = e_add_text(r, "\n       | ");
+    r = e_add_mark(r, all, place, end, at);
+    r = e_add_text(r, "\n");
+  }
+  let hint = e_cell(errors, i, E_HINT);
+  if hint > 0 {
+    r = e_add_text(r, "    ");
+    r = e_add_message(r, hint, errors, i, parts, all, names);
+    r = e_add_text(r, "\n");
+  }
+  return r;
+}
+
+fn e_add_errors(o: [u8], errors: [u64], parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let n = e_cell(errors, 0, 0);
+  let mut i: u64 = 1;
+  while i <= n and i <= E_MOST_SHOWN decreases E_MOST_SHOWN + 1 - i {
+    r = e_add_error_text(r, errors, i, parts, all, names, false);
+    i += 1;
+  }
+  r = e_add_text(r, "not proven. `arcproof explain ");
+  r = e_add_code(r, e_cell(errors, 1, E_CODE));
+  r = e_add_text(r, "` says more\n");
+  return r;
+}
+
+// One error for tools.
+fn e_add_error_json(o: [u8], errors: [u64], i: u64, parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let place = e_cell(errors, i, E_PLACE);
+  let part = e_part_of(parts, place);
+  let from = e_cell(parts, part, E_P_FROM);
+  let start = e_line_start(all, from, place);
+  let end = e_line_end(all, start, e_cell(parts, part, E_P_TO));
+  r = e_add_text(r, "{\"code\":\"");
+  r = e_add_code(r, e_cell(errors, i, E_CODE));
+  r = e_add_text(r, "\",\"line\":");
+  r = e_add_number(r, e_count_lines(all, from, place) + 1);
+  r = e_add_text(r, ",\"column\":");
+  r = e_add_number(r, e_count_letters(all, start, place) + 1);
+  r = e_add_text(r, ",\"text\":");
+  let mut part_text = [0u8; 40000];
+  part_text = e_set_used(part_text, E_HEAD);
+  part_text = e_add_message(part_text, e_text_number(errors, i), errors, i, parts, all, names);
+  r = e_add_json(r, part_text, E_HEAD, e_used(part_text));
+  // The values are not there yet.
+  r = e_add_text(r, ",\"example\":{},\"after\":{},\"certain\":true,\"hint\":");
+  part_text = e_set_used(part_text, E_HEAD);
+  if e_cell(errors, i, E_HINT) > 0 { part_text = e_add_message(part_text, e_cell(errors, i, E_HINT), errors, i, parts, all, names); }
+  r = e_add_json(r, part_text, E_HEAD, e_used(part_text));
+  r = e_add_text(r, ",\"add\":[],\"file\":");
+  r = e_add_json(r, names, e_cell(parts, part, E_P_NAME), e_cell(parts, part, E_P_NAME_TO));
+  r = e_add_text(r, ",\"source\":");
+  part_text = e_set_used(part_text, E_HEAD);
+  part_text = e_add_line(part_text, all, start, end, e_count_letters(all, start, if place < end { place } else { end }));
+  r = e_add_json(r, part_text, E_HEAD, e_used(part_text));
+  r = e_add_text(r, "}");
+  return r;
+}
+
+// The whole answer for tools: one line.
+fn e_add_answer_json(o: [u8], errors: [u64], parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let n = e_cell(errors, 0, 0);
+  r = e_add_text(r, "{\"file\":");
+  r = e_add_json(r, names, e_cell(parts, 1, E_P_NAME), e_cell(parts, 1, E_P_NAME_TO));
+  if n == 0 { r = e_add_text(r, ",\"proven\":true,\"problems\":["); } else { r = e_add_text(r, ",\"proven\":false,\"problems\":["); }
+  let mut i: u64 = 1;
+  while i <= n and i <= E_MOST_SHOWN decreases E_MOST_SHOWN + 1 - i {
+    if i > 1 { r = e_add_text(r, ","); }
+    r = e_add_error_json(r, errors, i, parts, all, names);
+    i += 1;
+  }
+  r = e_add_text(r, "],\"remarks\":[]}\n");
+  return r;
+}

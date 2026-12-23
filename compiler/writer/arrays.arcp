@@ -1,0 +1,613 @@
+// The part of the writer that is about arrays.
+//
+// An array is a value: `b = a` gives b its own elements. Each `let` with an array has a place of its own in memory that the system
+// gives when the program starts. An input is passed as the address of its elements, which the function cannot change. A function
+// that starts with `let mut r = a;` and gives r back works in the place of `a` when nothing looks at `a` after that, and the
+// caller gives it an array that nobody else looks at.
+//
+// The type of an array is 1000 + the type of an element, and its length stands behind it: w_of(s, e, 0) and w_of(s, e, 1).
+// Where the elements are is kept as one number: 0 is nowhere, W_OWN + b is b bytes into the memory for arrays, and what is below
+// W_OWN is the place from rbp where the address stands, as `w_place_of` in writer/walk.arcp makes it.
+//
+// In p, which has four numbers for each node, [0] is the place of the array or number that this node makes, and for a constant (56)
+// the label of its table plus 1. [1] to [3] belong to the function with this number, not to the node: which input it changes plus
+// 1, or 0 for none; the node of that input; and the node of the `let` that is made in its place.
+
+use "code.arcp";
+use "x86.arcp";
+use "elf.arcp";
+use "tree.arcp";
+
+const W_OWN = 8589934592;
+
+// Added to [1] of a function that reads or writes a file, or calls one that does. What it does is done whether its result is
+// looked at or not.
+const W_OUTSIDE = 4294967296;
+
+const W_RAX: u8 = 0;
+const W_RDX: u8 = 2;
+const W_RSI: u8 = 6;
+const W_RDI: u8 = 7;
+
+// How deep a tree can be for `w_search`: things that are still to be looked at.
+const W_ROOM = 20000;
+
+fn w_is_array(ty: u64) -> (r: bool) = ty >= 1000;
+
+// How many bytes one element of an array of this type has.
+fn w_width(ty: u64) -> (r: u64)
+  ensures r == 1 or r == 2 or r == 4 or r == 8
+{
+  let e = ty % 100;
+  if e == 64 { return 8; }
+  if e == 32 { return 4; }
+  if e == 16 { return 2; }
+  return 1;
+}
+
+// How many bytes all elements of the array that node e is have. More than there can be is 4294967296.
+fn w_array_bytes(s: [u64], e: u64) -> (r: u64)
+  ensures r <= 4294967296
+{
+  let long = w_of(s, e, 1);
+  if long > 536870912 {
+    return 4294967296;
+  }
+  return long * w_width(w_of(s, e, 0));
+}
+
+// Do tokens x and y have the same letters?
+fn w_same_word(k: [u64], t: [u8], x: u64, y: u64) -> (r: bool)
+{
+  if x == y { return true; }
+  if x >= 1000000000 or y >= 1000000000 { return false; }
+  let from = w_get(k, 3 * x + 1);
+  let w_to = w_get(k, 3 * x + 2);
+  let other = w_get(k, 3 * y + 1);
+  let end = w_get(k, 3 * y + 2);
+  if from > w_to or w_to > t.len or other > end or end > t.len { return false; }
+  if w_to - from != end - other { return false; }
+  let mut i: u64 = 0;
+  while i < w_to - from
+    invariant i <= w_to - from
+    decreases w_to - from - i
+  {
+    if t[from + i] != t[other + i] { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+// Is node e this name?
+fn w_is_name(n: [u64], k: [u64], t: [u8], e: u64, token: u64) -> (r: bool)
+{
+  return w_kind(n, e) == 4 and w_same_word(k, t, w_of(n, e, 1), token);
+}
+
+const W_NEEDED = 1;    // is the value of an array with this name looked at or changed?
+const W_RETURNED = 2;  // is there a `return` that gives this name?
+const W_MADE = 3;      // how often is a name like this made?
+const W_REACHES = 4;   // does it read a file or call a function that reaches outside?
+
+// Is the function that is called at e known to reach outside?
+fn w_reaches(s: [u64], p: [u64], e: u64) -> (r: bool)
+{
+  return w_of(p, w_of(s, e, 3), 1) >= W_OUTSIDE;
+}
+
+// Which sides of a node are code: 0 none, 1 only a, 2 only b, 3 a and then b. Contracts and types are not, and the length of an array
+// is known without it.
+fn w_sides(e: u64) -> (r: u64)
+  ensures r <= 3
+{
+  if e == 37 or (e >= 12 and e <= 24) or e == 27 or e == 32 or e == 33 or e == 42 or e == 45 or e == 46 or e == 61 or e == 62 { return 3; }
+  if e == 26 or e == 31 { return 1; }
+  if e == 10 or e == 11 or e == 29 or e == 30 or e == 40 or e == 41 or e == 43 or e == 44 or (e >= 47 and e <= 49) { return 2; }
+  if e == 54 or e == 63 or e == 64 or e == 66 or e == 68 { return 2; }
+  return 0;
+}
+
+// Does a call that nobody needs the array of do something else: outside of the program, or to other arrays?
+fn w_does_more(n: [u64], s: [u64], p: [u64], e: u64) -> (r: bool)
+{
+  if w_kind(n, e) != 29 { return false; }
+  if w_reaches(s, p, e) { return true; }
+  let mut cell = w_of(n, e, 3);
+  let mut left: u64 = 1000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    if w_kind(n, w_of(n, cell, 2)) == 66 { return true; }
+    cell = w_of(n, cell, 3);
+    left = left - 1;
+  }
+  return false;
+}
+
+// Looks through the code from node `from` (a list, a block, a statement or an expression), not through contracts. How often it
+// finds what is asked for; all but W_MADE end at the first one. 1000000 when the tree is too deep: then nothing is known.
+fn w_search(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64], from: u64, what: u64, token: u64) -> (r: u64)
+{
+  let mut todo: [u64; W_ROOM] = [0; W_ROOM];
+  let mut many: u64 = 1;
+  let mut found: u64 = 0;
+  todo[0] = from;
+  let mut left: u64 = if n.len > 1000000000 { 0 } else { n.len + 1000 };
+  while many > 0 and left > 0
+    invariant many <= W_ROOM and found <= 1000000
+    decreases left
+  {
+    left = left - 1;
+    many = many - 1;
+    let x = todo[many];
+    if many + 3 > W_ROOM or found >= 999999 { return 1000000; }
+    let e = w_kind(n, x);
+    let a = w_of(n, x, 2);
+    let b = w_of(n, x, 3);
+    if e == 4 {
+      if what == W_NEEDED and w_same_word(k, t, w_of(n, x, 1), token) { return 1; }
+    } else if e == 29 {
+      if what == W_REACHES and w_reaches(s, p, x) { return 1; }
+    } else if e == 40 or e == 41 {
+      if what == W_MADE and w_same_word(k, t, w_of(n, a, 1), token) { found = found + 1; }
+    } else if e == 64 {
+      if what == W_REACHES { return 1; }
+      if what == W_NEEDED and w_is_name(n, k, t, w_of(n, a, 2), token) { return 1; }
+    } else if e == 105 {
+      if what == W_REACHES { return 1; }
+    } else if e == 44 {
+      if what == W_RETURNED and w_is_name(n, k, t, b, token) { return 1; }
+    }
+    // Which of the two sides count. `a = ...;` does not look at a, but the place in `a[i] = value;` needs the array.
+    let which = if e == 42 and w_kind(n, a) != 27 { 2 } else { w_sides(e) };
+    let first = if which % 2 == 1 { a } else { 0 };
+    let second = if which >= 2 { b } else { 0 };
+    if second != 0 {
+      todo[many] = second;
+      many = many + 1;
+    }
+    if first != 0 {
+      todo[many] = first;
+      many = many + 1;
+    }
+  }
+  if many > 0 { return 1000000; }
+  return found;
+}
+
+// Finds for function number f with these parts whether it can change an input in its place, and keeps that in p.
+fn w_changes(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64], f: u64, w_parts: u64) -> (r: [u64; p.len])
+{
+  let mut r = p;
+  if f > 1000000 { return r; }
+  r = w_set(r, 4 * f + 1, 0);
+  let mut body: u64 = 0;
+  let mut result: u64 = 0;
+  let mut cell = w_parts;
+  let mut left: u64 = 1000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    let w_part = w_of(n, cell, 2);
+    if w_kind(n, w_part) == 49 { body = w_part; }
+    if w_kind(n, w_part) == 51 { result = w_part; }
+    cell = w_of(n, cell, 3);
+    left = left - 1;
+  }
+  if body == 0 or result == 0 or w_of(s, result, 0) < 1000 { return r; }
+  // The first `let r = a;` where `a` is an input and r is given back somewhere.
+  cell = w_of(n, body, 3);
+  left = 1000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    left = left - 1;
+    let made = w_of(n, cell, 2);
+    let value = w_of(n, made, 3);
+    let after = w_of(n, cell, 3);
+    let from = w_of(s, value, 3);
+    let name = w_of(n, w_of(n, made, 2), 1);
+    if (w_kind(n, made) == 40 or w_kind(n, made) == 41) and w_kind(n, value) == 4 and w_of(s, value, 0) >= 1000 and w_kind(n, from) == 50 {
+      if w_search(n, s, k, t, r, body, W_RETURNED, name) == 1 {
+        // With another array of the same name, it would not be clear which of them is in that place.
+        let same = w_of(s, from, 0) == w_of(s, result, 0) and w_of(s, from, 1) == w_of(s, result, 1);
+        if same and w_search(n, s, k, t, r, body, W_MADE, name) == 1 and w_search(n, s, k, t, r, after, W_NEEDED, w_of(n, value, 1)) == 0 {
+          // Which input it is.
+          let mut i: u64 = 0;
+          let mut at = w_parts;
+          while w_of(n, at, 2) != from and i < 1000000
+            invariant i <= 1000000
+            decreases 1000000 - i
+          {
+            at = w_of(n, at, 3);
+            i = i + 1;
+          }
+          r = w_set(r, 4 * f + 1, i + 1);
+          r = w_set(r, 4 * f + 2, from);
+          r = w_set(r, 4 * f + 3, made);
+        }
+        return r;
+      }
+    }
+    cell = after;
+  }
+  return r;
+}
+
+// The same for every function of the program.
+fn w_all_changes(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64]) -> (r: [u64; p.len])
+{
+  let mut r = p;
+  let mut cell = w_of(n, w_of(n, 0, 2), 3);
+  let mut f: u64 = 0;
+  while cell != 0 and f < 1000000
+    invariant f <= 1000000
+    decreases 1000000 - f
+  {
+    r = w_changes(n, s, k, t, r, f, w_of(n, w_of(n, cell, 2), 3));
+    cell = w_of(n, cell, 3);
+    f = f + 1;
+  }
+  // Which functions reach outside: again until no other one is found.
+  let mut left = f + 1;
+  let mut more = true;
+  while more and left > 0
+    invariant left <= 1000001
+    decreases left
+  {
+    more = false;
+    left = left - 1;
+    cell = w_of(n, w_of(n, 0, 2), 3);
+    f = 0;
+    while cell != 0 and f < 1000000
+      invariant f <= 1000000
+      decreases 1000000 - f
+    {
+      let known = w_of(r, f, 1);
+      if known < W_OUTSIDE and w_search(n, s, k, t, r, w_body_of(n, w_of(n, cell, 2)), W_REACHES, 0) != 0 {
+        r = w_set(r, 4 * f + 1, known + W_OUTSIDE);
+        more = true;
+      }
+      cell = w_of(n, cell, 3);
+      f = f + 1;
+    }
+  }
+  return r;
+}
+
+// The block of a function, or 105 when the system does what it does, or 54 for `= value;`.
+fn w_body_of(n: [u64], function: u64) -> (r: u64)
+{
+  let mut cell = w_of(n, function, 3);
+  let mut left: u64 = 1000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    let w_part = w_of(n, cell, 2);
+    let e = w_kind(n, w_part);
+    if e == 49 or e == 54 or e == 105 { return w_part; }
+    cell = w_of(n, cell, 3);
+    left = left - 1;
+  }
+  return 0;
+}
+
+// Which input the function that is called at e changes in its place, plus 1, or 0 for none.
+fn w_changed_by(s: [u64], p: [u64], e: u64) -> (r: u64)
+{
+  return w_of(p, w_of(s, e, 3), 1) % W_OUTSIDE;
+}
+
+// Put the address of an array in a register: rax, rdx, rsi or rdi.
+fn w_address(c: [u64], reg: u8, place: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if place == 0 or reg > 7 or (place < W_OWN and place > 4294967295) {
+    r = w_wrong(r, 14);
+    return r;
+  }
+  if place < W_OWN {
+    r = w_load_place(r, reg, (place as i64 - 2147483648) as i32);
+    return r;
+  }
+  r = w_put3(r, 72, 141, 5 + 8 * reg);  // lea reg, [memory + at]
+  r = w_far(r, place - W_OWN);
+  return r;
+}
+
+fn w_is_known(s: [u64], e: u64) -> (r: bool)
+{
+  return w_of(s, e, 0) < 1000 and w_of(s, e, 1) == 1;
+}
+
+// Are all elements of a list known?
+fn w_all_known(n: [u64], s: [u64], list: u64) -> (r: bool)
+{
+  let mut cell = list;
+  let mut left: u64 = 1000000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    if not w_is_known(s, w_of(n, cell, 2)) { return false; }
+    cell = w_of(n, cell, 3);
+    left = left - 1;
+  }
+  return true;
+}
+
+// The lowest `bytes` bytes of a number, for the table that was made last.
+fn w_keep_value(c: [u64], v: u64, bytes: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  requires bytes <= 8
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let mut rest = v;
+  let mut i: u64 = 0;
+  while i < bytes
+    invariant i <= bytes
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases bytes - i
+  {
+    r = w_keep(r, (rest % 256) as u8);
+    rest = rest / 256;
+    i = i + 1;
+  }
+  return r;
+}
+
+// The bytes of an array that is known now, as a table with a label of its own, which is what c[1] was before.
+fn w_table(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], e: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_note(r, 1);
+  if w_kind(n, e) == 60 {
+    r = w_keep_text(r, k, t, w_of(n, e, 1));
+    return r;
+  }
+  let bytes = w_width(w_of(s, e, 0));
+  let list = w_kind(n, e) == 30;
+  if not list and w_kind(n, e) != 31 { r = w_wrong(r, 18); }
+  let mut left = w_of(s, e, 1);
+  let mut cell = w_of(n, e, 3);
+  while left > 0 and r[3] == 0
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases left
+  {
+    // `[v; n]` has one value for all places.
+    let x = if list { w_of(n, cell, 2) } else { w_of(n, e, 2) };
+    if not w_is_known(s, x) { r = w_wrong(r, 18); }
+    r = w_keep_value(r, w_of(s, x, 2), bytes);
+    if list { cell = w_of(n, cell, 3); }
+    left = left - 1;
+  }
+  return r;
+}
+
+// Is this a constant whose table is not there yet?
+fn w_no_table(n: [u64], s: [u64], p: [u64], e: u64) -> (r: bool)
+{
+  return w_kind(n, e) == 5 and w_of(p, w_of(s, e, 3), 0) == 0;
+}
+
+// The table of the constant at e.
+fn w_constant(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], e: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let mut value = w_of(n, w_of(s, e, 3), 3);
+  // One constant can be another one.
+  let mut left: u64 = 1000;
+  while w_kind(n, value) == 5 and left > 0
+    decreases left
+  {
+    value = w_of(n, w_of(s, value, 3), 3);
+    left = left - 1;
+  }
+  r = w_table(r, n, s, k, t, value);
+  return r;
+}
+
+// Has this array a name? Then it has a place already.
+fn w_has_name(n: [u64], e: u64) -> (r: bool)
+{
+  return w_kind(n, e) == 4 or w_kind(n, e) == 5;
+}
+
+// The address of an array that has a name.
+fn w_address_of(c: [u64], reg: u8, n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let made = w_of(p, w_of(s, e, 3), 0);
+  if w_kind(n, e) == 4 {
+    r = w_address(r, reg, made);
+  } else if w_kind(n, e) == 5 and made > 0 {
+    r = w_address_of_label(r, reg, made - 1);
+  } else {
+    r = w_wrong(r, 14);
+  }
+  return r;
+}
+
+// Copy an array of so many bytes from rsi.
+fn w_copy(c: [u64], place: u64, bytes: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if bytes > 2147483647 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_address(r, W_RDI, place);
+  r = w_count(r, bytes as i32);
+  r = w_copy_bytes(r);
+  return r;
+}
+
+// Fill an array with the value in rax.
+fn w_fill_array(c: [u64], place: u64, ty: u64, long: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if long > 2147483647 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_address(r, W_RDI, place);
+  r = w_count(r, long as i32);
+  // rep stos of al, ax, eax or rax
+  let bytes = w_width(ty);
+  if bytes == 1 {
+    r = w_put2(r, 243, 170);
+  } else if bytes == 2 {
+    r = w_put3(r, 102, 243, 171);
+  } else if bytes == 4 {
+    r = w_put2(r, 243, 171);
+  } else {
+    r = w_put3(r, 243, 72, 171);
+  }
+  return r;
+}
+
+// Put rax in element rcx of the array at rdx.
+fn w_store_element(c: [u64], ty: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let bytes = w_width(ty);
+  if bytes == 1 {
+    r = w_put3(r, 136, 4, 10);  // mov [rdx + rcx], al
+  } else if bytes == 2 {
+    r = w_put4(r, 102, 137, 4, 74);
+  } else if bytes == 4 {
+    r = w_put3(r, 137, 4, 138);
+  } else {
+    r = w_put4(r, 72, 137, 4, 202);
+  }
+  return r;
+}
+
+// Put element rax of the array at rdx in rax.
+fn w_load_element(c: [u64], ty: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let bytes = w_width(ty);
+  let signed = ty >= 1100;
+  if bytes < 4 and signed { r = w_put1(r, 72); }
+  if bytes == 1 {
+    r = w_put4(r, 15, if signed { 190 } else { 182 }, 4, 2);  // movsx rax, or movzx eax, byte [rdx + rax]
+  } else if bytes == 2 {
+    r = w_put4(r, 15, if signed { 191 } else { 183 }, 4, 66);
+  } else if bytes == 4 and signed {
+    r = w_put4(r, 72, 99, 4, 130);
+  } else if bytes == 4 {
+    r = w_put3(r, 139, 4, 130);
+  } else {
+    r = w_put4(r, 72, 139, 4, 194);
+  }
+  return r;
+}
+
+// Stop unless the place in rax (0) or rcx (1) is inside. Below 0 is a very large number here.
+fn w_inside(c: [u64], reg: u8, long: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if long > 2147483647 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_compare_with(r, reg, long as i32);
+  r = w_jump_if(r, 131, W_STOP);
+  return r;
+}
+
+// `a[i]`, where e is that expression and i is in rax already.
+fn w_element(c: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let a = w_of(n, e, 2);
+  r = w_inside(r, W_RAX, w_of(s, a, 1));
+  r = w_address_of(r, W_RDX, n, s, p, a);
+  r = w_load_element(r, w_of(s, a, 0));
+  return r;
+}
+
+// `a[i] = value;`, where e is `a[i]`, i was pushed and the value is in rax.
+fn w_put_element(c: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let a = w_of(n, e, 2);
+  r = w_pop_reg(r, 1);
+  r = w_inside(r, 1, w_of(s, a, 1));
+  r = w_address_of(r, W_RDX, n, s, p, a);
+  r = w_store_element(r, w_of(s, a, 0));
+  return r;
+}
+
+// Element i of a list that is made at `place`: its value is in rax.
+fn w_put_item(c: [u64], place: u64, i: u64, ty: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if i > 2147483647 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_address(r, W_RDX, place);
+  r = w_count(r, i as i32);
+  r = w_store_element(r, ty);
+  return r;
+}
+
+// Can `value` be made right at the place of the array with this name? With `w_two` that array has a second name. Yes when it
+// is that array, when it does not look at it, and for `x = f(x)`, where f changes its input and nothing else given to f is x.
+fn w_in_its_place(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64], value: u64, one: u64, w_two: u64) -> (r: bool)
+{
+  if w_is_name(n, k, t, value, one) or w_is_name(n, k, t, value, w_two) { return true; }
+  if w_search(n, s, k, t, p, value, W_NEEDED, one) == 0 and w_search(n, s, k, t, p, value, W_NEEDED, w_two) == 0 { return true; }
+  let changed = w_changed_by(s, p, value);
+  if w_kind(n, value) != 29 or changed == 0 { return false; }
+  let mut cell = w_of(n, value, 3);
+  let mut i: u64 = 1;
+  while cell != 0 and i < 1000000
+    invariant i <= 1000000
+    decreases 1000000 - i
+  {
+    let a = w_of(n, cell, 2);
+    if i == changed {
+      if not w_is_name(n, k, t, a, one) and not w_is_name(n, k, t, a, w_two) { return false; }
+    } else if w_search(n, s, k, t, p, a, W_NEEDED, one) != 0 or w_search(n, s, k, t, p, a, W_NEEDED, w_two) != 0 {
+      return false;
+    }
+    i = i + 1;
+    cell = w_of(n, cell, 3);
+  }
+  return cell == 0;
+}
+
+// Where the next array would be made: call `w_space` after this.
+fn w_next_place(c: [u64]) -> (r: u64)
+  requires c.len >= W_CODE
+{
+  if c[7] > W_MOST { return 0; }
+  return W_OWN + c[7];
+}

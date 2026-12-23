@@ -1,0 +1,1043 @@
+// The proof checker of ArcProof. TRUSTED: what it accepts counts as proven.
+//
+// A condition and its proof stand in one array, from the front to the back, one number after the other:
+//
+//   question = W  variables  formulas  formula(the goal)  proof
+//   variables = how many, then for each:  0 (yes/no)  |  1 low high (a whole number in this range)
+//   formulas  = how many, then each of them
+//   formula  = 0 (true)  |  1 (false)  |  2 how-many k { variable factor }   k + the sum of factor * variable is at most 0
+//            | 3 variable  |  4 formula (not)  |  5 formulas (and)  |  6 formulas (or)
+//   proof    = 0 fact (it is false)  |  1 fact fact (opposites)  |  2 how-many { fact times } (the sum is a contradiction)
+//            | 3 fact how-many { proof } (one for each part of an "or")  |  4 formula proof proof (it is true, it is false)
+//
+// low, high, k, factor and times are long numbers: W digits in base 2^31, the lowest first. A digit can be negative, and each
+// is smaller than 2^31 in size. So a number is 0 only when all its digits are, and has the sign of its highest digit that is
+// not 0. The variables of a sum go up and no factor is 0. `fact` is a place on the list of facts.
+//
+// All that changes is in one array, `m`. Every number in it is smaller than K_BASE in size: that is what every function keeps.
+
+const K_BASE = 2147483648;
+const K_WIDEST = 31;
+
+const K_FINE = 0;   // 1, or 0 as soon as something is wrong
+const K_COUNT = 1;  // facts on the list
+const K_TOP = 2;    // where the sums of the facts end
+const K_NEXT = 3;   // where the part of the data that was read last ends; after `k_next_bit` whether the divisor fitted
+const K_KNOWN = 4;   // how many variables there are
+const K_FIXED = 5;
+
+// What the sum of the comparisons has for each variable, K_STRIDE digits each. In front of them what it has without a variable.
+const K_VARS = 2000;
+const K_STRIDE = 64;
+const K_SUM = K_FIXED;
+const K_SUM_END = K_SUM + (K_VARS + 1) * K_STRIDE;
+// The facts: kind, a, b, c.
+const K_FACTS = 100_000;
+const K_LIST = K_SUM_END;
+const K_LIST_END = K_LIST + K_FACTS * 4;
+const K_NO = 0;     // false
+const K_SMALL = 1;  // a = where its sum is: how-many k { variable factor }
+const K_YES_NO = 2; // a = the variable, b = 1 or 0
+const K_OR = 3;     // a = where its parts are in the data, b = how many, c = 1 when they are taken as they are
+// What `k_add` still has to do: how many formulas, and 1 when they are taken as they are.
+const K_WALK = K_LIST_END;
+const K_WALK_END = K_WALK + 400;
+// The open parts of the proof: where the next formula is, how many are left, how it is taken, and K_COUNT and K_TOP from before.
+const K_OPEN = K_WALK_END;
+const K_OPEN_END = K_OPEN + 1_000_000;
+const K_SUMS = K_OPEN_END;
+const K_LONG = K_SUMS + 4_000_000;
+const K_SIZE = K_LONG + 3 * K_STRIDE;
+// Three long numbers, for a common divisor with more than one digit.
+const K_G = K_LONG;
+const K_X = K_G + K_STRIDE;
+const K_LEFT = K_X + K_STRIDE;
+
+// One digit of a product, with what was there before.
+fn k_step(old: i64, by: i64, digit: i64, carry: i64) -> (t: i64)
+  requires -K_BASE < old and old < K_BASE and -K_BASE < by and by < K_BASE and -K_BASE < digit and digit < K_BASE and -K_BASE < carry and carry < K_BASE
+  ensures  t == old + by * digit + carry and -K_BASE * K_BASE < t and t < K_BASE * K_BASE
+{
+  return old + by * digit + carry;
+}
+
+// Adds by * the number at `from` to the digits from `at` on. What does not fit before `end` is wrong.
+fn k_add_row(m: [i64; K_SIZE], at: i64, end: i64, from: i64, w: i64, by: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 1 <= w and K_SUM <= at and at + w <= end and end <= K_SUM_END and K_SUMS <= from and from + w <= K_SIZE
+  requires -K_BASE < by and by < K_BASE
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let mut j = 0;
+  let mut carry = 0;
+  while j < w
+    invariant 0 <= j and j <= w and -K_BASE < carry and carry < K_BASE
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant r[K_FINE] == m[K_FINE]
+    decreases w - j
+  {
+    let t = k_step(r[at + j], by, r[from + j], carry);
+    r[at + j] = t % K_BASE;
+    carry = t / K_BASE;
+    j = j + 1;
+  }
+  while carry != 0 and at + j < end
+    invariant w <= j and at + j <= end and -K_BASE < carry and carry < K_BASE
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant r[K_FINE] == m[K_FINE]
+    decreases end - at - j
+  {
+    let s = r[at + j] + carry;
+    r[at + j] = s % K_BASE;
+    carry = s / K_BASE;
+    j = j + 1;
+  }
+  if carry != 0 { r[K_FINE] = 0; }
+  return r;
+}
+
+// ---- numbers ----
+
+// Is the number at `p` below 0, 0, or above?
+fn k_sign(a: [i64], p: i64, w: i64) -> (s: i64)
+  requires 0 <= p and 0 <= w and w <= K_STRIDE and p + w <= a.len
+  ensures  -1 <= s and s <= 1
+  ensures  s == 0 implies forall x in p..p + w: a[x] == 0
+{
+  let mut j = w;
+  while j > 0
+    invariant 0 <= j and j <= w
+    invariant forall x in p + j..p + w: a[x] == 0
+    decreases j
+  {
+    j = j - 1;
+    if a[p + j] > 0 { return 1; }
+    if a[p + j] < 0 { return -1; }
+  }
+  return 0;
+}
+
+// Is every digit small enough?
+fn k_is_number(a: [i64], p: i64, w: i64) -> (r: bool)
+  requires 0 <= p and 0 <= w and p + w <= a.len
+  ensures  r == forall x in p..p + w: -K_BASE < a[x] and a[x] < K_BASE
+{
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in p..p + j: -K_BASE < a[x] and a[x] < K_BASE
+    decreases w - j
+  {
+    if a[p + j] <= -K_BASE or a[p + j] >= K_BASE { return false; }
+    j = j + 1;
+  }
+  return true;
+}
+
+// The size of a number with one digit. K_BASE when there are more digits.
+fn k_one_digit(m: [i64; K_SIZE], at: i64, w: i64) -> (d: i64)
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires K_SUMS <= at and 1 <= w and w <= K_WIDEST and at + w <= K_SIZE
+  ensures  0 <= d and d <= K_BASE
+  ensures  d < K_BASE implies forall x in at + 1..at + w: m[x] == 0
+  ensures  d < K_BASE implies m[at] == d or m[at] == -d
+{
+  let mut j = 1;
+  while j < w
+    invariant 1 <= j and j <= w
+    invariant forall x in at + 1..at + j: m[x] == 0
+    decreases w - j
+  {
+    if m[at + j] != 0 { return K_BASE; }
+    j = j + 1;
+  }
+  if m[at] < 0 { return -m[at]; }
+  return m[at];
+}
+
+fn k_divisor(x: i64, y: i64) -> (r: i64)
+  requires 1 <= x and x < K_BASE and 0 <= y and y < K_BASE
+  ensures  1 <= r and r <= x
+{
+  let mut a = x;
+  let mut b = y % x;
+  while b != 0
+    invariant 0 <= b and b < a and a <= x
+    decreases b
+  {
+    let c = a % b;
+    a = b;
+    b = c;
+  }
+  return a;
+}
+
+// What is left of the number at `at` when it is divided by g.
+fn k_rest(m: [i64; K_SIZE], at: i64, w: i64, g: i64) -> (r: i64)
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires K_SUMS <= at and 1 <= w and w <= K_WIDEST and at + w <= K_LONG and 1 <= g and g < K_BASE
+  ensures  -g < r and r < g
+{
+  let mut r = 0;
+  let mut j = w;
+  while j > 0
+    invariant 0 <= j and j <= w and -g < r and r < g
+    decreases j
+  {
+    j = j - 1;
+    r = (r * K_BASE + m[at + j]) % g;
+  }
+  return r;
+}
+
+fn k_share(t: i64, g: i64) -> (q: i64)
+  requires 1 <= g and g < K_BASE and -g * K_BASE < t and t < g * K_BASE
+  ensures  -K_BASE < q and q < K_BASE
+{
+  return t / g;
+}
+
+// Divides the number at `at` by g, rounded towards 0.
+fn k_divide(m: [i64; K_SIZE], at: i64, w: i64, g: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires K_SUMS <= at and 1 <= w and w <= K_WIDEST and at + w <= K_LONG and 1 <= g and g < K_BASE
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let mut left = 0;
+  let mut j = w;
+  while j > 0
+    invariant 0 <= j and j <= w and -g < left and left < g
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases j
+  {
+    j = j - 1;
+    let t = left * K_BASE + r[at + j];
+    r[at + j] = k_share(t, g);
+    left = t % g;
+  }
+  return r;
+}
+
+fn k_plus_one(m: [i64; K_SIZE], at: i64, w: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires K_SUMS <= at and 1 <= w and w <= K_WIDEST and at + w <= K_LONG
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases w - j
+  {
+    if r[at + j] < K_BASE - 1 {
+      r[at + j] = r[at + j] + 1;
+      return r;
+    }
+    r[at + j] = 0;
+    j = j + 1;
+  }
+  r[K_FINE] = 0; return r;
+}
+
+// Copies a number from the data, or its opposite.
+fn k_copy(m: [i64; K_SIZE], data: [i64], p: i64, to: i64, w: i64, yes: bool) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= p and 1 <= w and p + w <= data.len and K_SUMS <= to and to + w <= K_LONG
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases w - j
+  {
+    let d = data[p + j];
+    if d <= -K_BASE or d >= K_BASE { r[K_FINE] = 0; return r; }
+    r[to + j] = if yes { d } else { -d };
+    j = j + 1;
+  }
+  return r;
+}
+
+// ---- numbers with more than one digit as a divisor. This is rare, so it goes bit by bit ----
+
+fn k_move(m: [i64; K_SIZE], from: i64, to: i64, n: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires K_SUMS <= from and K_SUMS <= to and 0 <= n and from + n <= K_SIZE and to + n <= K_SIZE
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let mut j = 0;
+  while j < n
+    invariant 0 <= j and j <= n
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases n - j
+  {
+    r[to + j] = r[from + j];
+    j = j + 1;
+  }
+  return r;
+}
+
+// Puts the size of a number at `to`, with no digit below 0, and one more digit that is 0.
+fn k_size(m: [i64; K_SIZE], from: i64, to: i64, w: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires K_SUMS <= from and 1 <= w and w <= K_WIDEST and from + w <= K_SIZE and K_LONG <= to and to + w < K_SIZE
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let below = k_sign(r, from, w) < 0;
+  let mut borrow = 0;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w and 0 <= borrow and borrow <= 1
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases w - j
+  {
+    let d = (if below { -r[from + j] } else { r[from + j] }) - borrow;
+    borrow = if d < 0 { 1 } else { 0 };
+    // A 0 with a borrow, or a digit below 0, takes one from the next digit.
+    r[to + j] = if d < 0 { d + K_BASE } else { d };
+    j = j + 1;
+  }
+  r[to + w] = 0;
+  return r;
+}
+
+// One step of a division: twice what is left, plus a bit, and minus the divisor when that fits. K_NEXT tells whether it did.
+fn k_next_bit(m: [i64; K_SIZE], w: i64, bit: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 1 <= w and w <= K_WIDEST and 0 <= bit and bit <= 1
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let mut carry = bit;
+  let mut j = 0;
+  while j <= w
+    invariant 0 <= j and 0 <= carry and carry <= 1
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases w - j
+  {
+    let d = r[K_LEFT + j];
+    if d < 0 { r[K_FINE] = 0; return r; }
+    let twice = 2 * d + carry;
+    carry = if twice >= K_BASE { 1 } else { 0 };
+    r[K_LEFT + j] = twice % K_BASE;
+    j = j + 1;
+  }
+  let mut i = w;
+  while i > 0 and r[K_LEFT + i] == r[K_G + i]
+    invariant 0 <= i and i <= w
+    decreases i
+  { i = i - 1; }
+  r[K_NEXT] = 0;
+  if r[K_LEFT + i] >= r[K_G + i] {
+    r[K_NEXT] = 1;
+    let mut borrow = 0;
+    let mut k = 0;
+    while k <= w
+      invariant 0 <= k and 0 <= borrow and borrow <= 1
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+      decreases w - k
+    {
+      let d2 = r[K_LEFT + k] - r[K_G + k] - borrow;
+      borrow = if d2 < 0 { 1 } else { 0 };
+      let digit = if d2 < 0 { d2 + K_BASE } else { d2 };
+      if digit <= -K_BASE or digit >= K_BASE { r[K_FINE] = 0; return r; }
+      r[K_LEFT + k] = digit;
+      k = k + 1;
+    }
+  }
+  return r;
+}
+
+// Divides the number at X by the one at G. What is left is at K_LEFT.
+fn k_divide_x(m: [i64; K_SIZE], w: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 1 <= w and w <= K_WIDEST
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let mut k = 0;
+  while k < K_STRIDE
+    invariant 0 <= k
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases K_STRIDE - k
+  {
+    r[K_LEFT + k] = 0;
+    k = k + 1;
+  }
+  let mut j = w;
+  while j > 0
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases j
+  {
+    j = j - 1;
+    let mut d = r[K_X + j];
+    let mut q = 0;
+    let mut bits = 31;
+    while bits > 0
+      invariant 0 <= bits and -K_BASE < d and d < K_BASE and 0 <= q and q < K_BASE
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+      decreases bits
+    {
+      bits = bits - 1;
+      d = 2 * d;
+      let bit = if d >= K_BASE { 1 } else { 0 };
+      if d <= -K_BASE or 2 * q + 1 >= K_BASE { r[K_FINE] = 0; return r; }
+      if bit == 1 { d = d - K_BASE; }
+      r = k_next_bit(r, w, bit);
+      q = 2 * q + (if r[K_NEXT] == 1 { 1 } else { 0 });
+    }
+    r[K_X + j] = q;
+  }
+  return r;
+}
+
+// Divides the number at `at` by the one at G, rounded towards 0.
+fn k_divide_long(m: [i64; K_SIZE], at: i64, w: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires K_SUMS <= at and 1 <= w and w <= K_WIDEST and at + w <= K_LONG
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let below = k_sign(r, at, w) < 0;
+  r = k_size(r, at, K_X, w);
+  r = k_divide_x(r, w);
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases w - j
+  {
+    r[at + j] = if below { -r[K_X + j] } else { r[K_X + j] };
+    j = j + 1;
+  }
+  return r;
+}
+
+// The greatest common divisor of the factors that stand from `first` to `end`, at G.
+fn k_common(m: [i64; K_SIZE], first: i64, end: i64, w: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires K_SUMS <= first and first <= end and end <= K_LONG and 1 <= w and w <= K_WIDEST
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  if first + 1 + w > end { r[K_FINE] = 0; return r; }
+  r = k_size(r, first + 1, K_G, w);
+  let mut h = first + 1 + w;
+  while h + 1 + w <= end
+    invariant first <= h and h <= end
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases end - h
+  {
+    r = k_size(r, h + 1, K_X, w);
+    // Each two steps make a number less than half as large, so this is always enough.
+    let mut steps = 64 * w;
+    let mut go = true;
+    while go and steps > 0
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+      decreases steps
+    {
+      steps = steps - 1;
+      r = k_divide_x(r, w);
+      go = k_sign(r, K_LEFT, w + 1) != 0;
+      if go {
+        r = k_move(r, K_G, K_X, w + 1);
+        r = k_move(r, K_LEFT, K_G, w + 1);
+      }
+    }
+    if go { r[K_FINE] = 0; return r; }
+    h = h + 1 + w;
+  }
+  return r;
+}
+
+// ---- the list of facts ----
+
+fn k_put(m: [i64; K_SIZE], k_kind: i64, a: i64, b: i64, c: bool) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= k_kind and k_kind <= K_OR and 0 <= a and a < K_BASE and 0 <= b and b < K_BASE
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let n = r[K_COUNT];
+  if n < 0 or n >= K_FACTS { r[K_FINE] = 0; return r; }
+  r[K_LIST + 4 * n] = k_kind;
+  r[K_LIST + 4 * n + 1] = a;
+  r[K_LIST + 4 * n + 2] = b;
+  r[K_LIST + 4 * n + 3] = if c { 1 } else { 0 };
+  r[K_COUNT] = n + 1;
+  return r;
+}
+
+// The kind of fact i, or -1 when it is not there.
+fn k_kind(m: [i64; K_SIZE], i: i64) -> (k: i64)
+  ensures k != -1 implies 0 <= i and i < K_FACTS and i < m[K_COUNT] and k == m[K_LIST + 4 * i]
+{
+  if i < 0 or i >= K_FACTS or i >= m[K_COUNT] { return -1; }
+  return m[K_LIST + 4 * i];
+}
+
+// The low or the high end of the range of variable v.
+fn k_put_end(m: [i64; K_SIZE], data: [i64], p: i64, w: i64, v: i64, low: bool) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= p and 1 <= w and w <= K_WIDEST and p + w <= data.len and 0 <= v and v < K_VARS
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let start = r[K_TOP];
+  if start < K_SUMS or start + 2 + 2 * w > K_LONG { r[K_FINE] = 0; return r; }
+  r = k_copy(r, data, p, start + 1, w, low);
+  r[start] = 1;
+  let at = start + 1 + w;
+  r[at] = v;
+  let mut j = 0;
+  while j < w
+    invariant 0 <= j and j <= w
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases w - j
+  {
+    r[at + 1 + j] = 0;
+    j = j + 1;
+  }
+  r[at + 1] = if low { -1 } else { 1 };
+  r[K_TOP] = at + 1 + w;
+  // From a variable without any value everything would follow: low - high is summed up in K_SUM, and must not be above 0.
+  r = k_add_row(r, K_SUM, K_SUM + 2 * w + 1, start + 1, w, 1);
+  if not low {
+    if k_sign(r, K_SUM, K_STRIDE) > 0 { r[K_FINE] = 0; return r; }
+    r = k_clear(r, 0);
+  }
+  r = k_put(r, K_SMALL, start, 0, false);
+  return r;
+}
+
+// The sums of the first `count` variables, and in front of them the one without a variable.
+fn k_clear(m: [i64; K_SIZE], count: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= count and count <= K_VARS
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+  ensures  forall x in K_SUM..K_SUM + K_STRIDE * (count + 1): r[x] == 0
+  ensures  forall x in 0..K_SUM: r[x] == m[x]
+{
+  let mut r = m;
+  let mut j = K_SUM;
+  while j < K_SUM + K_STRIDE * (count + 1)
+    invariant K_SUM <= j and j <= K_SUM + K_STRIDE * (count + 1)
+    invariant forall x in K_SUM..j: r[x] == 0
+    invariant forall x in 0..K_SUM: r[x] == m[x]
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases K_SUM + K_STRIDE * (count + 1) - j
+  {
+    r[j] = 0;
+    j = j + 1;
+  }
+  return r;
+}
+
+// A comparison, or its opposite: 1 - k - the rest is at most 0. Whole numbers let "2x + 4y <= 7" be read as "x + 2y <= 3".
+fn k_put_small(m: [i64; K_SIZE], data: [i64], p: i64, w: i64, yes: bool) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= p and p <= data.len and 1 <= w and w <= K_WIDEST
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let start = r[K_TOP];
+  if start < K_SUMS or start + 1 + w > K_LONG or p + 1 + w > data.len as i64 { r[K_FINE] = 0; return r; }
+  let n = data[p];
+  if n < 0 or n > K_VARS { r[K_FINE] = 0; return r; }
+  r[start] = n;
+  r = k_copy(r, data, p + 1, start + 1, w, yes);
+  let first = start + 1 + w;
+  let mut q = p + 1 + w;
+  let mut h = first;
+  let mut k = 0;
+  let known = r[K_KNOWN];
+  let mut last = -1;
+  let mut g = 0;
+  while k < n
+    invariant 0 <= k and p < q and q <= data.len and first <= h and h <= K_LONG and -1 <= last and 0 <= g and g <= K_BASE
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases n - k
+  {
+    if q + 1 + w > data.len as i64 or h + 1 + w > K_LONG { r[K_FINE] = 0; return r; }
+    let v = data[q];
+    if v <= last or v >= K_VARS or v >= known { r[K_FINE] = 0; return r; }
+    r[h] = v;
+    r = k_copy(r, data, q + 1, h + 1, w, yes);
+    let d = k_one_digit(r, h + 1, w);
+    if d == 0 { r[K_FINE] = 0; return r; }
+    if k == 0 or d < g { g = d; }
+    last = v;
+    q = q + 1 + w;
+    h = h + 1 + w;
+    k = k + 1;
+  }
+  let mut long = g == K_BASE;
+  if long {
+    r = k_common(r, first, h, w);
+    g = k_one_digit(r, K_G, w);
+    long = g == K_BASE;
+  }
+  if g == 0 or long { g = 1; }
+  let mut a = first;
+  while g > 1 and a + 1 + w <= h
+    invariant first <= a and a <= h and 1 <= g and g < K_BASE
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases h - a
+  {
+    let left = k_rest(r, a + 1, w, g);
+    g = k_divisor(g, if left < 0 { -left } else { left });
+    a = a + 1 + w;
+  }
+  let mut over = k_rest(r, start + 1, w, g);
+  if long {
+    let below = k_sign(r, start + 1, w);
+    r = k_divide_long(r, start + 1, w);
+    over = if k_sign(r, K_LEFT, w + 1) == 0 { 0 } else { below };
+    let mut c = first;
+    while c + 1 + w <= h
+      invariant first <= c and c <= h
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+      decreases h - c
+    {
+      r = k_divide_long(r, c + 1, w);
+      c = c + 1 + w;
+    }
+  } else if g > 1 {
+    r = k_divide(r, start + 1, w, g);
+    let mut b = first;
+    while b + 1 + w <= h
+      invariant first <= b and b <= h
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+      decreases h - b
+    {
+      r = k_divide(r, b + 1, w, g);
+      b = b + 1 + w;
+    }
+  }
+  if over > 0 or over == 0 and not yes { r = k_plus_one(r, start + 1, w); }
+  r[K_TOP] = h;
+  r[K_NEXT] = q;
+  r = k_put(r, K_SMALL, start, 0, false);
+  return r;
+}
+
+// Where the `count` formulas from p on end, or -1 when they are not right.
+fn k_skip(data: [i64], p: i64, count: i64, w: i64) -> (q: i64)
+  requires 0 <= p and p <= data.len and 0 <= count and count <= data.len and 1 <= w and w <= K_WIDEST
+  ensures  q == -1 or p <= q and q <= data.len
+{
+  let mut q = p;
+  let mut todo = count;
+  while todo > 0
+    invariant p <= q and q <= data.len and 0 <= todo and todo <= K_BASE
+    decreases data.len - q
+  {
+    if q >= data.len as i64 { return -1; }
+    let tag = data[q];
+    todo = todo - 1;
+    q = q + 1;
+    if tag == 0 or tag == 1 {
+    } else if tag == 4 {
+      todo = todo + 1;
+    } else {
+      if q >= data.len as i64 { return -1; }
+      let n = data[q];
+      q = q + 1;
+      if n < 0 { return -1; }
+      if tag == 5 or tag == 6 {
+        if n > data.len as i64 or todo + n > K_BASE { return -1; }
+        todo = todo + n;
+      } else if tag == 2 {
+        if q + w > data.len as i64 { return -1; }
+        if not k_is_number(data, q, w) { return -1; }
+        q = q + w;
+        let mut k = 0;
+        let mut last = -1;
+        let before = q;
+        while k < n
+          invariant 0 <= k and before <= q and q <= data.len and -1 <= last
+          decreases n - k
+        {
+          if q + 1 + w > data.len as i64 { return -1; }
+          if data[q] <= last or not k_is_number(data, q + 1, w) { return -1; }
+          if k_sign(data, q + 1, w) == 0 { return -1; }
+          last = data[q];
+          q = q + 1 + w;
+          k = k + 1;
+        }
+      } else if tag != 3 { return -1; }
+    }
+  }
+  return q;
+}
+
+// Puts one formula, or its opposite, on the list of facts. What is inside a "not" or an "and" is left to do: how many
+// formulas, and 1 when they are taken as they are, go to `at`.
+fn k_add_one(m: [i64; K_SIZE], data: [i64], q: i64, w: i64, at: i64, yes: bool) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= q and q < data.len and 1 <= w and w <= K_WIDEST and K_WALK <= at and at + 2 <= K_WALK_END
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+  ensures  r[K_FINE] == 0 or q < r[K_NEXT] and r[K_NEXT] <= data.len
+{
+  let mut r = m;
+  r[at] = 0;
+  let tag = data[q];
+  r[K_NEXT] = q + 1;
+  if tag == 0 or tag == 1 {
+    if yes == (tag == 1) {
+      r = k_put(r, K_NO, 0, 0, false);
+      r[K_NEXT] = q + 1;
+    }
+    return r;
+  }
+  if tag == 2 {
+    r = k_put_small(r, data, q + 1, w, yes);
+    if r[K_NEXT] <= q or r[K_NEXT] > data.len as i64 { r[K_FINE] = 0; }
+    return r;
+  }
+  if tag == 4 {
+    r[at] = 1;
+    r[at + 1] = if yes { 0 } else { 1 };
+    return r;
+  }
+  if q + 2 > data.len as i64 { r[K_FINE] = 0; return r; }
+  let n = data[q + 1];
+  if n < 0 or n >= K_BASE { r[K_FINE] = 0; return r; }
+  if tag == 3 {
+    r = k_put(r, K_YES_NO, n, 0, yes);
+    r[K_NEXT] = q + 2;
+    return r;
+  }
+  if tag != 5 and tag != 6 or n > data.len as i64 { r[K_FINE] = 0; return r; }
+  if yes == (tag == 5) {
+    r[at] = n;
+    r[at + 1] = if yes { 1 } else { 0 };
+    r[K_NEXT] = q + 2;
+    return r;
+  }
+  r = k_put(r, K_OR, q + 2, n, yes);
+  let end = k_skip(data, q + 2, n, w);
+  if end < 0 { r[K_FINE] = 0; return r; }
+  r[K_NEXT] = end;
+  return r;
+}
+
+// Puts a formula, or its opposite, on the list of facts. An "and" goes there as its parts.
+fn k_add(m: [i64; K_SIZE], data: [i64], p: i64, w: i64, yes: bool) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= p and p <= data.len and 1 <= w and w <= K_WIDEST
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+  ensures  r[K_FINE] == 0 or p <= r[K_NEXT] and r[K_NEXT] <= data.len
+{
+  let mut r = m;
+  let mut q = p;
+  let mut deep = 1;
+  r[K_WALK] = 1;
+  r[K_WALK + 1] = if yes { 1 } else { 0 };
+  while deep > 0
+    invariant p <= q and q <= data.len and 0 <= deep and K_WALK + 2 * deep <= K_WALK_END
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases 2 * (data.len - q) + deep
+  {
+    let at = K_WALK + 2 * deep - 2;
+    if r[at] <= 0 {
+      deep = deep - 1;
+    } else {
+      if q >= data.len as i64 or at + 4 > K_WALK_END { r[K_FINE] = 0; return r; }
+      r[at] = r[at] - 1;
+      let as_it_is = r[at + 1] == 1;
+      r = k_add_one(r, data, q, w, at + 2, as_it_is);
+      if r[K_FINE] == 0 { return r; }
+      q = r[K_NEXT];
+      deep = deep + 1;
+    }
+  }
+  r[K_NEXT] = q;
+  return r;
+}
+
+// ---- the proof ----
+
+// Adds a number from the data times the one at `from` to the sum of one variable.
+fn k_add_product(m: [i64; K_SIZE], data: [i64], p: i64, at: i64, from: i64, w: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= p and 1 <= w and w <= K_WIDEST and p + w <= data.len and K_SUM <= at and at + K_STRIDE <= K_SUM_END and K_SUMS <= from and from + w <= K_LONG
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let mut i = 0;
+  while i < w
+    invariant 0 <= i and i <= w
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases w - i
+  {
+    let by = data[p + i];
+    if by <= -K_BASE or by >= K_BASE { r[K_FINE] = 0; return r; }
+    if by != 0 { r = k_add_row(r, at + i, at + 2 * w + 1, from, w, by); }
+    i = i + 1;
+  }
+  return r;
+}
+
+// Do the comparisons, each times a number that is not negative, add up to "a number above 0 is at most 0"?
+fn k_sum(m: [i64; K_SIZE], data: [i64], p: i64, w: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= p and p < data.len and 1 <= w and w <= K_WIDEST
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  let n = data[p];
+  if n < 0 or n > data.len as i64 { r[K_FINE] = 0; return r; }
+  // First all is added, then every variable that was there has to be gone.
+  let mut adding = true;
+  let mut q = p + 1;
+  let mut k = 0;
+  while k < n or adding
+    invariant 0 <= k and k <= n and p < q and q <= data.len
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+    decreases if adding { 2 * n + 1 - k } else { n - k }
+  {
+    if k == n {
+      adding = false;
+      k = 0;
+      q = p + 1;
+    } else {
+      if q + 1 + w > data.len as i64 { r[K_FINE] = 0; return r; }
+      let i = data[q];
+      if k_kind(r, i) != K_SMALL { r[K_FINE] = 0; return r; }
+      let start = r[K_LIST + 4 * i + 1];
+      if start < K_SUMS or start + 1 + w > K_LONG { r[K_FINE] = 0; return r; }
+      if adding {
+        if k_sign(data, q + 1, w) < 0 { r[K_FINE] = 0; return r; }
+        r = k_add_product(r, data, q + 1, K_SUM, start + 1, w);
+      }
+      let terms = r[start];
+      let mut h = start + 1 + w;
+      let mut j = 0;
+      while j < terms
+        invariant 0 <= j and K_SUMS <= h and h <= K_LONG
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    invariant m[K_FINE] == 0 implies r[K_FINE] == 0
+        decreases terms - j
+      {
+        if h + 1 + w > K_LONG { r[K_FINE] = 0; return r; }
+        let v = r[h];
+        if v < 0 or v >= K_VARS { r[K_FINE] = 0; return r; }
+        let at = K_SUM + K_STRIDE * (v + 1);
+        if adding {
+          r = k_add_product(r, data, q + 1, at, h + 1, w);
+        } else if k_sign(r, at, 2 * w + 1) != 0 { r[K_FINE] = 0; return r; }
+        h = h + 1 + w;
+        j = j + 1;
+      }
+      q = q + 1 + w;
+      k = k + 1;
+    }
+  }
+  if k_sign(r, K_SUM, 2 * w + 1) <= 0 { r[K_FINE] = 0; return r; }
+  r = k_clear(r, 0);
+  r[K_NEXT] = q;
+  return r;
+}
+
+// Opens a part of the proof: `left` formulas from `next` on, each with a proof of its own.
+fn k_open(m: [i64; K_SIZE], deep: i64, next: i64, left: i64, yes: bool) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= deep and 0 <= next and next < K_BASE and 0 <= left and left < K_BASE
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+  ensures  m[K_FINE] == 0 implies r[K_FINE] == 0
+{
+  let mut r = m;
+  if deep >= (K_OPEN_END - K_OPEN) / 5 { r[K_FINE] = 0; return r; }
+  let at = K_OPEN + 5 * deep;
+  r[at] = next;
+  r[at + 1] = left;
+  r[at + 2] = if yes { 1 } else { 0 };
+  r[at + 3] = r[K_COUNT];
+  r[at + 4] = r[K_TOP];
+  return r;
+}
+
+// The variables, the facts and the opposite of the goal.
+fn k_begin(m: [i64; K_SIZE], data: [i64], start: i64, w: i64) -> (r: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+  requires 0 <= start and start < data.len and 1 <= w and w <= K_WIDEST
+  ensures  forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+{
+  let mut r = m;
+  let vars = data[start];
+  if vars < 0 or vars > K_VARS { r[K_FINE] = 0; return r; }
+  r = k_clear(r, vars);
+  r[K_FINE] = 1;
+  r[K_COUNT] = 0;
+  r[K_TOP] = K_SUMS;
+  r[K_KNOWN] = vars;
+  let mut p = start + 1;
+  let mut v = 0;
+  while v < vars
+    invariant 0 <= v and start < p and p <= data.len
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    decreases vars - v
+  {
+    if p >= data.len as i64 { r[K_FINE] = 0; return r; }
+    if data[p] == 1 {
+      if p + 1 + 2 * w > data.len as i64 { r[K_FINE] = 0; return r; }
+      r = k_put_end(r, data, p + 1, w, v, true);
+      r = k_put_end(r, data, p + 1 + w, w, v, false);
+      p = p + 1 + 2 * w;
+    } else if data[p] == 0 {
+      p = p + 1;
+    } else { r[K_FINE] = 0; return r; }
+    v = v + 1;
+  }
+  if p >= data.len as i64 { r[K_FINE] = 0; return r; }
+  let facts = data[p];
+  if facts < 0 or facts > data.len as i64 { r[K_FINE] = 0; return r; }
+  p = p + 1;
+  let mut k = 0;
+  while k <= facts and r[K_FINE] == 1
+    invariant 0 <= k and start < p and p <= data.len
+    invariant forall x in 0..K_SIZE: -K_BASE < r[x] and r[x] < K_BASE
+    decreases facts - k
+  {
+    r = k_add(r, data, p, w, k < facts);
+    if r[K_FINE] == 0 { return r; }
+    p = r[K_NEXT];
+    k = k + 1;
+  }
+  r[K_NEXT] = p;
+  return r;
+}
+
+// Does the proof that stands at `start` show that its condition holds?
+// `old` is only memory: what is in it does not matter. The answer is in K_FINE.
+fn k_check(old: [i64; K_SIZE], data: [i64], start: i64) -> (m: [i64; K_SIZE])
+  requires forall x in 0..K_SIZE: -K_BASE < old[x] and old[x] < K_BASE
+  ensures  forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+{
+  let mut m = old;
+  if start < 0 or start >= data.len as i64 { m[K_FINE] = 0; return m; }
+  let w = data[start];
+  if w < 1 or w > K_WIDEST or start + 1 >= data.len as i64 { m[K_FINE] = 0; return m; }
+  m = k_begin(m, data, start + 1, w);
+  let mut p = m[K_NEXT];
+  if p < 0 { m[K_FINE] = 0; return m; }
+  let mut deep = 0;
+  while m[K_FINE] == 1 and p < data.len as i64
+    invariant 0 <= deep and deep <= p
+    invariant forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+    decreases data.len - p
+  {
+    let now = p;
+    let tag = data[p];
+    if p + 3 > data.len as i64 and (tag != 0 or p + 2 > data.len as i64) { m[K_FINE] = 0; return m; }
+    let i = data[p + 1];
+    let mut waiting = true;
+    if tag == 0 {
+      if k_kind(m, i) != K_NO { m[K_FINE] = 0; return m; }
+      p = p + 2;
+    } else if tag == 1 {
+      let j = data[p + 2];
+      if k_kind(m, i) != K_YES_NO or k_kind(m, j) != K_YES_NO { m[K_FINE] = 0; return m; }
+      if m[K_LIST + 4 * i + 1] != m[K_LIST + 4 * j + 1] or m[K_LIST + 4 * i + 3] == m[K_LIST + 4 * j + 3] { m[K_FINE] = 0; return m; }
+      p = p + 3;
+    } else if tag == 2 {
+      m = k_sum(m, data, p + 1, w);
+      p = m[K_NEXT];
+    } else if tag == 3 {
+      if k_kind(m, i) != K_OR { m[K_FINE] = 0; return m; }
+      let next = m[K_LIST + 4 * i + 1];
+      let left = data[p + 2];
+      if left != m[K_LIST + 4 * i + 2] or left < 0 or next < 0 { m[K_FINE] = 0; return m; }
+      let as_it_is = m[K_LIST + 4 * i + 3] == 1;
+      m = k_open(m, deep, next, left, as_it_is);
+      deep = deep + 1;
+      p = p + 3;
+    } else if tag == 4 {
+      m = k_open(m, deep, p + 1, 1, false);
+      deep = deep + 1;
+      m = k_add(m, data, p + 1, w, true);
+      p = m[K_NEXT];
+      waiting = false;
+    } else { m[K_FINE] = 0; return m; }
+    if m[K_FINE] == 0 or p <= now or p > data.len as i64 { m[K_FINE] = 0; return m; }
+    // This part is shown. Go on with the next formula of the innermost part that still has one.
+    while waiting
+      invariant 0 <= deep and deep <= p
+      invariant forall x in 0..K_SIZE: -K_BASE < m[x] and m[x] < K_BASE
+      decreases if waiting { deep + 1 } else { 0 }
+    {
+      if deep == 0 { return m; }
+      let at = K_OPEN + 5 * deep - 5;
+      if at + 5 > K_OPEN_END { m[K_FINE] = 0; return m; }
+      m[K_COUNT] = m[at + 3];
+      m[K_TOP] = m[at + 4];
+      if m[at + 1] > 0 {
+        m[at + 1] = m[at + 1] - 1;
+        let from = m[at];
+        if from < 0 or from > data.len as i64 { m[K_FINE] = 0; return m; }
+        let taken = m[at + 2] == 1;
+        m = k_add(m, data, from, w, taken);
+        m[at] = m[K_NEXT];
+        waiting = false;
+      } else {
+        deep = deep - 1;
+      }
+    }
+  }
+  m[K_FINE] = 0; return m;
+}
+
+fn k_accepts(data: [i64], start: i64) -> (r: bool)
+{
+  let m = k_check([0; K_SIZE], data, start);
+  return m[K_FINE] == 1;
+}

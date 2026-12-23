@@ -1,0 +1,350 @@
+// What a program says when it is started with other inputs than `main` asks for, with what `main` requires as text.
+
+const W_USAGE_ROOM = 60000;
+const W_USAGE_SIZE = W_USAGE_ROOM + 9;  // behind the text: 8 bytes for how long it is, the lowest first, and W_USAGE_WRONG
+const W_USAGE_WRONG = W_USAGE_ROOM + 8; // not 0: it did not fit, or something in it is not known
+const W_USAGE_DEEP = 4000;            // how much of an expression can wait to be written
+
+fn w_usage_long(u: [u8; W_USAGE_SIZE]) -> (n: u64)
+  ensures n <= W_USAGE_ROOM
+{
+  let n = u[W_USAGE_ROOM] as u64 + 256 * (u[W_USAGE_ROOM + 1] as u64);
+  if n > W_USAGE_ROOM { return W_USAGE_ROOM; }
+  return n;
+}
+
+// The bytes of `t` from `from` up to `w_to`, behind what is there.
+fn w_usage_put(u: [u8; W_USAGE_SIZE], t: [u8], from: u64, w_to: u64) -> (r: [u8; W_USAGE_SIZE])
+{
+  let mut r = u;
+  let n = w_usage_long(r);
+  if from > w_to or w_to > t.len or w_to - from > W_USAGE_ROOM - n { r[W_USAGE_WRONG] = 1; return r; }
+  let mut i = from;
+  while i < w_to
+    invariant from <= i and i <= w_to
+    decreases w_to - i
+  {
+    r[n + (i - from)] = t[i];
+    i += 1;
+  }
+  let long = n + (w_to - from);
+  r[W_USAGE_ROOM] = (long % 256) as u8;
+  r[W_USAGE_ROOM + 1] = (long / 256) as u8;
+  return r;
+}
+
+// The values that the type has.
+fn w_usage_type(u: [u8; W_USAGE_SIZE], ty: u64) -> (r: [u8; W_USAGE_SIZE])
+{
+  let mut r = u;
+  if ty == 1 { return w_usage_put(r, "true or false", 0, 13); }
+  r = w_usage_put(r, "a whole number from ", 0, 20);
+  if ty == 2 { return w_usage_put(r, "-128 to 127", 0, 11); }
+  if ty == 3 { return w_usage_put(r, "-32768 to 32767", 0, 15); }
+  if ty == 4 { return w_usage_put(r, "-2147483648 to 2147483647", 0, 25); }
+  if ty == 5 { return w_usage_put(r, "-9223372036854775808 to 9223372036854775807", 0, 43); }
+  if ty == 6 { return w_usage_put(r, "0 to 255", 0, 8); }
+  if ty == 7 { return w_usage_put(r, "0 to 65535", 0, 10); }
+  if ty == 8 { return w_usage_put(r, "0 to 4294967295", 0, 15); }
+  if ty == 9 { return w_usage_put(r, "0 to 18446744073709551615", 0, 25); }
+  r[W_USAGE_WRONG] = 1;
+  return r;
+}
+
+
+fn w_usage_get(a: [u64], i: u64) -> (r: u64)
+  ensures i < a.len implies r == a[i]
+{
+  if i < a.len { return a[i]; }
+  return 0;
+}
+
+// Number j of node i.
+fn w_usage_of(n: [u64], i: u64, j: u64) -> (r: u64) {
+  if i >= 1000000000 or j > 3 { return 0; }
+  return w_usage_get(n, 4 * i + j);
+}
+
+// A number in digits.
+fn w_usage_number(u: [u8; W_USAGE_SIZE], v: u64) -> (r: [u8; W_USAGE_SIZE])
+{
+  let mut digits = [48u8; 20];
+  let mut at: u64 = 20;
+  let mut rest = v;
+  let mut more = true;
+  while more and at > 0
+    invariant at <= 20
+    decreases at
+  {
+    at -= 1;
+    digits[at] = (48 + rest % 10) as u8;
+    rest = rest / 10;
+    more = rest != 0;
+  }
+  return w_usage_put(u, digits, at, 20);
+}
+
+// The word that token k is.
+fn w_usage_word(u: [u8; W_USAGE_SIZE], toks: [u64], t: [u8], k: u64) -> (r: [u8; W_USAGE_SIZE])
+{
+  if k > 1000000000 { return w_usage_put(u, t, 1, 0); }
+  return w_usage_put(u, t, w_usage_get(toks, 3 * k + 1), w_usage_get(toks, 3 * k + 2));
+}
+
+// Is there a tab in token k?
+fn w_usage_has_tab(toks: [u64], t: [u8], k: u64) -> (r: bool)
+{
+  if k > 1000000000 { return true; }
+  let mut i = w_usage_get(toks, 3 * k + 1);
+  let w_to = w_usage_get(toks, 3 * k + 2);
+  while i < w_to and i < t.len
+    decreases t.len - i
+  {
+    if t[i] == 9 { return true; }
+    i += 1;
+  }
+  return false;
+}
+
+// The words that stand between the parts of an expression. What waits to be written is one of these, or 1000 and more for a node.
+fn w_usage_mark(u: [u8; W_USAGE_SIZE], what: u64) -> (r: [u8; W_USAGE_SIZE])
+{
+  if what == 1 { return w_usage_put(u, "(", 0, 1); }
+  if what == 2 { return w_usage_put(u, ")", 0, 1); }
+  if what == 3 { return w_usage_put(u, ", ", 0, 2); }
+  if what == 4 { return w_usage_put(u, "[", 0, 1); }
+  if what == 5 { return w_usage_put(u, "]", 0, 1); }
+  if what == 6 { return w_usage_put(u, ".len", 0, 4); }
+  if what == 7 { return w_usage_put(u, "if ", 0, 3); }
+  if what == 8 { return w_usage_put(u, " { ", 0, 3); }
+  if what == 9 { return w_usage_put(u, " }", 0, 2); }
+  if what == 10 { return w_usage_put(u, " else ", 0, 6); }
+  if what == 11 { return w_usage_put(u, "{ ", 0, 2); }
+  if what == 12 { return w_usage_put(u, " + ", 0, 3); }
+  if what == 13 { return w_usage_put(u, " - ", 0, 3); }
+  if what == 14 { return w_usage_put(u, " * ", 0, 3); }
+  if what == 15 { return w_usage_put(u, " / ", 0, 3); }
+  if what == 16 { return w_usage_put(u, " % ", 0, 3); }
+  if what == 17 { return w_usage_put(u, " == ", 0, 4); }
+  if what == 18 { return w_usage_put(u, " != ", 0, 4); }
+  if what == 19 { return w_usage_put(u, " < ", 0, 3); }
+  if what == 20 { return w_usage_put(u, " <= ", 0, 4); }
+  if what == 21 { return w_usage_put(u, " > ", 0, 3); }
+  if what == 22 { return w_usage_put(u, " >= ", 0, 4); }
+  if what == 23 { return w_usage_put(u, " and ", 0, 5); }
+  if what == 24 { return w_usage_put(u, " or ", 0, 4); }
+  if what == 25 { return w_usage_put(u, " implies ", 0, 9); }
+  if what == 26 { return w_usage_put(u, "-", 0, 1); }
+  if what == 27 { return w_usage_put(u, "not ", 0, 4); }
+  if what == 28 { return w_usage_put(u, "; ", 0, 2); }
+  if what == 29 { return w_usage_put(u, "forall ", 0, 7); }
+  if what == 30 { return w_usage_put(u, " in ", 0, 4); }
+  if what == 31 { return w_usage_put(u, "..", 0, 2); }
+  if what == 32 { return w_usage_put(u, ": ", 0, 2); }
+  return w_usage_put(u, "?", 1, 0);
+}
+
+// How tightly an expression of this kind holds together, as in the grammar: a part of something tighter needs parentheses.
+fn w_usage_level(w_kind: u64) -> (r: u64)
+  ensures r <= 10
+{
+  if w_kind == 25 { return 1; }
+  if w_kind == 24 { return 2; }
+  if w_kind == 23 { return 3; }
+  if w_kind == 11 { return 4; }
+  if 17 <= w_kind and w_kind <= 22 { return 5; }
+  if w_kind == 12 or w_kind == 13 { return 6; }
+  if 14 <= w_kind and w_kind <= 16 { return 7; }
+  if w_kind == 10 { return 9; }
+  if w_kind == 34 { return 0; }
+  return 10;
+}
+
+// One more thing that waits. s[0] is how many there are, or more than W_USAGE_DEEP when there was no room.
+fn w_usage_push(s: [u64; W_USAGE_DEEP + 1], what: u64) -> (r: [u64; W_USAGE_DEEP + 1])
+{
+  let mut r = s;
+  let many = r[0];
+  if many >= W_USAGE_DEEP { r[0] = W_USAGE_DEEP + 1; return r; }
+  r[many + 1] = what;
+  r[0] = many + 1;
+  return r;
+}
+
+// Node x, in parentheses when it holds together less than `level`.
+fn w_usage_part(s: [u64; W_USAGE_DEEP + 1], n: [u64], x: u64, level: u64) -> (r: [u64; W_USAGE_DEEP + 1])
+{
+  let mut r = s;
+  if x > 1000000000 { r[0] = W_USAGE_DEEP + 1; return r; }
+  let around = w_usage_level(w_usage_of(n, x, 0) % 128) < level;
+  if around { r = w_usage_push(r, 2); }
+  r = w_usage_push(r, 1000 + x);
+  if around { r = w_usage_push(r, 1); }
+  return r;
+}
+
+// All of a list with commas. It is one thing that waits for each two elements, and the elements come out in the right order because the
+// rest of the list waits behind the first one.
+fn w_usage_list(s: [u64; W_USAGE_DEEP + 1], n: [u64], cell: u64) -> (r: [u64; W_USAGE_DEEP + 1])
+{
+  let mut r = s;
+  if cell == 0 or cell > 1000000000 { return r; }
+  let rest = w_usage_of(n, cell, 3);
+  if rest != 0 and rest <= 1000000000 {
+    r = w_usage_push(r, 1000 + rest);
+    r = w_usage_push(r, 3);
+  }
+  return w_usage_part(r, n, w_usage_of(n, cell, 2), 0);
+}
+
+// The expression x as source text, with only the parentheses that it needs.
+fn w_usage_expression(u: [u8; W_USAGE_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], x: u64) -> (r: [u8; W_USAGE_SIZE])
+{
+  let mut r = u;
+  let mut s: [u64; W_USAGE_DEEP + 1] = [0; W_USAGE_DEEP + 1];
+  s = w_usage_part(s, n, x, 0);
+  let mut left: u64 = 1000000;
+  while s[0] != 0 and s[0] <= W_USAGE_DEEP and left > 0
+    decreases left
+  {
+    left -= 1;
+    let what = s[s[0]];
+    s[0] = s[0] - 1;
+    if what < 1000 {
+      r = w_usage_mark(r, what);
+    } else {
+      let e = what - 1000;
+      let w_kind = w_usage_of(n, e, 0) % 128;
+      let a = w_usage_of(n, e, 2);
+      let b = w_usage_of(n, e, 3);
+      let w_word = w_usage_of(n, e, 1);
+      if w_kind == 1 or w_kind == 9 {
+        let how = w_usage_of(y, e, 2);
+        if how == 2 { r = w_usage_mark(r, 26); }
+        if how != 1 and how != 2 { r[W_USAGE_WRONG] = 1; }
+        r = w_usage_number(r, w_usage_of(y, e, 3));
+      } else if w_kind >= 2 and w_kind <= 5 {
+        r = w_usage_word(r, toks, t, w_word);
+      } else if w_kind == 60 {
+        // As it stands there, but a tab would have to be written in another way.
+        if w_usage_has_tab(toks, t, w_word) { r[W_USAGE_WRONG] = 1; }
+        r = w_usage_word(r, toks, t, w_word);
+      } else if w_kind == 10 {
+        s = w_usage_part(s, n, b, 9);
+        s = w_usage_push(s, 26);
+      } else if w_kind == 11 {
+        s = w_usage_part(s, n, b, 4);
+        s = w_usage_push(s, 27);
+      } else if w_kind >= 12 and w_kind <= 25 {
+        // Most group to the left, `implies` to the right, and comparisons not at all.
+        let level = w_usage_level(w_kind);
+        s = w_usage_part(s, n, b, if w_kind == 25 { 1 } else { level + 1 });
+        s = w_usage_push(s, w_kind);
+        s = w_usage_part(s, n, a, if w_kind == 25 { 2 } else if level == 5 { 6 } else { level });
+      } else if w_kind == 27 {
+        s = w_usage_push(s, 5);
+        s = w_usage_part(s, n, b, 0);
+        s = w_usage_push(s, 4);
+        s = w_usage_part(s, n, a, 0);
+      } else if w_kind == 28 {
+        s = w_usage_push(s, 6);
+        s = w_usage_part(s, n, b, 0);
+      } else if w_kind == 29 {
+        r = w_usage_word(r, toks, t, w_word);
+        s = w_usage_push(s, 2);
+        s = w_usage_list(s, n, b);
+        s = w_usage_push(s, 1);
+      } else if w_kind == 30 {
+        s = w_usage_push(s, 5);
+        s = w_usage_list(s, n, b);
+        s = w_usage_push(s, 4);
+      } else if w_kind == 37 {
+        s = w_usage_list(s, n, e);
+      } else if w_kind == 32 {
+        let then = w_usage_of(n, b, 2);
+        let other = w_usage_of(n, b, 3);
+        if w_usage_of(n, other, 0) % 128 == 32 {
+          s = w_usage_part(s, n, other, 0);
+          s = w_usage_push(s, 10);
+        } else {
+          s = w_usage_push(s, 9);
+          s = w_usage_part(s, n, other, 0);
+          s = w_usage_push(s, 11);
+          s = w_usage_push(s, 10);
+        }
+        s = w_usage_push(s, 9);
+        s = w_usage_part(s, n, then, 0);
+        s = w_usage_push(s, 8);
+        s = w_usage_part(s, n, a, 0);
+        s = w_usage_push(s, 7);
+      } else if w_kind == 34 {
+        s = w_usage_part(s, n, b, 0);
+        s = w_usage_push(s, 32);
+        s = w_usage_list(s, n, a);
+        s = w_usage_push(s, 29);
+      } else if w_kind == 36 {
+        // A name and its two ends.
+        s = w_usage_part(s, n, b, 0);
+        s = w_usage_push(s, 31);
+        s = w_usage_part(s, n, w_usage_of(n, a, 3), 0);
+        s = w_usage_push(s, 30);
+        s = w_usage_part(s, n, w_usage_of(n, a, 2), 0);
+      } else {
+        r[W_USAGE_WRONG] = 1;
+      }
+    }
+  }
+  if s[0] != 0 { r[W_USAGE_WRONG] = 1; }
+  return r;
+}
+
+// n: the nodes, y: what is known of them, toks and t: the tokens and the text, x: the node of `main`.
+fn w_usage(n: [u64], y: [u64], toks: [u64], t: [u8], x: u64) -> (r: [u8; W_USAGE_SIZE])
+{
+  let mut r = [0u8; W_USAGE_SIZE];
+  r = w_usage_put(r, "this program needs:", 0, 19);
+  // First the names, then what each of them is, then what is required.
+  let mut round: u64 = 0;
+  while round < 3
+    decreases 3 - round
+  {
+    let mut cell = w_usage_of(n, x, 3);
+    let mut left = n.len;
+    while cell != 0 and left > 0
+      decreases left
+    {
+      left -= 1;
+      let mut w_part = w_usage_of(n, cell, 2);
+      cell = w_usage_of(n, cell, 3);
+      let missing = w_usage_of(n, w_part, 0) % 128 == 70;
+      if missing { w_part = w_usage_of(n, w_part, 3); }
+      let w_kind = w_usage_of(n, w_part, 0) % 128;
+      let w_word = w_usage_of(n, w_usage_of(n, w_part, 2), 1);
+      if w_kind == 50 and round == 0 {
+        r = w_usage_put(r, if missing { " [" } else { " <" }, 0, 2);
+        r = w_usage_word(r, toks, t, w_word);
+        r = w_usage_put(r, if missing { "]" } else { ">" }, 0, 1);
+      }
+      if w_kind == 50 and round == 1 {
+        r = w_usage_put(r, "\n    ", 0, 5);
+        r = w_usage_word(r, toks, t, w_word);
+        r = w_usage_put(r, ": ", 0, 2);
+        let ty = w_usage_of(y, w_part, 0);
+        if ty >= 4294967296 {
+          r = w_usage_put(r, "a text of at most ", 0, 18);
+          r = w_usage_number(r, ty / 4294967296);
+          r = w_usage_put(r, " bytes", 0, 6);
+          if missing { r = w_usage_put(r, ", or nothing", 0, 12); }
+        } else {
+          r = w_usage_type(r, ty);
+        }
+      }
+      if w_kind == 52 and round == 2 {
+        r = w_usage_put(r, "\n    and ", 0, 9);
+        r = w_usage_expression(r, n, y, toks, t, w_usage_of(n, w_part, 3));
+      }
+    }
+    round += 1;
+  }
+  return w_usage_put(r, "\n", 0, 1);
+}

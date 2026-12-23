@@ -1,0 +1,139 @@
+// `write_file`, `replace_file` and `write_program` are called like functions, but no program has them. Before the
+// lengths are worked out, a function without a block is put behind the tree for each of them that is called:
+//   n = w_given_tree(n, k, t);  s = w_given_known(s, n, k, t);
+// It takes a path and bytes of any length and how many of those are written. 105 stands in the place of its block, with a = 0 for
+// `write_file`, 1 for `replace_file` and 2 for `write_program`. `n` needs room for 36 more nodes.
+
+use "tree.arcp";
+
+const W_ANY_LENGTH = 2147483648;
+
+// Is token x this word?
+fn w_is_word(k: [u64], t: [u8], x: u64, w_word: [u8]) -> (r: bool)
+{
+  if x >= 1000000000 { return false; }
+  let from = w_get(k, 3 * x + 1);
+  let w_to = w_get(k, 3 * x + 2);
+  if from > w_to or w_to > t.len { return false; }
+  if w_to - from != w_word.len { return false; }
+  let mut i: u64 = 0;
+  while i < w_word.len
+    invariant i <= w_word.len
+    decreases w_word.len - i
+  {
+    if t[from + i] != w_word[i] { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+// 0, 1 or 2 when the call at node e is one of these three, and 3 when it calls a function of the program.
+fn w_which_given(n: [u64], k: [u64], t: [u8], e: u64) -> (r: u64)
+  ensures r <= 3
+{
+  let w_word = w_of(n, e, 1);
+  if w_is_word(k, t, w_word, "write_file") { return 0; }
+  if w_is_word(k, t, w_word, "replace_file") { return 1; }
+  if w_is_word(k, t, w_word, "write_program") { return 2; }
+  return 3;
+}
+
+fn w_put_node(n: [u64], i: u64, what: u64, a: u64, b: u64) -> (r: [u64; n.len])
+{
+  let mut r = n;
+  if i >= 1000000000 { return r; }
+  r = w_set(r, 4 * i, what);
+  r = w_set(r, 4 * i + 1, 0);
+  r = w_set(r, 4 * i + 2, a);
+  r = w_set(r, 4 * i + 3, b);
+  return r;
+}
+
+fn w_given_tree(n: [u64], k: [u64], t: [u8]) -> (r: [u64; n.len])
+{
+  let mut r = n;
+  let mut called: [bool; 4] = [false; 4];
+  let many = w_get(r, 0);
+  if many > 1000000000 or 4 * many + 144 > r.len { return r; }
+  let mut i: u64 = 1;
+  while i < many
+    decreases many - i
+  {
+    if w_kind(r, i) == 29 { called[w_which_given(r, k, t, i)] = true; }
+    i = i + 1;
+  }
+  // The end of the list of the file.
+  let mut last = w_of(r, w_of(r, 0, 2), 3);
+  let mut left = many;
+  while w_of(r, last, 3) != 0 and left > 0
+    decreases left
+  {
+    last = w_of(r, last, 3);
+    left = left - 1;
+  }
+  let mut free = many;
+  let mut way: u64 = 0;
+  while way < 3
+    invariant way <= 3 and free <= many + 12 * way and many <= 1000000000
+    decreases 3 - way
+  {
+    if called[way] {
+      r = w_put_node(r, free, 50, 0, 0);
+      r = w_put_node(r, free + 1, 50, 0, 0);
+      r = w_put_node(r, free + 2, 50, 0, 0);
+      r = w_put_node(r, free + 3, 51, 0, 0);
+      r = w_put_node(r, free + 4, 105, way, 0);
+      r = w_put_node(r, free + 5, 37, free + 4, 0);
+      r = w_put_node(r, free + 6, 37, free + 3, free + 5);
+      r = w_put_node(r, free + 7, 37, free + 2, free + 6);
+      r = w_put_node(r, free + 8, 37, free + 1, free + 7);
+      r = w_put_node(r, free + 9, 37, free, free + 8);
+      r = w_put_node(r, free + 10, 55, 0, free + 9);
+      r = w_put_node(r, free + 11, 37, free + 10, 0);
+      if last < 1000000000 { r = w_set(r, 4 * last + 3, free + 11); }
+      last = free + 11;
+      free = free + 12;
+    }
+    way = way + 1;
+  }
+  r = w_set(r, 0, free);
+  return r;
+}
+
+// What is known of those nodes, and that they are called. `n` comes from `w_given_tree`.
+fn w_given_known(s: [u64], n: [u64], k: [u64], t: [u8]) -> (r: [u64; s.len])
+{
+  let mut r = s;
+  let mut node: [u64; 4] = [0; 4];
+  let many = w_get(n, 0);
+  if many > 1000000000 { return r; }
+  let mut i: u64 = if many > 40 { many - 36 } else { 4 };
+  while i < many
+    invariant i >= 4 and many <= 1000000000
+    decreases many - i
+  {
+    if w_kind(n, i) == 105 {
+      let way = w_of(n, i, 2);
+      if way < 3 { node[way] = i + 6; }
+      r = w_set(r, 4 * (i - 4), 1008);
+      r = w_set(r, 4 * (i - 4) + 1, W_ANY_LENGTH);
+      r = w_set(r, 4 * (i - 3), 1008);
+      r = w_set(r, 4 * (i - 3) + 1, W_ANY_LENGTH + 1);
+      r = w_set(r, 4 * (i - 2), 64);
+      r = w_set(r, 4 * (i - 1), 164);
+    }
+    i = i + 1;
+  }
+  i = 1;
+  while i < many
+    invariant i >= 1 and many <= 1000000000
+    decreases many - i
+  {
+    if w_kind(n, i) == 29 {
+      let way = w_which_given(n, k, t, i);
+      if way < 3 { r = w_set(r, 4 * i + 3, node[way]); }
+    }
+    i = i + 1;
+  }
+  return r;
+}

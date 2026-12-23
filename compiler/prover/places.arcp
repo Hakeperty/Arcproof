@@ -1,0 +1,248 @@
+// Where everything of the prover's simplex is. All of it is in one array, `s`: columns, limits, rows, sums and long numbers.
+
+const S_FINE = 0;       // 1, or 0 when a number got too long or something is full
+const S_LEFT = 1;       // what is left after a division by one digit
+const S_COLUMNS = 2;    // how many columns there are
+const S_TRAIL_END = 3;  // how many limits can be taken back
+const S_POOL_END = 4;   // the end of the sums that belong to columns
+const S_FREE_END = 5;   // how many rows are free
+const S_SPARE = 6;      // a place for a row that is not in use: a changed row goes there, and its old place is the next spare one
+const S_FOUND = 7;      // the answer of `s_require` and `s_solve`: 0, or 1 for a contradiction, or 2 for no more time
+const S_SHORT = 8;      // 1 when a merge got by with one digit for each number
+const S_WORK = 9;       // steps so far
+const S_PARTS = 10;     // how many facts the contradiction has
+const S_TERMS = 11;     // how many parts the sum at `S_TERM` has
+const S_VARS_END = 12;  // one more than the highest variable seen
+
+const S_COLS = 2048;  // columns: variables, and sums of them
+const S_ROWS = 1024;  // sums that have a limit now
+const S_CAP = 256;    // places in a row
+const S_WIDE = 31;    // digits of a number in a row
+const S_LONG = 32;    // places for one long number: the count and up to 31 digits, as many as the checker takes
+
+// For each column.
+const S_ROW_OF = 100;                    // 0, or 1 + the number of its row
+const S_AWAKE = S_ROW_OF + S_COLS;         // 0 for a sum without a limit, which has no row and no value
+const S_WRONG = S_AWAKE + S_COLS;          // for one with a row: 1 when its value is below its limit, 2 when above, else 0
+const S_FALL = S_WRONG + S_COLS;           // 1 when its value may get smaller
+const S_RISE = S_FALL + S_COLS;            // 1 when its value may get larger
+const S_LOW_WHY = S_RISE + S_COLS;         // -1 without a limit, or the fact it comes from
+const S_HIGH_WHY = S_LOW_WHY + S_COLS;
+const S_FORM_AT = S_HIGH_WHY + S_COLS;     // where its sum is in the pool: how many parts, then for each: variable, column, long number
+const S_OF_VAR = S_FORM_AT + S_COLS;       // for each variable 1 + its column, or 0
+const S_FREE = S_OF_VAR + S_COLS;          // rows that are free
+const S_PLACE = S_FREE + S_ROWS;           // where a row is now
+const S_LOWS = S_PLACE + S_ROWS;           // long numbers
+const S_HIGHS = S_LOWS + S_COLS * S_LONG;
+const S_VALUES = S_HIGHS + S_COLS * S_LONG;  // the value, times the lower part of its row when it has one
+
+// Which rows have something in a column, S_ROWS for each column. So a swap does not look into the other rows.
+const S_HAS = S_VALUES + S_COLS * S_LONG;
+// The table that finds a column by its sum: 1 + the column, or 0.
+const S_TABLE = S_HAS + S_COLS * S_ROWS;
+const S_TABLE_SIZE = 8192;
+const S_TRAIL = S_TABLE + S_TABLE_SIZE;      // column * 2 + high, the old fact, the old limit
+const S_TRAIL_STEP = 2 + S_LONG;
+const S_TRAIL_MOST = 20_000;
+const S_POOL = S_TRAIL + S_TRAIL_STEP * S_TRAIL_MOST;
+const S_POOL_SIZE = 1_000_000;
+
+// A row: how many parts, digits of each, its lower part (long). Then the columns, going up, and the numbers: first the lowest
+// digit of each of them, then the second digit of each, and so on. So a row of short numbers looks at the first S_CAP only.
+const S_R_COUNT = 0;
+const S_R_WIDTH = 1;
+const S_R_UNDER = 2;
+const S_R_COLS = S_R_UNDER + S_LONG;
+const S_R_NUMBERS = S_R_COLS + S_CAP;
+const S_R_SIZE = S_R_NUMBERS + S_CAP * S_WIDE;
+const S_R_PLACES = S_ROWS + 2;           // one is spare, and one is the row of a single column
+const S_ONLY = S_ROWS + 1;               // that one
+const S_PLACES = S_POOL + S_POOL_SIZE;
+
+// A sum that comes in: S_TERM places for each part: the variable and a long number.
+const S_S_TERM = 1 + S_LONG;
+const S_TERM = S_PLACES + S_R_SIZE * S_R_PLACES;
+// The contradiction: S_TERM places for each: the fact, and how often.
+const S_PART = S_TERM + S_S_TERM * S_CAP;
+// Long numbers for a moment.
+const S_T = S_PART + S_S_TERM * (S_CAP + 1);
+const S_T_A = S_T;                // what a row is multiplied by in a merge
+const S_T_B = S_T + S_LONG;       // and the other row
+const S_T_1 = S_T + 2 * S_LONG;
+const S_T_2 = S_T + 3 * S_LONG;
+const S_T_3 = S_T + 4 * S_LONG;
+const S_T_4 = S_T + 5 * S_LONG;
+const S_T_G = S_T + 6 * S_LONG;
+const S_T_NOW = S_T + 7 * S_LONG;
+const S_T_NEW = S_T + 8 * S_LONG;
+const S_T_BEST = S_T + 9 * S_LONG;
+const S_T_OVER = S_T + 10 * S_LONG;
+const S_T_5 = S_T + 11 * S_LONG;
+const S_LIMIT = S_T + 12 * S_LONG;   // the limit that comes in
+const S_ALONE = S_T + 13 * S_LONG;   // the part without a variable of a sum that comes in
+const S_END = S_T + 14 * S_LONG;   // the end of the simplex
+
+// ---- the search, in the same array ----
+// "Lit" is a formula taken as it is or as its opposite: 2 * node + 1 as it is, 2 * node as its opposite.
+const S_NODES_END = 13;   // counts, in front with the others
+const S_LITS_END = 14;
+const S_FACTS_END = 15;
+const S_LEMMAS_END = 16;
+const S_STEPS_END = 17;
+const S_BRANCHES_END = 18;
+const S_BEST = 40;      // the column that stops the one that moves first, see `s_farthest`
+const S_TIMES_END = 19;   // how much of S_TIMES is used
+
+// A formula that occurs once. S_N_KIND: 0 true; 1 a comparison: column S_N_A is at most the long number at place S_N_B (in the pool);
+// 2 yes/no variable S_N_A; 3 "and" of the S_N_B lits from place S_N_A on. An "or" is the opposite of an "and" of opposites.
+const S_NODE_MOST = 40_000;
+const S_N_KIND = S_END;
+const S_N_A = S_N_KIND + S_NODE_MOST;
+const S_N_B = S_N_A + S_NODE_MOST;
+const S_N_HELD = S_N_B + S_NODE_MOST;      // 0 not known, 1 it holds, 2 its opposite holds (yes/no variables and "and"s)
+const S_N_WHY = S_N_HELD + S_NODE_MOST;    // the fact that says so
+const S_N_CLEAR = S_N_WHY + S_NODE_MOST;   // for the values found: 0 not clear, 1 true, 2 false
+const S_N_NOW = S_N_CLEAR + S_NODE_MOST;   // 1 when true for the values found
+const S_N_NEEDED = S_N_NOW + S_NODE_MOST;
+const S_N_NEXT = S_N_NEEDED + S_NODE_MOST; // the next node with the same hash: 1 + node, or 0
+const S_N_FIRST = S_N_NEXT + S_NODE_MOST;  // the first one with a hash: 1 + node, or 0
+const S_N_HASHES = 8192;
+const S_LITS = S_N_FIRST + S_N_HASHES;
+const S_LITS_MOST = 500_000;
+
+// The facts, in order. The first ones have the same place as on the list of checker/checker.arcp.
+const S_FACT_MOST = 200_000;
+const S_F_LIT = S_LITS + S_LITS_MOST;
+const S_F_ALWAYS = S_F_LIT + S_FACT_MOST;   // 1 when it holds in every case
+const S_F_LEMMA = S_F_ALWAYS + S_FACT_MOST; // -1, or the number of the lemma it is
+const S_F_AT = S_F_LEMMA + S_FACT_MOST;     // while the proof is written: its place on the list of the checker
+
+// A lemma: the S_L_COUNT facts whose numbers stand from place S_L_NEVER on (in S_LITS) are never true together, because of step S_L_WHY.
+const S_LEMMA_MOST = 20_000;
+const S_L_FACT = S_F_AT + S_FACT_MOST;
+const S_L_NEVER = S_L_FACT + S_LEMMA_MOST;
+const S_L_COUNT = S_L_NEVER + S_LEMMA_MOST;
+const S_L_WHY = S_L_COUNT + S_LEMMA_MOST;
+const S_L_USED = S_L_WHY + S_LEMMA_MOST;
+
+// A step of the proof. S_P_KIND: 0 fact S_P_A is false; 1 facts S_P_A and S_P_B are opposites; 2 a sum: S_P_B facts, from place S_P_A on (in
+// S_TIMES), each as: fact, long number; 3 fact S_P_A is an "or", with the branches from S_P_B on; 4 lit S_P_A or its opposite, with two
+// branches from S_P_B on (as it is first); 5 lemma S_P_A says that it cannot be.
+const S_STEP_MOST = 400_000;
+const S_P_KIND = S_L_USED + S_LEMMA_MOST;
+const S_P_A = S_P_KIND + S_STEP_MOST;
+const S_P_B = S_P_A + S_STEP_MOST;
+// A branch: the number of its first own fact, its step, and the next branch: 1 + branch, or 0. S_P_B is 1 + the first branch.
+const S_BRANCH_MOST = 400_000;
+const S_B_FIRST = S_P_B + S_STEP_MOST;
+const S_B_STEP = S_B_FIRST + S_BRANCH_MOST;
+const S_B_NEXT = S_B_STEP + S_BRANCH_MOST;
+const S_TIMES = S_B_NEXT + S_BRANCH_MOST;
+const S_TIMES_MOST = 2_000_000;
+// Stacks: 1 and 2 for reading questions and writing proofs, 3 for the search.
+const S_STACK_MOST = 200_000;
+const S_STACK_1 = S_TIMES + S_TIMES_MOST;
+const S_STACK_2 = S_STACK_1 + S_STACK_MOST;
+const S_STACK_3 = S_STACK_2 + S_STACK_MOST;
+const S_PROVER_END = S_STACK_3 + 5 * S_STACK_MOST;  // others may put their own places behind it, up to S_SIZE
+const S_PR = S_PROVER_END;
+
+// ---- logic and products (prover/products.arcp), in the same array, behind the rest ----
+// Numbers of a question have S_PR_W digits as in checker/checker.arcp; while they are calculated with they are long numbers (prover/long.arcp).
+const S_FAR = 1099511627776;
+const S_PR_W = 14;
+const S_PR_TERM = S_PR_W + 1;     // a variable and its factor
+const S_PR_STATE = S_PR;          // what was asked: 1 the whole question, 2 and 3 with one side of the products held, 4 the limits, 5 one case; 0 at the end
+const S_PR_RESULT = S_PR + 1;     // at the end: 1 proven, 2 a wrong proof, 3 real values that break it, 4 gave up, 5 cannot be settled
+const S_PR_END = S_PR + 2;        // the end of the heap
+const S_PR_FACTS = S_PR + 3;      // how many facts now
+const S_PR_OWN = S_PR + 4;        // how many of them the question had itself
+const S_PR_GOAL = S_PR + 5;       // where the goal is
+const S_PR_PRODUCTS = S_PR + 6;   // how many products came with the question
+const S_PR_MINE = S_PR + 7;       // how many of them, and of differences of them, matter here
+const S_PR_ATOMS = S_PR + 8;      // how many comparisons the question has
+const S_PR_ASKS = S_PR + 9;       // the question to answer next: how many facts,
+const S_PR_ASK_GOAL = S_PR + 10;  // its goal,
+const S_PR_LONG = S_PR + 11;      // and how many numbers it has when it is written
+const S_PR_ROUND = S_PR + 12;
+const S_PR_HELDS = S_PR + 13;     // how many variables are fixed one value at a time
+const S_PR_ALL = S_PR + 14;       // 1 when all their values will be looked at
+const S_PR_CASE = S_PR + 15;      // cases so far
+const S_PR_YES = S_PR + 16;       // the answer of a test
+const S_PR_NEXT = S_PR + 17;      // where a formula ends
+const S_PR_ZERO = S_PR + 18;      // where the sum 0 is
+const S_PR_C = S_PR + 19;         // sums for `corner`
+const S_PR_D = S_PR + 20;
+const S_PR_E = S_PR + 21;
+const S_PR_VARS = S_PR + 22;      // how many variables
+const S_PR_SPEC = S_PR + 23;      // where they are, as they are written
+const S_PR_SPEC_END = S_PR + 24;
+const S_PR_MARK = S_PR + 25;      // the end of the heap without what is only for one question
+const S_PR_SURES = S_PR + 26;     // how many comparisons are true in any case
+const S_PR_XS = S_PR + 27;        // how many numbers are worth trying
+const S_PR_YS = S_PR + 28;
+const S_PR_SINGLES = S_PR + 29;   // how many products are one variable
+// Long numbers for a moment.
+const S_PN = S_PR + 64;
+const S_PN_ONE = S_PN;                 // always 1
+const S_PN_MINUS = S_PN + S_LONG;      // always -1
+const S_PN_F = S_PN + 2 * S_LONG;      // `s_pr_value`, `s_pr_range`
+const S_PN_G = S_PN + 3 * S_LONG;      // `s_pr_plus`
+const S_PN_H = S_PN + 4 * S_LONG;
+const S_PN_P = S_PN + 5 * S_LONG;      // `s_pr_floor`
+const S_PN_Q = S_PN + 6 * S_LONG;
+const S_PN_LO = S_PN + 7 * S_LONG;     // what `s_pr_range` finds
+const S_PN_HI = S_PN + 8 * S_LONG;
+const S_PN_A = S_PN + 9 * S_LONG;      // everybody else
+const S_PN_B = S_PN + 10 * S_LONG;
+const S_PN_C = S_PN + 11 * S_LONG;
+const S_PN_D = S_PN + 12 * S_LONG;
+const S_PN_X = S_PN + 13 * S_LONG;
+const S_PN_Y = S_PN + 14 * S_LONG;
+const S_PN_S = S_PN + 15 * S_LONG;
+const S_PN_T = S_PN + 16 * S_LONG;
+const S_PN_XLO = S_PN + 17 * S_LONG;
+const S_PN_XHI = S_PN + 18 * S_LONG;
+const S_PN_YLO = S_PN + 19 * S_LONG;
+const S_PN_YHI = S_PN + 20 * S_LONG;
+// The variables.
+const S_PV_MOST = 2000;
+const S_PV_KIND = S_PN + 21 * S_LONG;  // 1 a number, 0 yes or no
+const S_PV_USED = S_PV_KIND + S_PV_MOST;
+const S_PV_IS_HELD = S_PV_USED + S_PV_MOST;
+const S_PV_FIXED = S_PV_IS_HELD + S_PV_MOST;
+const S_PV_PRODUCT = S_PV_FIXED + S_PV_MOST;  // 1 when it stands for a product
+const S_PV_KNOWN = S_PV_PRODUCT + S_PV_MOST;
+const S_PV_VALUE = S_PV_KNOWN + S_PV_MOST;    // its value when it is known
+const S_PV_LOW = S_PV_VALUE + S_PV_MOST * S_LONG;     // its limits
+const S_PV_HIGH = S_PV_LOW + S_PV_MOST * S_LONG;
+const S_PV_RLOW = S_PV_HIGH + S_PV_MOST * S_LONG;     // and as far as the facts say more
+const S_PV_RHIGH = S_PV_RLOW + S_PV_MOST * S_LONG;
+const S_PV_MODEL = S_PV_RHIGH + S_PV_MOST * S_LONG;   // the values that the prover found
+const S_PV_KEPT = S_PV_MODEL + S_PV_MOST * S_LONG;    // those for the whole question
+const S_PH_VAR = S_PV_KEPT + S_PV_MOST * S_LONG;      // the variables that are fixed one value at a time
+const S_PH_AT = S_PH_VAR + S_PV_MOST;                 // and the values
+// Facts: where they are and how many numbers they have.
+const S_PF_MOST = 60_000;
+const S_PF_AT = S_PH_AT + S_PV_MOST * S_LONG;
+const S_PF_LONG = S_PF_AT + S_PF_MOST;
+const S_PF_ASK = S_PF_LONG + S_PF_MOST;        // the same for the question to answer next
+const S_PF_ASK_LONG = S_PF_ASK + S_PF_MOST;
+// Products: where the sums are, three for each: value, x, y.
+const S_PP_MOST = 2000;
+const S_PP_AT = S_PF_ASK_LONG + S_PF_MOST;
+const S_PP_TAKEN = S_PP_AT + 3 * S_PP_MOST;
+const S_PP_MINE = S_PP_TAKEN + S_PP_MOST;
+const S_PP_SINGLE = S_PP_MINE + 3 * S_PP_MOST;
+const S_PP_DONE = S_PP_SINGLE + S_PP_MOST;
+const S_PA_MOST = 200_000;
+const S_PA_AT = S_PP_DONE + S_PP_MOST;
+const S_PA_SURE = S_PA_AT + S_PA_MOST;
+// Numbers worth trying, going up. One place more than are kept.
+const S_PX_MOST = 8;
+const S_PX_X = S_PA_SURE + S_PA_MOST;
+const S_PX_Y = S_PX_X + 9 * S_LONG;
+const S_PS_DEEP = 1000;
+const S_PS_AT = S_PX_Y + 9 * S_LONG;                // open formulas: which kind, how many are left, the answer so far
+const S_PH_HEAP = S_PS_AT + 3 * S_PS_DEEP;
+const S_SIZE = S_PH_HEAP + 4_000_000;

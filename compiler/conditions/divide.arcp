@@ -1,0 +1,80 @@
+// Part 2 of the condition generator: dividing long numbers, for `c_divide_fixed` and `x / y`.
+// Scratch places for it, in the free space between BM + 2 * W and C_VAR0.
+
+use "memory.arcp";
+
+const C_DQ = 144;     // the quotient
+const C_DR = 158;    // the rest
+const C_DB = 172;    // the divisor, without its sign
+const C_DA = 186;    // the number that is divided, without its sign
+const C_TOP = 1073741824;   // 2 to the power 30
+
+// One step of the long division: the rest is doubled and gets the next bit of the number, and when it is as large as the
+// divisor, that is taken off and the bit of the quotient is 1.
+fn c_div_bit(m: [i64; C_SIZE], digit: i64, p: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= digit and digit < C_BASE and 1 <= p and p <= C_TOP
+{
+  let mut r = m;
+  let bit = digit / p % 2;
+  r = c_big_add(r, C_DR, C_DR, C_DR, false);
+  let low = c_rd(r, C_DR);
+  r = c_wr(r, C_DR, low + bit);
+  return r;
+}
+
+// a / b and a % b for numbers without a sign, with b above 0. Quotient at DQ, rest at DR.
+fn c_big_udivrem(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let mut z = 0;
+  while z < C_W
+    invariant 0 <= z and z <= C_W
+    decreases C_W - z
+  {
+    r = c_wr(r, C_DR + z, 0);
+    r = c_wr(r, C_DQ + z, 0);
+    z = z + 1;
+  }
+  let mut j = C_W;
+  while j > 0
+    invariant 0 <= j and j <= C_W
+    decreases j
+  {
+    j = j - 1;
+    let mut digit = c_rd(r, C_DA + j);
+    // Without a sign every digit is 0 or more; a digit below 0 would be a mistake of this file.
+    if digit < 0 { r = c_fail(r, 3); digit = 0; }
+    let mut p = C_TOP;
+    let mut q = 0;
+    while p > 0
+      invariant 0 <= p and p <= C_TOP and 0 <= q and q + 2 * p <= C_BASE
+      decreases p
+    {
+      r = c_div_bit(r, digit, p);
+      if c_big_cmp(r, C_DR, C_DB) >= 0 {
+        r = c_big_add(r, C_DR, C_DB, C_DR, true);
+        q = q + p;
+      }
+      p = p / 2;
+    }
+    r = c_wr(r, C_DQ + j, q);
+  }
+  return r;
+}
+
+// The quotient and the rest of the number at a by the number at b, which are cut off towards 0, so that the rest has the sign of
+// a: at `q` and `rest`. A divisor of 0 is a mistake of this file (error 3), because the question about it is asked before.
+fn c_big_divrem(m: [i64; C_SIZE], a: i64, b: i64, q: i64, rest: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < a and a < C_FAR and -C_FAR < b and b < C_FAR and -C_FAR < q and q < C_FAR and -C_FAR < rest and rest < C_FAR
+{
+  let mut r = m;
+  let sa = c_big_sign(r, a);
+  let sb = c_big_sign(r, b);
+  if sb == 0 { r = c_fail(r, 3); return r; }
+  r = c_big_abs(r, a, C_DA);
+  r = c_big_abs(r, b, C_DB);
+  r = c_big_udivrem(r);
+  r = c_big_copy(r, C_DQ, q, sa * sb < 0);
+  r = c_big_copy(r, C_DR, rest, sa < 0);
+  return r;
+}

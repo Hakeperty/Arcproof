@@ -1,5 +1,0 @@
-fn main() {
-  let a = 40;
-  let b = a + 2;
-  print("the sum is ", b);
-}

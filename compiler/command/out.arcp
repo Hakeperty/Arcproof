@@ -1,0 +1,107 @@
+// A text that grows: the first four places hold how long it is, the text stands behind them. When it is full, the rest is lost,
+// so everything here can be called without a condition.
+
+const E_HEAD = 4;
+
+// The place behind the last byte of the text.
+fn e_used(o: [u8]) -> (r: u64)
+  ensures r <= o.len
+{
+  if o.len < E_HEAD { return o.len; }
+  let n = E_HEAD + o[0] as u64 + o[1] as u64 * 256 + o[2] as u64 * 65536 + o[3] as u64 * 16777216;
+  if n > o.len { return o.len; }
+  return n;
+}
+
+fn e_set_used(o: [u8], n: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  if n < E_HEAD or n > r.len { return r; }
+  let v = n - E_HEAD;
+  r[0] = (v % 256) as u8;
+  r[1] = (v / 256 % 256) as u8;
+  r[2] = (v / 65536 % 256) as u8;
+  r[3] = (v / 16777216 % 256) as u8;
+  return r;
+}
+
+fn e_add_byte(o: [u8], b: u8) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let n = e_used(r);
+  if n < E_HEAD or n >= r.len { return r; }
+  r[n] = b;
+  r = e_set_used(r, n + 1);
+  return r;
+}
+
+// Adds t[from..to].
+fn e_add_part(o: [u8], t: [u8], from: u64, to: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut n = e_used(r);
+  if n < E_HEAD { return r; }
+  let mut k = from;
+  while k < to and k < t.len and n < r.len decreases t.len - k {
+    r[n] = t[k];
+    n += 1;
+    k += 1;
+  }
+  r = e_set_used(r, n);
+  return r;
+}
+
+fn e_add_text(o: [u8], t: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_part(r, t, 0, t.len);
+  return r;
+}
+
+fn e_add_many(o: [u8], b: u8, times: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut k = times;
+  while k > 0 decreases k {
+    r = e_add_byte(r, b);
+    k -= 1;
+  }
+  return r;
+}
+
+fn e_add_number(o: [u8], n: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut unit: u64 = 1;
+  while unit <= n / 10 and unit <= 1000000000000000000 invariant 1 <= unit and unit <= 10000000000000000000 decreases 10000000000000000000 - unit {
+    unit = unit * 10;
+  }
+  while unit > 0 decreases unit {
+    r = e_add_byte(r, (48 + n / unit % 10) as u8);
+    unit = unit / 10;
+  }
+  return r;
+}
+
+// The number, with spaces in front until it takes `wide` places.
+fn e_add_number_wide(o: [u8], n: u64, wide: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut rest = n / 10;
+  let mut left = wide;
+  while rest > 0 decreases rest {
+    rest = rest / 10;
+    if left > 0 { left -= 1; }
+  }
+  if left > 0 { r = e_add_many(r, 32, left - 1); }
+  r = e_add_number(r, n);
+  return r;
+}
+
+fn e_hex(n: u64) -> (r: u8) requires n < 16 {
+  if n < 10 { return (48 + n) as u8; }
+  return (87 + n) as u8;
+}
+
+fn e_add_hex4(o: [u8], n: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  r = e_add_text(r, "\\u");
+  r = e_add_byte(r, e_hex(n / 4096 % 16));
+  r = e_add_byte(r, e_hex(n / 256 % 16));
+  r = e_add_byte(r, e_hex(n / 16 % 16));
+  r = e_add_byte(r, e_hex(n % 16));
+  return r;
+}

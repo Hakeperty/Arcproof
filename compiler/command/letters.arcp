@@ -1,0 +1,78 @@
+// Letters of UTF-8.
+
+fn e_byte_at(t: [u8], k: u64) -> (r: u64)
+  ensures r <= 255
+  ensures k < t.len implies r == t[k]
+{
+  if k < t.len { return t[k] as u64; }
+  return 0;
+}
+
+// How many bytes the letter at k takes, or 0 when no letter of UTF-8 starts there.
+fn e_letter_size(t: [u8], k: u64, to: u64) -> (r: u64)
+  ensures r <= 4
+  ensures k < to and to <= t.len implies k + r <= to
+{
+  if k >= to or to > t.len { return 0; }
+  let left = to - k;
+  let a = t[k];
+  if a < 128 { return 1; }
+  if a < 194 or a > 244 or left < 2 { return 0; }
+  let b = t[k + 1];
+  if b < 128 or b > 191 { return 0; }
+  if a < 224 { return 2; }
+  // No long forms, no halves of a pair, and nothing above 10FFFF.
+  if a == 224 and b < 160 or a == 237 and b > 159 or a == 240 and b < 144 or a == 244 and b > 143 { return 0; }
+  if left < 3 { return 0; }
+  let c = t[k + 2];
+  if c < 128 or c > 191 { return 0; }
+  if a < 240 { return 3; }
+  if left < 4 { return 0; }
+  let d = t[k + 3];
+  if d < 128 or d > 191 { return 0; }
+  return 4;
+}
+
+// Is t[from..to] whole UTF-8?
+fn e_is_text(t: [u8], from: u64, to: u64) -> (r: bool) {
+  if to > t.len { return false; }
+  let mut k = from;
+  while k < to decreases to - k {
+    let n = e_letter_size(t, k, to);
+    if n == 0 { return false; }
+    k += n;
+  }
+  return true;
+}
+
+// The number of the letter at k, which takes n bytes.
+fn e_letter(t: [u8], k: u64, n: u64) -> (r: u64)
+  ensures r <= 2097151
+{
+  if k > 4000000000 { return 0; }
+  let a = e_byte_at(t, k);
+  if n < 2 { return a; }
+  let b = e_byte_at(t, k + 1) % 64;
+  if n == 2 { return a % 32 * 64 + b; }
+  let c = e_byte_at(t, k + 2) % 64;
+  if n == 3 { return a % 16 * 4096 + b * 64 + c; }
+  return a % 8 * 262144 + b * 4096 + c * 64 + e_byte_at(t, k + 3) % 64;
+}
+
+fn e_is_digit(c: u64) -> (r: bool) = 48 <= c and c <= 57;
+fn e_is_plain_letter(c: u64) -> (r: bool) = 65 <= c and c <= 90 or 97 <= c and c <= 122;
+fn e_is_word_byte(c: u64) -> (r: bool) = e_is_digit(c) or e_is_plain_letter(c) or c == 95;
+
+// Is it a letter or a digit? Beyond ASCII these are the large groups of letters, not the whole table of Unicode.
+fn e_is_letter(c: u64) -> (r: bool) {
+  if c < 128 { return e_is_digit(c) or e_is_plain_letter(c); }
+  if c < 688 { return c == 170 or c == 178 or c == 179 or c == 181 or 185 <= c and c <= 186 or 188 <= c and c <= 190 or c >= 192 and c != 215 and c != 247; }
+  if c < 880 { return false; }
+  if c < 1328 { return c != 894 and c != 903 and c != 1154 and not (1155 <= c and c <= 1161); }
+  return 1329 <= c and c <= 1366 or 1488 <= c and c <= 1514 or 1568 <= c and c <= 1610 or 7680 <= c and c <= 7957
+    or 12353 <= c and c <= 12438 or 12449 <= c and c <= 12538 or 13312 <= c and c <= 19903 or 19968 <= c and c <= 40959 or 44032 <= c and c <= 55203;
+}
+
+// Nothing in a file may change what a terminal shows around it.
+fn e_is_hidden(c: u64) -> (r: bool) =
+  c < 32 or 127 <= c and c < 160 or 8203 <= c and c <= 8207 or 8234 <= c and c <= 8238 or 8294 <= c and c <= 8297 or c == 65279;

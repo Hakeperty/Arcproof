@@ -1,0 +1,99 @@
+// Reading the tree, and what is known of its nodes. README.md says how they are laid out.
+
+use "code.arcp";
+
+// Element i, or 0 when there is none.
+fn w_get(a: [u64], i: u64) -> (r: u64)
+  ensures i < a.len implies r == a[i]
+{
+  if i < a.len {
+    return a[i];
+  }
+  return 0;
+}
+
+fn w_set(a: [u64], i: u64, v: u64) -> (r: [u64; a.len])
+  ensures i < a.len implies r[i] == v
+  ensures forall j in 0..a.len: j != i implies r[j] == a[j]
+{
+  let mut r = a;
+  if i < r.len {
+    r[i] = v;
+  }
+  return r;
+}
+
+// Number j (0 to 3) of node i of the tree, or of what else is known of that node.
+fn w_of(n: [u64], i: u64, j: u64) -> (r: u64)
+{
+  if i >= 1000000000 or j > 3 {
+    return 0;
+  }
+  return w_get(n, 4 * i + j);
+}
+
+// Keep v for node i.
+fn w_set_of(p: [u64], i: u64, v: u64) -> (r: [u64; p.len])
+{
+  let mut r = p;
+  if i < 1000000000 {
+    r = w_set(r, 4 * i, v);
+  }
+  return r;
+}
+
+fn w_kind(n: [u64], i: u64) -> (r: u64)
+  ensures r < 128
+{
+  return w_of(n, i, 0) % 128;
+}
+
+// How many elements a list has, up to 1000000.
+fn w_list_length(n: [u64], list: u64) -> (r: u64)
+  ensures r <= 1000000
+{
+  let mut cell = list;
+  let mut many: u64 = 0;
+  while cell != 0 and many < 1000000
+    invariant many <= 1000000
+    decreases 1000000 - many
+  {
+    cell = w_of(n, cell, 3);
+    many = many + 1;
+  }
+  return many;
+}
+
+// Keep the bytes of the text that token `token` is, for the table that was made last.
+fn w_keep_text(c: [u64], k: [u64], t: [u8], token: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if token >= 1000000000 {
+    r = w_wrong(r, 16);
+    return r;
+  }
+  let from = w_get(k, 3 * token + 1);
+  let w_to = w_get(k, 3 * token + 2);
+  if w_to > t.len or from > 1000000000 or from + 2 > w_to {
+    r = w_wrong(r, 16);
+    return r;
+  }
+  let mut i = from + 1;
+  while i < w_to - 1
+    invariant i <= w_to - 1
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases w_to - i
+  {
+    let mut b = t[i];
+    i = i + 1;
+    if b == 92 and i < w_to - 1 {
+      let e = t[i];
+      i = i + 1;
+      b = if e == 110 { 10 } else if e == 116 { 9 } else { e };
+    }
+    r = w_keep(r, b);
+  }
+  return r;
+}

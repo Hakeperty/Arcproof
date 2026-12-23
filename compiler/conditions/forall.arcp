@@ -1,0 +1,878 @@
+// Part 6 of the condition generator: `forall`, and writing out what is known about arrays.
+//
+// A `forall` is a yes/no variable. Its test is worked out once, for names that can have any value. A record of C_FORALLS is: the
+// variable, how many names, the test, the parts, and then for each name its variable, from and to. `parts` is a list of what
+// depends on a name in the ranges and the test and is no sum, each behind what is in it:
+//   1 and an entry of C_READS, or 2, what is divided, by which number, the quotient and the rest (two variables).
+
+use "memory.arcp";
+use "walk.arcp";
+use "calls.arcp";
+use "arrays.arcp";
+
+// Is a variable of this list in the sum?
+fn c_sum_has(m: [i64; C_SIZE], s: i64, list: i64) -> (yes: bool)
+  requires -C_BASE < s and s < C_BASE and -C_BASE < list and list < C_BASE
+{
+  let n = c_rd(m, s);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    if c_list_has(m, list, c_rd(m, c_term(s, i))) { return true; }
+    i = i + 1;
+  }
+  return false;
+}
+
+// 1 at C_RET when a variable of this list is in the formula, or else 0.
+fn c_f_has(m: [i64; C_SIZE], f: i64, list: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < list and list < C_BASE
+{
+  let mut r = m;
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 0, f);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let is_list = c_rd(r, wp - 2);
+    let g = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    let a = c_rd(r, g);
+    let b = c_rd(r, g + 1);
+    if is_list == 1 {
+      if g != 0 { r = c_work(r, 1, b); r = c_work(r, 0, a); }
+    } else if a == 2 {
+      if c_sum_has(r, b, list) { r = c_wr(r, C_RET, 1); return r; }
+    } else if a == 3 {
+      if c_list_has(r, list, b) { r = c_wr(r, C_RET, 1); return r; }
+    } else if a == 4 {
+      r = c_work(r, 0, b);
+    } else if a == 5 or a == 6 {
+      r = c_work(r, 1, b);
+    } else if a != 0 and a != 1 {
+      r = c_fail(r, 3);
+    }
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  r = c_wr(r, C_RET, 0);
+  return r;
+}
+
+// Begins. What belongs to a `forall` that is worked out around this one, through a call of a one-line function, is kept on the
+// values: five of them, and then for each name from, to and its variable.
+fn c_t_forall(m: [i64; C_SIZE], o: [u64], node: i64, flags: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  // Not in another one.
+  if flags < 0 or flags > 7 { r = c_fail(r, 3); return r; }
+  let depends = c_rd(r, C_DEPENDS);
+  let within = c_rd(r, C_WITHIN);
+  let end = c_rd(r, C_NT);
+  let facts = c_rd(r, C_FACTS);
+  let reads = c_rd(r, C_READS);
+  r = c_push(r, 3, depends);
+  r = c_push(r, 3, within);
+  r = c_push(r, 3, end);
+  r = c_push(r, 3, facts);
+  r = c_push(r, 3, reads);
+  r = c_wr(r, C_DEPENDS, 0);
+  r = c_wr(r, C_WITHIN, 0);
+  let contract = if flags % 2 == 1 { flags } else { flags + 1 };
+  r = c_task(r, C_T_FRANGE, node, contract, c_ka(o, node));
+  return r;
+}
+
+// The next name, or the test when there is none left. The range of a second name can have the first one in it.
+fn c_t_frange(m: [i64; C_SIZE], o: [u64], node: i64, flags: i64, at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE and -C_BASE < at and at < C_BASE and -C_BASE < flags and flags < C_BASE
+{
+  let mut r = m;
+  if at == 0 {
+    r = c_task(r, C_T_FEND, node, flags, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, node), flags + 8, 0);
+    return r;
+  }
+  let g = c_ka(o, at);
+  if c_kind(o, g) != 36 or c_kind(o, c_ka(o, g)) != 35 { r = c_fail(r, 3); return r; }
+  let inside = if at == c_ka(o, node) { flags } else { flags + 8 };
+  r = c_task(r, C_T_FNAME, node, flags, at);
+  r = c_task(r, C_T_EVAL, c_kb(o, g), inside, 0);
+  r = c_task(r, C_T_EVAL, c_kb(o, c_ka(o, g)), inside, 0);
+  return r;
+}
+
+fn c_t_fname(m: [i64; C_SIZE], o: [u64], node: i64, flags: i64, at: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE
+{
+  let mut r = m;
+  let hi = c_top(r, 0);
+  let lo = c_top(r, 1);
+  r = c_sum_size(r, lo, C_BLO);
+  r = c_sum_size(r, hi, C_BHI);
+  if c_big_cmp(r, C_BLO, C_BHI) > 0 { r = c_big_copy(r, C_BLO, C_BHI, false); }
+  r = c_big_copy(r, C_BHI, C_BLO, true);
+  r = c_fresh_num(r);
+  let v = c_rd(r, C_RET);
+  r = c_sum_var(r, v);
+  let s = c_rd(r, C_RET);
+  r = c_name_add(r, c_ka(o, c_ka(o, at)), 5, 1, s);
+  if flags / 4 % 2 == 1 {
+    r = c_f_le(r, lo, s);
+    let above = c_rd(r, C_RET);
+    r = c_learn(r, above);
+    r = c_sum_small(r, 1);
+    let one = c_rd(r, C_RET);
+    r = c_sum_plus(r, s, one, false);
+    let next = c_rd(r, C_RET);
+    r = c_f_le(r, next, hi);
+    let below = c_rd(r, C_RET);
+    r = c_learn(r, below);
+  }
+  r = c_push(r, 3, v);
+  let depends = c_rd(r, C_DEPENDS);
+  r = c_pair(r, v, depends);
+  let new = c_rd(r, C_RET);
+  r = c_wr(r, C_DEPENDS, new);
+  r = c_task(r, C_T_FRANGE, node, flags, c_kb(o, at));
+  return r;
+}
+
+// Goes through the elements that were read since the `forall` began, in the order in which they were read. One at a place that
+// depends on a name is no element by itself: it belongs to the test. When `asking`, those are forgotten. Otherwise their variables
+// depend on a name too, and they are at C_RET as a list, the last one first.
+fn c_split_reads(m: [i64; C_SIZE], from: i64, asking: bool) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let last = c_rd(r, C_READS);
+  r = c_facts_from(r, last, from, 0);
+  let mut p = c_rd(r, C_RET);
+  let mut mine = 0;
+  r = c_wr(r, C_READS, from);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE and -C_BASE < mine and mine < C_BASE
+    decreases fuel
+  {
+    let e = c_rd(r, p);
+    let depends = c_rd(r, C_DEPENDS);
+    if c_sum_has(r, c_rd(r, e + 1), depends) {
+      if not asking {
+        let var = c_rd(r, e + 2);
+        r = c_pair(r, var, depends);
+        let new = c_rd(r, C_RET);
+        r = c_wr(r, C_DEPENDS, new);
+        r = c_pair(r, e, mine);
+        mine = c_rd(r, C_RET);
+      }
+    } else {
+      r = c_add_read(r, e);
+    }
+    p = c_rd(r, p + 1);
+    fuel = fuel - 1;
+  }
+  r = c_wr(r, C_RET, mine);
+  return r;
+}
+
+// The reads and the divisions, both with the last one first, as one list of parts in the order in which they were made.
+fn c_merge_parts(m: [i64; C_SIZE], reads: i64, divisions: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < reads and reads < C_BASE and -C_BASE < divisions and divisions < C_BASE
+{
+  let mut r = m;
+  let mut p = reads;
+  let mut q = divisions;
+  let mut list = 0;
+  let mut fuel = C_SIZE;
+  while (p > 0 or q > 0) and fuel > 0
+    invariant -C_BASE < p and p < C_BASE and -C_BASE < q and q < C_BASE and -C_BASE < list and list < C_BASE
+    decreases fuel
+  {
+    let e = c_rd(r, p);
+    let d = c_rd(r, q);
+    let read_var = if p > 0 { c_rd(r, e + 2) } else { -1 };
+    let rest_var = if q > 0 { c_rd(r, d + 4) } else { -1 };
+    if read_var > rest_var {
+      r = c_pair(r, 1, e);
+      let part = c_rd(r, C_RET);
+      r = c_pair(r, part, list);
+      p = c_rd(r, p + 1);
+    } else {
+      r = c_pair(r, d, list);
+      q = c_rd(r, q + 1);
+    }
+    list = c_rd(r, C_RET);
+    fuel = fuel - 1;
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  r = c_wr(r, C_RET, list);
+  return r;
+}
+
+// ---- is it the same question about the same arrays, with other variables for its names and parts? ----
+
+fn c_rename(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_pair(r, a, b);
+  let one = c_rd(r, C_RET);
+  let before = c_rd(r, C_RENAME);
+  r = c_pair(r, one, before);
+  let last = c_rd(r, C_RET);
+  r = c_wr(r, C_RENAME, last);
+  return r;
+}
+
+fn c_renamed(m: [i64; C_SIZE], v: i64) -> (w: i64)
+  requires -C_BASE < v and v < C_BASE
+  ensures -C_BASE < w and w < C_BASE
+{
+  let mut p = c_rd(m, C_RENAME);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    let one = c_rd(m, p);
+    if c_rd(m, one) == v { return c_rd(m, one + 1); }
+    p = c_rd(m, p + 1);
+    fuel = fuel - 1;
+  }
+  return v;
+}
+
+// Is a, with its variables renamed, the sum b? Each variable has a new one of its own, so it is enough that each is found.
+fn c_sum_same_as(m: [i64; C_SIZE], a: i64, b: i64) -> (same: bool)
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let n = c_rd(m, a);
+  if n != c_rd(m, b) or c_big_cmp(m, a + 1, b + 1) != 0 { return false; }
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let w = c_renamed(m, c_rd(m, c_term(a, i)));
+    let mut found = false;
+    let mut j = 0;
+    while j < n and not found
+      invariant 0 <= j
+      decreases n - j
+    {
+      found = c_rd(m, c_term(b, j)) == w and c_big_cmp(m, c_term(a, i) + 1, c_term(b, j) + 1) == 0;
+      j = j + 1;
+    }
+    if not found { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+// 1 at C_RET when a, with its variables renamed, is the formula b, part by part, or else 0.
+fn c_f_same_as(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_compare(r, 0, a, b);
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let is_list = c_rd(r, wp - 3);
+    let x = c_rd(r, wp - 2);
+    let z = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 3);
+    r = c_wr(r, C_RET, 0);
+    let k = c_rd(r, x);
+    let u = c_rd(r, x + 1);
+    let l = c_rd(r, z);
+    let v = c_rd(r, z + 1);
+    if is_list == 1 {
+      if x == 0 and z != 0 or x != 0 and z == 0 { return r; }
+      if x != 0 {
+        r = c_compare(r, 1, u, v);
+        r = c_compare(r, 0, k, l);
+      }
+    } else {
+      if k != l { return r; }
+      if k == 2 {
+        if not c_sum_same_as(r, u, v) { return r; }
+      } else if k == 3 {
+        if c_renamed(r, u) != v { return r; }
+      } else if k == 4 {
+        r = c_compare(r, 0, u, v);
+      } else if k == 5 or k == 6 {
+        r = c_compare(r, 1, u, v);
+      } else if k != 0 and k != 1 {
+        r = c_fail(r, 3);
+      }
+    }
+  }
+  if fuel == 0 { r = c_fail(r, 2); }
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+// Are these two parts the same? Then the variables of the first are called as those of the second from here on. 1 or 0 at C_RET.
+fn c_part_same(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  let k = c_rd(r, a);
+  let mut same = false;
+  if k == c_rd(r, b) {
+    if k == 1 {
+      let x = c_rd(r, a + 1);
+      let z = c_rd(r, b + 1);
+      same = c_rd(r, x) == c_rd(r, z) and c_sum_same_as(r, c_rd(r, x + 1), c_rd(r, z + 1));
+      let old = c_rd(r, x + 2);
+      let new = c_rd(r, z + 2);
+      r = c_rename(r, old, new);
+    } else {
+      same = c_big_cmp(r, c_rd(r, a + 2), c_rd(r, b + 2)) == 0 and c_sum_same_as(r, c_rd(r, a + 1), c_rd(r, b + 1));
+      let q = c_rd(r, a + 3);
+      let new_q = c_rd(r, b + 3);
+      r = c_rename(r, q, new_q);
+      let rest = c_rd(r, a + 4);
+      let new_rest = c_rd(r, b + 4);
+      r = c_rename(r, rest, new_rest);
+    }
+  }
+  r = c_wr(r, C_RET, if same { 1 } else { 0 });
+  return r;
+}
+
+// Are these two records of C_FORALLS the same question? 1 or 0 at C_RET.
+fn c_forall_same(m: [i64; C_SIZE], a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  r = c_wr(r, C_RENAME, 0);
+  let n = c_rd(r, a + 1);
+  if n != c_rd(r, b + 1) { r = c_wr(r, C_RET, 0); return r; }
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let old = c_rd(r, a + 4 + 3 * i);
+    let new = c_rd(r, b + 4 + 3 * i);
+    r = c_rename(r, old, new);
+    i = i + 1;
+  }
+  let mut p = c_rd(r, a + 3);
+  let mut q = c_rd(r, b + 3);
+  let mut fuel = C_SIZE;
+  while p > 0 and q > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE and -C_BASE < q and q < C_BASE
+    decreases fuel
+  {
+    let x = c_rd(r, p);
+    let z = c_rd(r, q);
+    r = c_part_same(r, x, z);
+    if c_rd(r, C_RET) == 0 { return r; }
+    p = c_rd(r, p + 1);
+    q = c_rd(r, q + 1);
+    fuel = fuel - 1;
+  }
+  r = c_wr(r, C_RET, 0);
+  if p != 0 or q != 0 { return r; }
+  let mut j = 0;
+  while j < n
+    invariant 0 <= j
+    decreases n - j
+  {
+    let x = a + 5 + 3 * j;
+    let z = b + 5 + 3 * j;
+    if not (c_sum_same_as(r, c_rd(r, x), c_rd(r, z)) and c_sum_same_as(r, c_rd(r, x + 1), c_rd(r, z + 1))) { return r; }
+    j = j + 1;
+  }
+  let x = c_rd(r, a + 2);
+  let z = c_rd(r, b + 2);
+  r = c_f_same_as(r, x, z);
+  return r;
+}
+
+// Is there a variable of C_DEPENDS in the products? What may stand in a `forall` lets nothing through that would make one.
+fn c_product_depends(m: [i64; C_SIZE]) -> (yes: bool)
+{
+  let depends = c_rd(m, C_DEPENDS);
+  let mut p = c_rd(m, C_PFIRST);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    if c_sum_has(m, c_rd(m, p), depends) or c_sum_has(m, c_rd(m, p + 1), depends) or c_sum_has(m, c_rd(m, p + 2), depends) { return true; }
+    p = c_rd(m, p + 3);
+    fuel = fuel - 1;
+  }
+  return false;
+}
+
+// A mistake when a fact learned since `from` is about a variable of C_DEPENDS: it would be said only once, and not for each place.
+fn c_facts_free(m: [i64; C_SIZE], from: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let depends = c_rd(r, C_DEPENDS);
+  let mut p = c_rd(r, C_FACTS);
+  let mut fuel = C_SIZE;
+  while p != from and p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    let f = c_rd(r, p);
+    r = c_f_has(r, f, depends);
+    if c_rd(r, C_RET) == 1 { r = c_fail(r, 3); }
+    p = c_rd(r, p + 1);
+    fuel = fuel - 1;
+  }
+  if p != from or c_product_depends(r) { r = c_fail(r, 3); }
+  return r;
+}
+
+// The test is worked out: the variable that stands for the `forall`.
+fn c_t_fend(m: [i64; C_SIZE], o: [u64], node: i64, flags: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE and -C_BASE < flags and flags < C_BASE
+{
+  let mut r = m;
+  let n = c_count_list(o, c_ka(o, node));
+  if n < 1 or n > 2 or c_top_kind(r, 0) != 2 { r = c_fail(r, 3); return r; }
+  let test = c_top(r, 0);
+  let names = c_rd(r, C_VP) - 2 - 6 * n;
+  let reads = c_rd(r, names - 1);
+  let facts = c_rd(r, names - 3);
+  let end = c_rd(r, names - 5);
+  let within = c_rd(r, names - 7);
+  let depends = c_rd(r, names - 9);
+  r = c_wr(r, C_NT, end);
+  if flags / 4 % 2 == 1 {
+    // Here the test was only worked out for one value of the names, to ask about the places in it. What the whole `forall`
+    // says is worked out apart from that, and only then does it count as known for what comes after it.
+    r = c_split_reads(r, reads, true);
+    r = c_wr(r, C_FACTS, facts);
+    r = c_wr(r, C_DEPENDS, depends);
+    r = c_wr(r, C_WITHIN, within);
+    r = c_drop(r, 6 + 3 * n);
+    r = c_task(r, C_T_FORALL, node, flags - 4, 0);
+    return r;
+  }
+  r = c_split_reads(r, reads, false);
+  let mine = c_rd(r, C_RET);
+  r = c_facts_free(r, facts);
+  let divisions = c_rd(r, C_WITHIN);
+  r = c_merge_parts(r, mine, divisions);
+  let parts = c_rd(r, C_RET);
+  r = c_alloc(r, 4 + 3 * n);
+  let new = c_rd(r, C_RET);
+  r = c_wr(r, new, 0);
+  r = c_wr(r, new + 1, n);
+  r = c_wr(r, new + 2, test);
+  r = c_wr(r, new + 3, parts);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let lo = c_rd(r, names + 6 * i + 1);
+    let hi = c_rd(r, names + 6 * i + 3);
+    let v = c_rd(r, names + 6 * i + 5);
+    r = c_wr(r, new + 4 + 3 * i, v);
+    r = c_wr(r, new + 5 + 3 * i, lo);
+    r = c_wr(r, new + 6 + 3 * i, hi);
+    i = i + 1;
+  }
+  r = c_drop(r, 6 + 3 * n);
+  r = c_wr(r, C_DEPENDS, depends);
+  r = c_wr(r, C_WITHIN, within);
+  // The same question about the same arrays gets the same variable.
+  let mut p = c_rd(r, C_FORALLS);
+  let mut fuel = C_SIZE;
+  let mut yes = -1;
+  while p > 0 and yes < 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE and -C_BASE < yes and yes < C_BASE
+    decreases fuel
+  {
+    let old = c_rd(r, p);
+    r = c_forall_same(r, old, new);
+    if c_rd(r, C_RET) == 1 { yes = c_rd(r, old); }
+    p = c_rd(r, p + 1);
+    fuel = fuel - 1;
+  }
+  if yes < 0 {
+    r = c_fresh_bool(r);
+    yes = c_rd(r, C_RET);
+    r = c_wr(r, new, yes);
+    let before = c_rd(r, C_FORALLS);
+    r = c_pair(r, new, before);
+    let last = c_rd(r, C_RET);
+    r = c_wr(r, C_FORALLS, last);
+  }
+  r = c_pair(r, 3, yes);
+  let f = c_rd(r, C_RET);
+  r = c_push(r, 2, f);
+  return r;
+}
+
+// ---- division in a `forall` ----
+
+// An element that was read since the `forall` began depends on a name when its place does.
+fn c_depends_on_name(m: [i64; C_SIZE], x: i64) -> (yes: bool)
+  requires -C_BASE < x and x < C_BASE
+{
+  let depends = c_rd(m, C_DEPENDS);
+  if c_sum_has(m, x, depends) { return true; }
+  let n = c_rd(m, x);
+  let mut p = c_rd(m, C_READS);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    let e = c_rd(m, p);
+    let v = c_rd(m, e + 2);
+    let mut i = 0;
+    let mut there = false;
+    while i < n and not there
+      invariant 0 <= i
+      decreases n - i
+    {
+      there = c_rd(m, c_term(x, i)) == v;
+      i = i + 1;
+    }
+    if there and c_sum_has(m, c_rd(m, e + 1), depends) { return true; }
+    p = c_rd(m, p + 1);
+    fuel = fuel - 1;
+  }
+  return false;
+}
+
+// Adds the variable that this sum is to C_DEPENDS, and gives it at C_RET.
+fn c_add_depends(m: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = m;
+  if c_rd(r, s) != 1 { r = c_fail(r, 3); }
+  let v = c_rd(r, c_term(s, 0));
+  let before = c_rd(r, C_DEPENDS);
+  r = c_pair(r, v, before);
+  let last = c_rd(r, C_RET);
+  r = c_wr(r, C_DEPENDS, last);
+  r = c_wr(r, C_RET, v);
+  return r;
+}
+
+// x / n at C_RET and x % n at C_RET2, for an x that depends on a name. They get their meaning in each place where the test is used.
+fn c_divide_in_forall(m: [i64; C_SIZE], x: i64, n: i64, flags: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < n and n < C_BASE
+{
+  let mut r = m;
+  if c_rd(r, n) != 0 or c_big_sign(r, n + 1) == 0 { r = c_fail(r, 3); return r; }
+  let asking = flags / 4 % 2 == 1;
+  if not asking {
+    let mut p = c_rd(r, C_WITHIN);
+    let mut fuel = C_SIZE;
+    while p > 0 and fuel > 0
+      invariant -C_BASE < p and p < C_BASE
+      decreases fuel
+    {
+      let d = c_rd(r, p);
+      if c_sum_same(r, c_rd(r, d + 1), x) and c_big_cmp(r, c_rd(r, d + 2), n + 1) == 0 {
+        let q = c_rd(r, d + 3);
+        let rest = c_rd(r, d + 4);
+        r = c_sum_var(r, rest);
+        let s = c_rd(r, C_RET);
+        r = c_wr(r, C_RET2, s);
+        r = c_sum_var(r, q);
+        return r;
+      }
+      p = c_rd(r, p + 1);
+      fuel = fuel - 1;
+    }
+  }
+  let facts = c_rd(r, C_FACTS);
+  r = c_divide_fixed(r, x, n);
+  let q = c_rd(r, C_RET);
+  let rest = c_rd(r, C_RET2);
+  r = c_add_depends(r, q);
+  let q_var = c_rd(r, C_RET);
+  r = c_add_depends(r, rest);
+  let rest_var = c_rd(r, C_RET);
+  // The places in the test are asked for one value of the names, so there it has its meaning at once.
+  if not asking {
+    r = c_wr(r, C_FACTS, facts);
+    r = c_alloc(r, 5);
+    let d = c_rd(r, C_RET);
+    r = c_wr(r, d, 2);
+    r = c_wr(r, d + 1, x);
+    r = c_wr(r, d + 2, n + 1);
+    r = c_wr(r, d + 3, q_var);
+    r = c_wr(r, d + 4, rest_var);
+    let before = c_rd(r, C_WITHIN);
+    r = c_pair(r, d, before);
+    let last = c_rd(r, C_RET);
+    r = c_wr(r, C_WITHIN, last);
+  }
+  r = c_wr(r, C_RET, q);
+  r = c_wr(r, C_RET2, rest);
+  return r;
+}
+
+// ---- writing them out, behind a question ----
+//
+//   arrays    = how many, then for each: the type of its elements, low, high, and how it was made:
+//               0 | 1 array sum value | 2 value | 3 how-many {value} | 4 variable array array
+//   reads     = how many, then for each: array, sum, variable
+//   foralls   = how many, then for each: variable, how many names, for each { variable from to }, the test, how many parts, for each
+//               1 array sum variable | 2 sum number quotient rest
+//   divisions = how many, then for each: sum, number, two sums, formulas. Only when a `forall` divides, or else 0
+// A value is a formula when the elements are yes/no values, or else a sum. An array is its number, from 0 on.
+
+fn c_emit_sum(m: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = m;
+  let n = c_rd(r, s);
+  if n < 0 or s <= 0 { r = c_fail(r, 3); return r; }
+  r = c_emit_all(r, s, 1 + C_W + n * C_TERM);
+  return r;
+}
+
+fn c_emit_value(m: [i64; C_SIZE], elem: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < v and v < C_BASE
+{
+  let mut r = m;
+  if elem != 1 { r = c_emit_sum(r, v); return r; }
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 0, v);
+  r = c_emit_work(r);
+  return r;
+}
+
+// The number of the array whose record this is.
+fn c_emit_number(m: [i64; C_SIZE], rec: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let number = c_rd(r, rec);
+  r = c_emit(r, number);
+  return r;
+}
+
+fn c_emit_array(m: [i64; C_SIZE], rec: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < rec and rec < C_BASE
+{
+  let mut r = m;
+  let elem = c_rd(r, rec + 1);
+  let made = c_rd(r, rec + C_A_KIND);
+  let a = c_rd(r, rec + C_A_A);
+  let b = c_rd(r, rec + C_A_B);
+  let c = c_rd(r, rec + C_A_C);
+  r = c_emit(r, elem);
+  r = c_emit_all(r, rec + C_A_LO, 2 * C_W);
+  r = c_emit(r, made);
+  if made == 1 {
+    r = c_emit_number(r, a);
+    r = c_emit_sum(r, b);
+    r = c_emit_value(r, elem, c);
+  } else if made == 2 {
+    r = c_emit_value(r, elem, a);
+  } else if made == 3 {
+    r = c_emit(r, a);
+    let mut i = 0;
+    while i < a
+      invariant 0 <= i
+      decreases a - i
+    {
+      let v = c_rd(r, b + i);
+      r = c_emit_value(r, elem, v);
+      i = i + 1;
+    }
+  } else if made == 4 {
+    r = c_emit(r, a);
+    r = c_emit_number(r, b);
+    r = c_emit_number(r, c);
+  } else if made != 0 {
+    r = c_fail(r, 3);
+  }
+  return r;
+}
+
+fn c_emit_read(m: [i64; C_SIZE], e: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < e and e < C_BASE
+{
+  let mut r = m;
+  let rec = c_rd(r, e);
+  let at = c_rd(r, e + 1);
+  let var = c_rd(r, e + 2);
+  r = c_emit_number(r, rec);
+  r = c_emit_sum(r, at);
+  r = c_emit(r, var);
+  return r;
+}
+
+fn c_emit_part(m: [i64; C_SIZE], d: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < d and d < C_BASE
+{
+  let mut r = m;
+  let k = c_rd(r, d);
+  let a = c_rd(r, d + 1);
+  r = c_emit(r, k);
+  if k == 1 { r = c_emit_read(r, a); return r; }
+  if k != 2 { r = c_fail(r, 3); return r; }
+  let by = c_rd(r, d + 2);
+  r = c_emit_sum(r, a);
+  r = c_emit_all(r, by, C_W);
+  r = c_emit_all(r, d + 3, 2);
+  return r;
+}
+
+fn c_emit_forall(m: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = m;
+  let n = c_rd(r, f + 1);
+  r = c_emit_all(r, f, 2);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let v = c_rd(r, f + 4 + 3 * i);
+    let lo = c_rd(r, f + 5 + 3 * i);
+    let hi = c_rd(r, f + 6 + 3 * i);
+    r = c_emit(r, v);
+    r = c_emit_sum(r, lo);
+    r = c_emit_sum(r, hi);
+    i = i + 1;
+  }
+  let test = c_rd(r, f + 2);
+  let parts = c_rd(r, f + 3);
+  r = c_emit_value(r, 1, test);
+  let count = c_list_length(r, parts);
+  r = c_emit(r, count);
+  let mut p = parts;
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    let d = c_rd(r, p);
+    r = c_emit_part(r, d);
+    p = c_rd(r, p + 1);
+    fuel = fuel - 1;
+  }
+  return r;
+}
+
+fn c_emit_division(m: [i64; C_SIZE], d: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < d and d < C_BASE
+{
+  let mut r = m;
+  let x = c_rd(r, d);
+  let by = c_rd(r, d + 1);
+  let q = c_rd(r, d + 2);
+  let rest = c_rd(r, d + 3);
+  let known = c_rd(r, d + 4);
+  r = c_emit_sum(r, x);
+  r = c_emit_all(r, by + 1, C_W);
+  r = c_emit_sum(r, q);
+  r = c_emit_sum(r, rest);
+  let n = c_list_length(r, known);
+  r = c_emit(r, n);
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 1, known);
+  r = c_emit_work(r);
+  return r;
+}
+
+// One of the lists, from the first to the last: 0 the arrays, 1 the reads, 2 the foralls, 3 the divisions.
+fn c_emit_these(m: [i64; C_SIZE], which: i64, last: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_facts_from(r, last, 0, 0);
+  let mut p = c_rd(r, C_RET);
+  let n = c_rd(r, C_RET2);
+  r = c_emit(r, n);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    let e = c_rd(r, p);
+    if which == 0 { r = c_emit_array(r, e); }
+    else if which == 1 { r = c_emit_read(r, e); }
+    else if which == 2 { r = c_emit_forall(r, e); }
+    else { r = c_emit_division(r, e); }
+    p = c_rd(r, p + 1);
+    fuel = fuel - 1;
+  }
+  return r;
+}
+
+fn c_divides_in_forall(m: [i64; C_SIZE]) -> (yes: bool)
+{
+  let mut p = c_rd(m, C_FORALLS);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    let mut q = c_rd(m, c_rd(m, p) + 3);
+    let mut left = C_SIZE;
+    while q > 0 and left > 0
+      invariant -C_BASE < q and q < C_BASE
+      decreases left
+    {
+      if c_rd(m, c_rd(m, q)) == 2 { return true; }
+      q = c_rd(m, q + 1);
+      left = left - 1;
+    }
+    p = c_rd(m, p + 1);
+    fuel = fuel - 1;
+  }
+  return false;
+}
+
+// Writes what is known about arrays and `forall` in the question that is ready, behind what `c_write` has written.
+fn c_write_arrays(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let heap = c_rd(r, C_HP);
+  let arrays = c_rd(r, C_ARRAYS);
+  r = c_emit_these(r, 0, arrays);
+  let reads = c_rd(r, C_READS);
+  r = c_emit_these(r, 1, reads);
+  let foralls = c_rd(r, C_FORALLS);
+  r = c_emit_these(r, 2, foralls);
+  // The divisions by a fixed number, as a list with the last one first, like the others.
+  let mut p = if c_divides_in_forall(r) { c_rd(r, C_DIVS) } else { 0 };
+  let mut first = 0;
+  let mut last = 0;
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE and -C_BASE < first and first < C_BASE and -C_BASE < last and last < C_BASE
+    decreases fuel
+  {
+    let by = c_rd(r, p + 1);
+    if c_rd(r, by) == 0 {
+      r = c_pair(r, p, 0);
+      let new = c_rd(r, C_RET);
+      if first == 0 { first = new; } else { r = c_wr(r, last + 1, new); }
+      last = new;
+    }
+    p = c_rd(r, p + 5);
+    fuel = fuel - 1;
+  }
+  r = c_emit_these(r, 3, first);
+  r = c_wr(r, C_HP, heap);
+  return r;
+}
