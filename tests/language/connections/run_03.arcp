@@ -1,0 +1,2 @@
+// expect: proven
+fn main(path: [u8; 9]) -> (code: u8) { let c = connect(path); if c == -9 { return 9; } return 1; }

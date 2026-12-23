@@ -1,0 +1,18 @@
+// expect: refused AP0112
+// In a function, with other ways to write files, and arrays of two lengths.
+fn go(d: [u8], n: u64) -> (failed: i64) requires n <= d.len ensures failed < 0 {
+  if n > 3 { return start_program(d, 3, 18446744073709551615); }
+  return start_program(d, n, 0);
+}
+fn main() {
+  let a = [1u8; 10];
+  let b = [2u8; 20];
+  let x = go(a, 2);
+  let y = go(b, 20);
+  let mut z = start_program(b, 0, 0);
+  z = start_program(b, 1, 5);
+  let w = write_file("", a, 1);
+  let v = replace_file("", a, 1);
+  let u = write_program("", a, 1);
+  print(x, " ", y, " ", z, " ", w, " ", v, " ", u);
+}

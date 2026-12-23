@@ -1,0 +1,3 @@
+// expect: refused AP0113
+const X = wait_until(0);
+fn main() { }

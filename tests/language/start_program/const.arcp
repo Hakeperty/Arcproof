@@ -1,0 +1,3 @@
+// expect: refused AP0113
+const C = start_program([1u8;9], 9, 0);
+fn main() { }

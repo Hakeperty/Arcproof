@@ -1,0 +1,3 @@
+// expect: refused AP0205
+fn f(p: [u8]) -> (r: i64) = wait_until(0);
+fn main() { }

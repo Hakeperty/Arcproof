@@ -1,0 +1,7 @@
+inputs: 150 3
+this program needs: <a> <b>
+    a: a whole number from -2147483648 to 2147483647
+    b: a whole number from 0 to 255
+    and a as i64 < 100 and (a as i64 + 1) as i64 > -(b as i64)
+    and not b as u16 as i32 == a
+ends with 64

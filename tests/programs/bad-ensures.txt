@@ -1,4 +1,5 @@
-tests/programs/bad-ensures.arcp:5:3: AP0303 an `ensures` may be false
+tests/programs/bad-ensures.arcp:5:3: AP0303 this return may break: ensures r == a + b
      5 |   return a + b + 1;
        |   ^^^^^^
+    for example when a = 0, b = 0, r = 1
 not proven. `arcproof explain AP0303` says more

@@ -1,0 +1,33 @@
+// expect: proven
+fn main(path: [u8; 200], turns: u32) -> (code: u8) {
+  let mut before = [170u8; 64]; let mut data = [0u8; 1]; let mut behind = [170u8; 64];
+  let c = connect(path);
+  if c < 0 { print(c); return 1; }
+  let mut left = turns; let mut total: u64 = 0;
+  while left > 0 invariant total <= 1000000000000 decreases left {
+    left -= 1;
+    let got = receive_bytes(c, mut data);
+    if got == 0 { left = 0; }
+    else if got == -11 { let now = wait_until(0); let then = wait_until(if now < 1000000000000000 { now + 200000 } else { 0 }); }
+    else if got < 0 { print(got); return 2; }
+    else {
+      let mut at: u64 = 0;
+      let mut tries: u32 = 100000;
+      while at < got as u64 and tries > 0 invariant at <= got decreases tries {
+        tries -= 1;
+        let sent = send_bytes(c, data, at, got as u64);
+        if sent > 0 { at = at + sent as u64; }
+        else if sent == -11 { let now = wait_until(0); let then = wait_until(if now < 1000000000000000 { now + 200000 } else { 0 }); }
+        else { print(sent); return 3; }
+      }
+      if total < 900000000000 { total = total + at; }
+    }
+  }
+  let mut i: u64 = 0;
+  while i < 64 invariant i <= 64 decreases 64 - i {
+    if before[i] != 170 or behind[i] != 170 { print("changed"); return 4; }
+    i += 1;
+  }
+  print(total);
+  return 0;
+}

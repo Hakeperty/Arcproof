@@ -1,0 +1,7 @@
+// expect: refused AP0302
+fn must(b: bool) -> (r: bool) requires b { return b; }
+fn get(c: i32, mut d: [u8]) -> (n: i64) { let n = receive_bytes(c, mut d); return n; }
+fn main(path: [u8; 200], k: u8) {
+  let c = connect(path); let mut t = [0u8; 4]; let mut u = [7u8; 4]; let mut n = 0; let mut m = 0;
+  n = receive_bytes(c, mut t); if n == 2 { let x = must(t[3] == 0); }
+}

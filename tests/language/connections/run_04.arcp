@@ -1,0 +1,7 @@
+// expect: proven
+fn main(path: [u8; 20]) { let c = connect(path); let mut a = [1u8; 3]; let mut b = [2u8; 6]; let mut d = [3u8; 3];
+        let t = wait_until(0); if t < 1000000000000000 { let u = wait_until(t + 200000000); }
+        let n = receive_bytes(c, mut b); print(n, " ", b[0], b[1], b[2], b[3], b[4], b[5], " ", a[0], a[2], d[0], d[2]);
+        let m = receive_bytes(c, mut b); print(m, " ", b[0], b[1], b[2], b[3], b[4], b[5], " ", a[0], a[2], d[0], d[2]);
+        let o = receive_bytes(c, mut b); print(o, " ", b[0], b[1], b[2], b[3], b[4], b[5]);
+        let p = send_bytes(c, "abcdef", 2, 5); let q = send_bytes(c, "abcdef", 6, 6); print(p, " ", q); }

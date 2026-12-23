@@ -1,0 +1,167 @@
+// An array of only 0 in a new place is left as the system gives it, but only where the code runs once. Everywhere else it is filled again.
+fn sum(a: [u32]) -> (r: u32)
+{
+  let mut r = 0u32;
+  let mut i = 0u64;
+  while i < a.len
+    decreases a.len - i
+  {
+    r = (r % 1000000) + (a[i] % 1000000);
+    i = i + 1;
+  }
+  return r;
+}
+
+fn mark(a: [u32], k: u64) -> (r: [u32; a.len])
+  requires k < a.len
+{
+  let mut r = a;
+  r[k] = 7;
+  return r;
+}
+
+// Called twice: the second time its place is not new.
+fn again(k: u64) -> (r: u32)
+  requires k < 9
+{
+  let mut a = [0u32; 9];
+  let before = sum(a);
+  a[k] = 5;
+  return (before % 1000) + 10 * (sum(a) % 1000);
+}
+
+fn main()
+{
+  let mut a = [0u32; 1000];
+  print(sum(a));
+  a[999] = 3;
+  print(sum(a));
+  // Its place is not new now.
+  a = [0; 1000];
+  print(sum(a));
+  a[0] = 4;
+  a = if sum(a) == 4 { [0; 1000] } else { a };
+  print(sum(a));
+  let mut turn = 0u64;
+  while turn < 3 and sum(mark([0; 6], turn)) < 8
+    invariant turn <= 3
+    decreases 3 - turn
+  {
+    let mut b = [0u32; 9];
+    print(sum(b), sum(mark([0; 5], turn)));
+    b[turn] = 6;
+    let mut inner = 0u64;
+    while inner < 2
+      decreases 2 - inner
+    {
+      let mut d = [0u8; 3];
+      print(d[1]);
+      d[1] = 9;
+      print(d[1]);
+      inner = inner + 1;
+    }
+    let mut e = [false; 4];
+    print(e[2], sum(b));
+    e[2] = true;
+    turn = turn + 1;
+  }
+  // After a loop the code runs once again.
+  let c = [0u16; 7];
+  let f = [1u16; 7];
+  let g = [false; 2];
+  print(c[6], f[6], g[1], sum([0; 4]), sum(mark([0; 4], 3)));
+  if turn == 3 {
+    let mut h = [0i64; 5];
+    print(h[4]);
+    h[4] = -1;
+    print(h[4]);
+  }
+  print(again(2));
+  print(again(3));
+  // Made in the place of the result: the first time new, in a loop and in a function not.
+  let mut m = mark([0; 8], 1);
+  print(sum(m));
+  m = mark(mark([0; 8], 2), 3);
+  print(sum(m), m[1]);
+  let o = if turn == 3 { mark(mark([0; 8], 4), 5) } else { [0; 8] };
+  print(sum(o), o[4], o[0]);
+  let q = mark(if turn == 4 { [2; 8] } else { [0; 8] }, 6);
+  print(sum(q));
+  let mut l = 0u64;
+  while l < 3
+    decreases 3 - l
+  {
+    let v = mark([0; 4], l);
+    print(sum(v), v[l]);
+    l = l + 1;
+  }
+  print(first(4));
+  print(lengths([1; 3]), lengths([1; 5]));
+  let mut z = 0u64;
+  while small(z) and z < 9
+    decreases 9 - z
+  {
+    z = z + 1;
+  }
+  print(z);
+}
+
+// Called once, so its place is new. What it calls is called twice, or in a loop, so there it is not.
+fn first(k: u64) -> (r: u32)
+  requires k < 6
+{
+  let mut a = [0u32; 6];
+  let before = sum(a);
+  a[k] = 7;
+  let mut i = 0u64;
+  let mut all = 0u32;
+  while i < 3
+    decreases 3 - i
+  {
+    all = (all % 1000) + (in_loop(i) % 1000);
+    i = i + 1;
+  }
+  return (before % 10) + 10 * (sum(a) % 10) + 100 * (all % 1000) + 100000 * ((deep(1) % 10) + (deep(2) % 10));
+}
+
+fn in_loop(k: u64) -> (r: u32)
+  requires k < 3
+{
+  let mut a = [0u32; 3];
+  a[k] = 1;
+  return sum(a);
+}
+
+fn deep(k: u64) -> (r: u32)
+  requires k < 6
+{
+  return one_call(k);
+}
+
+// One call, but in a function that is called twice.
+fn one_call(k: u64) -> (r: u32)
+  requires k < 6
+{
+  let mut a = [0u32; 6];
+  a[k] = 1;
+  return sum(a);
+}
+
+// Called once for each length: these are two functions, and both places are new.
+fn lengths(a: [u8]) -> (r: u64)
+  requires 1 <= a.len
+{
+  let mut b = [0u8; a.len];
+  let old = b[a.len - 1];
+  b[a.len - 1] = 3;
+  return a.len + (old as u64) + (b[a.len - 1] as u64);
+}
+
+// Called in the test of a loop.
+fn small(k: u64) -> (r: bool)
+{
+  let mut a = [0u8; 4];
+  let old = a[1];
+  a[1] = 9;
+  return old == 0 and k < 3;
+}

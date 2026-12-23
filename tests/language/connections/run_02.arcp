@@ -1,0 +1,2 @@
+// expect: proven
+fn main() { let c = connect("s"); let d = connect([115u8, 0, 120]); if c >= 3 and d > c { print("yes"); } }

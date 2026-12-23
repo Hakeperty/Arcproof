@@ -1,0 +1,2 @@
+// expect: proven
+fn main(path: [u8; 20]) { let mut i = 0; let mut c: i32 = 0; while i < 900 and c >= 0 decreases 900 - i { i += 1; c = connect(path); } print(c); }

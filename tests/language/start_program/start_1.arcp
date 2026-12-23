@@ -1,0 +1,13 @@
+// expect: proven
+// Starts the program in `file` with the inputs behind it.
+fn main(file: [u8; 4096], a: [u8; 100] = "", b: [u8; 100] = "") -> (code: u8) {
+  let mut data = [0u8; 2000000];
+  let mut size = 0;
+  data, size = read_file(file);
+  if size < 0 { print_error("cannot read it: ", size); return 1; }
+  print("before");
+  let failed = start_program(data, size as u64, 1);
+  let sure = failed < 0;
+  print("failed ", failed, " ", sure);
+  return 2;
+}

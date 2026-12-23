@@ -1,0 +1,2 @@
+// expect: refused AP0102
+fn main() { let start_program = 1; print(start_program); }

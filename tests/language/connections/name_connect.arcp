@@ -1,0 +1,3 @@
+// expect: refused AP0102
+fn connect(a: u8) -> (r: u8) { return a; }
+fn main() { }

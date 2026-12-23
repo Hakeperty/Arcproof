@@ -1,0 +1,4 @@
+// expect: refused AP0302
+fn must(ok: bool) -> (r: u8) requires ok { return 1; }
+fn w(d: [u8; 9], e: [u8; 9]) -> (r: i64) {  return start_program(d, 9, 0); }
+fn main() { let d = [1u8; 9]; let a = w(d, d); let b = w(d, d); let x = must(a == b); }

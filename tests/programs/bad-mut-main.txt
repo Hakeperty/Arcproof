@@ -1,4 +1,5 @@
-tests/programs/bad-mut-main.arcp:1:4: AP0118 `mut` is missing or too much, at an input or in a call
+tests/programs/bad-mut-main.arcp:1:4: AP0118 `main` is not called by a function, so there is no array of a caller that it could change
      1 | fn main(mut a: [u8; 9] = "") {
        |    ^^^^
+    leave out the `mut`, and copy the input to a name made with `let mut`
 not proven. `arcproof explain AP0118` says more

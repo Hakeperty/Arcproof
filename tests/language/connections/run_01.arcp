@@ -1,0 +1,2 @@
+// expect: proven
+fn main(path: [u8; 4096]) { let c = connect(path); if c >= 3 { print("yes"); } else { print(c); } }

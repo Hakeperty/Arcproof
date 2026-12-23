@@ -1,4 +1,6 @@
-tests/programs/bad-fits.arcp:5:12: AP0301 a calculation may not fit its type
+tests/programs/bad-fits.arcp:5:12: AP0301 `a + b` may not fit i64
      5 |   return a + b;
        |            ^
+    for example when a = 9223372036854775807, b = 1
+    i64 goes from -9223372036854775808 to 9223372036854775807. Check first: when `b > 0 and a > 9223372036854775807 - b or b < 0 and a < -9223372036854775808 - b` is true, it does not fit
 not proven. `arcproof explain AP0301` says more

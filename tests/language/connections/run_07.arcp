@@ -1,0 +1,3 @@
+// expect: proven
+fn main(path: [u8; 20]) { let c = connect(path); let b = [65u8; 100000]; let mut i = 0; let mut last = 0;
+        while i < 1000 and last >= 0 decreases 1000 - i { i += 1; last = send_bytes(c, b, 0, 100000); } print(last); }

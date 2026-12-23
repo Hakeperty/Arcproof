@@ -1,0 +1,3 @@
+// expect: refused AP0102
+fn g(start_program: u8) { }
+fn main() { }

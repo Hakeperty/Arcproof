@@ -1,0 +1,3 @@
+// expect: refused AP0103
+fn must(ok: bool) -> (r: u8) requires ok { return 1; }
+fn main(k: u64, z: i64) { let mut d = [1u8; 9]; let a: u8 = start_program(d, 9, 0); }

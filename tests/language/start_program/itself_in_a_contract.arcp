@@ -1,0 +1,4 @@
+// expect: refused AP0205
+fn must(ok: bool) -> (r: u8) requires ok { return 1; }
+fn g(d: [u8; 9], e: [u8; 9]) -> (r: u8) ensures start_program(d, 9, 0) >= -4095 { return 1; }
+fn main() { }

@@ -1,4 +1,5 @@
-tests/programs/bad-requires.arcp:2:18: AP0304 no input can meet the `requires`
+tests/programs/bad-requires.arcp:2:18: AP0304 no input can meet the `requires` of `add`, so it could never be called
      2 |   requires a < b and b < a
        |                  ^^^
+    one of them is wrong, or two contradict each other
 not proven. `arcproof explain AP0304` says more

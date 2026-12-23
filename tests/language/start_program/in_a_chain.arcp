@@ -1,0 +1,6 @@
+// expect: refused AP0207
+fn must(ok: bool) -> (r: u8) requires ok { return 1; }
+fn a1(d: [u8]) -> (r: i64) { let q = start_program(d, 0, 0); return 3; }
+fn a2(d: [u8]) -> (r: i64) { return a1(d); }
+fn a3(d: [u8]) -> (r: bool) ensures r { return a2(d) == a2(d); }
+fn main() { }

@@ -1,4 +1,6 @@
-tests/programs/bad-first.arcp:3:11: AP0301 a calculation may not fit its type
+tests/programs/bad-first.arcp:3:11: AP0301 `a + 9` may not fit u8
      3 |   print(a + 9);
        |           ^
+    for example when a = 250
+    u8 goes from 0 to 255. Write `a as i64 + 9` to calculate in i64
 not proven. `arcproof explain AP0301` says more

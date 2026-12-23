@@ -1,0 +1,2 @@
+// expect: proven
+fn main(c: i32) { let mut b = [65u8; 6]; let n = send_bytes(c, b, 0, 6); let m = receive_bytes(c, mut b); print(n, " ", m, " ", b[0]); }

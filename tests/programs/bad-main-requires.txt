@@ -1,22 +1,36 @@
-tests/programs/bad-main-requires.arcp:6:31: AP0301 a calculation may not fit its type
+tests/programs/bad-main-requires.arcp:6:31: AP0301 `-(a - 1)` may not fit i64
      6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
        |                               ^
-tests/programs/bad-main-requires.arcp:6:35: AP0301 a calculation may not fit its type
+    for example when a = -9223372036854775807, b = 4, c = false, name[0] = 0, d = 0, more[0] = 0, last[0] = 0
+    i64 goes from -9223372036854775808 to 9223372036854775807. Check first: when `a - 1 == -9223372036854775808` is true, it does not fit
+tests/programs/bad-main-requires.arcp:6:35: AP0301 `a - 1` may not fit i64
      6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
        |                                   ^
-tests/programs/bad-main-requires.arcp:6:46: AP0301 a calculation may not fit its type
+    for example when a = -9223372036854775808, b = 4, c = false, name[0] = 0, d = 0, more[0] = 0, last[0] = 0
+    i64 goes from -9223372036854775808 to 9223372036854775807. Check first: when `a < -9223372036854775807` is true, it does not fit
+tests/programs/bad-main-requires.arcp:6:46: AP0301 `-5 + b * (a + 2)` may not fit i64
      6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
        |                                              ^
-tests/programs/bad-main-requires.arcp:6:50: AP0301 a calculation may not fit its type
+    for example when a = -2305843009213693954, b = 4, c = false, name[0] = 0, d = 0, more[0] = 0, last[0] = 0
+    i64 goes from -9223372036854775808 to 9223372036854775807. Check first: when `b * (a + 2) < -9223372036854775803` is true, it does not fit
+tests/programs/bad-main-requires.arcp:6:50: AP0301 `b * (a + 2)` may not fit i64
      6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
        |                                                  ^
-tests/programs/bad-main-requires.arcp:6:60: AP0301 a calculation may not fit its type
+    for example when a = -3074457345618258605, b = 3, c = true, name[0] = 0, d = 0, more[0] = 0, last[0] = 0
+    i64 goes from -9223372036854775808 to 9223372036854775807. There is no larger type. It always fits when both sides are from -3037000499 to 3037000499
+tests/programs/bad-main-requires.arcp:6:60: AP0301 `-5 + b * (a + 2) - (3 - a)` may not fit i64
      6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
        |                                                            ^
-tests/programs/bad-main-requires.arcp:6:65: AP0301 a calculation may not fit its type
+    for example when a = -1844674407370955162, b = 4, c = false, name[0] = 0, d = 0, more[0] = 0, last[0] = 0
+    i64 goes from -9223372036854775808 to 9223372036854775807. Check first: when `3 - a < 0 and -5 + b * (a + 2) > 9223372036854775807 + (3 - a) or 3 - a > 0 and -5 + b * (a + 2) < -9223372036854775808 + (3 - a)` is true, it does not fit
+tests/programs/bad-main-requires.arcp:6:65: AP0301 `3 - a` may not fit i64
      6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
        |                                                                 ^
-tests/programs/bad-main-requires.arcp:6:70: AP0301 a calculation may not fit its type
+    for example when a = -9223372036854775805, b = 0, c = true, name[0] = 0, d = 0, more[0] = 0, last[0] = 0
+    i64 goes from -9223372036854775808 to 9223372036854775807. Check first: when `a < 0 and 3 > 9223372036854775807 + a or a > 0 and 3 < -9223372036854775808 + a` is true, it does not fit
+tests/programs/bad-main-requires.arcp:6:70: AP0301 `-5 + b * (a + 2) - (3 - a) - 4` may not fit i64
      6 |   requires 0 <= b < 1_000 and -(a - 1) <= -5 + b * (a + 2) - (3 - a) - 4
        |                                                                      ^
+    for example when a = -1844674407370955161, b = 4, c = false, name[0] = 0, d = 0, more[0] = 0, last[0] = 0
+    i64 goes from -9223372036854775808 to 9223372036854775807. Check first: when `-5 + b * (a + 2) - (3 - a) < -9223372036854775804` is true, it does not fit
 not proven. `arcproof explain AP0301` says more

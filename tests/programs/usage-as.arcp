@@ -1,0 +1,4 @@
+// What `main` requires stands in the message of the program that is built, also with `as` in it.
+fn main(a: i32, b: u8) requires a as i64 < 100 and (a as i64 + 1) as i64 > -(b as i64) requires not (b as u16 as i32 == a) {
+  print(a, " ", b);
+}
