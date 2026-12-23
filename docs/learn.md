@@ -1,0 +1,493 @@
+# Learn ArcProof step by step
+
+This page goes from a first program to loops, arrays and files. You need no other language for it, but it helps to have written a small
+program before. Every program here can be put in a file and tried. `arcproof` stands for the compiler: see
+[README](../README.md) for how to get it.
+
+There are two commands to know. `check` proves a file. `build` proves it too, and then makes a program of it.
+
+## 1. A first program
+
+```arcp file=hello.arcp
+fn main() {
+  print("Two and two is ", 2 + 2);
+}
+```
+
+```console
+$ arcproof build hello.arcp -o hello
+proven and built: hello
+$ ./hello
+Two and two is 4
+```
+
+A program starts at `main`. `print` writes its pieces next to each other and then goes to the next line. Only `main` can print.
+
+## 2. A function that is refused
+
+This function should give the average of two numbers.
+
+```arcp file=average.arcp refused AP0301
+fn average(a: i32, b: i32) -> (r: i32)
+{
+  return (a + b) / 2;
+}
+```
+
+```console
+$ arcproof check average.arcp
+average.arcp:3:13: AP0301 a calculation may not fit its type
+     3 |   return (a + b) / 2;
+       |             ^
+not proven. `arcproof explain AP0301` says more
+(ends with 1)
+```
+
+`a: i32` says that `a` is a whole number of 32 bits, from -2147483648 to 2147483647. `(r: i32)` is the result and its name. The
+average always fits, but `a + b` on the way to it may not, for example when both are 2000000000. Many languages would go on with a
+wrong number, or stop when it happens. ArcProof does not make the program at all.
+
+One repair is to calculate with more room. `as` changes the type of a number:
+
+```arcp
+fn average(a: i32, b: i32) -> (r: i32)
+{
+  return ((a as i64 + b as i64) / 2) as i32;
+}
+```
+
+The last `as i32` is proven as well: the value has to fit.
+
+The types are `i8`, `i16`, `i32` and `i64` for numbers that can be below zero, `u8`, `u16`, `u32` and `u64` for numbers that
+cannot, and `bool` for `true` and `false`. Types never change by themselves.
+
+## 3. Saying what a function does
+
+The compiler now knows that `average` never leaves its range. It does not know what `average` is for. That is said in a **contract**:
+
+- `requires` says what the function needs from whoever calls it;
+- `ensures` says what it promises about the result.
+
+```arcp file=clamp.arcp
+// Keeps a number between two others.
+fn clamp(x: i32, low: i32, high: i32) -> (r: i32)
+  requires low <= high
+  ensures  low <= r and r <= high
+  ensures  (low <= x and x <= high) implies r == x
+{
+  if x < low { return low; }
+  if x > high { return high; }
+  return x;
+}
+
+fn main() {
+  print("500 becomes ", clamp(500, 0, 255));
+}
+```
+
+The compiler proves both promises for every `x`, `low` and `high` that meet `requires`. `A implies B` means: whenever A is true, B is
+true. If a promise can be broken, the program is refused:
+
+```arcp refused AP0303
+fn largest(a: i32, b: i32) -> (r: i32)
+  ensures r >= a and r >= b
+{
+  if a > b { return b; }
+  return b;
+}
+```
+
+**A caller knows only the contract.** The body of `clamp` is not looked at when something calls it. So a function that promises little
+is of little use to the functions that call it:
+
+```arcp refused AP0303
+fn half(a: i32) -> (r: i32)
+{
+  return a / 2;
+}
+
+fn quarter(a: i32) -> (r: i32)
+  ensures r == a / 4
+{
+  let h = half(a);
+  return h / 2;
+}
+```
+
+`half` is right, but it says nothing, so nothing is known about `h`. With `ensures r == a / 2` it is proven.
+
+For short functions the value itself can be the contract. This is a one-line function:
+
+```arcp
+fn half(a: i32) -> (r: i32) = a / 2;
+
+fn quarter(a: i32) -> (r: i32)
+  ensures r == a / 4
+{
+  let h = half(a);
+  return h / 2;
+}
+```
+
+One-line functions can also be used inside contracts. Other functions cannot.
+
+The other side of a contract is checked too. A call that may not meet `requires` is refused:
+
+```arcp refused AP0302
+fn share(cents: u32, people: u32) -> (each: u32)
+  requires people > 0
+{
+  return cents / people;
+}
+
+fn main(people: u32) {
+  print(share(1000, people));
+}
+```
+
+```arcp file=share.arcp
+fn share(cents: u32, people: u32) -> (each: u32)
+  requires people > 0
+{
+  return cents / people;
+}
+
+fn main(people: u32) {
+  if people == 0 { print("nobody is there"); }
+  else { print("each gets ", share(1000, people)); }
+}
+```
+
+`main` can have inputs. They come from the command that starts the program, and the program checks by itself that they fit:
+
+```console
+$ arcproof build share.arcp -o share
+proven and built: share
+$ ./share 3
+each gets 333
+$ ./share -3
+this program needs: <people>
+    people: a whole number from 0 to 4294967295
+(ends with 64)
+```
+
+## 4. Names and values
+
+```arcp file=values.arcp
+const SECONDS = 60;
+
+fn main() {
+  let hours = 2;               // cannot be changed
+  let mut total = hours * 60;  // can be changed
+  total = total + 5;
+  total *= SECONDS;
+  let word = if total > 1000 { 1 } else { 0 };
+  print(total, " ", word);
+}
+```
+
+```console
+$ arcproof build values.arcp -o values
+proven and built: values
+$ ./values
+7500 1
+```
+
+- `let` makes a name. Only a name made with `let mut` can be changed.
+- `const` makes a value that is known before the program runs. It stands outside of the functions.
+- An `if` with two sides can also be used as a value.
+- A comment starts with `//`.
+- Inputs of a function cannot be changed. That way a contract always speaks about what was given.
+
+## 5. Loops
+
+A loop needs two more things.
+
+```arcp file=tenth.arcp
+// Divides by ten by taking ten away.
+fn tenth(a: u32) -> (q: u32)
+  ensures 10 * q <= a and a < 10 * q + 10
+{
+  let mut rest = a;
+  let mut count = 0;
+  while rest >= 10
+    invariant a == rest + 10 * count
+    decreases rest
+  {
+    rest = rest - 10;
+    count = count + 1;
+  }
+  return count;
+}
+
+fn main() {
+  print("a tenth of 125 is ", tenth(125));
+}
+```
+
+`decreases` says why the loop ends: a number that is 0 or more while the loop runs, and gets smaller with every pass. Here that is
+`rest`. A loop without it is refused.
+
+`invariant` says what stays true. The compiler does not follow a loop pass by pass, because it could run any number of times. It proves
+two things instead: the invariant is true when the loop is reached, and if it is true before a pass, it is true after that pass. So
+it is true after the loop, however often it ran. Behind the loop the compiler knows the invariants, and that the condition is now false.
+Here:
+
+- `a == rest + 10 * count`, from the invariant;
+- `rest < 10`, because the loop has ended.
+
+Together those give the `ensures`.
+
+**Everything else about names that the loop changes is forgotten.** Without the invariant, nothing is known about `rest` and `count`
+after the loop, and the promise cannot be proven:
+
+```arcp refused AP0301
+fn tenth(a: u32) -> (q: u32)
+  ensures 10 * q <= a and a < 10 * q + 10
+{
+  let mut rest = a;
+  let mut count: u32 = 0;
+  while rest >= 10
+    decreases rest
+  {
+    rest = rest - 10;
+    count = count + 1;
+  }
+  return count;
+}
+```
+
+The first complaint is that `count + 1` may not fit, because nothing says how large `count` can be.
+
+To find an invariant, ask: what do I know in the middle of the work, when some passes are done and some are not? Most loops that count
+need at least `invariant k <= n`.
+
+## 6. Arrays
+
+An array is a row of values of one type. The first one is `a[0]`.
+
+```arcp refused AP0311
+fn first(a: [i32]) -> (r: i32)
+{
+  return a[0];
+}
+```
+
+`[i32]` is an array of any length, and that can be 0. Then there is no `a[0]`. With `requires a.len > 0` it is proven.
+
+This one finds the largest element. `forall` says something about many places at once:
+
+```arcp file=highest.arcp
+fn highest(a: [i32]) -> (r: i32)
+  requires a.len > 0
+  ensures  forall i in 0..a.len: a[i] <= r
+{
+  let mut best = a[0];
+  let mut k: u64 = 1;
+  while k < a.len
+    invariant 1 <= k and k <= a.len
+    invariant forall i in 0..k: a[i] <= best
+    decreases a.len - k
+  {
+    if a[k] > best { best = a[k]; }
+    k += 1;
+  }
+  return best;
+}
+
+fn main() {
+  print("highest: ", highest([3, 9, 4]));
+}
+```
+
+```console
+$ arcproof build highest.arcp -o highest
+proven and built: highest
+$ ./highest
+highest: 9
+```
+
+`forall i in 0..k: ...` is about every `i` from 0 up to `k - 1`; the end does not count. The invariant says what is known in the middle
+of the work: everything up to here is at most `best`. When the loop has ended, `k` is `a.len`, and the invariant is the `ensures`.
+
+This contract has a gap. A function that always returns 2147483647 keeps it too. To close the gap, also promise that the result is one of
+the elements: `ensures not forall i in 0..a.len: a[i] != r`. The loop then needs the same line as an invariant, about `best` and `0..k`. The compiler proves what you wrote, and cannot see what you left out.
+
+**An array is a value, like a number.** `b = a` makes a copy. A function that changes an array takes the old one and returns the new one:
+
+```arcp file=put.arcp
+fn put(a: [i32], k: u64, v: i32) -> (r: [i32; a.len])
+  requires k < a.len
+  ensures  r[k] == v
+  ensures  forall i in 0..a.len: i != k implies r[i] == a[i]
+{
+  let mut r = a;
+  r[k] = v;
+  return r;
+}
+
+fn main() {
+  let mut x = [1, 2, 3];
+  x = put(x, 1, 7);
+  print(x[0], " ", x[1], " ", x[2]);
+}
+```
+
+The last `ensures` says that all other elements stay what they were. Without it a caller knows nothing about them.
+
+With `mut` a function changes the array of its caller instead. The word stands at the input and at the call, so nobody is surprised. In
+the contract, `old(a)` is the array as it was before:
+
+```arcp file=fill.arcp
+fn fill(mut a: [u8], v: u8)
+  ensures forall i in 0..a.len: a[i] == v
+{
+  let mut k: u64 = 0;
+  while k < a.len
+    invariant k <= a.len
+    invariant forall i in 0..k: a[i] == v
+    decreases a.len - k
+  {
+    a[k] = v;
+    k += 1;
+  }
+}
+
+fn add_one(mut a: [u8; 4], k: u64)
+  requires k < 4 and a[k] < 255
+  ensures  a[k] == old(a)[k] + 1
+{
+  a[k] += 1;
+}
+
+fn main() {
+  let mut box = [0u8; 4];
+  fill(mut box, 7);
+  add_one(mut box, 2);
+  print(box[1], " ", box[2]);
+}
+```
+
+```console
+$ arcproof build fill.arcp -o fill
+proven and built: fill
+$ ./fill
+7 8
+```
+
+`[0u8; 4]` is four times a 0 of the type `u8`.
+
+## 7. Texts
+
+A text is an array of bytes: `"fn"` is the same as `[102, 110]`. A text that a program gets from outside has a fixed largest length, and
+zeros behind it. The library `text` helps with that:
+
+```arcp file=greet.arcp
+use text;
+
+fn main(name: [u8; 40]) -> (code: u8) {
+  let end = text_end(name);
+  if end == 0 { print_error("say a name"); return 1; }
+  if is_word(name, 0, end, "nobody") { print("then I greet nobody"); return 0; }
+  print("hello ", name[0..end]);
+  return 0;
+}
+```
+
+```console
+$ arcproof build greet.arcp -o greet
+proven and built: greet
+$ ./greet Ada
+hello Ada
+$ ./greet ""
+say a name
+(ends with 1)
+```
+
+`print(name[0..end])` prints a part of a text. `main` may return a `u8`: the number that the program ends with. By custom 0 means that all
+went well. `arcproof library text` shows the functions of the library with their contracts, and `arcproof library math` shows the other one.
+
+## 8. Files
+
+```arcp file=lines.arcp
+// Counts the lines of a file.
+fn count_lines(data: [u8], n: u64) -> (lines: u64)
+  requires n <= data.len
+  ensures  lines <= n
+{
+  let mut lines: u64 = 0;
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n and lines <= k
+    decreases n - k
+  {
+    if data[k] == 10 { lines += 1; }
+    k += 1;
+  }
+  return lines;
+}
+
+fn main(path: [u8; 4096]) -> (code: u8) {
+  let mut data = [0u8; 1_000_000];
+  let mut size = 0;
+  data, size = read_file(path);
+  if size < 0 { print_error("cannot read it: ", size); return 1; }
+  print(count_lines(data, size as u64), " lines");
+  return 0;
+}
+```
+
+```console
+$ arcproof build lines.arcp -o lines
+proven and built: lines
+$ ./lines lines.arcp
+25 lines
+$ ./lines nothing.txt
+cannot read it: -2
+(ends with 1)
+```
+
+`read_file` puts the bytes in an array that is there already, and says how many there are, or a number below 0 when it did not work. What a
+file holds can be anything, so nothing is known about the bytes. That is why `size as u64` needs the `if` in front of it: remove that line, and the
+program is refused with AP0305.
+
+`write_file(path, data, n)` writes a new file and never replaces one. `replace_file` does replace. Both give a number below 0 when they
+fail. [SPEC.md](../SPEC.md) says exactly what they promise.
+
+## 9. More than one file
+
+```arcp file=lib/shapes.arcp
+fn area(width: u32, height: u32) -> (r: u64) = width as u64 * height as u64;
+```
+
+```arcp file=room.arcp
+use "lib/shapes.arcp";
+use math;
+
+fn main() {
+  print(area(3, max_u32(4, 5)));
+}
+```
+
+```console
+$ arcproof build room.arcp -o room
+proven and built: room
+$ ./room
+15
+```
+
+`use "lib/shapes.arcp";` makes the functions and constants of your own file known here, by their own names. `use math;`, without quotes, is
+a library that comes with the compiler.
+
+## 10. When a proof does not work
+
+1. **Read the place and the code.** The mark stands under the part that cannot be proven. `arcproof explain AP0303` explains a code with a
+   wrong and a right program, and [errors.md](errors.md) has all of them.
+2. **Try numbers.** This version says where a proof fails, but not yet for which values. Try the edges by hand: 0, the lowest and the
+   highest number of the type, an empty array.
+3. **Is the program wrong?** Often it is, and that is what the language is for.
+4. **Is something not said?** After a loop only the invariants are known, and after a call only the `ensures`. Say there what the next line needs.
+5. **AP0390, AP0392 and AP0393 mean that nothing is known.** The program can be right. Prove a smaller step in a function of its own; its
+   `ensures` is then known after the call.
+
+And when a proof does work: read the contract once more, and ask whether it says what you meant.

@@ -1,11 +1,11 @@
 # ArcProof
 
-A small programming language where a program has to be proven before it compiles.
+A small programming language where a program has to be proven before it is built. The compiler is written in ArcProof and builds itself.
 
-You write what a function promises. The compiler proves that the promise holds for every possible input, or shows an input
-where it fails. Only a proven program becomes an executable.
+You write what a function promises. The compiler proves that the promise holds for every possible input. If it cannot, there is no
+program.
 
-```
+```arcp file=clamp.arcp
 // Keeps a number between two others.
 fn clamp(x: i32, low: i32, high: i32) -> (r: i32)
   requires low <= high
@@ -22,52 +22,95 @@ fn main() {
 }
 ```
 
-And this is what happens to a wrong one:
+This is what happens to a wrong one. The average of two numbers always fits, but `a + b` on the way to it may not:
 
-```
+```console
 $ arcproof check examples/wrong.arcp
-examples/wrong.arcp:5:13: AP0301 `a + b` may not fit i32
+examples/wrong.arcp:5:13: AP0301 a calculation may not fit its type
      5 |   return (a + b) / 2;
        |             ^
-    for example when a = -2147483648, b = -1
-    i32 goes from -2147483648 to 2147483647. Write `a as i64 + b as i64` to calculate in i64
-not proven
+not proven. `arcproof explain AP0301` says more
+(ends with 1)
 ```
 
-## Try it
+## Start
 
-You need [Rust](https://rustup.rs) to build ArcProof itself. Programs written in ArcProof do not need it.
+You need Linux on x86-64, and nothing else: no other compiler, no libraries. The finished compiler is `bootstrap/arcproof`.
 
+```console
+$ bootstrap/arcproof check examples/clamp.arcp
+proven
+$ bootstrap/arcproof build examples/clamp.arcp -o clamp
+proven and built: clamp
+$ ./clamp
+500 becomes 255
+-20 becomes 0
+77 stays 77
 ```
-cargo build --release
-target/release/arcproof check examples/clamp.arcp
-target/release/arcproof run examples/clamp.arcp
-target/release/arcproof run examples/change.arcp 287
-target/release/arcproof run examples/files/parcel.arcp 300 200 90
+
+Then read [docs/learn.md](docs/learn.md). It goes step by step from a first function to loops, arrays and files.
+
+## What "proven" means
+
+For every function, and for every input that its `requires` allows:
+
+- it keeps each promise that its `ensures` makes;
+- no calculation leaves the range of its type, and nothing is divided by zero;
+- every index is inside its array;
+- every loop ends;
+- every function that it calls gets what that function requires.
+
+## What it does not mean
+
+- **The contract can say something else than you meant.** A function that promises little is easily proven. Nothing warns you yet when a
+  contract says too little.
+- **The compiler itself can have mistakes.** It is proven too, but only for the list above: it never uses an index outside an array, never
+  overflows, and always ends. That it understands your program correctly, asks the right questions and writes the right machine code is
+  tested, not proven. Some of those tests are still to be done: see [docs/compiler.md](docs/compiler.md).
+- **A right program can be refused**, when no proof is found within the limits. Then the compiler says that it does not know. It never takes that for
+  proven.
+- It says nothing about how fast a program is, or whether the computer and its system do what they should.
+
+Do not use it yet for anything that people's safety, money or data depend on.
+
+## Building the compiler
+
+The source is in `compiler/`. The compiler in `bootstrap/` proves it and builds it:
+
+```console norun
+$ bootstrap/arcproof build compiler/main.arcp -o arcproof
+$ ./arcproof build compiler/main.arcp -o arcproof2
+$ cmp arcproof arcproof2
 ```
 
-| Command | What it does |
-|---|---|
-| `arcproof check file.arcp` | Proves the program, or says what is wrong |
-| `arcproof build file.arcp -o program` | Also makes an executable |
-| `arcproof run file.arcp 1 2` | Also starts it, here with 1 and 2 as the inputs of `main` |
-| `arcproof library math` | Shows the library that comes with it |
+Each build takes about a minute and about 700 MB of memory. `cmp` says nothing when the two files are the same, byte for byte, and they have to
+be. `bootstrap/SHA256.txt` has the checksum of the program in `bootstrap/`.
+
+You have to trust that first program, as with every compiler that is written in its own language. This is how it was made: the first version
+of ArcProof was written in Rust. It built the compiler in this repository, which then built itself twice. All three results were the same, byte
+for byte. The Rust version is no longer part of this repository. It is kept as a second opinion, to compare new versions with.
 
 ## What works today
 
-This is an early version. It has whole numbers of fixed sizes, `bool`, `if`, `while`, functions, contracts, `print`, inputs for `main`,
-constants and arrays, programs of more than one file (`use "shapes.arcp";`) and a small proven library (`use math;`). It does not
-have structs or recursion yet. [TODO.md](TODO.md) lists what is left until the compiler is written in ArcProof itself. `check` works on any system that Rust supports; `build` and `run` need Linux on x86-64.
+This is an early version.
 
-## What a proof does not say
+| | |
+|---|---|
+| Works | `check` and `build`, for programs of one or more files; `explain`, `library`; whole numbers up to 64 bits, `bool`, `if`, `while`, functions, contracts, constants, arrays (also changed in place), texts, reading and writing files, inputs and an exit number for `main`, and two small libraries, `math` and `text` |
+| Not there yet | the commands `run` and `contract`; structs, enums, recursion, operations on bits, 128-bit numbers; values and hints in error messages; remarks about weak contracts |
+| Limits | 880,000 bytes for all files of a program together; 1 GB for all its arrays together; Linux on x86-64 only |
+| Slow | Most small programs are proven in less than a second. Some questions with products or `forall` take much longer |
 
-- It says that the code keeps its contract, not that the contract is what you meant.
-- A right program can be refused when the proof takes more work than the limit allows.
-- The compiler itself is tested, not proven. [SPEC.md](SPEC.md) lists the parts you have to trust.
+## Where to find what
 
-## How it stays honest
+| | |
+|---|---|
+| [docs/learn.md](docs/learn.md) | The language step by step |
+| [SPEC.md](SPEC.md) | Everything the language has, exactly |
+| [docs/errors.md](docs/errors.md) | Each error code, with a wrong and a right program |
+| [docs/compiler.md](docs/compiler.md) | The parts of the compiler, and which of them you have to trust |
+| [TODO.md](TODO.md) | What is done and what comes next |
+| `examples/` | Programs to read and try. Those in `examples/refused/` are wrong on purpose |
+| `library/` | The source of `math` and `text` |
 
-The part that searches for proofs is not trusted. It has to hand over a proof that a small separate checker
-(`src/kernel.rs`) goes through step by step. There is no way to skip a proof or to assume something without one.
-
-[SPEC.md](SPEC.md) defines the whole language. ArcProof is not open source: see [LICENSE](LICENSE). Programs you write in it are yours.
+ArcProof is not open source: see [LICENSE](LICENSE). Programs that you write in it are yours.

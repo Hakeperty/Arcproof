@@ -1,100 +1,81 @@
-# From Rust to ArcProof
+# What is done and what comes next
 
-The goal: ArcProof is self-sustained. Its compiler, library, tests and tools are written in ArcProof, it builds itself, and it needs no other
-language, compiler or linker. Today it is 10,437 lines of Rust in 24 files
-(counted on 2026-12-22), plus one library in ArcProof.
+`[x]` is done and in this repository. `[~]` is being worked on. `[ ]` has not started.
 
-`[x]` is done and in this repository. `[~]` is being built or merged. `[ ]` has not started.
+The first goal was a language that needs no other one: its compiler and library are written in ArcProof, and the compiler builds itself without
+another compiler, assembler or linker. That is reached. What comes now, in this order: make sure of the trusted parts, make it fast and small, make it
+useful for more programs.
 
-## How it will be written
+## 1. The compiler builds itself
 
-The compiler in ArcProof uses flat arrays with a fixed largest size, and numbers that point into them, instead of a tree with memory of
-its own. Where the Rust version calls itself, it has a stack in an array. So these are **not** needed: a heap, types that hold
-themselves, generic types, functions as values, hash tables from a library, threads.
+- [x] All parts are written in ArcProof: words, tree, types, questions, prover, checker, machine code writer, command
+- [x] The Rust version proves and builds it: compiler 1
+- [x] Compiler 1 proves and builds the same source: compiler 2
+- [x] Compiler 2 does it again: compiler 3, the same file byte for byte
+- [x] A finished compiler to start from, with its checksum, in `bootstrap/`
+- [x] The Rust version is no longer part of this repository. It is kept outside as a second opinion
+- [ ] The tests run without any other language
 
-Each part first runs beside the Rust part it replaces, on every program in the tests, and has to give the same answer. Only then does it
-take over.
+## 2. Before it can be called safe
 
-## 1. What the language needs
+[docs/compiler.md](docs/compiler.md) says which parts are trusted. These checks of them are open:
 
-- [x] Whole numbers up to 64 bits, `if`, `while`, functions, contracts
-- [x] Inputs for `main`
-- [x] More than one file, and a library
-- [x] Products of variables
-- [x] Several errors per run, `+=`, one-line functions that contracts can call
-- [x] Arrays, constants, `forall`
-- [~] Structs, enums, `match`
-- [~] Operations on bits
-- [~] 128-bit numbers
-- [x] A limit that counts work instead of seconds
-- [~] The optimiser, so that a prover in ArcProof is fast enough. Working comes first, speed after that
-- [ ] Arrays of structs, and structs with arrays in them, or another way to return more than one array
-- [~] Reading a file into an array, and writing an array to a file. What comes from outside can be any value, and is never seen as
-      the same twice
-- [~] Texts as arrays of bytes: `"fn"` as a constant array, comparing, printing a part of an array
-- [~] More than one argument of text for `main`, and ending with a chosen number
-- [ ] Printing to the error output
-- [ ] Recursion with `decreases`, if the stacks in arrays turn out hard to read
-- [ ] Private functions, so that files do not get in each other's way
-- [ ] Products of three factors settle fast: `y *= y * b` with values from -3 to 3 takes up to two minutes
-- [ ] A `forall` over a large array after many branches settles fast
-- [ ] No silent copies of whole arrays, or a remark that says where one is made
-
-## 2. Library parts, written and proven in ArcProof
-
-- [~] Whole numbers of any size, in an array (`bigint.rs`, 338 lines)
-- [~] A table that finds a name (replaces `HashMap`)
-- [ ] Sorted sums: variables with factors (`Lin` in `logic.rs`)
-- [x] Sorting: in order is proven, that it keeps the same elements cannot be said yet
-- [ ] A list of texts, for names and messages
-
-## 3. The compiler, part by part
-
-What is written so far is in [self](self/README.md).
-
-| | Part | Rust lines | Trusted | Needs from above | Finished when |
-|---|---|---|---|---|---|
-| [~] | Checker (`kernel.rs`) | 124 | yes | arrays | it agrees on every proof in the tests, and on thousands of damaged ones |
-| [~] | Lexer (first half of `parser.rs`) | about 130 | yes | arrays, reading files, texts | written, and the same tokens for every test program and for random text; becomes part of the tests after arrays |
-| [~] | Parser | about 400 | yes | structs, name table | same tree, same errors at the same place |
-| [~] | Types (`types.rs`) | 396 | yes | name table | same answer for every program that is right or wrong |
-| [~] | Condition generator (`vcgen.rs`, `products.rs`, `logic.rs`) | 1,190 | yes | sums, any size of number | same conditions, one by one |
-| [~] | Machine code writer (`x86.rs`) | 590 | yes | bits, writing files | same bytes |
-| [~] | Prover (`prove.rs`, `simplex.rs`) | 1,172 | no | any size of number, optimiser | proves all that the Rust one proves, at most 3 times slower |
-| [~] | Command, files, messages (`main.rs`, `files.rs`, `lib.rs`, `ast.rs`, `explain.rs`) | 958 | in part | texts, arguments | same text and same exit codes |
-| [ ] | Search for invariants (`suggest.rs`) | 687 | no | all of it | offers the same lines; can come last |
-
-The features that are being merged now make these parts larger, so the numbers will grow.
-
-## 4. Letting go of Rust
-
-- [ ] The compiler in ArcProof is proven by the Rust version: every index inside, no overflow, every loop ends
-- [ ] Rust version builds it: compiler 1
-- [ ] Compiler 1 builds the same source: compiler 2
-- [ ] Compiler 2 builds it again: compiler 3, the same as compiler 2 byte for byte
-- [ ] All tests pass with compiler 2, and it is not more than 3 times slower
-- [ ] The tests, which are in Rust too, run without Rust
-- [ ] A way to build without Rust: a finished compiler to start from, with its checksum and a description of how it was made
-- [ ] The Rust version moves out of this repository and stays as a second opinion, so that a mistake cannot hide by compiling itself.
-      The owner decides when
-
-## 5. Better than only the same
-
+- [ ] Take out each kind of question on purpose, one by one, and see that the tests notice. Done for a part of them, not for arrays, `forall`,
+      calls and loops
+- [ ] The same for each fact about arrays, and for each fact about products
+- [ ] Make certain that the choice of facts cannot change a fact: write them down a second time and compare, before a question counts
+- [ ] Check the part behind AP0304 by hand and by comparison
+- [x] All programs of the Rust version's tests, 11,197 of them, with both compilers: nothing accepted that Rust refuses
+- [ ] Longer random comparisons with the Rust version, for the whole compiler: parser with long texts, products, `forall` with two names, functions
+      for each length of an array
 - [ ] The checker is proven to accept only right proofs, not only to be free of crashes
 - [ ] The machine code writer is proven for single instructions
+
+## 3. What the first version could do, and this one cannot yet
+
+- [ ] `run`: build and start in one step
+- [ ] `contract`: shows where a contract allows more than one answer
+- [ ] Values for which a program goes wrong, in the message of an error
+- [ ] Hints, and more exact messages
+- [ ] Remarks about programs that are proven but promise too little (AP0401 to AP0404)
+- [ ] The search for missing invariants
+- [ ] Constants of more than 64 bits
+- [ ] Links in the file system: refuse those that lead out of the folder of the program
+- [ ] One limit for a whole program, not only for each search
+- [ ] Some questions with products next to a `forall` that are not settled now
+
+## 4. Fast and small
+
+- [~] The compiler needs less time and memory for itself. Today that is about a minute and 700 MB
+- [~] Faster and shorter machine code for all programs
+- [ ] Products of three factors settle fast
+- [ ] A `forall` over a large array after many branches settles fast
+- [ ] More than 880,000 bytes of source in one program
+
+## 5. The language
+
+- [x] Whole numbers up to 64 bits, `if`, `while`, functions, contracts, one-line functions, constants
+- [x] Arrays, `forall`, arrays changed in place with `mut`
+- [x] Texts, reading and writing files, inputs and an exit number for `main`
+- [x] Programs of more than one file, and a library
+- [ ] Structs, enums, `match`
+- [ ] Arrays of structs, and structs with arrays in them
+- [ ] Operations on bits
+- [ ] 128-bit numbers
+- [ ] Recursion with `decreases`
+- [ ] Private functions, so that files do not get in each other's way
 - [ ] macOS, Windows and ARM
+
+## 6. The library
+
+- [x] `math`: smallest, largest, roots, powers and more
+- [x] `text`: comparing and searching in texts
+- [ ] Whole numbers of any size, for all programs. The compiler has its own
+- [ ] A table that finds a name
+- [ ] A list of texts
+- [ ] Sorting. That the result is in order can be proven; that it has the same elements cannot be said yet
 
 ## What GitHub shows
 
-GitHub calls the repository Rust because it does not know `.arcp`. When the Rust files are gone it will no longer say Rust. It says
-"ArcProof" only after the language is added to its list, which asks for wide use in public repositories.
-
-## Next
-
-1. Merge texts and files, then arrays that are changed in place. Structs, operations on bits, 128-bit numbers and the optimiser come after the
-   compiler has built itself: its own source does not use them.
-2. The checker in ArcProof is written and gives the same answers as the Rust one on 217,000 questions. It is in `self`,
-   next to a lexer and 46 small functions, and becomes part of the tests after arrays.
-3. The lexer is written too and gives the same answers. Parser, types, conditions, prover, machine code writer and command line are
-   being written. Joined, they build their first small programs, with the same bytes as the Rust version
-   ([self/compiler](self/compiler/README.md)). Next: calls, `if`, `while` and arrays, and then its own files, the smallest first.
+GitHub does not know `.arcp` files, so it shows no language for this repository. It would show ArcProof only after the language is added to its list,
+which asks for wide use in public repositories.

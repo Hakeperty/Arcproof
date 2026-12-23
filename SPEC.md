@@ -1,9 +1,12 @@
-# ArcProof
+# The ArcProof language
 
-A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page says what
-the compiler accepts today (stage C: arrays and constants). Structs, enums and recursion come in later stages.
+A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page defines the language and what
+the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
-```
+Not in the language yet: structs, enums and `match`, recursion, operations on single bits, 128-bit numbers, numbers with a fraction.
+Not in this compiler yet: the commands `run` and `contract`, values in error messages, remarks, and the search for missing invariants.
+
+```arcp
 fn clamp(x: i32, low: i32, high: i32) -> (r: i32)
   requires low <= high
   ensures  low <= r and r <= high
@@ -21,7 +24,7 @@ fn main() {
 
 A program can have more files, and a small library comes with the compiler: see "More than one file".
 
-`arcproof check file.arcp` proves it, `arcproof build` also makes a program, and `arcproof run` starts that program.
+`arcproof check file.arcp` proves it, and `arcproof build file.arcp -o program` also makes a program. See "Commands".
 
 ## What a proof means
 
@@ -34,45 +37,53 @@ When `check` says a file is proven, then for every function and every input that
 - each function it calls gets inputs that meet that function's `requires`;
 - every index is inside its array, in the code and also in the contracts.
 
-It does not mean that the contract says what you wanted. These parts are trusted, which means tested but not proven: `parser.rs`,
-`ast.rs`, `types.rs`, `forall.rs` (what may stand in a `forall`), `vcgen.rs` and `vcgen/arrays.rs` (make the conditions),
-`arrays.rs` (what is true of arrays and of `forall`), `products.rs` (what is known about x * y), `logic.rs`, `bigint.rs`,
-`kernel.rs` (the checker), `lib.rs` (sees to it that every condition was checked), `lengths.rs` (one function for each length), `x86.rs` and `x86/arrays.rs` (write the machine code). So are
-the Rust compiler that builds ArcProof itself, the operating system and the processor.
-The prover (`prove.rs` and `simplex.rs`) is not trusted: its answer counts only when the checker accepts it. `instances.rs` is not trusted:
-it chooses which true facts about arrays are used. The search for missing invariants
-(`suggest.rs`), the hints (`help.rs`) and the remarks (`remarks.rs`) are not trusted either: they only offer text. `files.rs` finds the
-files of a program. Everything it finds is proven and nothing else is compiled, so a mistake there cannot make something false count as
-proven, but it could take another file than you meant.
+It does not mean that the contract says what you wanted. And it is only as good as the parts that are trusted, which means tested but not
+proven right: what reads the program, checks its types, makes the questions, states what is true of arrays and products, checks the proofs, and
+writes the machine code. The operating system and the processor are trusted too. The part that searches for proofs is not: its answer counts
+only when the checker accepts it. [docs/compiler.md](docs/compiler.md) goes through all parts, and says which checks of the trusted ones are still
+open.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `arcproof check file.arcp` | Proves the program, or says what is wrong |
+| `arcproof check file.arcp --json` | The same, for tools: see "Errors" |
+| `arcproof build file.arcp -o program` | Proves it, and then makes an executable. `-o` has to be there |
+| `arcproof explain AP0303` | Explains a code, with a wrong and a right program |
+| `arcproof library math` | Shows the source of a library |
+
+`arcproof run` and `arcproof contract` are named in the help, but say that they are not there yet, and end with 2. When a proof takes long, a line
+on the error output says every 20 seconds how far it is.
 
 ## What `build` makes
 
 One executable for Linux on x86-64, written directly by ArcProof. No other compiler, assembler or linker is used, and the
-program needs no libraries. Other systems can `check`, but not `build` yet. Nothing is written until everything is proven.
+program needs no libraries. The compiler itself is such a program, so it runs on Linux on x86-64 only. Nothing is written until everything is
+proven.
 
 The calculations are proven to fit, and the program checks them again while it runs. If one ever fails, which would be a mistake
 in ArcProof, the program stops instead of going on with a wrong number. Every index is checked again in the same way.
 
 Arrays are not on the stack. Each `let` with an array has its own place, which is there from the start and takes nothing in the
-file. All of them together can take 1 GB; for more, `build` says so and ends with 4. A function that takes an array of any length
+file. All of them together can take 1 GB; for more, `build` says that the program cannot be written, and ends with 3. A function that takes an array of any length
 is made once for each length that the program calls it with.
 
-A program ends with 0, with 64 when it did not get the inputs that `main` asks for, or with 74 when something it printed could not be
-written. `arcproof run` ends with the same number, or with
-128 plus the number of the signal when the program was stopped.
+A program ends with 0 or with the number that its `main` returns, with 64 when it did not get the inputs that `main` asks for, or with 74 when something it printed could not be
+written, whatever `main` returned.
 
-`-o` replaces a file only when that file is a program that ArcProof made.
+`-o` replaces a file only when that file is a program that ArcProof made. Otherwise `build` ends with 4 and changes nothing.
 
 ## Grammar
 
-```
+```text
 file      = { "use" ( name | text ) ";" } { constant | function }
 constant  = "const" name [ ":" type ] "=" expr ";"
-function  = "fn" name "(" [ params ] ")" "->" "(" name ":" type ")"
+function  = "fn" name "(" [ params ] ")" [ "->" "(" name ":" type ")" ]
             { "requires" expr | "ensures" expr } ( block | "=" expr ";" )
-          | "fn" "main" "(" [ params ] ")" { "requires" expr } block
+          | "fn" "main" "(" [ params ] ")" [ "->" "(" name ":" "u8" ")" ] { "requires" expr } block
 params    = param { "," param } [ "," ]
-param     = name ":" type
+param     = [ "mut" ] name ":" type [ "=" text ]
 type      = "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
           | "[" type [ ";" length ] "]"
 length    = a fixed expr | name ".len"
@@ -82,13 +93,17 @@ statement = "let" [ "mut" ] name [ ":" type ] "=" expr ";"
           | "if" expr block [ "else" ( block | if ) ]
           | "while" expr { "invariant" expr } "decreases" expr block
           | "return" expr ";"
-          | "print" "(" ( expr | text ) { "," ( expr | text ) } ")" ";"
+          | ( "print" | "print_error" ) "(" piece { "," piece } ")" ";"
+          | name "(" given { "," given } ")" ";"
+          | name "," name "=" "read_file" "(" expr ")" ";"
+given     = expr | "mut" name
+piece     = expr | text | name "[" expr ".." expr "]"
 ```
 
 Expressions, from the loosest to the tightest: `implies` (contracts only, groups to the right), `or`, `and`, `not`,
 comparisons `== != < <= > >=`, `+ -`, `* / %`, `as type`, unary `-`, `a[i]` and `a.len`, then numbers, `true`, `false`, names, calls,
 parentheses, `if test { a } else { b }`, which gives a value and needs both sides, and arrays: `[1, 2, 3]` or `[0; 200]`, which is
-200 times a 0. `forall i in 0..n: test` (contracts only) can stand where a comparison can, and right of `==` and `!=`. Its test goes
+200 times a 0. A text such as `"fn"` is an array too: see "Texts". `forall i in 0..n: test` (contracts only) can stand where a comparison can, and right of `==` and `!=`. Its test goes
 on as far as possible, so put it last or in parentheses. Comments start with `//`.
 A number is written in digits, with single `_` between them where that helps: `1_000_000`. Its type can stand behind it: `5u8`.
 `const`, `forall`, `match`, `struct` and `enum` cannot be names. Texts know the escapes `\n`, `\t`, `\"` and `\\`.
@@ -106,27 +121,42 @@ A mark for the order of bytes at the start of a file, which some editors put the
 - `as` changes the type and must keep the value.
 - `and` and `or` look at the right side only when the left side does not settle it.
 - In contracts, numbers have no size limit: `ensures r == a + b` means the true sum.
-- Parameters cannot be changed. A name that can be seen cannot be made again. A name made in a block is gone when that block
+- Inputs cannot be changed, except arrays that are written with `mut`: see "Arrays changed in place". A name that can be seen cannot be made again. A name made in a block is gone when that block
   ends, and from there on it can be made again. The body may also use the name of the result: `let r = ...; return r;`.
 - A number whose type nothing else decides is an `i64`, or a `u64` when it is too large for that. After `let x = ` such a large
   number is always a `u64`. A number that is written with its type, as in `5u8`, has exactly that type.
 - After a call, the caller knows only what the called function's `ensures` says.
 - `invariant` and `decreases` are contracts too: numbers have no size limit there, and they cannot use `as`. Contracts can call
   only one-line functions.
-- `main` returns nothing and has no `ensures`. Only `main` can print. It can take numbers and `bool`s as inputs, but no
-  arrays yet. See below.
+- `main` has no `ensures`. It returns nothing, or a `u8`: the number that the program ends with. Only `main` can print. It can
+  take numbers, `bool`s and texts as inputs. See below.
 
 ## Inputs of a program
 
-```
+```arcp file=post.arcp
 fn main(cents: u32, express: bool)
   requires cents <= 100_000
-{ ... }
+{
+  print(if express { cents * 2 } else { cents }, " cents");
+}
 ```
 
-`arcproof run post.arcp 250 true`, or the built program with `250 true` after its name, gives `main` these values. When the
+```console
+$ arcproof build post.arcp -o post
+proven and built: post
+$ ./post 250 true
+500 cents
+$ ./post 200000 true
+this program needs: <cents> <express>
+    cents: a whole number from 0 to 4294967295
+    express: true or false
+    and cents <= 100000
+(ends with 64)
+```
+
+The built program with `250 true` after its name gives `main` these values. When the
 program starts it checks them: as many as `main` takes, each a whole number in digits (with a `-` in front where the type has a
-sign) that fits its type, or `true` or `false`, and every `requires` of `main` true. If not, nothing of `main` runs: the program
+sign) that fits its type, or `true` or `false`, or a text that is not too long, and every `requires` of `main` true. If not, nothing of `main` runs: the program
 says on the error output what it needs, and ends with 64 (or, as with any output, by a signal when nobody reads it any more). So
 the proof can count on the `requires`, whoever starts the program.
 
@@ -134,9 +164,18 @@ Because the program itself works out what `main` requires, that is code and not 
 their type, calculations are proven to fit (AP0301), functions and `as` can be used, and `implies` cannot. Each `requires` can
 count on the ones before it. A `main` without inputs has no `requires`, and does not look at what it is started with.
 
+A text is an array of bytes of a fixed length: `fn main(path: [u8; 4096])`. It takes any text of at most 4096 bytes, also an empty
+one, and all places behind the text are 0. A text from outside never has a 0 in it, so the first 0 is its end. Nothing about it is
+known before the program looks. An input of `main` cannot be `[u8]` without a length (AP0109).
+
+The last texts may be left out by whoever starts the program: `fn main(command: [u8; 32], file: [u8; 4096] = "")`. A missing one is the
+empty text, all 0, and that is the only default there is. **A program cannot tell a missing input from an empty one**: `prog check`
+and `prog check ""` are the same for it. Inputs are missing from the end, so every input behind one with `= ""` needs it too, and numbers
+and `bool`s cannot have it (AP0109). Too many inputs, or too few of the others, still end with 64.
+
 ## One-line functions
 
-```
+```arcp
 fn is_leap(year: u32) -> (leap: bool) = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0);
 
 fn month_days(year: u32, month: u32) -> (days: u32)
@@ -170,21 +209,24 @@ value, with the inputs filled in, and for nothing else:
 
 ## Constants
 
-```
+```arcp
 const WIDTH = 10;
 const HEIGHT = 20;
 const CELLS = WIDTH * HEIGHT;
 const START: [u8; 4] = [3, 1, 4, 1];
+
+fn first_cell() -> (r: u8) ensures r < CELLS { return START[0]; }
 ```
 
-A constant is made of numbers and earlier constants, and stands above its first use. It can be used everywhere: in types, contracts
+A constant is made of numbers and earlier constants, and stands above its first use. In this version it has to fit in 64 bits: a larger one is
+not settled (AP0390) when something uses it. It can be used everywhere: in types, contracts
 and code. Without a type it is the same as writing the number at that place. A constant array needs its type. No function, input or
 other name can be called the same where the constant can be seen (AP0102). A file sees the constants of the files that it uses, as it
 sees their functions: see "More than one file".
 
 ## Arrays
 
-```
+```arcp
 fn put(a: [i32], k: u64, v: i32) -> (r: [i32; a.len])
   requires k < a.len
   ensures  r[k] == v
@@ -203,16 +245,16 @@ fn main() {
 ```
 
 There is one rule: **an array is a value, like a number.** `b = a` makes a copy, and changing `b` never changes `a`. So there are
-no two names for one array, and nothing that a function does can be seen from outside except its result. All else follows:
+no two names for one array, and nothing that a function does to an array can be seen from outside, unless the word `mut` says so in
+the call: see "Arrays changed in place". All else follows:
 
-- An input cannot be changed. A function that changes an array takes the old one, starts with `let mut r = a;` and returns the new
+- An input without `mut` cannot be changed. A function that changes an array can take the old one, start with `let mut r = a;` and return the new
   one. In its contract `a` is the array before and `r` the array after. The caller writes `x = put(x, 1, 7);`.
 - About elements that were not changed the caller knows what the contract says, and nothing more. The line for it is always the same:
   `ensures forall i in 0..a.len: i != k implies r[i] == a[i]`.
 - In the same way a loop that changes an array has to say in an `invariant` what stays as it was.
 - `x = f(x)` copies nothing when `f` starts with `let mut r = a;`, does not use `a` after it, and returns `r`. On other paths it can
-  return something else, such as `return g(r);`. This is only faster. It never changes what a program does. When only a later use of `a`
-  stands in the way, a remark says so (AP0404).
+  return something else, such as `return g(r);`. This is only faster. It never changes what a program does.
 
 The rest:
 
@@ -225,6 +267,56 @@ The rest:
 - `a.len` is a `u64` when the length can be any, and otherwise the same as writing the number.
 - Arrays cannot be compared with `==` or printed. Write a loop, or a `forall`.
 - An array cannot be longer than the memory allows: see "What `build` makes".
+
+### Arrays changed in place
+
+```arcp
+fn take(mut from: [u8], mut to: [u8], n: u64) -> (left: u64)
+  requires n <= from.len and n <= to.len
+  ensures  left == from.len - n
+  ensures  forall i in 0..n: to[i] == old(from)[i] and from[i] == 0
+  ensures  forall i in n..to.len: to[i] == old(to)[i]
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: to[i] == old(from)[i] and from[i] == 0
+    invariant forall i in k..from.len: from[i] == old(from)[i]
+    invariant forall i in k..to.len: to[i] == old(to)[i]
+    decreases n - k
+  {
+    to[k] = from[k];
+    from[k] = 0;
+    k += 1;
+  }
+  return from.len - n;
+}
+
+fn main() {
+  let mut box = [5u8, 6, 7, 8];
+  let mut hand = [0u8; 3];
+  let left = take(mut box, mut hand, 3);
+  print(hand[0], " ", box[0], " ", left);
+}
+```
+
+An input that is an array can be written with `mut`. Then the function changes the array of its caller. So it can give back more
+than one thing, and fill a large array piece by piece without a copy.
+
+- **At the call `mut` stands in front of each such array**, so that everyone sees what the call can change (AP0118). It is a name made
+  with `let mut`, or an input of this function that has `mut` itself (AP0104).
+- A function with a `mut` input can have a result or none. Without one it has no `return`, and its `ensures` are proven for the end
+  of its body. The call is then a line of its own: `clear(mut table);`.
+- A call with `mut` is all of a statement: that line, or the whole value of `let`, `=` or `return`. It cannot stand in a larger
+  calculation, a test, a `print` or a contract, where the order would matter (AP0116). A result cannot be left unused.
+- **No array is given twice to a call that changes it** (AP0115). `f(mut a, a)` is refused, and so is `f(mut a, g(a))`. Numbers from it can
+  be given, as in `f(mut a, a[0], a.len)`: they are worked out before the call.
+- In `requires`, `a` is the array as the function gets it. In `ensures` and `invariant`, `a` is the array as it is then, and `old(a)` is
+  the array as the function got it (AP0117). An array never changes its length. A function cannot be called `old`.
+- After the call only what the `ensures` say is known about the changed arrays, also when their elements stay what they were. The line
+  for it is `ensures forall i in n..a.len: a[i] == old(a)[i]`. Everything else that the caller knows stays known.
+- Two calls with the same inputs are not taken to give the same result, as they are for other functions.
+- One-line functions and `main` have no `mut` inputs.
 
 ### `forall`
 
@@ -246,9 +338,94 @@ be compared: what is known about element 0 and element 300 would need 300 steps,
 
 `not forall ...` is allowed, and means that there is a place where the test is false.
 
+## Texts
+
+```arcp
+use text;
+
+const WORD = "check";
+
+fn main(command: [u8; 20]) -> (code: u8) {
+  if is_word(command, 0, text_end(command), WORD) { return 0; }
+  print_error("unknown: ", command[0..text_end(command)]);
+  return 2;
+}
+```
+
+A text is an array of bytes. `"fn"` is the same as `[102, 110]`, and its type is `[u8; 2]`. Letters outside ASCII take more than one byte
+(UTF-8). It can stand wherever an array can. A constant that is a text needs no type. `""` is no array, because no array is empty.
+
+- `print(text[from..to]);` prints the bytes from `from` up to `to - 1`, as they are. `0 <= from <= to <= text.len` has to be proven (AP0311).
+  Only in `print` and `print_error`, and only for `u8`.
+- `print_error(...)` is `print` for the error output.
+- `use text;` gives what is needed to compare: see "The library".
+
+## Files
+
+```arcp
+fn main(from: [u8; 4096], to: [u8; 4096]) -> (code: u8) {
+  let mut data = [0u8; 1_000_000];
+  let mut size = 0;
+  data, size = read_file(from);
+  if size < 0 { print_error("cannot read it"); return 1; }
+  let failed = write_file(to, data, size as u64);
+  if failed < 0 { print_error("cannot write it"); return 1; }
+  return 0;
+}
+```
+
+Three things reach outside of the program. A path is any array of bytes; it ends at its first 0, or else at the end of the array.
+
+| | |
+|---|---|
+| `data, size = read_file(path);` | Reads a whole file. `data` is an array of `u8` that is there already, and `size` an `i64`, both `let mut`. A statement of its own |
+| `write_file(path, data, n)` | Writes the first n bytes of `data` to a new file. Fails when something is there already |
+| `replace_file(path, data, n)` | The same, and replaces an ordinary file that is there |
+| `write_program(path, data, n)` | The same as `write_file`, and the new file can be started as a program |
+
+**What is known.** What comes from outside can be anything, and is never the same twice. After `read_file` it is known that `size` is at least
+-4095 and at most `data.len`. `data` keeps its length, and nothing is known about any element, also not about those behind `size`. The
+others require `n <= data.len`, and give an `i64` from -4095 to 0. Reading the same file again, or calling the same function again, can give
+something else, and a proof never takes the two for equal.
+
+**When it fails**, that is an ordinary value: below 0, and it says why. 0 or more is how many bytes the file has, and 0 from the others means
+written. The numbers are those of Linux with a `-`: -2 there is no such file or folder, -13 not allowed, -17 something is there already, -21 it is
+a folder, -27 the file does not fit in `data`, -28 the disk is full, -36 the path is too long (more than 4095 bytes), -95 it can be opened, but is no ordinary file. A file that does not fit is
+never cut off silently. Nothing makes a program look at `failed`, so look at it.
+
+**Where such a call can stand.** A function that calls one of these, itself or through others, reaches outside too. A call of it has to be the whole
+value of a `let`, of a `name = ...;` or of a `return` (AP0207), and nothing inside its brackets reaches outside. So `if load(p) > 0`, `load(p) + 1`
+and `f(load(p))` are refused: give the result a name first. In contracts, in a `forall` and in what `main` requires no such call can stand, and
+constants have no calls at all. So everything outside happens in the order in which the statements are written, each as often as it is written,
+also when nothing looks at the result. This order is part of what a program means, and nothing that makes programs faster may change it.
+
+**What is promised about files.**
+
+- `write_file` never changes anything that is there already, also when it appears while the program writes.
+- `write_file` gives the new file the permissions that the user allows by default (0666 without the umask), so it cannot be started.
+  `write_program` also gives the right to run (0777 without the umask), and nothing else is different. It replaces nothing.
+- `replace_file` replaces only an ordinary file, and only one that the user may write. A link, a folder or a device at that path stays as it is, with
+  -17. Links to folders on the way there are followed, as everywhere. The new file keeps the permissions of the old one, but no other names
+  (hard links), owner or extra attributes: another name of the old file still has the old bytes.
+- Nobody ever sees half a file at that path. The bytes go to a new file beside it, called `.arcproof-` and eight letters, are written to the
+  disk, and then that file gets the name. After a failure it is removed. When the program is killed or the power fails in between, the path has the old
+  file or the whole new one, and the file beside it can stay.
+- 0 means that the bytes are on the disk. The name itself can still be lost when the power fails right after, and then the path has the old file,
+  or none. Some network folders cannot give a name only when it is free: there `write_file` fails with -22, and nothing is changed.
+- Something else that changes the same path at the same moment can win or lose, but the two never mix.
+- A read is not one moment: when somebody changes a file while it is read, the bytes can be partly old and partly new. Only ordinary files
+  are read, so reading never waits for somebody at the other end: a pipe, a terminal or another device gives -95.
+- When the system interrupts a call or does only a part of it, the program goes on with the rest.
+
+There is no network, no starting of programs and no access to the environment.
+
 ## More than one file
 
+```arcp file=lib/shapes.arcp
+fn area(width: u32, height: u32) -> (r: u64) = width as u64 * height as u64;
 ```
+
+```arcp
 use math;               // the library that comes with ArcProof
 use "lib/shapes.arcp";  // a file of your own
 
@@ -263,14 +440,23 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
 - A file sees its own functions and constants and those of what it uses itself. What a used file uses has to be used here too to be seen here.
 - The path starts at the folder of the file that says it, has `/` between folders and ends in `.arcp`. It has only letters, digits,
   spaces, `.`, `_` and `-`. `..` goes one folder up, but never out of the folder of the main file, which is the one that the command names.
-  A link that leads out of there is refused too (AP0131). For a file that is reached by a link, the folder is the one it is really in.
+  This version follows links in the file system without looking where they lead, and takes a file that is reached in two ways for two files.
 - Every file is read once, whoever uses it and how often. Two files can use each other; constants cannot be made of each other in a circle (AP0101), and functions cannot call each other in a circle (AP0204).
 - The `main` of a used file does not belong to the program and is not looked at. So a file can also be started by itself.
 - Everything in all files is proven, each function by itself. A caller knows only the `ensures`, whatever file the function is in.
 
-A program has at most 1000 files and 16 MB, and one file at most 1 MB (AP0002).
+A program has at most 1000 files and 880,000 bytes in all of them together (AP0002).
 
 ### The library
+
+`use text;` gives these, for arrays of bytes. All of them say everything about their result.
+
+| Function | What it gives | Requires |
+|---|---|---|
+| `text_end(t)` | the first place with a 0, or `t.len`: the length of a text that `main` got | |
+| `find_byte(t, from, to, c)` | the first place with the byte c, or `to` | `from <= to <= t.len` |
+| `is_word(t, from, to, w)` | whether `t[from..to]` is exactly the text w | `from <= to <= t.len` |
+| `same_bytes(a, b)` | whether both are equally long and all bytes are the same | |
 
 `use math;` gives these. Every name ends in a type, which is the type of all its inputs and of its result: `max_u32(a, b)`.
 
@@ -292,15 +478,21 @@ exact up to exponent 2. For `gcd` it says that the result is not above any of th
 same rest as x when divided by 9. That they give the right answer is tested, not proven. All others allow one answer only. `arcproof library math` shows the source, with every contract.
 
 The library is an ArcProof program (`library/math.arcp`) and is not trusted. What a program uses of it is proven again with that program, which
-takes a few thousandths of a second. What it does not use is left out.
+takes little time. What it does not use is left out.
 
 ## Loops
 
-```
-while k < n
-  invariant 0 <= k and k <= n
-  decreases n - k
-{ k = k + 1; }
+```arcp
+fn count(n: u32) -> (k: u32)
+  ensures k == n
+{
+  let mut c: u32 = 0;
+  while c < n
+    invariant 0 <= c and c <= n
+    decreases n - c
+  { c = c + 1; }
+  return c;
+}
 ```
 
 `invariant` says what stays true. There can be none or many; `a and b` counts as two. `decreases` says why the loop ends: one
@@ -333,12 +525,6 @@ And so:
 - `decreases` cannot overflow: `n - k` is a true difference, also when n and k are `u8` and k is larger.
 - In `main` a loop can print. Printing changes nothing that a proof is about.
 
-### Invariants that are offered
-
-When a proof fails in or after a loop, the compiler looks for a limited time for invariants that are missing. If it finds
-enough to prove the whole function, it shows them as lines to put in the source. It never uses one by itself: the text in the
-file is what is proven, and whether a program is accepted does not depend on this search. `suggest.rs` is not trusted.
-
 ## Why every question can be settled
 
 Each proof condition is made of yes/no values and linear comparisons (sums of variables times fixed numbers) between
@@ -348,7 +534,7 @@ and can be found. A loop adds no other kind of question: its body is looked at o
 A product of two variables is not such a sum. It gets a variable of its own, and the compiler uses facts that are true for every
 product: for any fixed c and d, (x - c) * (y - d) is at least 0 when x and y are on the same side of c and d, and at most 0 when
 they are not. When a proof fails at values where the product is wrong, it adds these facts for exactly those values and looks
-again, up to 24 times. So the answer is a proof, an example that really fails, or "could not settle this" (AP0392).
+again, for a limited number of times. So the answer is a proof, an example that really fails, or "could not settle this" (AP0392).
 
 An element that is read gets a variable too, and so does each `forall`: a yes/no one. What is added are facts that are true by
 definition, in the same way: only where an example breaks them.
@@ -366,11 +552,12 @@ An array has finitely many elements, so an answer always exists here too, but it
 or when not all places of a `forall` could be looked at, the answer is "could not settle this" (AP0393). It is never "proven".
 
 Finding an answer can take long, so there is a limit. It counts the steps of the search, not seconds: a slow or busy computer
-gives the same answer as a fast one. One condition may take 1500 million units of work, about 10 seconds, and a whole program six
-times that. All rounds for one condition share its limit. Only when that takes more than 2 minutes for a condition, or 10 for the program, does the clock end it. At the limit
-the compiler gives up and says so (AP0390). Whatever is not settled counts as not proven.
+gives the same answer as a fast one. At the limit the compiler gives up and says so (AP0390). The limit is for each search: a question that needs
+many rounds can take minutes, and there is no limit yet for a whole program. Whatever is not settled counts as not proven.
 
 ## Errors
+
+[docs/errors.md](docs/errors.md) has a wrong and a right program for each code.
 
 | Code | Meaning |
 |---|---|
@@ -379,24 +566,29 @@ the compiler gives up and says so (AP0390). Whatever is not settled counts as no
 | AP0101 | Unknown name |
 | AP0102 | Name used twice |
 | AP0103 | Wrong type |
-| AP0104 | Changing something that is not `let mut` |
+| AP0104 | Changing something that is not `let mut`, and no `mut` input |
 | AP0105 | The number does not fit its type |
 | AP0106 | A path ends without `return` |
 | AP0107 | Code after a `return` never runs |
 | AP0108 | Wrong number of inputs |
 | AP0109 | `main` has the wrong shape, or is missing in a build |
-| AP0110 | `print` outside `main` |
+| AP0110 | `print` or `print_error` outside `main` |
 | AP0111 | A loop without `decreases` |
 | AP0130 | A file cannot be read |
 | AP0131 | A `use` with a wrong path, or one that leads out of the folder of the program |
 | AP0132 | There is no library with this name |
 | AP0112 | An array has a length or elements that it cannot have |
 | AP0113 | A constant that is not fixed |
+| AP0115 | A call changes an array and gets it in another input too |
+| AP0116 | A call that changes arrays is a part of something else, or its result is not used |
+| AP0117 | `old(a)` where it has no meaning |
+| AP0118 | `mut` is missing or too much, at an input or in a call |
 | AP0202 | Dividing by a variable in a contract |
 | AP0203 | Dividing by zero |
 | AP0204 | Recursion (not there yet) |
 | AP0205 | A call in a contract of a function that is not one line, `as` in a contract, or `implies` or `forall` outside one |
 | AP0206 | This cannot stand in a `forall` |
+| AP0207 | A call that reaches outside stands inside something else |
 | AP0301 | A calculation may not fit its type |
 | AP0302 | A call may not meet a `requires` |
 | AP0303 | An `ensures` may be false |
@@ -413,42 +605,16 @@ the compiler gives up and says so (AP0390). Whatever is not settled counts as no
 | AP0392 | No proof and no example found for a product of variables |
 | AP0393 | No proof and no example found for a `forall` |
 
-`arcproof explain AP0303` says more about a code, with a wrong and a right program. `arcproof check file.arcp --json` prints the same
-errors for tools.
+Under each error stands the line of the source with a mark under the place. Of what is wrong with the text,
+the names and the types, this version mostly reports only the first thing. Proofs are looked at when all of that is right, and then one run reports
+several errors, at most 20.
 
-Under each error stands the line of the source with a mark under the place. One run reports several errors, up to 20 about the
-text and the types of all files together. What is missing because a file was not found or not read whole is not reported again. The compiler says only what does not depend on an earlier error: about a line that could not be read it says
-one thing, about a name whose `let` is wrong it says nothing more, and proofs are looked at when everything else is right.
-What a hint has between backquotes is ArcProof. `help.rs` writes the hints and is not trusted: a file with any error is refused,
-whatever a hint says.
+A message says what is wrong and where. In this version it does not show for which values, and gives no hints. `explain` also knows AP0401 to AP0404,
+which are remarks about proven programs; they are not given yet.
 
-### Remarks
+`check --json` prints one line: `file`, `proven`, `problems` and `remarks`. The option can stand in any place. A problem has `code`, `line`, `column`,
+`text`, `file` (the file it is in) and `source` (that line of the file). The fields `example`, `after`, `certain`, `hint`, `add`, and the list
+`remarks`, are there for later: they are empty now, and `certain` is always true, so do not use them.
 
-A program that is proven can still not be what was meant. `check` then also writes remarks. They do not change the exit code, and
-`build` and `run` do not show them.
-
-| Code | Meaning |
-|---|---|
-| AP0401 | An `ensures` says nothing, because the condition in front of its `implies` is never true |
-| AP0402 | One side of an `if`, or a loop, never runs, because the condition is always the same |
-| AP0403 | The contract of a function promises nothing about its result |
-| AP0404 | Every call of a function copies a whole array that it could change in its place (256 bytes or more) |
-
-A remark is itself proven, with the same checker, so it is never a guess (AP0404 only says what `build` makes). The compiler looks for them for at most 2 seconds, and
-says nothing when it did not find a proof. As with every proof, only the `ensures` of a called function counts, and only the
-invariants after a loop. Of an `if` that chooses between two whole arrays nothing is said. `remarks.rs` is not trusted: it only offers text.
-
-Of an array only the elements that matter are shown, as `a[3] = 7`. One that is not shown is like the nearest one before it that is.
-
-The example shown with an error is always possible as far as the compiler knows. When a loop or a call came before it, that may
-be more than the program really does: the invariants, or the `ensures` of the called function, allow it, but maybe no run gets
-there. The message says so. Then either the program is wrong, or an invariant or an `ensures` is missing.
-
-`check --json` prints one line: `file`, `proven`, `problems` and `remarks`. The option can stand in any place. A problem has `code`, `line`, `column`, `text`, `example` (values by
-name), `after` (what a whole pass of a loop made of them, when that is what goes wrong), `certain` (false when a loop came before it,
-so that maybe no run gets there), `hint`, `add` (invariants that are enough to prove the function, each with the `line` and
-`column` where it goes), `file` (the file it is in, as seen from where the command runs; `<math>` is the library), and `source` (that
-line of the file). Remarks have the same fields, and are only about your own files, not about the library. The `file` in front of
-`proven` is the main file.
-
-Exit codes: 0 proven, 1 not proven, 2 not valid ArcProof, 3 not settled (AP0390, AP0392 or AP0393), 4 proven but not built.
+Exit codes: 0 proven, 1 not proven, 2 not valid ArcProof or a wrong command, 3 not settled (AP0390, AP0392 or AP0393) or no room for something, 4 proven but not
+built.

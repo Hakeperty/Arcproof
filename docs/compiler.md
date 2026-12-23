@@ -1,0 +1,90 @@
+# How the compiler works, and what you have to trust
+
+The compiler is about 27,000 lines of ArcProof, not counting comments, in 47 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
+says what the parts do, which of them can make a false program count as proven, and what has been done to find such mistakes.
+
+## The way of a program
+
+1. **Files.** All files that the program uses are found and put into one text. `use` lines, unused library functions and the `main` of a used
+   file become spaces.
+2. **Words.** The text becomes a list of words and signs.
+3. **Tree.** The list becomes a tree: which part belongs to which.
+4. **Types.** Every name gets its meaning and every value its type. Errors up to here end the work.
+5. **Questions.** Each function becomes a list of questions: does this sum fit, is this index inside, is this `ensures` true here? A function
+   that is called is only known by its contract, and a loop only by its invariants.
+6. **Proofs.** For each question the prover looks for a proof, or for values that show it to be false. When it needs to know more about a product, an
+   array or a `forall`, facts that are always true are added, and it looks again.
+7. **Checking.** A separate small checker goes through each proof step by step. Then it is compared whether the question that was
+   proven is the one that was asked. Only then does the question count.
+8. **Machine code.** When every question is proven, the program is written: the bytes of an executable file, without another tool.
+
+There is no switch to skip a proof, and no way in the language to say "take my word for it".
+
+## The parts
+
+"Trusted" means: a mistake there could make a false program count as proven, or make a program that does something else than its source says. A
+mistake in a part that is not trusted can only make the compiler refuse a right program, or need longer.
+
+| Part | What it does | Trusted |
+|---|---|---|
+| Main file | Starts the parts one after the other, and decides what counts as proven | yes |
+| Command | Finds and reads the files, makes one text of them, writes the messages, saves the program | yes, except the messages |
+| Parser | Makes words of the text, and a tree of the words | yes |
+| Types | Names, types, constants, what may stand in a `forall`, and one function for each length of an array that is used | yes |
+| Conditions | Makes the questions | yes |
+| Facts about arrays | What is always true of arrays and of `forall` | yes |
+| Choice of facts | Which of these facts a question gets. It decides something only for AP0304: whether any input can meet a `requires` | only for AP0304 |
+| Products | What is always true of the product of two variables, and which of these facts to use | the facts, not the choice |
+| Prover | Searches for a proof, or for values that show the question to be false | no |
+| Checker | Goes through a proof and accepts or refuses it. Less than 1,000 lines | yes |
+| Comparison of questions | Makes sure that the question that was proven is the one that was asked | yes |
+| Writer | The machine code and the file around it | yes |
+
+The operating system and the processor are trusted too, and so is the compiler that builds the compiler, which is an older copy of itself.
+
+A built program checks again while it runs that its calculations fit and that its indexes are inside. If a proof was wrong, the
+program stops there instead of going on with a wrong number. That does not help against a wrong `ensures`.
+
+## Proven, and not proven
+
+The compiler goes through itself like any other program. So for its own source it is proven that every index is inside its array, no
+calculation overflows, nothing is divided by zero, every loop ends, and every contract in it holds. About 24,800 questions are asked for that.
+
+**It is not proven that the compiler is right.** There is no contract that says "whatever the checker accepts is true" or "the machine code does what the
+source says". Those things are tested. That the compiler builds itself to the same bytes is a strong test, but not a proof: a mistake
+could reproduce itself.
+
+## What was tested
+
+The first version of ArcProof was written in Rust. Each part of this one was compared with the part that it replaces, and then the whole.
+
+- The compiler proves and builds its own source. The Rust version building it, that result building it, and the next one building it
+  again gave the same file three times, byte for byte.
+- For each of its own files, the program that it builds has the same bytes as that of the Rust version.
+- For its own source, all questions are the same as in the Rust version, one by one.
+- A list of small programs, right and wrong ones, gets the same bytes, or the same error code at the same place.
+- 11,197 programs from the tests of the Rust version, many of them random and many of them wrong, were given to both. 11,118 got the same verdict and the
+  same codes. No program was accepted that the Rust version refuses. Two right ones were refused, and the others were refused with another code.
+- Own files with a deliberate mistake in one line are refused with the same code at the same place, as far as they were tried.
+- Programs just above each size limit of the compiler, with a mistake at their end, are refused.
+
+The last test was added because of a real mistake. An earlier build of this compiler cut off a main file of more than 900,000 bytes without saying
+so, and called the program proven, although a false function stood behind that place. Other limits had the same fault. They were repaired
+before this version, but it shows what kind of mistake a self-build does not find.
+
+## What is still open
+
+These checks have not been done, or not all of them. Until they are, treat "proven" as very likely and not as certain.
+
+- **Questions:** take out each kind of question and each fact on purpose, one by one, and see that the tests notice. It is done for a part of them; for
+  arrays, `forall`, calls and loops it is not finished. This has to be done before the language can be called safe.
+- **Facts about arrays:** they stand in the same array as the choice between them. Reading the code says that the choice cannot overwrite a fact. A check
+  that makes certain of it is missing.
+- **AP0304:** the part that decides whether any input can meet the `requires` still has to be checked by hand and by comparison.
+- **Random programs:** products, `forall` with two names, functions for each length, and long texts need more comparisons with the Rust version.
+
+These are known to be weaker than they should be. They refuse right programs, or take long; they do not accept wrong ones:
+
+- constants of more than 64 bits are not settled (AP0390);
+- some questions with products next to a `forall` are not settled (AP0392, AP0393), where the Rust version finds a proof;
+- the limit counts for each search and not for the whole program, so a hard question can take minutes.
