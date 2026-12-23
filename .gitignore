@@ -1,1 +1,4 @@
-target/
+# Programs that are built here
+/arcproof*
+/new[0-9]
+/target/
