@@ -1,0 +1,5 @@
+// A number of 32 bits is its four bytes. With `v / 65536` written as `v / 256 / 256` it is proven at once.
+// expect: proven
+// known gap: refused AP0390, not settled yet
+fn f(v: u32) -> (r: bool) ensures r { 
+  return v == v % 256 + 256 * ((v / 256) % 256) + 65536 * ((v / 65536) % 256) + 16777216 * ((v / 16777216) % 256); }

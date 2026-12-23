@@ -24,14 +24,12 @@ fn put_u32(a: [u8], at: u64, v: u32) -> (r: [u8; a.len])
   ensures forall i in at + 4..a.len: r[i] == a[i]
 {
   let mut r = a;
-  let byte0 = v % 256;
-  let byte1 = (v / 256) % 256;
-  let byte2 = (v / 65536) % 256;
-  let byte3 = (v / 16777216) % 256;
-  r[at] = byte0 as u8;
-  r[at + 1] = byte1 as u8;
-  r[at + 2] = byte2 as u8;
-  r[at + 3] = byte3 as u8;
+  let rest1 = v / 256;
+  let rest2 = rest1 / 256;
+  r[at] = (v % 256) as u8;
+  r[at + 1] = (rest1 % 256) as u8;
+  r[at + 2] = (rest2 % 256) as u8;
+  r[at + 3] = (rest2 / 256) as u8;
   return r;
 }
 
