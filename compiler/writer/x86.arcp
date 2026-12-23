@@ -36,7 +36,8 @@ fn w_extend_check(c: [u64], signed: bool, bits: u8) -> (r: [u64; c.len])
 fn w_number(c: [u64], reg: u8, v: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures (r[3] == 0 and v < 4294967296) implies r[0] == c[0] + 5
+  ensures (r[3] == 0 and v == 0) implies r[0] == c[0] + 2
+  ensures (r[3] == 0 and 0 < v and v < 4294967296) implies r[0] == c[0] + 5
   ensures (r[3] == 0 and v >= 18446744071562067968) implies r[0] == c[0] + 7
   ensures (r[3] == 0 and 4294967296 <= v and v < 18446744071562067968) implies r[0] == c[0] + 10
 {
@@ -45,7 +46,9 @@ fn w_number(c: [u64], reg: u8, v: u64) -> (r: [u64; c.len])
     r = w_wrong(r, 11);
     return r;
   }
-  if v < 4294967296 {
+  if v == 0 {
+    r = w_put2(r, 49, 192 + 9 * reg);  // xor eax, eax
+  } else if v < 4294967296 {
     r = w_put1(r, 184 + reg);  // mov eax, n: also clears the upper half
     r = w_put_low(r, v, 4);
   } else if v >= 18446744071562067968 {
@@ -58,15 +61,101 @@ fn w_number(c: [u64], reg: u8, v: u64) -> (r: [u64; c.len])
   return r;
 }
 
-// mov [rbp + at], rax
-fn w_store_place(c: [u64], at: i32) -> (r: [u64; c.len])
+// The byte that holds a number between -128 and 127.
+fn w_low_byte(n: i32) -> (r: u8)
+  requires -128 <= n and n <= 127
+  ensures n >= 0 implies r == n
+  ensures n < 0 implies r == n + 256
+{
+  if n >= 0 {
+    return n as u8;
+  }
+  return (n + 256) as u8;
+}
+
+// An instruction with a register, or a digit that belongs to it, and the place that is `at` from rbp. The distance has one byte
+// when it fits.
+fn w_near_place(c: [u64], code: u8, reg: u8, at: i32) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 7
+  ensures r[3] == 0 implies (r[0] == c[0] + 4 or r[0] == c[0] + 7)
 {
   let mut r = c;
-  r = w_put3(r, 72, 137, 133);
-  r = w_put32(r, at);
+  if reg > 7 {
+    r = w_wrong(r, 11);
+    return r;
+  }
+  if at >= -128 and at <= 127 {
+    r = w_put4(r, 72, code, 69 + 8 * reg, w_low_byte(at));
+  } else {
+    r = w_put3(r, 72, code, 133 + 8 * reg);
+    r = w_put32(r, at);
+  }
+  return r;
+}
+
+// add (digit 0), sub (5) or cmp (7) of a register and a number, which has one byte when it fits.
+fn w_with_number(c: [u64], digit: u8, reg: u8, n: i32) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies (r[0] == c[0] + 4 or r[0] == c[0] + 6 or r[0] == c[0] + 7)
+{
+  let mut r = c;
+  if digit > 7 or reg > 7 {
+    r = w_wrong(r, 11);
+    return r;
+  }
+  if n >= -128 and n <= 127 {
+    r = w_put4(r, 72, 131, 192 + 8 * digit + reg, w_low_byte(n));
+  } else if reg == 0 {
+    r = w_put2(r, 72, 5 + 8 * digit);
+    r = w_put32(r, n);
+  } else {
+    r = w_put3(r, 72, 129, 192 + 8 * digit + reg);
+    r = w_put32(r, n);
+  }
+  return r;
+}
+
+// push qword [rbp + place]
+fn w_push_place(c: [u64], kept: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if kept == 0 or kept > 4294967295 {
+    r = w_wrong(r, 14);
+    return r;
+  }
+  let at = (kept as i64 - 2147483648) as i32;
+  if at >= -128 and at <= 127 {
+    r = w_put3(r, 255, 117, w_low_byte(at));
+  } else {
+    r = w_put2(r, 255, 181);
+    r = w_put32(r, at);
+  }
+  return r;
+}
+
+// Can `w_push` take this number? It has at most 32 bits, with a sign.
+fn w_can_push(v: u64) -> (r: bool) = v < 2147483648 or v >= 18446744071562067968;
+
+// push n
+fn w_push_number(c: [u64], v: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if not w_can_push(v) {
+    r = w_wrong(r, 6);
+    return r;
+  }
+  if v < 128 or v >= 18446744073709551488 {
+    r = w_put2(r, 106, (v % 256) as u8);
+  } else {
+    r = w_put1(r, 104);
+    r = w_put_low(r, v, 4);
+  }
   return r;
 }
 
@@ -107,7 +196,7 @@ fn w_test_rax(c: [u64]) -> (r: [u64; c.len])
 fn w_jump(c: [u64], l: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 5
+  ensures r[3] == 0 implies r[0] == c[0] + 7
 {
   let mut r = c;
   r = w_to1(r, 233, l);
@@ -139,18 +228,6 @@ fn w_jump_if(c: [u64], when: u8, l: u64) -> (r: [u64; c.len])
     return r;
   }
   r = w_to2(r, 15, when, l);
-  return r;
-}
-
-// test rax, rax; jz: go to the label when rax is 0, which is "no"
-fn w_jump_if_no(c: [u64], l: u64) -> (r: [u64; c.len])
-  requires c.len >= W_CODE
-  ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 9
-{
-  let mut r = c;
-  r = w_test_rax(r);
-  r = w_jump_if(r, 132, l);
   return r;
 }
 
@@ -221,39 +298,45 @@ fn w_calculate(c: [u64], what: u8) -> (r: [u64; c.len])
   return r;
 }
 
-// leave; ret
-fn w_leave(c: [u64]) -> (r: [u64; c.len])
+// leave; ret 8 * inputs: back to the caller, without the inputs that it has put on the stack
+fn w_leave(c: [u64], inputs: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 2
 {
   let mut r = c;
-  r = w_put2(r, 201, 195);
+  if inputs == 0 {
+    r = w_put2(r, 201, 195);
+  } else if inputs <= 8191 {
+    r = w_put2(r, 201, 194);
+    r = w_put_low(r, 8 * inputs, 2);
+  } else if inputs <= 1000000 {
+    // `ret` cannot take so many: pop rcx, add rsp, n, jmp rcx.
+    r = w_put4(r, 201, 89, 72, 129);
+    r = w_put1(r, 196);
+    r = w_put32(r, (8 * inputs) as i32);
+    r = w_put2(r, 255, 225);
+  } else {
+    r = w_wrong(r, 6);
+    return r;
+  }
+  r = w_trap(r);
   return r;
 }
 
 // push rbp; mov rbp, rsp; sub rsp, n: the start of a function with n bytes for its names
 fn w_enter(c: [u64], n: i32) -> (r: [u64; c.len])
   requires c.len >= W_CODE
+  requires n >= 0
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 11
 {
   let mut r = c;
   r = w_put4(r, 85, 72, 137, 229);
-  r = w_put3(r, 72, 129, 236);
-  r = w_put32(r, n);
-  return r;
-}
-
-// add rsp, n: take the inputs of a call from the stack again
-fn w_drop(c: [u64], n: i32) -> (r: [u64; c.len])
-  requires c.len >= W_CODE
-  ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 7
-{
-  let mut r = c;
-  r = w_put3(r, 72, 129, 196);
-  r = w_put32(r, n);
+  if n > 127 {
+    r = w_put3(r, 72, 129, 236);
+    r = w_put32(r, n);
+  } else if n > 0 {
+    r = w_put4(r, 72, 131, 236, n as u8);
+  }
   return r;
 }
 
@@ -313,15 +396,9 @@ fn w_copy_bytes(c: [u64]) -> (r: [u64; c.len])
 fn w_compare_with(c: [u64], reg: u8, n: i32) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 7
 {
   let mut r = c;
-  if reg > 7 {
-    r = w_wrong(r, 11);
-    return r;
-  }
-  r = w_put3(r, 72, 129, 248 + reg);
-  r = w_put32(r, n);
+  r = w_with_number(r, 7, reg, n);
   return r;
 }
 
@@ -329,44 +406,32 @@ fn w_compare_with(c: [u64], reg: u8, n: i32) -> (r: [u64; c.len])
 fn w_load_place(c: [u64], reg: u8, at: i32) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 7
 {
   let mut r = c;
-  if reg > 7 {
-    r = w_wrong(r, 11);
-    return r;
-  }
-  r = w_put3(r, 72, 139, 133 + 8 * reg);
-  r = w_put32(r, at);
+  r = w_near_place(r, 139, reg, at);
   return r;
 }
 
-// cmp rax, rcx; set al; movzx eax, al: 1 or 0 in rax. `op`: 0 is ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=.
-fn w_compare_set(c: [u64], op: u8, signed: bool) -> (r: [u64; c.len])
-  requires c.len >= W_CODE
+// The last half byte of the instructions that do something when a comparison says yes. `op`: 0 is ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=.
+fn w_condition(op: u64, signed: bool) -> (r: u8)
+  ensures r <= 15
+{
+  if op == 0 { return 4; }
+  if op == 1 { return 5; }
+  if op == 2 { return if signed { 12 } else { 2 }; }
+  if op == 3 { return if signed { 14 } else { 6 }; }
+  if op == 4 { return if signed { 15 } else { 7 }; }
+  return if signed { 13 } else { 3 };
+}
+
+// set al; movzx eax, al: 1 in rax when the last comparison says yes, and 0 when not
+fn w_set_answer(c: [u64], yes: u8) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and yes <= 15
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 9
+  ensures r[3] == 0 implies r[0] == c[0] + 6
 {
   let mut r = c;
-  let mut w_set: u8 = 148;
-  if op == 0 {
-    w_set = 148;
-  } else if op == 1 {
-    w_set = 149;
-  } else if op == 2 {
-    w_set = if signed { 156 } else { 146 };
-  } else if op == 3 {
-    w_set = if signed { 158 } else { 150 };
-  } else if op == 4 {
-    w_set = if signed { 159 } else { 151 };
-  } else if op == 5 {
-    w_set = if signed { 157 } else { 147 };
-  } else {
-    r = w_wrong(r, 11);
-    return r;
-  }
-  r = w_put3(r, 72, 57, 200);
-  r = w_put3(r, 15, w_set, 192);
+  r = w_put3(r, 15, 144 + yes, 192);
   r = w_put3(r, 15, 182, 192);
   return r;
 }
@@ -388,8 +453,8 @@ fn w_divide(c: [u64], signed: bool) -> (r: [u64; c.len])
   return r;
 }
 
-// mov reg, [rbp + place] (reg 0 or 1), or mov [rbp + place], rax (reg 2)
-fn w_use_place(c: [u64], reg: u8, kept: u64) -> (r: [u64; c.len])
+// An instruction with a register, or a digit that belongs to it, and the place of a name, as it is kept.
+fn w_with_place(c: [u64], code: u8, reg: u8, kept: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -398,11 +463,20 @@ fn w_use_place(c: [u64], reg: u8, kept: u64) -> (r: [u64; c.len])
     r = w_wrong(r, 14);
     return r;
   }
-  let at = (kept as i64 - 2147483648) as i32;
+  r = w_near_place(r, code, reg, (kept as i64 - 2147483648) as i32);
+  return r;
+}
+
+// mov reg, [rbp + place] (reg 0 or 1), or mov [rbp + place], rax (reg 2)
+fn w_use_place(c: [u64], reg: u8, kept: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
   if reg == 2 {
-    r = w_store_place(r, at);
+    r = w_with_place(r, 137, 0, kept);
   } else {
-    r = w_load_place(r, reg, at);
+    r = w_with_place(r, 139, reg, kept);
   }
   return r;
 }

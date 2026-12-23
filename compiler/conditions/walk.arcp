@@ -1253,6 +1253,7 @@ fn c_start(old: [i64; C_SIZE], o: [u64], y: [u64], f: i64) -> (r: [i64; C_SIZE])
   r = c_wr(r, C_DIVS, 0);
   r = c_wr(r, C_CALLS, 0);
   r = c_wr(r, C_WRITTEN, 0);
+  r = c_wr(r, C_OPEN_CALLS, 0);
   r = c_wr(r, C_FN, f);
   if c_kind(o, f) != 55 { r = c_fail(r, 3); return r; }
   if c_fn_flags(y, f) == 0 { r = c_fail(r, 5); return r; }
@@ -1342,6 +1343,19 @@ fn c_emit_all(m: [i64; C_SIZE], from: i64, count: i64) -> (r: [i64; C_SIZE])
 {
   let mut r = m;
   let mut j = 0;
+  let n = r[C_OUTN];
+  if C_VAR0 <= from and from + count <= C_OUT0 and 0 <= n and n < C_SIZE and C_OUT0 + n + count <= C_SIZE and count > 0 {
+    while j < count
+      invariant 0 <= j and 0 <= from and from + count <= C_OUT0 and 0 <= n and C_OUT0 + n + count <= C_SIZE
+      decreases count - j
+    {
+      let d = r[from + j];
+      r[C_OUT0 + n + j] = if d <= -C_BASE or d >= C_BASE { 0 } else { d };
+      j = j + 1;
+    }
+    r = c_wr(r, C_OUTN, n + count);
+    return r;
+  }
   while j < count
     invariant 0 <= j
     decreases count - j

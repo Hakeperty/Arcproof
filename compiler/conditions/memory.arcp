@@ -76,6 +76,7 @@ const C_PARTS = 211;   // of which variables each product variable is made
 const C_DIVS = 212;    // each division so far
 const C_CALLS = 213;   // each call so far, and each call in a contract
 const C_WRITTEN = 214;
+const C_OPEN_CALLS = 215;   // each call of which only the `ensures` is known, once more with no inputs: only the messages read it
 // The variables: 0 or 1, low, high.
 const C_VAR0 = 256;
 const C_VS = 1 + 2 * C_W;

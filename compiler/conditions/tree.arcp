@@ -15,45 +15,130 @@ fn set_node(n: [u64], x: u64, kind: u64, a: u64, b: u64) -> (r: [u64; n.len])
   return r;
 }
 
-// The type checker puts write_file and the like behind the nodes of the program, as a function without a body: 9 nodes, the last one
-// is the function. Here they get their contract too:
+// The nodes of `conditions_tree`: 37 that the type checker has too, 56 for the contracts, and then 9 and 14 for start_program.
+const GIVEN_NODES = 116;
+
+// As `add_one` of the type checker, with `contract` as the rest of the list.
+fn conditions_one(n: [u64], x: u64, many: u64, changed: u64, contract: u64) -> (r: [u64; n.len])
+  requires x <= 1000000000 and many <= 4
+{
+  let mut r = n;
+  let mut k: u64 = 0;
+  while k <= many
+    invariant k <= many + 1 and x <= 1000000000 and many <= 4
+    decreases many + 1 - k
+  {
+    r = set_node(r, x + k, if k == many { 51 } else if k == changed { 69 } else { 50 }, 0, 0);
+    r = set_node(r, x + many + 1 + k, 37, x + many - k, if k == 0 { contract } else { x + many + k });
+    k += 1;
+  }
+  r = set_node(r, x + 2 * many + 2, 55, 0, x + 2 * many + 1);
+  return r;
+}
+
+// The type checker puts write_file and the like behind the nodes of the program, as functions without a body, in this order and at
+// these places. Here they get their contracts too:
 //   fn (path: [u8], data: [u8], n: u64) -> (failed: i64) requires n <= data.len ensures -4095 <= failed and failed <= 0
+//   connect: fn (path: [u8]) -> (c: i32) ensures -4095 <= c
+//   send_bytes: fn (c: i32, data: [u8], from: u64, to: u64) -> (sent: i64) requires from <= to and to <= data.len ensures -4095 <= sent and sent <= to - from
+//   receive_bytes: fn (c: i32, mut data: [u8]) -> (got: i64) ensures -4095 <= got and got <= data.len
+//   wait_until: fn (time: i64) -> (now: i64) ensures 0 <= now
+//   start_program: fn (data: [u8], n: u64, from: u64) -> (failed: i64) requires n <= data.len ensures -4095 <= failed and failed < 0
 // Without room the tree stays as it is; then a call of one has no function, and that is an error in the conditions.
 fn conditions_tree(n: [u64]) -> (r: [u64; n.len])
   requires n.len >= 4 and n.len <= 1000000000
 {
   let mut r = n;
-  let x = n[0];
-  if x > n.len / 4 or n.len / 4 - x < 24 { return r; }
-  r = set_node(r, x, 50, 0, 0);
-  r = set_node(r, x + 1, 50, 0, 0);
-  r = set_node(r, x + 2, 50, 0, 0);
-  r = set_node(r, x + 3, 51, 0, 0);
-  r = set_node(r, x + 4, 37, x + 3, x + 21);
-  r = set_node(r, x + 5, 37, x + 2, x + 4);
-  r = set_node(r, x + 6, 37, x + 1, x + 5);
-  r = set_node(r, x + 7, 37, x, x + 6);
-  r = set_node(r, x + 8, 55, 0, x + 7);
-  r = set_node(r, x + 9, 4, 0, 0);
-  r = set_node(r, x + 10, 4, 0, 0);
-  r = set_node(r, x + 11, 28, 0, x + 10);
-  r = set_node(r, x + 12, 20, x + 9, x + 11);
-  r = set_node(r, x + 13, 52, 0, x + 12);
-  r = set_node(r, x + 14, 9, 0, 0);
-  r = set_node(r, x + 15, 4, 0, 0);
-  r = set_node(r, x + 16, 20, x + 14, x + 15);
-  r = set_node(r, x + 17, 1, 0, 0);
-  r = set_node(r, x + 18, 20, x + 15, x + 17);
-  r = set_node(r, x + 19, 23, x + 16, x + 18);
-  r = set_node(r, x + 20, 53, 0, x + 19);
-  r = set_node(r, x + 21, 37, x + 13, x + 22);
-  r = set_node(r, x + 22, 37, x + 20, 0);
-  r[0] = x + 23;
+  let x = r[0];  // not n[0]: then all of n would have to be copied
+  if x > n.len / 4 or n.len / 4 - x <= GIVEN_NODES { return r; }
+  // write_file, replace_file, write_program
+  r = conditions_one(r, x, 3, 5, x + 50);
+  r = set_node(r, x + 37, 4, 0, 0);
+  r = set_node(r, x + 38, 4, 0, 0);
+  r = set_node(r, x + 39, 28, 0, x + 38);
+  r = set_node(r, x + 40, 20, x + 37, x + 39);
+  r = set_node(r, x + 41, 52, 0, x + 40);
+  r = set_node(r, x + 42, 9, 0, 0);
+  r = set_node(r, x + 43, 4, 0, 0);
+  r = set_node(r, x + 44, 20, x + 42, x + 43);
+  r = set_node(r, x + 45, 4, 0, 0);
+  r = set_node(r, x + 46, 1, 0, 0);
+  r = set_node(r, x + 47, 20, x + 45, x + 46);
+  r = set_node(r, x + 48, 23, x + 44, x + 47);
+  r = set_node(r, x + 49, 53, 0, x + 48);
+  r = set_node(r, x + 50, 37, x + 41, x + 51);
+  r = set_node(r, x + 51, 37, x + 49, 0);
+  // connect
+  r = conditions_one(r, x + 9, 1, 5, x + 56);
+  r = set_node(r, x + 52, 9, 0, 0);
+  r = set_node(r, x + 53, 4, 0, 0);
+  r = set_node(r, x + 54, 20, x + 52, x + 53);
+  r = set_node(r, x + 55, 53, 0, x + 54);
+  r = set_node(r, x + 56, 37, x + 55, 0);
+  // send_bytes
+  r = conditions_one(r, x + 14, 4, 5, x + 76);
+  r = set_node(r, x + 57, 4, 0, 0);
+  r = set_node(r, x + 58, 4, 0, 0);
+  r = set_node(r, x + 59, 20, x + 57, x + 58);
+  r = set_node(r, x + 60, 4, 0, 0);
+  r = set_node(r, x + 61, 4, 0, 0);
+  r = set_node(r, x + 62, 28, 0, x + 61);
+  r = set_node(r, x + 63, 20, x + 60, x + 62);
+  r = set_node(r, x + 64, 23, x + 59, x + 63);
+  r = set_node(r, x + 65, 52, 0, x + 64);
+  r = set_node(r, x + 66, 9, 0, 0);
+  r = set_node(r, x + 67, 4, 0, 0);
+  r = set_node(r, x + 68, 20, x + 66, x + 67);
+  r = set_node(r, x + 69, 4, 0, 0);
+  r = set_node(r, x + 70, 4, 0, 0);
+  r = set_node(r, x + 71, 4, 0, 0);
+  r = set_node(r, x + 72, 13, x + 70, x + 71);
+  r = set_node(r, x + 73, 20, x + 69, x + 72);
+  r = set_node(r, x + 74, 23, x + 68, x + 73);
+  r = set_node(r, x + 75, 53, 0, x + 74);
+  r = set_node(r, x + 76, 37, x + 65, x + 77);
+  r = set_node(r, x + 77, 37, x + 75, 0);
+  // receive_bytes
+  r = conditions_one(r, x + 25, 2, 1, x + 87);
+  r = set_node(r, x + 78, 9, 0, 0);
+  r = set_node(r, x + 79, 4, 0, 0);
+  r = set_node(r, x + 80, 20, x + 78, x + 79);
+  r = set_node(r, x + 81, 4, 0, 0);
+  r = set_node(r, x + 82, 4, 0, 0);
+  r = set_node(r, x + 83, 28, 0, x + 82);
+  r = set_node(r, x + 84, 20, x + 81, x + 83);
+  r = set_node(r, x + 85, 23, x + 80, x + 84);
+  r = set_node(r, x + 86, 53, 0, x + 85);
+  r = set_node(r, x + 87, 37, x + 86, 0);
+  // wait_until
+  r = conditions_one(r, x + 32, 1, 5, x + 92);
+  r = set_node(r, x + 88, 1, 0, 0);
+  r = set_node(r, x + 89, 4, 0, 0);
+  r = set_node(r, x + 90, 20, x + 88, x + 89);
+  r = set_node(r, x + 91, 53, 0, x + 90);
+  r = set_node(r, x + 92, 37, x + 91, 0);
+  // start_program
+  r = conditions_one(r, x + 93, 3, 5, x + 114);
+  r = set_node(r, x + 102, 4, 0, 0);
+  r = set_node(r, x + 103, 4, 0, 0);
+  r = set_node(r, x + 104, 28, 0, x + 103);
+  r = set_node(r, x + 105, 20, x + 102, x + 104);
+  r = set_node(r, x + 106, 52, 0, x + 105);
+  r = set_node(r, x + 107, 9, 0, 0);
+  r = set_node(r, x + 108, 4, 0, 0);
+  r = set_node(r, x + 109, 20, x + 107, x + 108);
+  r = set_node(r, x + 110, 1, 0, 0);
+  r = set_node(r, x + 111, 19, x + 108, x + 110);
+  r = set_node(r, x + 112, 23, x + 109, x + 111);
+  r = set_node(r, x + 113, 53, 0, x + 112);
+  r = set_node(r, x + 114, 37, x + 106, x + 115);
+  r = set_node(r, x + 115, 37, x + 113, 0);
+  r[0] = x + GIVEN_NODES;
   return r;
 }
 
 // What `known` gives, with three things more: for a function (55) at place 2 the number 8, and 1 more for `main`, and 2 more when it
-// reaches outside of the program; for a text (60) at place 1 the byte where it starts; and what is known of the 23 nodes of
+// reaches outside of the program; for a text (60) at place 1 the byte where it starts; and what is known of the nodes of
 // `conditions_tree`. `n` is the tree of the parser, `main` the node of the function `main`.
 fn conditions_known(y: [u64], m: [u32], n: [u64], toks: [u64], main: u64) -> (r: [u64; y.len])
   requires n.len >= 4 and n.len <= 1000000000 and y.len == n.len
@@ -74,28 +159,73 @@ fn conditions_known(y: [u64], m: [u32], n: [u64], toks: [u64], main: u64) -> (r:
     }
     i += 1;
   }
-  if x > n.len / 4 or n.len / 4 - x < 24 { return r; }
+  if x > n.len / 4 or n.len / 4 - x <= GIVEN_NODES { return r; }
+  i = 0;
+  while i < GIVEN_NODES
+    invariant x + GIVEN_NODES <= n.len / 4 and n.len <= 1000000000
+    decreases GIVEN_NODES - i
+  {
+    r = set_node(r, x + i, 0, 0, 0);
+    i += 1;
+  }
+  // The inputs and results: their types.
   let bytes: u64 = 6 + 4294967296 * 2147483648;
   r = set_node(r, x, bytes, 0, 0);
   r = set_node(r, x + 1, bytes + 4294967296, 0, 0);
   r = set_node(r, x + 2, 9, 0, 0);
   r = set_node(r, x + 3, 5, 0, 0);
-  i = 4;
-  while i < 23
-    invariant 4 <= i and x + 24 <= n.len / 4
-    decreases 23 - i
-  {
-    r = set_node(r, x + i, 0, 0, 0);
-    i += 1;
-  }
+  r = set_node(r, x + 9, bytes, 0, 0);
+  r = set_node(r, x + 10, 4, 0, 0);
+  r = set_node(r, x + 14, 4, 0, 0);
+  r = set_node(r, x + 15, bytes + 4294967296, 0, 0);
+  r = set_node(r, x + 16, 9, 0, 0);
+  r = set_node(r, x + 17, 9, 0, 0);
+  r = set_node(r, x + 18, 5, 0, 0);
+  r = set_node(r, x + 25, 4, 0, 0);
+  r = set_node(r, x + 26, bytes + 4294967296, 0, 0);
+  r = set_node(r, x + 27, 5, 0, 0);
+  r = set_node(r, x + 32, 5, 0, 0);
+  r = set_node(r, x + 33, 5, 0, 0);
   // Always outside: two calls of one of them are never the same.
   r = set_node(r, x + 8, 0, 10, 0);
-  // Names: the type, and the node where each is made.
-  r = known_name(r, x + 9, 9, x + 2);
-  r = known_name(r, x + 10, bytes + 4294967296, x + 1);
-  r = known_name(r, x + 15, 5, x + 3);
-  r = set_node(r, x + 14, 0, 2, 4095);
-  r = set_node(r, x + 17, 0, 1, 0);
+  r = set_node(r, x + 13, 0, 10, 0);
+  r = set_node(r, x + 24, 0, 10, 0);
+  r = set_node(r, x + 31, 0, 10, 0);
+  r = set_node(r, x + 36, 0, 10, 0);
+  // In the contracts, for names the type and the node where each is made, and for numbers what they are.
+  r = known_name(r, x + 37, 9, x + 2);
+  r = known_name(r, x + 38, bytes + 4294967296, x + 1);
+  r = set_node(r, x + 42, 0, 2, 4095);
+  r = known_name(r, x + 43, 5, x + 3);
+  r = known_name(r, x + 45, 5, x + 3);
+  r = set_node(r, x + 46, 0, 1, 0);
+  r = set_node(r, x + 52, 0, 2, 4095);
+  r = known_name(r, x + 53, 4, x + 10);
+  r = known_name(r, x + 57, 9, x + 16);
+  r = known_name(r, x + 58, 9, x + 17);
+  r = known_name(r, x + 60, 9, x + 17);
+  r = known_name(r, x + 61, bytes + 4294967296, x + 15);
+  r = set_node(r, x + 66, 0, 2, 4095);
+  r = known_name(r, x + 67, 5, x + 18);
+  r = known_name(r, x + 69, 5, x + 18);
+  r = known_name(r, x + 70, 9, x + 17);
+  r = known_name(r, x + 71, 9, x + 16);
+  r = set_node(r, x + 78, 0, 2, 4095);
+  r = known_name(r, x + 79, 5, x + 27);
+  r = known_name(r, x + 81, 5, x + 27);
+  r = known_name(r, x + 82, bytes + 4294967296, x + 26);
+  r = set_node(r, x + 88, 0, 1, 0);
+  r = known_name(r, x + 89, 5, x + 33);
+  r = set_node(r, x + 93, bytes, 0, 0);
+  r = set_node(r, x + 94, 9, 0, 0);
+  r = set_node(r, x + 95, 9, 0, 0);
+  r = set_node(r, x + 96, 5, 0, 0);
+  r = set_node(r, x + 101, 0, 10, 0);
+  r = known_name(r, x + 102, 9, x + 94);
+  r = known_name(r, x + 103, bytes, x + 93);
+  r = set_node(r, x + 107, 0, 2, 4095);
+  r = known_name(r, x + 108, 5, x + 96);
+  r = set_node(r, x + 110, 0, 1, 0);
   return r;
 }
 

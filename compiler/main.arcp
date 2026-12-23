@@ -1,4 +1,5 @@
-// The command `arcproof`. An input that is not given is an empty text.
+// The command `arcproof`. An input that is not given is an empty text. Only `run` takes more than four: those behind the file are for the
+// program that it starts, which gets them as they were typed.
 
 use "parser/lexer.arcp";
 use "parser/words.arcp";
@@ -14,6 +15,7 @@ use "conditions/arrays.arcp";
 use "conditions/forall.arcp";
 use "conditions/known.arcp";
 use "conditions/look.arcp";
+use "conditions/example.arcp";
 use "types/lengths.arcp";
 use "prover/places.arcp";
 use "prover/long.arcp";
@@ -33,6 +35,10 @@ use "writer/given.arcp";
 use "writer/usage.arcp";
 use "command/order.arcp";
 use "command/progress.arcp";
+use "messages/tell.arcp";
+use "messages/guess.arcp";
+use "messages/wrong.arcp";
+use "command/start.arcp";
 use "sizes.arcp";
 use "command/save.arcp";
 use text;
@@ -100,8 +106,12 @@ fn e_page_of(code: [u8; 4096]) -> (r: u64) ensures r <= E_PAGES.len {
   return E_PAGES.len;
 }
 
-fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096] = "") -> (code: u8) {
-  let what = e_command(a, b, c, d);
+fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096] = "",
+  more1: [u8; 4096] = "", more2: [u8; 4096] = "", more3: [u8; 4096] = "", more4: [u8; 4096] = "",
+  more5: [u8; 4096] = "", more6: [u8; 4096] = "", more7: [u8; 4096] = "", more8: [u8; 4096] = "",
+  more9: [u8; 4096] = "", more10: [u8; 4096] = "", more11: [u8; 4096] = "", more12: [u8; 4096] = "") -> (code: u8) {
+  let mut what = e_command(a, b, c, d);
+  if more1[0] != 0 and what != E_C_RUN { what = E_C_USAGE; }
   let mut o = [0u8; 1000000];
   if what == E_C_USAGE { print_error(E_USAGE[0..E_USAGE.len - 1]); return 2; }
   if what == E_C_EXPLAIN {
@@ -249,7 +259,8 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
     let mut items = [0u64; 451079];
     items = e_read_items(all, parts, items);
     if e_cell(items, 0, 0) >= E_MOST_ITEMS { errors = e_add_error(errors, [2, 0, 2, 0, 0, 0, 0, 0]); }
-    errors = e_add_twice(errors, all, parts, items);
+    // Only for names in two files, and it copies all of `items`.
+    if e_cell(parts, 0, 0) > 1 { errors = e_add_twice(errors, all, parts, items); }
     items = e_put_names(all, items);
     // Which of two a name means is not known, so nothing more is said then.
     if e_exit_number(errors) == 0 { errors = e_add_unseen(errors, all, parts, items, uses); }
@@ -258,7 +269,7 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
 
   let bad = e_exit_number(errors);
   if what >= E_JSON and bad > 0 {
-    o = e_add_answer_json(o, errors, parts, all, names);
+    o = e_add_answer_json(o, errors, [0u64; 8], parts, all, names);
     let end = e_used(o);
     if end > 4 { print(o[4..end - 1]); }
     return bad;
@@ -269,14 +280,14 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
     if end > 4 { print_error(o[4..end - 1]); }
     return bad;
   }
-  // The chain, from chain.part.
+  // From here on the text of all files goes through every part, in order.
   let end_of_all = e_next_place(parts);
   let whole: u64 = if end_of_all < TEXT { end_of_all } else { TEXT };
   // What does not fit was cut off, so nothing may be said about the rest: neither the first file nor the library has another check.
   if end_of_all == 0 or end_of_all > TEXT { errors = e_add_error(errors, [2, 0, 2, 0, 0, 0, 0, 0]); }
   if e_cell(errors, 0, 0) > 0 {
     let ended = e_exit_number(errors);
-    if what >= E_JSON { o = e_add_answer_json(o, errors, parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    if what >= E_JSON { o = e_add_answer_json(o, errors, [0u64; 8], parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
     let end = e_used(o);
     if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
     return ended;
@@ -322,11 +333,15 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
     }
   }
   if wrong != 0 {
-    errors = e_add_error(errors, [wrong, if place < whole { place } else { whole }, 0, 0, 0, 0, 0, 0]);
+    // What the error says, see messages/wrong.arcp. Nothing reads it again.
+    let from = e_used(names);
+    if m[T_CODE] != 0 { names = j_say(names, m, n, toks, text, parts); }
+    let to = e_used(names);
+    errors = e_add_error(errors, [wrong, if place < whole { place } else { whole }, if to > from { E_TOLD } else { 0 }, if to > from { E_NAMED + from } else { 0 }, if to > from { E_NAMED + to } else { 0 }, 0, 0, 0]);
   }
   if e_cell(errors, 0, 0) > 0 {
     let ended = e_exit_number(errors);
-    if what >= E_JSON { o = e_add_answer_json(o, errors, parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    if what >= E_JSON { o = e_add_answer_json(o, errors, [0u64; 8], parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
     let end = e_used(o);
     if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
     return ended;
@@ -340,15 +355,20 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
   y = conditions_known(y, m, n, toks, main);
   n = conditions_tree(n);
 
+  // Where it can start another program, for the remark.
+  let starts = e_start_at(text, toks, last);
+
   // ---- conditions, prover, checker: function by function, question by question ----
   let mut q = [0i64; ROOM];
   let mut part = [0i64; ROOM];
   let mut g = [0i64; C_SIZE];
   let mut s = [0i64; S_SIZE];
   s = s_first_time(s);
+  let mut asking = [0i64; S_SIZE];   // the question with its products; the prover never sees it
   let mut proof = [0i64; PROOF];
   let mut k = [0i64; K_SIZE];
   let mut facts = [0i64; C_SIZE];
+  let mut looker = [0i64; C_SIZE];
   let mut values = [0i64; VALUES];
   let mut false_ones = false;
   let mut unknown = false;
@@ -366,15 +386,25 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
   if n[2] < NODES / 4 { cell = n[4 * n[2] + 3]; }
   let mut functions: u64 = 0;
   let mut through: u64 = 0;  // functions whose questions were all asked
-  while cell != 0 and cell < NODES / 4 and functions < NODES
+  // When a function is refused and only a loop can be why, invariants are looked for that would help: only for the message. Then it goes
+  // through here again, with guesses in its loops. `tried` stays true, so nothing is accepted after that.
+  let mut tried = false;
+  let mut again_one: u64 = 0;
+  let mut told_again: u64 = 0;
+  let mut guesses = [0i64; Z_SIZE];
+  while (cell != 0 or again_one != 0) and cell < NODES / 4 and functions < NODES
     invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+    invariant forall x in 0..S_SIZE: -S_UNIT < asking[x] and asking[x] < S_UNIT
     invariant forall x in 0..K_SIZE: -K_BASE < k[x] and k[x] < K_BASE
     invariant functions <= NODES and asked <= 1000000 * functions
     decreases NODES - functions
   {
     functions += 1;
-    let one = n[4 * cell + 2];
-    cell = n[4 * cell + 3];
+    let trial = again_one != 0;
+    let one = if trial { again_one } else { n[4 * cell + 2] };
+    if not trial { cell = n[4 * cell + 3]; }
+    let mut told: u64 = 0;        // where the text of its first error starts
+    let mut only_loops = true;    // each error could be one that an invariant rules out
     if one < NODES / 4 {
       if n[4 * one] % 128 == 55 {
         g = c_start(g, n, y, one as i64);
@@ -388,13 +418,14 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
         if token <= last { if toks[3 * token + 1] <= toks[3 * token + 2] and toks[3 * token + 2] <= TEXT { name_from = toks[3 * token + 1]; name_to = toks[3 * token + 2]; } }
         while going and turn < 1000000
           invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+          invariant forall x in 0..S_SIZE: -S_UNIT < asking[x] and asking[x] < S_UNIT
           invariant forall x in 0..K_SIZE: -K_BASE < k[x] and k[x] < K_BASE
           invariant turn <= 1000000 and 1 <= functions and functions <= NODES and asked <= 1000000 * (functions - 1) + turn
           decreases 1000000 - turn
         {
           turn += 1;
           g = c_run(g, n, y, text);
-          if g[C_ERR] == 0 and g[C_STATE] == 1 { g = c_write(g); g = c_write_arrays(g); }
+          if g[C_ERR] == 0 and g[C_STATE] == 1 { g = c_write(g); }
           if g[C_ERR] != 0 or g[C_STATE] != 1 {
             going = false;
             done = g[C_ERR] == 0 and g[C_STATE] == 2;
@@ -403,9 +434,12 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
             let code = g[C_QCODE];
             // The question, from the array of the conditions into the one that the prover and the checker read.
             let long = g[C_OUTN];
+            // Facts about arrays and `forall` are only given when there are any, and only those that the values of the last round break.
+            let has = g[C_READS] != 0 or g[C_FORALLS] != 0 or g[C_ARRAY_COUNT] != 0;
             // As PR_RESULT in products: 1 proven, 2 the checker refuses the proof, 3 values that break it, 4 gave up, 5 cannot be settled.
             let mut answer = 4;
-            if 0 <= long and long <= ROOM - 100 and long <= C_SIZE - C_OUT0 {
+            let skip = trial and guesses[Z_PHASE] == 1 and not z_about(guesses, g[C_QNODE]);
+            if not skip and 0 <= long and long <= ROOM - 100 and long <= C_SIZE - C_OUT0 {
               let mut j = 0;
               while j < long
                 invariant 0 <= j and long <= ROOM - 100 and long <= C_SIZE - C_OUT0
@@ -414,22 +448,22 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
                 q[j] = g[C_OUT0 + j];
                 j += 1;
               }
-              // Facts about arrays and `forall` are only given when there are any, and only those that the values of the last round break.
-              let has = g[C_READS] != 0 or g[C_FORALLS] != 0 or g[C_ARRAY_COUNT] != 0;
               let mut round = 0;
               let mut asked_long = long;
               let mut again = true;
               while again and round < 60
                 invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+                invariant forall x in 0..S_SIZE: -S_UNIT < asking[x] and asking[x] < S_UNIT
                 invariant forall x in 0..K_SIZE: -K_BASE < k[x] and k[x] < K_BASE
                 invariant 0 <= round and round <= 60
                 decreases 60 - round
               {
                 again = false;
-                s = s_pr_begin_to(s, q, 0, asked_long);
+                asking = s_pr_begin_to(asking, q, 0, asked_long);
                 let mut more = 0;
-                while s[S_PR_STATE] != 0 and more < 10000
+                while asking[S_PR_STATE] != 0 and more < 10000
                   invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+                  invariant forall x in 0..S_SIZE: -S_UNIT < asking[x] and asking[x] < S_UNIT
                   invariant forall x in 0..K_SIZE: -K_BASE < k[x] and k[x] < K_BASE
                   decreases 10000 - more
                 {
@@ -445,10 +479,10 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
                       }
                     }
                   }
-                  part = s_pr_question(part, s);
+                  part = s_pr_question(part, asking);
                   let mut one_answer = 4;
                   if part[0] != 0 {
-                    s = s_prove(s, part, 0, 200000);
+                    s = s_prove(s, part, 0, if trial and guesses[Z_PHASE] == 1 { 5000 } else { 200000 });
                     if s[S_FINE] == 1 and s[S_FOUND] == 1 {
                       s = s_mark_proof(s, s_question_wide(part, 0));
                       proof = s_whole_proof(proof, part, 0, s);
@@ -458,21 +492,30 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
                         one_answer = if k[K_FINE] == 1 and same_question(part, proof) { 1 } else { 2 };
                       }
                     } else if s[S_FINE] == 1 and s[S_FOUND] == 0 {
+                      s = take_kinds(s, asking);
                       s = s_pr_values(s);
+                      asking = take_values(asking, s);
                       one_answer = 3;
                     }
                   }
-                  s = s_pr_next(s, one_answer);
+                  asking = s_pr_next(asking, one_answer);
                 }
-                answer = if s[S_PR_STATE] == 0 { s[S_PR_RESULT] } else { 4 };
+                answer = if asking[S_PR_STATE] == 0 { asking[S_PR_RESULT] } else { 4 };
                 if answer == 3 and has {
                   // Are these values a real example? If not, the facts that they break come to the question.
-                  if round == 0 { facts = c_known_begin(facts, q, 0); facts = c_look_begin(facts); }
+                  // `looker` belongs to the part that chooses, which nothing trusts. What it asks for is made in `facts`, which it never sees.
+                  if round == 0 {
+                    // What is known about arrays is written only now, behind the question: most questions are settled without it.
+                    g = c_write_arrays(g);
+                    q = with_arrays(q, g, long);
+                    facts = c_known_begin(facts, q, 0); looker = c_known_begin(looker, q, 0); looker = c_look_begin(looker);
+                  }
                   answer = 6;
-                  values = values_of(values, s);
-                  facts = c_look(facts, values);
-                  if facts[C_ERR] == 0 and facts[C_LOOK_NEXT] == 2 { answer = 3; }
-                  if facts[C_ERR] == 0 and facts[C_LOOK_NEXT] == 1 {
+                  values = values_of(values, asking);
+                  looker = c_look(looker, values);
+                  if looker[C_ERR] == 0 and looker[C_LOOK_NEXT] == 2 { answer = 3; }
+                  if looker[C_ERR] == 0 and looker[C_LOOK_NEXT] == 1 {
+                    facts = c_known_asked(facts, looker, C_L_ASK);
                     facts = c_write(facts);
                     q = c_known_question(q, facts);
                     if q[0] != 0 { again = true; asked_long = facts[C_OUTN]; }
@@ -481,30 +524,99 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
                 round += 1;
               }
               if again { answer = 6; }
+              // AP0304 is the one question where an example lets something pass, so there the values are looked at once more.
+              if answer == 3 and code == 304 {
+                if has { facts = c_known_example(facts, looker, C_L_MODEL); }
+                else {
+                  g = c_write_arrays(g);
+                  q = with_arrays(q, g, long);
+                  facts = c_known_begin(facts, q, 0);
+                  values = values_of(values, asking);
+                  facts = c_known_example(facts, values, 0);
+                }
+                if facts[C_ERR] != 0 or facts[C_RET] != 1 { answer = 6; }
+              }
             }
             // For AP0304 the question is whether the requires can never be true, so a proof is a mistake of the user.
             let right = if code == 304 { answer == 3 } else { answer == 1 };
-            if not right {
+            if trial {
+              // Whether it is proven is only written down in `guesses`.
+              guesses = z_answer(guesses, g[C_QNODE], right or skip);
+              if guesses[Z_PHASE] != 1 and guesses[Z_WRONG] != 0 or guesses[Z_PHASE] == 5 { going = false; }
+            } else if not right {
               let node = g[C_QNODE];
               let mut where: u64 = TEXT;
               if 0 <= node and node < NODES / 4 {
                 let t = n[4 * node + 1];
-                if t <= last { where = toks[3 * t + 1]; }
+                // The end of a function is told one token later than it is.
+                if n[4 * node] % 128 == 8 and 0 < t and t <= last { where = toks[3 * t - 2]; }
+                else if t <= last { where = toks[3 * t + 1]; }
               }
               if where > whole { where = whole; }
+              // What the error says. It is made behind everything that decides, and nothing reads it again.
+              let mut row: [u64; 8] = [391, where, 0, 0, 0, 0, 0, 0];
+              if answer != 2 and code >= 0 and node >= 0 {
+                row[2] = E_TOLD;
+                row[3] = E_NAMED + e_used(names);
+                if told == 0 { told = row[3]; }
+                let how = if answer == 1 { 3 } else { answer };
+                names = x_say(names, g, n, y, toks, text, code as u64, node as u64, how);
+                names = x_field(names);
+                if answer == 3 {
+                  if not has {
+                    values = values_of(values, asking);
+                    looker = x_values(looker, g, values);
+                  }
+                  looker = x_example(looker, g, n, toks, text, code as u64, has);
+                  names = x_take(names, looker);
+                  looker = x_why(looker, g, n, y, toks, text, code as u64, node as u64);
+                } else { names = x_field(names); names = x_field(names); }
+                names = x_help(names, g, n, y, toks, text, code as u64, node as u64, how, looker, parts);
+                names = x_field(names);
+                let certain = x_certain(n, one, node as u64, code as u64);
+                if certain { only_loops = false; }
+                names = e_add_byte(names, if certain { 49 } else { 48 });
+                names = x_field(names);
+                row[4] = E_NAMED + e_used(names);
+              }
               if answer != 1 and answer != 3 {
                 unknown = true;
-                errors = e_add_error(errors, [if answer == 2 { 391 } else if answer == 5 { 392 } else if answer == 6 { 393 } else { 390 }, where, 0, 0, 0, 0, 0, 0]);
+                row[0] = if answer == 2 { 391 } else if answer == 5 { 392 } else if answer == 6 { 393 } else { 390 };
+                errors = e_add_error(errors, row);
               } else {
                 false_ones = true;
-                errors = e_add_error(errors, [if code >= 0 { code as u64 } else { 391 }, where, 0, 0, 0, 0, 0, 0]);
+                if code >= 0 { row[0] = code as u64; }
+                errors = e_add_error(errors, row);
                 if code == 304 { going = false; done = true; }
               }
             }
           }
         }
-        if done { if through < NODES { through += 1; } }
-        if not done {
+        if trial {
+          guesses = z_next(guesses, done);
+          if guesses[Z_PHASE] == 1 or guesses[Z_PHASE] == 2 or guesses[Z_PHASE] == 3 { n = z_link(n, guesses, true); }
+          else {
+            n = z_link(n, guesses, false);
+            if guesses[Z_PHASE] == 4 {
+              let from = e_used(names);
+              names = z_found(names, guesses, n, y, toks, text);
+              errors = z_attach(errors, told_again, E_NAMED + from, E_NAMED + e_used(names));
+            }
+            again_one = 0;
+          }
+        } else if done { if through < NODES { through += 1; } }
+        if not trial and done and told != 0 and only_loops {
+          tried = true;
+          guesses = z_begin(guesses, n, y, toks, text, one);
+          if guesses[Z_PHASE] == 1 {
+            n = z_put_nodes(n, guesses, 0);
+            y = z_put_nodes(y, guesses, 4);
+            n = z_link(n, guesses, true);
+            again_one = one;
+            told_again = told;
+          }
+        }
+        if not done and not trial {
           unknown = true;
           print_error("the conditions stopped: ", g[C_ERR], " in function ", functions);
           if one < NODES / 4 { let t = n[4 * one + 1]; let where: u64 = if t <= last { toks[3 * t + 1] } else { 0 }; errors = e_add_error(errors, [390, where, 0, 0, 0, 0, 0, 0]); }
@@ -518,21 +630,35 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
   }
   if e_cell(errors, 0, 0) > 0 {
     let ended = e_exit_number(errors);
-    if what >= E_JSON { o = e_add_answer_json(o, errors, parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    if what >= E_JSON { o = e_add_answer_json(o, errors, [0u64; 8], parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
     let end = e_used(o);
     if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
     return ended;
   }
-  if false_ones or unknown { return 3; }
+  if false_ones or unknown or tried { return 3; }
 
   // ---- the program ----
-  if what == E_C_CHECK { print("proven"); return 0; }
-  if what != E_C_BUILD { print_error("this command is not there yet"); return 2; }
-  if d[0] == 0 { print_error("say where the program goes: build <file> -o <program>"); return 2; }
+  if what == E_C_CHECK {
+    print("proven");
+    if starts < TEXT {
+      o = e_add_start_remark(o, starts, parts, all, names);
+      let end = e_used(o);
+      if end > 4 { print_error(o[4..end - 1]); }
+    }
+    return 0;
+  }
+  if what == E_C_CHECK + E_JSON {
+    o = e_add_answer_json(o, errors, e_start_remark(starts, starts < TEXT), parts, all, names);
+    let to = e_used(o);
+    if to > 4 { print(o[4..to - 1]); }
+    return 0;
+  }
+  if what != E_C_BUILD and what != E_C_RUN { print_error("this command is not there yet"); return 2; }
+  if what == E_C_BUILD and d[0] == 0 { print_error("say where the program goes: build <file> -o <program>"); return 2; }
   if main == 0 { errors = e_add_error(errors, [109, 0, 109001, 0, 0, 0, 0, 0]); }
   if e_cell(errors, 0, 0) > 0 {
     let ended = e_exit_number(errors);
-    if what >= E_JSON { o = e_add_answer_json(o, errors, parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    if what >= E_JSON { o = e_add_answer_json(o, errors, [0u64; 8], parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
     let end = e_used(o);
     if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
     return 4;
@@ -560,10 +686,24 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
     bin[i] = w_file_byte(made, head, i);
     i += 1;
   }
+  if what == E_C_RUN {
+    // `arcproof run a.arcp 5 7`: the program gets the texts from number 2 on, and it takes the place of this one.
+    let failed = start_program(bin, long, 2);
+    o = e_add_not_started(o, b, failed);
+    let end = e_used(o);
+    if end > 4 { print_error(o[4..end - 1]); }
+    return 4;
+  }
   let saved = e_save(d, bin, long);
   o = e_add_saved(o, d, saved);
   let end = e_used(o);
   if saved != 0 { if end > 4 { print_error(o[4..end - 1]); } return 4; }
   if end > 4 { print(o[4..end - 1]); }
+  if starts < TEXT {
+    o = e_set_used(o, 4);
+    o = e_add_start_remark(o, starts, parts, all, names);
+    let till = e_used(o);
+    if till > 4 { print_error(o[4..till - 1]); }
+  }
   return 0;
 }

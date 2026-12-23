@@ -141,6 +141,7 @@ fn w_usage_mark(u: [u8; W_USAGE_SIZE], what: u64) -> (r: [u8; W_USAGE_SIZE])
   if what == 30 { return w_usage_put(u, " in ", 0, 4); }
   if what == 31 { return w_usage_put(u, "..", 0, 2); }
   if what == 32 { return w_usage_put(u, ": ", 0, 2); }
+  if what == 33 { return w_usage_put(u, " as ", 0, 4); }
   return w_usage_put(u, "?", 1, 0);
 }
 
@@ -155,6 +156,7 @@ fn w_usage_level(w_kind: u64) -> (r: u64)
   if 17 <= w_kind and w_kind <= 22 { return 5; }
   if w_kind == 12 or w_kind == 13 { return 6; }
   if 14 <= w_kind and w_kind <= 16 { return 7; }
+  if w_kind == 26 { return 8; }
   if w_kind == 10 { return 9; }
   if w_kind == 34 { return 0; }
   return 10;
@@ -223,7 +225,7 @@ fn w_usage_expression(u: [u8; W_USAGE_SIZE], n: [u64], y: [u64], toks: [u64], t:
         if how == 2 { r = w_usage_mark(r, 26); }
         if how != 1 and how != 2 { r[W_USAGE_WRONG] = 1; }
         r = w_usage_number(r, w_usage_of(y, e, 3));
-      } else if w_kind >= 2 and w_kind <= 5 {
+      } else if (w_kind >= 2 and w_kind <= 5) or w_kind == 7 {
         r = w_usage_word(r, toks, t, w_word);
       } else if w_kind == 60 {
         // As it stands there, but a tab would have to be written in another way.
@@ -241,6 +243,15 @@ fn w_usage_expression(u: [u8; W_USAGE_SIZE], n: [u64], y: [u64], toks: [u64], t:
         s = w_usage_part(s, n, b, if w_kind == 25 { 1 } else { level + 1 });
         s = w_usage_push(s, w_kind);
         s = w_usage_part(s, n, a, if w_kind == 25 { 2 } else if level == 5 { 6 } else { level });
+      } else if w_kind == 26 {
+        // The type is one word.
+        if b > 1000000000 {
+          r[W_USAGE_WRONG] = 1;
+        } else {
+          s = w_usage_push(s, 1000 + b);
+          s = w_usage_push(s, 33);
+          s = w_usage_part(s, n, a, 8);
+        }
       } else if w_kind == 27 {
         s = w_usage_push(s, 5);
         s = w_usage_part(s, n, b, 0);

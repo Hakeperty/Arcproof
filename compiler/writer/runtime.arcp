@@ -258,7 +258,7 @@ fn w_inputs_end(c: [u64], digits: u64, u: [u8], many: u64) -> (r: [u64; c.len])
 }
 
 // Run `main`, which has the label `main`, and end with 0, or with what it returns when it `gives` something, when everything was
-// written. Then the parts that stop and print.
+// written. Then the place where the program stops.
 fn w_runtime(c: [u64], main: u64, gives: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
@@ -276,25 +276,66 @@ fn w_runtime(c: [u64], main: u64, gives: bool) -> (r: [u64; c.len])
 
   r = w_here(r, W_STOP);
   r = w_put2(r, 15, 11);  // ud2
+  return r;
+}
 
-  // Add rdx bytes from rsi to what is waiting.
-  r = w_here(r, W_APPEND);
-  let room = r[1];
+// Print rax, which has a sign: a "-" first when it is below zero.
+fn w_negative_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_here(r, W_PRINT_NEGATIVE);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 137, W_PRINT_NUMBER);  // jns
+  r = w_put4(r, 72, 247, 216, 80);  // neg rax; push rax
+  let minus = r[1];
+  r = w_note(r, 0);
+  r = w_keep(r, 45);
+  r = w_to3(r, 72, 141, 53, minus);  // lea rsi, [text]
+  r = w_put1(r, 186);
+  r = w_put32(r, 1);
+  r = w_to1(r, 232, W_APPEND);
+  r = w_put1(r, 88);  // pop rax
+  return r;
+}
+
+// Print rax, which has no sign. The digits are made from the last to the first, below the return address.
+fn w_number_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_here(r, W_PRINT_NUMBER);
+  let digit = r[1];
   r = w_label(r);
-  r = w_put4(r, 72, 141, 4, 19);  // lea rax, [rbx + rdx]
-  r = w_put2(r, 72, 61);
-  r = w_put32(r, W_BUFFER);  // cmp rax, n
-  r = w_to2(r, 15, 134, room);  // jbe
-  r = w_put2(r, 86, 82);  // push rsi; push rdx
-  r = w_to1(r, 232, W_FLUSH);
-  r = w_put2(r, 90, 94);  // pop rdx; pop rsi
-  r = w_here(r, room);
-  r = w_put4(r, 73, 141, 60, 28);  // lea rdi, [r12 + rbx]
-  r = w_put3(r, 72, 1, 211);  // add rbx, rdx
-  r = w_put4(r, 72, 137, 209, 243);
-  r = w_put2(r, 164, 195);  // mov rcx, rdx; rep movsb; ret
+  r = w_put4(r, 73, 137, 224, 72);
+  r = w_put3(r, 131, 236, 24);  // mov r8, rsp; sub rsp, 24
+  r = w_put1(r, 185);
+  r = w_put32(r, 10);  // mov ecx, 10
+  r = w_here(r, digit);
+  r = w_put4(r, 49, 210, 72, 247);
+  r = w_put1(r, 241);  // xor edx, edx; div rcx
+  r = w_put3(r, 128, 194, 48);  // add dl, '0'
+  r = w_put4(r, 73, 255, 200, 65);
+  r = w_put2(r, 136, 16);  // dec r8; mov [r8], dl
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 133, digit);
+  r = w_put3(r, 76, 137, 198);  // mov rsi, r8
+  r = w_put4(r, 72, 141, 84, 36);
+  r = w_put4(r, 24, 76, 41, 194);  // lea rdx, [rsp + 24]; sub rdx, r8
+  r = w_to1(r, 232, W_APPEND);
+  r = w_put4(r, 72, 131, 196, 24);
+  r = w_put1(r, 195);  // add rsp, 24; ret
+  return r;
+}
 
-  // The same for any number of bytes.
+// Add rdx bytes from rsi to what is waiting, for any number of bytes.
+fn w_append_long_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
   r = w_here(r, W_APPEND_LONG);
   let last = r[1];
   r = w_label(r);
@@ -313,8 +354,39 @@ fn w_runtime(c: [u64], main: u64, gives: bool) -> (r: [u64; c.len])
   r = w_to1(r, 233, W_APPEND_LONG);
   r = w_here(r, last);
   r = w_to1(r, 233, W_APPEND);
+  return r;
+}
 
-  // Write everything that is waiting. When that fails it is dropped, and the program ends with W_NOT_WRITTEN.
+// Add rdx bytes from rsi to what is waiting, at most half of W_BUFFER at once.
+fn w_append_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_here(r, W_APPEND);
+  let room = r[1];
+  r = w_label(r);
+  r = w_put4(r, 72, 141, 4, 19);  // lea rax, [rbx + rdx]
+  r = w_put2(r, 72, 61);
+  r = w_put32(r, W_BUFFER);  // cmp rax, n
+  r = w_to2(r, 15, 134, room);  // jbe
+  r = w_put2(r, 86, 82);  // push rsi; push rdx
+  r = w_to1(r, 232, W_FLUSH);
+  r = w_put2(r, 90, 94);  // pop rdx; pop rsi
+  r = w_here(r, room);
+  r = w_put4(r, 73, 141, 60, 28);  // lea rdi, [r12 + rbx]
+  r = w_put3(r, 72, 1, 211);  // add rbx, rdx
+  r = w_put4(r, 72, 137, 209, 243);
+  r = w_put2(r, 164, 195);  // mov rcx, rdx; rep movsb; ret
+  return r;
+}
+
+// Write everything that is waiting. When that fails it is dropped, and the program ends with W_NOT_WRITTEN.
+fn w_flush_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
   r = w_here(r, W_FLUSH);
   let again = r[1];
   r = w_label(r);
@@ -367,42 +439,21 @@ fn w_runtime(c: [u64], main: u64, gives: bool) -> (r: [u64; c.len])
   r = w_put32(r, W_NOT_WRITTEN);  // mov r13d, n
   r = w_here(r, done);
   r = w_put3(r, 49, 219, 195);  // xor ebx, ebx; ret
+  return r;
+}
 
-  // Print rax, which has a sign: a "-" first when it is below zero.
-  r = w_here(r, W_PRINT_NEGATIVE);
-  r = w_put3(r, 72, 133, 192);  // test rax, rax
-  r = w_to2(r, 15, 137, W_PRINT_NUMBER);  // jns
-  r = w_put4(r, 72, 247, 216, 80);  // neg rax; push rax
-  let minus = r[1];
-  r = w_note(r, 0);
-  r = w_keep(r, 45);
-  r = w_to3(r, 72, 141, 53, minus);  // lea rsi, [text]
-  r = w_put1(r, 186);
-  r = w_put32(r, 1);
-  r = w_to1(r, 232, W_APPEND);
-  r = w_put1(r, 88);  // pop rax
-
-  // Print rax, which has no sign. The digits are made from the last to the first, below the return address.
-  r = w_here(r, W_PRINT_NUMBER);
-  let digit = r[1];
-  r = w_label(r);
-  r = w_put4(r, 73, 137, 224, 72);
-  r = w_put3(r, 131, 236, 24);  // mov r8, rsp; sub rsp, 24
-  r = w_put1(r, 185);
-  r = w_put32(r, 10);  // mov ecx, 10
-  r = w_here(r, digit);
-  r = w_put4(r, 49, 210, 72, 247);
-  r = w_put1(r, 241);  // xor edx, edx; div rcx
-  r = w_put3(r, 128, 194, 48);  // add dl, '0'
-  r = w_put4(r, 73, 255, 200, 65);
-  r = w_put2(r, 136, 16);  // dec r8; mov [r8], dl
-  r = w_put3(r, 72, 133, 192);  // test rax, rax
-  r = w_to2(r, 15, 133, digit);
-  r = w_put3(r, 76, 137, 198);  // mov rsi, r8
-  r = w_put4(r, 72, 141, 84, 36);
-  r = w_put4(r, 24, 76, 41, 194);  // lea rdx, [rsp + 24]; sub rdx, r8
-  r = w_to1(r, 232, W_APPEND);
-  r = w_put4(r, 72, 131, 196, 24);
-  r = w_put1(r, 195);  // add rsp, 24; ret
+// The parts that print, as far as the program needs them.
+fn w_print_parts(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let negative = w_wants(r, W_PRINT_NEGATIVE);
+  if negative { r = w_negative_part(r); }
+  // It goes on with the number itself.
+  if negative or w_wants(r, W_PRINT_NUMBER) { r = w_number_part(r); }
+  if w_wants(r, W_APPEND_LONG) { r = w_append_long_part(r); }
+  if w_wants(r, W_APPEND) { r = w_append_part(r); }
+  if w_wants(r, W_FLUSH) { r = w_flush_part(r); }
   return r;
 }

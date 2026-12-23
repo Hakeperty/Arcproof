@@ -244,15 +244,10 @@ fn l_look(w: [u64], n: [u64], s: [u64], main: u64) -> (r: [u64; w.len]) {
   return r;
 }
 
-fn l_plan(w: [u64], n: [u64], s: [u64], main: u64) -> (r: [u64; w.len]) {
+fn l_plan(w: [u64], n: [u64], s: [u64], main: u64) -> (r: [u64; w.len])
+  requires forall i in 0..w.len: w[i] == 0
+{
   let mut r = w;
-  let mut i: u64 = 0;
-  while i < r.len
-    decreases r.len - i
-  {
-    r[i] = 0;
-    i += 1;
-  }
   let nodes = n.len / 4;
   if r.len < L_ROOM or s.len != n.len or n.len > 1000000000 {
     r = l_put(r, 0, 2);

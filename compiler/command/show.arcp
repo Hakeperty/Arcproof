@@ -14,6 +14,10 @@ const E_B = 5;      // a second name, or a number with 0 behind it
 const E_B_TO = 6;
 const E_HINT = 7;   // number of the hint, or 0
 const E_NAMED = 4294967296;
+// As E_TEXT: what the error says stands ready in `names`, from E_A to E_A_TO, in fields with a byte 255 between them:
+// the text, an example, what is there after a pass, the hint, and 1 or 0 for whether the example is certain. The second and the third
+// are names and values with a byte 254 behind each.
+const E_TOLD = 1;
 const E_MOST_ERRORS = 200;
 const E_MOST_SHOWN = 20;
 
@@ -192,6 +196,121 @@ fn e_add_json(o: [u8], t: [u8], from: u64, to: u64) -> (r: [u8; o.len]) {
   return r;
 }
 
+fn e_told(errors: [u64], i: u64) -> (r: bool) {
+  return e_cell(errors, i, E_TEXT) == E_TOLD;
+}
+
+// Where field `k` of a message starts, and where the bytes up to `sign` end.
+fn e_field(errors: [u64], i: u64, names: [u8], k: u64) -> (r: u64) {
+  let mut p = e_cell(errors, i, E_A);
+  if p < E_NAMED { return names.len; }
+  p = p - E_NAMED;
+  let mut left = k;
+  while left > 0 and p < names.len decreases names.len - p {
+    if names[p] == 255 { left -= 1; }
+    p += 1;
+  }
+  return p;
+}
+
+fn e_up_to(names: [u8], from: u64, sign: u8) -> (r: u64) ensures from <= r and (r == from or r <= names.len) {
+  let mut p = from;
+  while p < names.len and e_byte_at(names, p) != sign as u64 and e_byte_at(names, p) != 255 invariant from <= p and (p == from or p <= names.len) decreases names.len - p { p += 1; }
+  return p;
+}
+
+fn e_add_field(o: [u8], errors: [u64], i: u64, names: [u8], k: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let from = e_field(errors, i, names, k);
+  r = e_add_part(r, names, from, e_up_to(names, from, 255));
+  return r;
+}
+
+// Names and values: `a = 1, b = 2`, or for tools `{"a":"1","b":"2"}`.
+fn e_add_values(o: [u8], errors: [u64], i: u64, names: [u8], k: u64, json: bool) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut p = e_field(errors, i, names, k);
+  if json { r = e_add_text(r, "{"); }
+  let mut more = false;
+  while p < names.len and e_byte_at(names, p) != 255 decreases names.len - p {
+    let a = e_up_to(names, p, 254);
+    let from = if a < names.len { a + 1 } else { a };
+    let b = e_up_to(names, from, 254);
+    if more { if json { r = e_add_text(r, ","); } else { r = e_add_text(r, ", "); } }
+    if json { r = e_add_json(r, names, p, a); } else { r = e_add_part(r, names, p, a); }
+    if json { r = e_add_text(r, ":"); } else { r = e_add_text(r, " = "); }
+    if json { r = e_add_json(r, names, from, b); } else { r = e_add_part(r, names, from, b); }
+    more = true;
+    if b < p { return r; }
+    p = b + 1;
+  }
+  if json { r = e_add_text(r, "}"); }
+  return r;
+}
+
+fn e_has_field(errors: [u64], i: u64, names: [u8], k: u64) -> (r: bool) {
+  let from = e_field(errors, i, names, k);
+  return e_up_to(names, from, 255) > from;
+}
+
+fn e_is_certain(errors: [u64], i: u64, names: [u8]) -> (r: bool) {
+  return e_byte_at(names, e_field(errors, i, names, 4)) != 48;
+}
+
+// The number in digits from `from` on.
+fn e_number_at(t: [u8], from: u64) -> (r: u64) {
+  let mut r: u64 = 0;
+  let mut k = from;
+  while k < t.len and e_byte_at(t, k) >= 48 and e_byte_at(t, k) <= 57 and r < 1000000000 decreases t.len - k {
+    r = r * 10 + (e_byte_at(t, k) - 48);
+    k += 1;
+  }
+  return r;
+}
+
+// Lines that are missing, from B to B_TO in `names`: the byte where each one goes and its text, with a byte 254 behind each.
+fn e_add_missing(o: [u8], errors: [u64], i: u64, parts: [u64], all: [u8], names: [u8], json: bool) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut p = e_cell(errors, i, E_B);
+  if p < E_NAMED { return r; }
+  p = p - E_NAMED;
+  let mut more = false;
+  let mut before: u64 = 0;
+  while p < names.len and e_byte_at(names, p) != 255 decreases names.len - p {
+    let place = e_number_at(names, p);
+    let a = e_up_to(names, p, 254);
+    let from = if a < names.len { a + 1 } else { a };
+    let b = e_up_to(names, from, 254);
+    let start = e_cell(parts, e_part_of(parts, place), E_P_FROM);
+    let line = e_count_lines(all, start, place) + 1;
+    if json {
+      if more { r = e_add_text(r, ","); }
+      r = e_add_text(r, "{\"line\":");
+      r = e_add_number(r, line);
+      r = e_add_text(r, ",\"column\":");
+      r = e_add_number(r, e_count_letters(all, e_line_start(all, start, place), place) + 1);
+      r = e_add_text(r, ",\"text\":");
+      r = e_add_json(r, names, from, b);
+      r = e_add_text(r, "}");
+    } else {
+      if not more or place != before {
+        if more { r = e_add_text(r, "    And this"); } else { r = e_add_text(r, "    Put this"); }
+        r = e_add_text(r, " in front of `decreases` on line ");
+        r = e_add_number(r, line);
+        r = e_add_text(r, ", and it is proven:\n");
+      }
+      r = e_add_text(r, "        ");
+      r = e_add_part(r, names, from, b);
+      r = e_add_text(r, "\n");
+    }
+    more = true;
+    before = place;
+    if b < p { return r; }
+    p = b + 1;
+  }
+  return r;
+}
+
 // One error as people read it. `kind` is empty or says that it is a remark.
 fn e_add_error_text(o: [u8], errors: [u64], i: u64, parts: [u64], all: [u8], names: [u8], remark: bool) -> (r: [u8; o.len]) {
   let mut r = o;
@@ -211,7 +330,8 @@ fn e_add_error_text(o: [u8], errors: [u64], i: u64, parts: [u64], all: [u8], nam
   if remark { r = e_add_text(r, "remark "); }
   r = e_add_code(r, e_cell(errors, i, E_CODE));
   r = e_add_text(r, " ");
-  r = e_add_message(r, e_text_number(errors, i), errors, i, parts, all, names);
+  let ready = e_told(errors, i);
+  if ready { r = e_add_field(r, errors, i, names, 0); } else { r = e_add_message(r, e_text_number(errors, i), errors, i, parts, all, names); }
   r = e_add_text(r, "\n");
   let mut shown = [0u8; 700];
   shown = e_set_used(shown, E_HEAD);
@@ -223,6 +343,27 @@ fn e_add_error_text(o: [u8], errors: [u64], i: u64, parts: [u64], all: [u8], nam
     r = e_add_text(r, "\n       | ");
     r = e_add_mark(r, all, place, end, at);
     r = e_add_text(r, "\n");
+  }
+  if ready {
+    if e_has_field(errors, i, names, 1) {
+      if e_has_field(errors, i, names, 2) {
+        r = e_add_text(r, "    for example when a pass starts with ");
+        r = e_add_values(r, errors, i, names, 1, false);
+        r = e_add_text(r, "\n    and ends with ");
+        r = e_add_values(r, errors, i, names, 2, false);
+      } else {
+        r = e_add_text(r, "    for example when ");
+        r = e_add_values(r, errors, i, names, 1, false);
+      }
+      r = e_add_text(r, "\n");
+      if not e_is_certain(errors, i, names) { r = e_add_text(r, "    The invariants allow these values, but the program may never have them. If so, add an invariant that rules them out.\n"); }
+    }
+    if e_has_field(errors, i, names, 3) {
+      r = e_add_text(r, "    ");
+      r = e_add_field(r, errors, i, names, 3);
+      r = e_add_text(r, "\n");
+    }
+    r = e_add_missing(r, errors, i, parts, all, names, false);
   }
   let hint = e_cell(errors, i, E_HINT);
   if hint > 0 {
@@ -264,14 +405,23 @@ fn e_add_error_json(o: [u8], errors: [u64], i: u64, parts: [u64], all: [u8], nam
   r = e_add_text(r, ",\"text\":");
   let mut part_text = [0u8; 40000];
   part_text = e_set_used(part_text, E_HEAD);
-  part_text = e_add_message(part_text, e_text_number(errors, i), errors, i, parts, all, names);
+  let ready = e_told(errors, i);
+  if ready { part_text = e_add_field(part_text, errors, i, names, 0); } else { part_text = e_add_message(part_text, e_text_number(errors, i), errors, i, parts, all, names); }
   r = e_add_json(r, part_text, E_HEAD, e_used(part_text));
-  // The values are not there yet.
-  r = e_add_text(r, ",\"example\":{},\"after\":{},\"certain\":true,\"hint\":");
+  if ready {
+    r = e_add_text(r, ",\"example\":");
+    r = e_add_values(r, errors, i, names, 1, true);
+    r = e_add_text(r, ",\"after\":");
+    r = e_add_values(r, errors, i, names, 2, true);
+    if e_is_certain(errors, i, names) { r = e_add_text(r, ",\"certain\":true,\"hint\":"); } else { r = e_add_text(r, ",\"certain\":false,\"hint\":"); }
+  } else { r = e_add_text(r, ",\"example\":{},\"after\":{},\"certain\":true,\"hint\":"); }
   part_text = e_set_used(part_text, E_HEAD);
+  if ready { part_text = e_add_field(part_text, errors, i, names, 3); }
   if e_cell(errors, i, E_HINT) > 0 { part_text = e_add_message(part_text, e_cell(errors, i, E_HINT), errors, i, parts, all, names); }
   r = e_add_json(r, part_text, E_HEAD, e_used(part_text));
-  r = e_add_text(r, ",\"add\":[],\"file\":");
+  r = e_add_text(r, ",\"add\":[");
+  if ready { r = e_add_missing(r, errors, i, parts, all, names, true); }
+  r = e_add_text(r, "],\"file\":");
   r = e_add_json(r, names, e_cell(parts, part, E_P_NAME), e_cell(parts, part, E_P_NAME_TO));
   r = e_add_text(r, ",\"source\":");
   part_text = e_set_used(part_text, E_HEAD);
@@ -282,7 +432,7 @@ fn e_add_error_json(o: [u8], errors: [u64], i: u64, parts: [u64], all: [u8], nam
 }
 
 // The whole answer for tools: one line.
-fn e_add_answer_json(o: [u8], errors: [u64], parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
+fn e_add_answer_json(o: [u8], errors: [u64], remarks: [u64], parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
   let mut r = o;
   let n = e_cell(errors, 0, 0);
   r = e_add_text(r, "{\"file\":");
@@ -294,6 +444,14 @@ fn e_add_answer_json(o: [u8], errors: [u64], parts: [u64], all: [u8], names: [u8
     r = e_add_error_json(r, errors, i, parts, all, names);
     i += 1;
   }
-  r = e_add_text(r, "],\"remarks\":[]}\n");
+  r = e_add_text(r, "],\"remarks\":[");
+  let more = e_cell(remarks, 0, 0);
+  i = 1;
+  while i <= more and i <= E_MOST_SHOWN decreases E_MOST_SHOWN + 1 - i {
+    if i > 1 { r = e_add_text(r, ","); }
+    r = e_add_error_json(r, remarks, i, parts, all, names);
+    i += 1;
+  }
+  r = e_add_text(r, "]}\n");
   return r;
 }

@@ -1017,6 +1017,7 @@ fn c_new_arrays(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, g: i64) -> (r: 
       r = c_another(r, before);
       let new = c_rd(r, C_RET);
       r = c_wr(r, inside + 3, new);
+      r = c_call_add(r, C_OPEN_CALLS, g, 0, 0, 4, new, node);
       r = c_name_add(r, -e, c_y_type(y, e), 4, before);
       r = c_wr(r, at + 3, new);
     }
@@ -1060,6 +1061,7 @@ fn c_t_cres(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, n: i64) -> (r: [i64
     v = c_rd(r, C_RET);
     k = c_rd(r, C_RET2);
     if calculates { r = c_call_add(r, C_CALLS, g, from, n, k, v, 0); }
+    r = c_call_add(r, C_OPEN_CALLS, g, 0, 0, k, v, node);
   }
   if result != 0 { r = c_name_add(r, result, c_y_type(y, result), k, v); }
   r = c_push(r, k, v);

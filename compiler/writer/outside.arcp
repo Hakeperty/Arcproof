@@ -1,4 +1,4 @@
-// The part of the writer that reaches outside: files, texts as inputs, and printing a part of a text.
+// The part of the writer that reaches outside: files, connections, the clock, texts as inputs, and printing a part of a text.
 //
 // The system is asked directly. It gives a number below 0 for what went wrong, and never one below -4095. A call that a signal has
 // stopped is made again, and a read or a write of a part goes on with the rest. The routines at the end change no register except
@@ -38,8 +38,8 @@ fn w_put_length(c: [u64], op: u8, long: u64) -> (r: [u64; c.len])
 }
 
 // `text, size = read_file(path);`, after the address of the path came into rax. `long` is the length of the path, `w_text` the
-// place of the text and `most` its length, and `w_size` the place of the size.
-fn w_read(c: [u64], long: u64, w_text: u64, most: u64, w_size: u64) -> (r: [u64; c.len])
+// place of the text and `most` its length, and `size` the place of the size.
+fn w_read(c: [u64], long: u64, w_text: u64, most: u64, size: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -49,7 +49,45 @@ fn w_read(c: [u64], long: u64, w_text: u64, most: u64, w_size: u64) -> (r: [u64;
   r = w_address(r, W_RDX, w_text);
   r = w_put_length(r, 185, most);  // mov ecx, n
   r = w_call(r, W_READ_FILE);
-  r = w_use_place(r, 2, w_size);
+  r = w_use_place(r, 2, size);
+  return r;
+}
+
+// The body of `connect` (way 3), `send_bytes` (4), `receive_bytes` (5) and `wait_until` (6). The first input is `long` when it is an array,
+// and the second one `most`.
+fn w_talking(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if most > 2147483647 or way < 3 or way > 6 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_put4(r, 72, 139, 125, 16);  // mov rdi, [rbp + 16]: the path, the connection or the time
+  if way == 3 {
+    r = w_put_length(r, 190, long);  // mov esi, n
+    r = w_call(r, W_CONNECT_TO);
+  } else if way == 6 {
+    r = w_call(r, W_WAIT_UNTIL);
+  } else {
+    r = w_put4(r, 72, 139, 117, 24);  // mov rsi, [rbp + 24]: the bytes
+    if way == 4 {
+      r = w_put4(r, 72, 139, 77, 32);  // mov rcx, [rbp + 32]: from where
+      r = w_put4(r, 72, 139, 85, 40);  // mov rdx, [rbp + 40]: up to where
+      r = w_compare_with(r, 2, most as i32);
+      r = w_jump_if(r, 135, W_STOP);  // ja
+      r = w_put3(r, 72, 41, 202);  // sub rdx, rcx
+      r = w_jump_if(r, 130, W_STOP);  // jc
+      r = w_put3(r, 72, 1, 206);  // add rsi, rcx
+    } else {
+      r = w_put_length(r, 186, most);  // mov edx, n: all that fit
+    }
+    r = w_put2(r, 65, 184);
+    r = w_put32(r, if way == 4 { 0 } else { 1 });  // mov r8d, n
+    r = w_call(r, W_TALK);
+  }
+  r = w_leave(r, if way == 4 { 4 } else if way == 5 { 2 } else { 1 });
   return r;
 }
 
@@ -72,7 +110,27 @@ fn w_given(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
   r = w_put2(r, 65, 184);
   r = w_put32(r, way as i32);  // mov r8d, n
   r = w_call(r, W_WRITE_FILE);
-  r = w_leave(r);
+  r = w_leave(r, 3);
+  return r;
+}
+
+// The body of `start_program`, for data of this length.
+fn w_given_start(c: [u64], most: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if most > 2147483647 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_put4(r, 72, 139, 125, 16);  // mov rdi, [rbp + 16]: the bytes
+  r = w_put4(r, 72, 139, 117, 24);  // mov rsi, [rbp + 24]: how many
+  r = w_compare_with(r, 6, most as i32);
+  r = w_jump_if(r, 135, W_STOP);  // ja
+  r = w_put4(r, 72, 139, 85, 32);  // mov rdx, [rbp + 32]: from which of our texts on
+  r = w_call(r, W_START_PROGRAM);
+  r = w_leave(r, 3);
   return r;
 }
 
@@ -142,13 +200,15 @@ fn w_text_input(c: [u64], long: u64) -> (r: [u64; c.len])
 }
 
 // The routines that were needed.
-fn w_outside_parts(c: [u64], reads: bool, writes: bool) -> (r: [u64; c.len])
+fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: bool, waits: bool, starts: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
-  if reads or writes {
+  if reads or writes or connects {
     r = w_copy_path(r);
+  }
+  if reads or writes or connects or talks or waits or starts {
     r = w_system(r);
   }
   if reads {
@@ -157,6 +217,139 @@ fn w_outside_parts(c: [u64], reads: bool, writes: bool) -> (r: [u64; c.len])
   if writes {
     r = w_write_file_part(r);
   }
+  if connects {
+    r = w_connect_to_part(r);
+  }
+  if talks {
+    r = w_talk_part(r);
+  }
+  if waits {
+    r = w_wait_until_part(r);
+  }
+  if starts {
+    r = w_start_program_part(r);
+  }
+  return r;
+}
+
+// The program in the rsi bytes at rdi takes the place of this one. It gets the texts that this one was started with, from number rdx on
+// (0 is the name of this program), and the same environment. rax is what went wrong; when nothing did, nobody comes back.
+// It stands in memory only, so there is no file that somebody else could change, or that stays behind.
+fn w_start_program_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let ready = r[1];
+  r = w_label(r);
+  let made = r[1];
+  r = w_label(r);
+  let more = r[1];
+  r = w_label(r);
+  let started = r[1];
+  r = w_label(r);
+  let stuck = r[1];
+  r = w_label(r);
+  let w_close = r[1];
+  r = w_label(r);
+  let out = r[1];
+  r = w_label(r);
+  r = w_here(r, W_START_PROGRAM);
+  // What was printed goes out first, while rbx, r12 and r13 are what the printing knows.
+  r = w_put3(r, 87, 86, 82);  // push rdi; push rsi; push rdx
+  r = w_to1(r, 232, W_FLUSH);
+  r = w_put3(r, 90, 94, 95);  // pop rdx; pop rsi; pop rdi
+  r = w_put4(r, 72, 199, 192, 251);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -5
+  r = w_put3(r, 69, 133, 237);  // test r13d, r13d: was all of it written?
+  r = w_to2(r, 15, 132, ready);
+  r = w_put1(r, 195);  // ret
+  r = w_here(r, ready);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put4(r, 65, 82, 65, 83);
+  r = w_put4(r, 83, 85, 65, 84);
+  r = w_put4(r, 65, 85, 65, 86);
+  r = w_put2(r, 65, 87);  // push all of them
+  r = w_put3(r, 72, 137, 251);  // mov rbx, rdi: the next byte
+  r = w_put3(r, 73, 137, 246);  // mov r14, rsi: how many are left
+  r = w_put4(r, 77, 141, 188, 36);
+  r = w_put32(r, W_BUFFER + 16);  // lea r15, [r12 + n]: where the system put how many texts there are, and behind it where each is
+  r = w_put3(r, 73, 137, 213);  // mov r13, rdx
+  r = w_put3(r, 49, 192, 80);  // xor eax, eax; push rax: an empty text
+  r = w_put4(r, 72, 184, 97, 114);
+  r = w_put4(r, 99, 112, 114, 111);
+  r = w_put3(r, 111, 102, 80);  // mov rax, "arcproof"; push rax: a name that only the system shows
+  r = w_put4(r, 72, 199, 192, 234);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -22
+  r = w_put3(r, 77, 59, 47);  // cmp r13, [r15]: there is no such text
+  r = w_to2(r, 15, 131, out);
+  r = w_put3(r, 72, 137, 231);  // mov rdi, rsp
+  r = w_put4(r, 190, 17, 0, 0);
+  r = w_put1(r, 0);  // mov esi, 0x11: not for the other program, and it can be started
+  r = w_put4(r, 184, 63, 1, 0);
+  r = w_put1(r, 0);  // mov eax, 319: memfd_create
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put4(r, 72, 131, 248, 234);  // cmp rax, -22: Linux before 6.3 does not know 0x10, and there it can always be started
+  r = w_to2(r, 15, 133, made);
+  r = w_put4(r, 190, 1, 0, 0);
+  r = w_put1(r, 0);  // mov esi, 1
+  r = w_put4(r, 184, 63, 1, 0);
+  r = w_put1(r, 0);  // mov eax, 319: memfd_create
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_here(r, made);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_put3(r, 72, 137, 197);  // mov rbp, rax: the file
+  r = w_here(r, more);
+  r = w_put3(r, 77, 133, 246);  // test r14, r14
+  r = w_to2(r, 15, 132, started);
+  r = w_put3(r, 72, 137, 239);  // mov rdi, rbp
+  r = w_put3(r, 72, 137, 222);  // mov rsi, rbx
+  r = w_put3(r, 76, 137, 242);  // mov rdx, r14
+  r = w_put4(r, 184, 1, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 1: write
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, w_close);
+  r = w_to2(r, 15, 132, stuck);
+  r = w_put3(r, 72, 1, 195);  // add rbx, rax
+  r = w_put3(r, 73, 41, 198);  // sub r14, rax
+  r = w_to1(r, 233, more);
+  r = w_here(r, started);
+  r = w_put3(r, 72, 137, 239);  // mov rdi, rbp
+  r = w_put4(r, 72, 141, 116, 36);
+  r = w_put1(r, 8);  // lea rsi, [rsp + 8]: the empty text, so it is the file itself that is started
+  r = w_put4(r, 75, 141, 84, 239);
+  r = w_put1(r, 8);  // lea rdx, [r15 + 8 * r13 + 8]: its texts
+  r = w_put3(r, 77, 139, 23);  // mov r10, [r15]
+  r = w_put4(r, 79, 141, 84, 215);
+  r = w_put1(r, 16);  // lea r10, [r15 + 8 * r10 + 16]: the environment is behind ours and a 0
+  r = w_put4(r, 65, 184, 0, 16);
+  r = w_put2(r, 0, 0);  // mov r8d, 0x1000: about the file, not a path
+  r = w_put4(r, 184, 66, 1, 0);
+  r = w_put1(r, 0);  // mov eax, 322: execveat
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_to1(r, 233, w_close);
+  r = w_here(r, stuck);
+  r = w_put4(r, 72, 199, 192, 251);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -5
+  r = w_here(r, w_close);
+  r = w_put1(r, 80);  // push rax
+  r = w_put3(r, 72, 137, 239);  // mov rdi, rbp
+  r = w_put4(r, 184, 3, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 3: close
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put1(r, 88);  // pop rax
+  r = w_here(r, out);
+  r = w_put4(r, 72, 131, 196, 16);  // add rsp, 16
+  r = w_put4(r, 65, 95, 65, 94);
+  r = w_put4(r, 65, 93, 65, 92);
+  r = w_put4(r, 93, 91, 65, 91);
+  r = w_put4(r, 65, 90, 65, 89);
+  r = w_put4(r, 65, 88, 95, 94);
+  r = w_put2(r, 90, 89);  // pop all of them
+  r = w_put1(r, 195);  // ret
   return r;
 }
 
@@ -565,6 +758,181 @@ fn w_write_file_part(c: [u64]) -> (r: [u64; c.len])
   r = w_here(r, out);
   r = w_put4(r, 72, 129, 196, 192);
   r = w_put3(r, 32, 0, 0);  // add rsp, 8384
+  r = w_put4(r, 65, 95, 65, 94);
+  r = w_put4(r, 65, 93, 65, 92);
+  r = w_put4(r, 93, 91, 65, 91);
+  r = w_put4(r, 65, 90, 65, 89);
+  r = w_put4(r, 65, 88, 95, 94);
+  r = w_put2(r, 90, 89);  // pop all of them
+  r = w_put1(r, 195);  // ret
+  return r;
+}
+
+// Connect to the socket with the path at rdi, of at most rsi bytes, on this computer. rax is the number of the connection, or what went wrong. Nothing waits. On the stack: what kind of address it is, in 2 bytes, and the path.
+fn w_connect_to_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let w_close = r[1];
+  r = w_label(r);
+  let out = r[1];
+  r = w_label(r);
+  r = w_here(r, W_CONNECT_TO);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put4(r, 65, 82, 65, 83);
+  r = w_put4(r, 83, 85, 65, 84);
+  r = w_put4(r, 65, 85, 65, 86);
+  r = w_put2(r, 65, 87);  // push all of them
+  r = w_put4(r, 72, 129, 236, 16);
+  r = w_put3(r, 16, 0, 0);  // sub rsp, 4112
+  r = w_put3(r, 72, 137, 241);  // mov rcx, rsi
+  r = w_put3(r, 72, 137, 254);  // mov rsi, rdi
+  r = w_put4(r, 72, 141, 124, 36);
+  r = w_put1(r, 2);  // lea rdi, [rsp + 2]
+  r = w_to1(r, 232, W_COPY_PATH);
+  r = w_put3(r, 72, 137, 195);  // mov rbx, rax: the length of the path
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_put4(r, 72, 199, 192, 254);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -2
+  r = w_to2(r, 15, 132, out);
+  r = w_put4(r, 72, 199, 192, 220);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -36
+  r = w_put4(r, 72, 131, 251, 107);  // cmp rbx, 107: an address has 108 bytes for the path and its 0
+  r = w_to2(r, 15, 135, out);
+  r = w_put4(r, 102, 199, 4, 36);
+  r = w_put2(r, 1, 0);  // mov word [rsp], 1: a socket on this computer
+  r = w_put4(r, 191, 1, 0, 0);
+  r = w_put1(r, 0);  // mov edi, 1
+  r = w_put4(r, 190, 1, 8, 8);
+  r = w_put1(r, 0);  // mov esi, 0x80801: a stream, that never waits, not for other programs
+  r = w_put2(r, 49, 210);  // xor edx, edx
+  r = w_put4(r, 184, 41, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 41: socket
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);
+  r = w_put3(r, 73, 137, 197);  // mov r13, rax: the connection
+  r = w_put4(r, 72, 199, 192, 247);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -9
+  r = w_put4(r, 73, 131, 253, 3);  // cmp r13, 3: the program was started without an output: this must not become it
+  r = w_to2(r, 15, 130, w_close);
+  r = w_put3(r, 76, 137, 239);  // mov rdi, r13
+  r = w_put3(r, 72, 137, 230);  // mov rsi, rsp
+  r = w_put4(r, 72, 141, 83, 3);  // lea rdx, [rbx + 3]
+  r = w_put4(r, 184, 42, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 42: connect
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, w_close);
+  r = w_put3(r, 76, 137, 232);  // mov rax, r13
+  r = w_to1(r, 233, out);
+  r = w_here(r, w_close);
+  r = w_put1(r, 80);  // push rax
+  r = w_put3(r, 76, 137, 239);  // mov rdi, r13
+  r = w_put4(r, 184, 3, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 3: close
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put1(r, 88);  // pop rax
+  r = w_here(r, out);
+  r = w_put4(r, 72, 129, 196, 16);
+  r = w_put3(r, 16, 0, 0);  // add rsp, 4112
+  r = w_put4(r, 65, 95, 65, 94);
+  r = w_put4(r, 65, 93, 65, 92);
+  r = w_put4(r, 93, 91, 65, 91);
+  r = w_put4(r, 65, 90, 65, 89);
+  r = w_put4(r, 65, 88, 95, 94);
+  r = w_put2(r, 90, 89);  // pop all of them
+  r = w_put1(r, 195);  // ret
+  return r;
+}
+
+// Send the rdx bytes at rsi to connection rdi, or receive at most so many there when r8 is 1. rax is how many went, or what went wrong. Nothing waits.
+fn w_talk_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_here(r, W_TALK);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put4(r, 65, 82, 65, 83);
+  r = w_put4(r, 83, 85, 65, 84);
+  r = w_put4(r, 65, 85, 65, 86);
+  r = w_put2(r, 65, 87);  // push all of them
+  r = w_put4(r, 65, 141, 64, 44);  // lea eax, [r8 + 44]: 44: sendto, 45: recvfrom
+  r = w_put4(r, 65, 186, 64, 64);
+  r = w_put2(r, 0, 0);  // mov r10d, 0x4040: do not wait, and do not end the program when the other side has gone
+  r = w_put3(r, 69, 49, 192);  // xor r8d, r8d
+  r = w_put3(r, 69, 49, 201);  // xor r9d, r9d
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put4(r, 65, 95, 65, 94);
+  r = w_put4(r, 65, 93, 65, 92);
+  r = w_put4(r, 93, 91, 65, 91);
+  r = w_put4(r, 65, 90, 65, 89);
+  r = w_put4(r, 65, 88, 95, 94);
+  r = w_put2(r, 90, 89);  // pop all of them
+  r = w_put1(r, 195);  // ret
+  return r;
+}
+
+// Wait until the clock that only goes forward has come to rdi nanoseconds. rax is what it says then, or 0 when there is no clock.
+fn w_wait_until_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let now = r[1];
+  r = w_label(r);
+  let out = r[1];
+  r = w_label(r);
+  r = w_here(r, W_WAIT_UNTIL);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put4(r, 65, 82, 65, 83);
+  r = w_put4(r, 83, 85, 65, 84);
+  r = w_put4(r, 65, 85, 65, 86);
+  r = w_put2(r, 65, 87);  // push all of them
+  r = w_put4(r, 72, 131, 236, 16);  // sub rsp, 16
+  r = w_put3(r, 72, 137, 248);  // mov rax, rdi
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, now);
+  r = w_to2(r, 15, 132, now);
+  r = w_put2(r, 49, 210);  // xor edx, edx
+  r = w_put4(r, 185, 0, 202, 154);
+  r = w_put1(r, 59);  // mov ecx, 1000000000
+  r = w_put3(r, 72, 247, 241);  // div rcx
+  r = w_put4(r, 72, 137, 4, 36);  // mov qword [rsp], rax: seconds
+  r = w_put4(r, 72, 137, 84, 36);
+  r = w_put1(r, 8);  // mov qword [rsp + 8], rdx: and nanoseconds
+  r = w_put4(r, 191, 1, 0, 0);
+  r = w_put1(r, 0);  // mov edi, 1
+  r = w_put4(r, 190, 1, 0, 0);
+  r = w_put1(r, 0);  // mov esi, 1: until a time, not so long
+  r = w_put3(r, 72, 137, 226);  // mov rdx, rsp
+  r = w_put3(r, 69, 49, 210);  // xor r10d, r10d
+  r = w_put4(r, 184, 230, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 230: clock_nanosleep
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_here(r, now);
+  r = w_put4(r, 191, 1, 0, 0);
+  r = w_put1(r, 0);  // mov edi, 1
+  r = w_put3(r, 72, 137, 230);  // mov rsi, rsp
+  r = w_put4(r, 184, 228, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 228: clock_gettime
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_put4(r, 184, 0, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 0
+  r = w_to2(r, 15, 133, out);
+  r = w_put4(r, 72, 105, 4, 36);
+  r = w_put4(r, 0, 202, 154, 59);  // imul rax, qword [rsp], 1000000000
+  r = w_put4(r, 72, 3, 68, 36);
+  r = w_put1(r, 8);  // add rax, qword [rsp + 8]
+  r = w_here(r, out);
+  r = w_put4(r, 72, 131, 196, 16);  // add rsp, 16
   r = w_put4(r, 65, 95, 65, 94);
   r = w_put4(r, 65, 93, 65, 92);
   r = w_put4(r, 93, 91, 65, 91);

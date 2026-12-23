@@ -1,0 +1,1718 @@
+// What an error says: the text, the hint, an example and whether the example is certain.
+//
+// Nothing trusts this file. It runs when an error is there already, and what it writes only goes to the screen. So a mistake here
+// can make a message wrong, but never a program right.
+//
+// A message is bytes, in `names`, in fields with X_FIELD between them:
+//   text  example  after  hint  certain
+// The example and what is there after a pass are pairs of a name and a value, with X_PART behind each. `certain` is `0` or `1`.
+// These two bytes cannot stand in a text.
+
+use "../writer/usage.arcp";
+use "../conditions/memory.arcp";
+use "../conditions/divide.arcp";
+use "../conditions/walk.arcp";
+use "../conditions/calls.arcp";
+use "../conditions/arrays.arcp";
+use "../conditions/forall.arcp";
+use "../conditions/known.arcp";
+use "../conditions/look.arcp";
+use "../conditions/example.arcp";
+use "../command/out.arcp";
+use "../command/letters.arcp";
+use "../command/place.arcp";
+
+const X_FIELD = 255;
+const X_PART = 254;
+const X_WORD_I = 1000000001;
+const X_WORD_LONGER = 2000000000;
+
+// ---- the tree back to source text ----
+
+const X_DEEP = 4000;
+
+// What waits to be written is a node, with how strongly it has to hold together, or one of these pieces.
+fn x_push(s: [u64; X_DEEP], what: u64) -> (r: [u64; X_DEEP])
+{
+  let mut r = s;
+  let at = r[0] % X_DEEP + 1;
+  if at >= X_DEEP { return r; }
+  r[at] = what;
+  r[0] = at;
+  return r;
+}
+
+const X_PIECES = 100;
+const X_LIST_OF = 90;
+
+// `wide`: 0, or the type in which it has to be calculated: then `as` is written behind it where that is needed.
+fn x_node(s: [u64; X_DEEP], node: u64, level: u64, wide: u64) -> (r: [u64; X_DEEP])
+  requires level <= 15 and wide <= 15
+{
+  if node > 1000000000 { return s; }
+  return x_push(s, node * 1000 + X_PIECES + level + 16 * wide);
+}
+
+fn x_list_of(s: [u64; X_DEEP], cell: u64) -> (r: [u64; X_DEEP])
+{
+  if cell == 0 or cell > 1000000000 { return s; }
+  return x_push(s, cell * 1000 + X_LIST_OF);
+}
+
+fn x_level(kind: u64) -> (r: u64)
+  ensures r <= 10
+{
+  if kind == 25 { return 1; }
+  if kind == 24 { return 2; }
+  if kind == 23 { return 3; }
+  if kind == 11 { return 4; }
+  if 17 <= kind and kind <= 22 { return 5; }
+  if kind == 12 or kind == 13 { return 6; }
+  if 14 <= kind and kind <= 16 { return 7; }
+  if kind == 26 { return 8; }
+  if kind == 10 { return 9; }
+  if kind == 34 { return 0; }
+  return 10;
+}
+
+// One of the pieces between the parts of an expression.
+fn x_piece(o: [u8], what: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if what == 1 { r = e_add_text(r, "("); }
+  else if what == 2 { r = e_add_text(r, ")"); }
+  else if what == 3 { r = e_add_text(r, ", "); }
+  else if what == 4 { r = e_add_text(r, "["); }
+  else if what == 5 { r = e_add_text(r, "]"); }
+  else if what == 6 { r = e_add_text(r, ".len"); }
+  else if what == 7 { r = e_add_text(r, "if "); }
+  else if what == 8 { r = e_add_text(r, " { "); }
+  else if what == 9 { r = e_add_text(r, " }"); }
+  else if what == 10 { r = e_add_text(r, " else "); }
+  else if what == 11 { r = e_add_text(r, "{ "); }
+  else if what == 12 { r = e_add_text(r, " + "); }
+  else if what == 13 { r = e_add_text(r, " - "); }
+  else if what == 14 { r = e_add_text(r, " * "); }
+  else if what == 15 { r = e_add_text(r, " / "); }
+  else if what == 16 { r = e_add_text(r, " % "); }
+  else if what == 17 { r = e_add_text(r, " == "); }
+  else if what == 18 { r = e_add_text(r, " != "); }
+  else if what == 19 { r = e_add_text(r, " < "); }
+  else if what == 20 { r = e_add_text(r, " <= "); }
+  else if what == 21 { r = e_add_text(r, " > "); }
+  else if what == 22 { r = e_add_text(r, " >= "); }
+  else if what == 23 { r = e_add_text(r, " and "); }
+  else if what == 24 { r = e_add_text(r, " or "); }
+  else if what == 25 { r = e_add_text(r, " implies "); }
+  else if what == 26 { r = e_add_text(r, "-"); }
+  else if what == 27 { r = e_add_text(r, "not "); }
+  else if what == 28 { r = e_add_text(r, "mut "); }
+  else if what == 29 { r = e_add_text(r, "forall "); }
+  else if what == 30 { r = e_add_text(r, " in "); }
+  else if what == 31 { r = e_add_text(r, ".."); }
+  else if what == 32 { r = e_add_text(r, ": "); }
+  else if what == 33 { r = e_add_text(r, "; "); }
+  else if what == 34 { r = e_add_text(r, "old("); }
+  else if what == 35 { r = e_add_text(r, "..."); }
+  else if what == 36 { r = e_add_text(r, " as "); }
+  else if 40 <= what and what < 56 { r = e_add_text(r, " as "); r = x_type(r, what - 40); }
+  return r;
+}
+
+fn x_type(o: [u8], ty: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let flat = ty % 4294967296;
+  let long = ty / 4294967296;
+  if long != 0 { r = e_add_text(r, "["); }
+  if flat == 1 { r = e_add_text(r, "bool"); }
+  else if flat == 2 { r = e_add_text(r, "i8"); }
+  else if flat == 3 { r = e_add_text(r, "i16"); }
+  else if flat == 4 { r = e_add_text(r, "i32"); }
+  else if flat == 5 { r = e_add_text(r, "i64"); }
+  else if flat == 6 { r = e_add_text(r, "u8"); }
+  else if flat == 7 { r = e_add_text(r, "u16"); }
+  else if flat == 8 { r = e_add_text(r, "u32"); }
+  else if flat == 9 { r = e_add_text(r, "u64"); }
+  else { r = e_add_text(r, "a number"); }
+  if long >= 2147483648 { r = e_add_text(r, "] as long as input "); r = e_add_number(r, long - 2147483648 + 1); }
+  else if long != 0 { r = e_add_text(r, "; "); r = e_add_number(r, long); r = e_add_text(r, "]"); }
+  return r;
+}
+
+// The word that token k is.
+fn x_word(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  // Names that messages/guess.arcp makes: `i`, or a word of the text with `_` behind it.
+  if k == X_WORD_I { r = e_add_text(r, "i"); return r; }
+  if k == X_WORD_I + 1 { r = e_add_text(r, "i_"); return r; }
+  if k >= X_WORD_LONGER and k < X_WORD_LONGER + 1000000000 {
+    r = e_add_part(r, t, w_usage_get(toks, 3 * (k - X_WORD_LONGER) + 1), w_usage_get(toks, 3 * (k - X_WORD_LONGER) + 2));
+    r = e_add_text(r, "_");
+    return r;
+  }
+  if k > 1000000000 { return r; }
+  r = e_add_part(r, t, w_usage_get(toks, 3 * k + 1), w_usage_get(toks, 3 * k + 2));
+  return r;
+}
+
+// The rules of `write_file` and the like stand in no text, see conditions_tree: `n <= data.len`, and for `send_bytes` with `from` and `to`.
+fn x_library_name(o: [u8], y: [u64], e: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let made = w_usage_of(y, e, 1);
+  if w_usage_of(y, e, 0) != 9 { r = e_add_text(r, "data"); }
+  else if made >= 3 and w_usage_of(y, made - 2, 0) == 4 { r = e_add_text(r, "from"); }
+  else if made >= 3 and w_usage_of(y, made - 3, 0) == 4 { r = e_add_text(r, "to"); }
+  else { r = e_add_text(r, "n"); }
+  return r;
+}
+
+// Are these two tokens the same word?
+fn x_same_word(toks: [u64], t: [u8], a: u64, b: u64) -> (r: bool)
+{
+  if a > 1000000000 or b > 1000000000 { return false; }
+  let from = w_usage_get(toks, 3 * a + 1);
+  let to = w_usage_get(toks, 3 * a + 2);
+  let other = w_usage_get(toks, 3 * b + 1);
+  if to < from or to > t.len or other > t.len or w_usage_get(toks, 3 * b + 2) != other + (to - from) { return false; }
+  let mut i: u64 = 0;
+  while i < to - from
+    decreases to - from - i
+  {
+    if e_byte_at(t, from + i) != e_byte_at(t, other + i) { return false; }
+    i += 1;
+  }
+  return true;
+}
+
+fn x_kind(n: [u64], node: u64) -> (r: u64)
+  ensures r < 128
+{
+  return w_usage_of(n, node, 0) % 128;
+}
+
+fn x_signed(ty: u64) -> (r: bool) = 2 <= ty and ty <= 5;
+
+// Does every number of the first type fit the second one?
+fn x_always_fits(a: u64, b: u64) -> (r: bool)
+{
+  if a < 2 or a > 9 or b < 2 or b > 9 { return false; }
+  if x_signed(a) == x_signed(b) { return a <= b; }
+  return a >= 6 and b < 6 and a - 4 < b;
+}
+
+// The node without an `as` to the type that it has already.
+fn x_plain(n: [u64], y: [u64], node: u64) -> (r: u64)
+{
+  let mut e = node;
+  let mut left: u64 = 100;
+  while left > 0
+    decreases left
+  {
+    left -= 1;
+    if x_kind(n, e) != 26 { return e; }
+    let a = w_usage_of(n, e, 2);
+    if w_usage_of(y, a, 0) != w_usage_of(y, e, 0) { return e; }
+    e = a;
+  }
+  return e;
+}
+
+// Calculated in a larger type, the narrow steps in between are not needed: what is left when they are gone.
+fn x_narrow(n: [u64], y: [u64], node: u64, wide: u64) -> (r: u64)
+{
+  let mut e = node;
+  let mut left: u64 = 100;
+  while left > 0
+    decreases left
+  {
+    left -= 1;
+    if x_kind(n, e) != 26 { return e; }
+    let a = w_usage_of(n, e, 2);
+    let ty = w_usage_of(y, a, 0);
+    if ty == wide { return a; }
+    if not x_always_fits(ty, wide) { return e; }
+    e = a;
+  }
+  return e;
+}
+
+// The expression as source text, with only the parentheses that it needs, as in Display for Expr.
+fn x_expression(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], node: u64, level: u64, wide: u64) -> (r: [u8; o.len])
+  requires level <= 15 and wide <= 9
+{
+  let mut r = o;
+  let mut s = [0u64; X_DEEP];
+  s = x_node(s, node, level, wide);
+  let mut left: u64 = 200000;
+  while s[0] != 0 and s[0] < X_DEEP and left > 0
+    decreases left
+  {
+    left -= 1;
+    let what = s[s[0]];
+    s[0] = s[0] - 1;
+    let how = what % 1000;
+    let mut e = what / 1000;
+    if how < X_LIST_OF { r = x_piece(r, how); }
+    else if how == X_LIST_OF {
+      let rest = w_usage_of(n, e, 3);
+      if rest != 0 { s = x_list_of(s, rest); s = x_push(s, 3); }
+      s = x_node(s, w_usage_of(n, e, 2), 0, 0);
+    } else if how >= X_PIECES {
+      let least = (how - X_PIECES) % 16;
+      let to = (how - X_PIECES) / 16 % 16;
+      if to != 0 { e = x_narrow(n, y, e, to); }
+      let kind = x_kind(n, e);
+      if to != 0 and kind != 1 and kind != 9 and w_usage_of(y, e, 0) != to {
+        if least > 8 { r = x_piece(r, 1); s = x_push(s, 2); }
+        s = x_push(s, 40 + to);
+        if x_level(kind) < 8 { r = x_piece(r, 1); s = x_push(s, 2); }
+      } else if x_level(kind) < least { r = x_piece(r, 1); s = x_push(s, 2); }
+      let a = w_usage_of(n, e, 2);
+      let b = w_usage_of(n, e, 3);
+      let word = w_usage_of(n, e, 1);
+      if kind == 1 or kind == 9 {
+        let fixed = w_usage_of(y, e, 2);
+        if fixed == 1 or fixed == 2 {
+          if fixed == 2 { r = x_piece(r, 26); }
+          r = e_add_number(r, w_usage_of(y, e, 3));
+        } else {
+          if kind == 9 { r = x_piece(r, 26); r = x_word(r, toks, t, w_usage_of(n, b, 1)); } else { r = x_word(r, toks, t, word); }
+        }
+      } else if kind == 4 and word == 0 { r = x_library_name(r, y, e); }
+      else if 2 <= kind and kind <= 7 or kind == 60 { r = x_word(r, toks, t, word); }
+      else if kind == 10 { s = x_node(s, b, 9, 0); r = x_piece(r, 26); }
+      else if kind == 11 { s = x_node(s, b, 4, 0); r = x_piece(r, 27); }
+      else if 12 <= kind and kind <= 25 {
+        // Most group to the left, `implies` to the right, and comparisons not at all.
+        let own = x_level(kind);
+        s = x_node(s, b, if kind == 25 { 1 } else { own + 1 }, 0);
+        s = x_push(s, kind);
+        s = x_node(s, a, if kind == 25 { 2 } else if own == 5 { 6 } else { own }, 0);
+      }
+      else if kind == 26 { s = x_node(s, b, 0, 0); s = x_push(s, 36); s = x_node(s, a, 8, 0); }
+      else if kind == 27 { s = x_push(s, 5); s = x_node(s, b, 0, 0); s = x_push(s, 4); s = x_node(s, a, 10, 0); }
+      else if kind == 28 { s = x_push(s, 6); s = x_node(s, b, 10, 0); }
+      else if kind == 29 { r = x_word(r, toks, t, word); r = x_piece(r, 1); s = x_push(s, 2); s = x_list_of(s, b); }
+      else if kind == 30 { r = x_piece(r, 4); s = x_push(s, 5); s = x_list_of(s, b); }
+      else if kind == 31 {
+        r = x_piece(r, 4);
+        s = x_push(s, 5);
+        if w_usage_of(y, e, 0) / 4294967296 < 2147483648 and x_kind(n, b) == 1 { s = x_node(s, b, 0, 0); } else { s = x_push(s, 35); }
+        s = x_push(s, 33);
+        s = x_node(s, a, 0, 0);
+      }
+      else if kind == 37 { s = x_list_of(s, e); }
+      else if kind == 32 {
+        let then = w_usage_of(n, b, 2);
+        let other = w_usage_of(n, b, 3);
+        if x_kind(n, other) == 32 { s = x_node(s, other, 0, 0); s = x_push(s, 10); }
+        else { s = x_push(s, 9); s = x_node(s, other, 0, 0); s = x_push(s, 11); s = x_push(s, 10); }
+        s = x_push(s, 9);
+        s = x_node(s, then, 0, 0);
+        s = x_push(s, 8);
+        s = x_node(s, a, 0, 0);
+        r = x_piece(r, 7);
+      }
+      else if kind == 34 { s = x_node(s, b, 0, 0); s = x_push(s, 32); s = x_list_of(s, a); r = x_piece(r, 29); }
+      else if kind == 36 {
+        // A name and its two ends.
+        s = x_node(s, b, 0, 0);
+        s = x_push(s, 31);
+        s = x_node(s, w_usage_of(n, a, 3), 0, 0);
+        s = x_push(s, 30);
+        s = x_node(s, w_usage_of(n, a, 2), 0, 0);
+      }
+      else if kind == 49 or kind == 54 { s = x_node(s, b, 0, 0); }
+      else if kind == 66 { r = x_piece(r, 28); s = x_node(s, b, 0, 0); }
+      else if kind == 67 { r = x_piece(r, 34); s = x_push(s, 2); s = x_node(s, b, 0, 0); }
+      else { r = x_word(r, toks, t, word); }
+    }
+  }
+  return r;
+}
+
+// ---- the text of an error and what helps ----
+
+fn x_field(o: [u8]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = e_add_byte(r, X_FIELD);
+  return r;
+}
+
+// The end of the range of a type: how far it is from 0. The lower end is below 0 for a type with a sign.
+fn x_low(ty: u64) -> (r: u64)
+{
+  if ty == 2 { return 128; }
+  if ty == 3 { return 32768; }
+  if ty == 4 { return 2147483648; }
+  if ty == 5 { return 9223372036854775808; }
+  return 0;
+}
+
+fn x_high(ty: u64) -> (r: u64)
+{
+  if ty == 6 { return 255; }
+  if ty == 7 { return 65535; }
+  if ty == 8 { return 4294967295; }
+  if ty == 9 { return 18446744073709551615; }
+  let low = x_low(ty);
+  if low == 0 { return 0; }
+  return low - 1;
+}
+
+fn x_signed_number(o: [u8], minus: bool, v: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if minus and v != 0 { r = e_add_byte(r, 45); }
+  r = e_add_number(r, v);
+  return r;
+}
+
+// "i8 goes from -128 to 127. "
+fn x_range(o: [u8], ty: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = x_type(r, ty);
+  r = e_add_text(r, " goes from ");
+  r = x_signed_number(r, true, x_low(ty));
+  r = e_add_text(r, " to ");
+  r = e_add_number(r, x_high(ty));
+  r = e_add_text(r, ". ");
+  return r;
+}
+
+// `a > 5` or, with `below`, `a < 5`.
+fn x_limit(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], node: u64, below: bool, minus: bool, v: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = x_expression(r, n, y, toks, t, node, 6, 0);
+  r = x_piece(r, if below { 19 } else { 21 });
+  r = x_signed_number(r, minus, v);
+  return r;
+}
+
+// `b > 0 and a > LIMIT - b`: `side` and `far` are pieces, and LIMIT is the upper end of the type or, with `low`, the lower one.
+fn x_both(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], a: u64, b: u64, ty: u64, side: u64, far: u64, low: bool, sign: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = x_expression(r, n, y, toks, t, b, 6, 0);
+  r = x_piece(r, side);
+  r = e_add_text(r, "0 and ");
+  r = x_expression(r, n, y, toks, t, a, 6, 0);
+  r = x_piece(r, far);
+  r = x_signed_number(r, low, if low { x_low(ty) } else { x_high(ty) });
+  r = x_piece(r, sign);
+  r = x_expression(r, n, y, toks, t, b, 7, 0);
+  return r;
+}
+
+const X_FIRST = "Check first: when `";
+const X_THEN = "` is true, it does not fit";
+
+// What helps when a calculation does not fit its type.
+fn x_does_not_fit(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], e: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let ty = w_usage_of(y, e, 0);
+  if ty < 2 or ty > 9 { return r; }
+  r = x_range(r, ty);
+  let small = ty != 5 and ty != 9;
+  let kind = x_kind(n, e);
+  if kind == 10 {
+    let a = w_usage_of(n, e, 3);
+    if small { r = e_add_text(r, "Write `-"); r = x_expression(r, n, y, toks, t, a, 9, 5); r = e_add_text(r, "` to calculate in i64"); }
+    else if ty == 5 { r = e_add_text(r, X_FIRST); r = x_expression(r, n, y, toks, t, a, 6, 0); r = e_add_text(r, " == -9223372036854775808"); r = e_add_text(r, X_THEN); }
+    else { r = x_type(r, ty); r = e_add_text(r, " has no negative numbers"); }
+    return r;
+  }
+  if kind < 12 or kind > 16 { return r; }
+  let a = x_plain(n, y, w_usage_of(n, e, 2));
+  let b = x_plain(n, y, w_usage_of(n, e, 3));
+  let ka = x_kind(n, a);
+  let kb = x_kind(n, b);
+  let fa = (ka == 1 or ka == 9) and (w_usage_of(y, a, 2) == 1 or w_usage_of(y, a, 2) == 2);
+  let fb = (kb == 1 or kb == 9) and (w_usage_of(y, b, 2) == 1 or w_usage_of(y, b, 2) == 2);
+  let minus_a = w_usage_of(y, a, 2) == 2;
+  let minus_b = w_usage_of(y, b, 2) == 2;
+  let va = w_usage_of(y, a, 3);
+  let vb = w_usage_of(y, b, 3);
+  let to = if ty == 8 and kind == 14 { 9 } else { 5 };
+  let less = kind == 13 and ty >= 6;
+  if less {
+    r = e_add_text(r, "Check `");
+    r = x_expression(r, n, y, toks, t, a, 6, 0);
+    if fb and vb == 1 { r = e_add_text(r, " > 0"); } else { r = e_add_text(r, " >= "); r = x_expression(r, n, y, toks, t, b, 6, 0); }
+    r = e_add_text(r, "` first");
+    if not small { return r; }
+    r = e_add_text(r, ", or write `");
+  } else if small and kind != 16 { r = e_add_text(r, "Write `"); }
+  if small and kind != 16 {
+    let own = x_level(kind);
+    // A calculation with only numbers in it needs one type to start from.
+    r = x_expression(r, n, y, toks, t, a, own, to);
+    if (ka == 1 or ka == 9) and (kb == 1 or kb == 9) { r = e_add_text(r, " as "); r = x_type(r, to); }
+    r = x_piece(r, kind);
+    r = x_expression(r, n, y, toks, t, b, own + 1, to);
+    r = e_add_text(r, "` to calculate in ");
+    r = x_type(r, to);
+    return r;
+  }
+  let high = x_high(ty);
+  let low = x_low(ty);
+  if kind == 14 {
+    let v = if fa { va } else { vb };
+    let minus = if fa { minus_a } else { minus_b };
+    let x = if fa { b } else { a };
+    if fa or fb and v != 0 {
+      if v == 0 { return r; }
+      r = e_add_text(r, X_FIRST);
+      if minus and v == 1 { r = x_expression(r, n, y, toks, t, x, 6, 0); r = e_add_text(r, " == "); r = x_signed_number(r, true, low); }
+      else if ty >= 6 { r = x_limit(r, n, y, toks, t, x, false, false, high / v); }
+      else {
+        r = x_limit(r, n, y, toks, t, x, false, false, if minus { low / v } else { high / v });
+        r = e_add_text(r, " or ");
+        r = x_limit(r, n, y, toks, t, x, true, true, if minus { high / v } else { low / v });
+      }
+      r = e_add_text(r, X_THEN);
+    }
+    else if ty == 5 { r = e_add_text(r, "There is no larger type. It always fits when both sides are from -3037000499 to 3037000499"); }
+    else { r = e_add_text(r, "There is no larger type. It always fits when both sides are at most 4294967295"); }
+    return r;
+  }
+  r = e_add_text(r, X_FIRST);
+  if kind == 12 {
+    if fa or fb {
+      let v = if fa { va } else { vb };
+      let minus = if fa { minus_a } else { minus_b };
+      let x = if fa { b } else { a };
+      if minus { r = x_limit(r, n, y, toks, t, x, true, true, if v <= low { low - v } else { 0 }); }
+      else { r = x_limit(r, n, y, toks, t, x, false, false, if v <= high { high - v } else { 0 }); }
+    } else if ty == 9 {
+      r = x_expression(r, n, y, toks, t, a, 6, 0);
+      r = e_add_text(r, " > 18446744073709551615 - ");
+      r = x_expression(r, n, y, toks, t, b, 7, 0);
+    } else {
+      r = x_both(r, n, y, toks, t, a, b, ty, 21, 21, false, 13);
+      r = e_add_text(r, " or ");
+      r = x_both(r, n, y, toks, t, a, b, ty, 19, 19, true, 13);
+    }
+  } else if kind == 13 {
+    if fb {
+      if minus_b { r = x_limit(r, n, y, toks, t, a, false, false, if vb <= high { high - vb } else { 0 }); }
+      else { r = x_limit(r, n, y, toks, t, a, true, true, if vb <= low { low - vb } else { 0 }); }
+    } else {
+      r = x_both(r, n, y, toks, t, a, b, ty, 19, 21, false, 12);
+      r = e_add_text(r, " or ");
+      r = x_both(r, n, y, toks, t, a, b, ty, 21, 19, true, 12);
+    }
+  } else {
+    if not fb { r = x_expression(r, n, y, toks, t, b, 6, 0); r = e_add_text(r, " == -1 and "); }
+    r = x_expression(r, n, y, toks, t, a, 6, 0);
+    r = e_add_text(r, " == ");
+    r = x_signed_number(r, true, low);
+  }
+  r = e_add_text(r, X_THEN);
+  return r;
+}
+
+// The same for `as`: what has to be known about the number in front of it.
+fn x_may_change(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], e: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let ty = w_usage_of(y, e, 0);
+  let value = w_usage_of(n, e, 2);
+  let from = w_usage_of(y, value, 0);
+  if ty < 2 or ty > 9 or from < 2 or from > 9 { return r; }
+  let a = x_plain(n, y, value);
+  let below = x_low(from) > x_low(ty);
+  let above = x_high(from) > x_high(ty);
+  if not below and not above { return r; }
+  r = x_range(r, ty);
+  r = e_add_text(r, "Check `");
+  if below {
+    r = x_signed_number(r, true, x_low(ty));
+    r = e_add_text(r, " <= ");
+    r = x_expression(r, n, y, toks, t, a, 6, 0);
+  }
+  if below and above { r = e_add_text(r, " and "); }
+  if above {
+    r = x_expression(r, n, y, toks, t, a, 6, 0);
+    r = e_add_text(r, " <= ");
+    r = e_add_number(r, x_high(ty));
+  }
+  r = e_add_text(r, "` first");
+  return r;
+}
+
+// ---- where the conditions are when they ask ----
+
+// The item of a list in the tree behind which `rest` stands: 0 when there is none.
+fn x_item_before(n: [u64], first: u64, rest: u64) -> (r: u64)
+{
+  let mut p = first;
+  let mut left: u64 = 100000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let next = w_usage_of(n, p, 3);
+    if next == rest { return w_usage_of(n, p, 2); }
+    p = next;
+  }
+  return 0;
+}
+
+fn x_top_task(g: [i64; C_SIZE], k: i64) -> (r: i64)
+  requires 0 <= k and k <= 3
+{
+  return c_rd(g, c_rd(g, C_TP) - 4 + k);
+}
+
+fn x_index(v: i64) -> (r: u64) = if v < 0 { 0 } else { v as u64 };
+
+// The `requires` or `ensures` that is asked about: the expression in it. 0 when it is the value of a one-line function.
+fn x_rule(g: [i64; C_SIZE], n: [u64], y: [u64], code: u64, node: u64) -> (r: u64)
+{
+  let mut f = x_index(c_rd(g, C_FN));
+  let mut rest: u64 = 0;
+  if code == 302 {
+    f = w_usage_of(y, node, 1);
+    rest = x_index(x_top_task(g, 2));
+  } else { rest = x_index(x_top_task(g, 1)); }
+  let first = w_usage_of(n, f, 3);
+  if first == rest { return 0; }
+  let item = x_item_before(n, first, rest);
+  if x_kind(n, item) != 52 and x_kind(n, item) != 53 { return 0; }
+  return w_usage_of(n, item, 3);
+}
+
+// The item of a function with this kind, or 0.
+fn x_part_of(n: [u64], f: u64, kind: u64) -> (r: u64)
+{
+  let mut p = w_usage_of(n, f, 3);
+  let mut left: u64 = 100000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let item = w_usage_of(n, p, 2);
+    if x_kind(n, item) == kind { return item; }
+    p = w_usage_of(n, p, 3);
+  }
+  return 0;
+}
+
+// "`a` has 4 elements, so its places are 0 to 3" or "its places are 0 to `a.len` - 1"
+fn x_places(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], array: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let long = w_usage_of(y, array, 0) / 4294967296;
+  if long == 0 or long >= 2147483648 {
+    r = e_add_text(r, "its places are 0 to `");
+    r = x_expression(r, n, y, toks, t, array, 0, 0);
+    r = e_add_text(r, ".len` - 1");
+  } else {
+    r = e_add_text(r, "`");
+    r = x_expression(r, n, y, toks, t, array, 0, 0);
+    r = e_add_text(r, "` has ");
+    r = e_add_number(r, long);
+    r = e_add_text(r, " elements, so its places are 0 to ");
+    r = e_add_number(r, long - 1);
+  }
+  return r;
+}
+
+// For a place that is stored to or printed, the question stands at the name of the array.
+fn x_about(g: [i64; C_SIZE], n: [u64], code: u64, asked: u64) -> (r: u64)
+{
+  if code == 311 and x_kind(n, asked) < 6 { return x_above(n, asked, x_index(c_rd(g, C_FN))); }
+  return asked;
+}
+
+// The text of what was asked with this code about this node.
+fn x_say(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], code: u64, asked: u64, answer: i64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let node = x_about(g, n, code, asked);
+  if answer == 4 { r = e_add_text(r, "gave up at the limit. This is not known to be right or wrong: "); }
+  if answer == 5 or answer == 6 { r = e_add_text(r, "could not settle this. It is not known to be right or wrong: "); }
+  let kind = x_kind(n, node);
+  let a = w_usage_of(n, node, 2);
+  let b = w_usage_of(n, node, 3);
+  let f = x_index(c_rd(g, C_FN));
+  let through = c_rd(g, C_THROUGH) != 0;
+  if code == 301 or code == 305 {
+    r = e_add_text(r, "`");
+    r = x_expression(r, n, y, toks, t, node, 0, 0);
+    r = e_add_text(r, "` may not fit ");
+    r = x_type(r, w_usage_of(y, node, 0));
+  } else if code == 302 {
+    r = e_add_text(r, "`");
+    r = x_expression(r, n, y, toks, t, node, 0, 0);
+    r = e_add_text(r, "` may break a rule of `");
+    r = x_word(r, toks, t, w_usage_of(n, node, 1));
+    r = e_add_text(r, "`: requires ");
+    r = x_expression(r, n, y, toks, t, x_rule(g, n, y, code, node), 0, 0);
+  } else if code == 303 {
+    if kind != 8 { r = e_add_text(r, "this return may break: ensures "); } else { r = e_add_text(r, "the end of this function may break: ensures "); }
+    let rule = x_rule(g, n, y, code, node);
+    if rule != 0 { r = x_expression(r, n, y, toks, t, rule, 0, 0); }
+    else {
+      let result = x_part_of(n, f, 51);
+      r = x_word(r, toks, t, w_usage_of(n, w_usage_of(n, result, 2), 1));
+      r = e_add_text(r, " == ");
+      r = x_expression(r, n, y, toks, t, w_usage_of(n, x_part_of(n, f, 54), 3), 6, 0);
+    }
+  } else if code == 304 {
+    let main = c_fn_flags(y, c_rd(g, C_FN)) % 2 == 1;
+    r = e_add_text(r, "no input can meet the `requires` of `");
+    r = x_word(r, toks, t, w_usage_of(n, f, 1));
+    if main { r = e_add_text(r, "`, so it could never start"); } else { r = e_add_text(r, "`, so it could never be called"); }
+  } else if code == 306 {
+    r = e_add_text(r, "`");
+    r = x_expression(r, n, y, toks, t, b, 0, 0);
+    r = e_add_text(r, "` may be 0, and `");
+    r = x_expression(r, n, y, toks, t, node, 0, 0);
+    r = e_add_text(r, "` divides by it");
+  } else if code == 307 or code == 310 {
+    if code == 307 { r = e_add_text(r, "a pass of the loop may break this invariant: "); } else { r = e_add_text(r, "this invariant may be false when the loop starts: "); }
+    r = x_expression(r, n, y, toks, t, node, 0, 0);
+  } else if code == 308 or code == 309 {
+    if code == 308 { r = e_add_text(r, "`"); } else { r = e_add_text(r, "a pass of the loop may not make `"); }
+    r = x_expression(r, n, y, toks, t, node, 0, 0);
+    if code == 308 { r = e_add_text(r, "` may be below 0 while the loop still runs"); } else { r = e_add_text(r, "` smaller"); }
+  } else if code == 311 and through {
+    r = e_add_text(r, "in `");
+    r = x_word(r, toks, t, w_usage_of(n, node, 1));
+    r = e_add_text(r, "`, which this contract calls, a place may be outside its array");
+  } else if code == 311 and kind == 61 {
+    r = e_add_text(r, "`");
+    r = x_expression(r, n, y, toks, t, a, 0, 0);
+    r = e_add_text(r, "[");
+    r = x_expression(r, n, y, toks, t, w_usage_of(n, b, 2), 0, 0);
+    r = e_add_text(r, "..");
+    r = x_expression(r, n, y, toks, t, w_usage_of(n, b, 3), 0, 0);
+    r = e_add_text(r, "]` may be outside `");
+    r = x_expression(r, n, y, toks, t, a, 0, 0);
+    r = e_add_text(r, "`");
+  } else {
+    r = e_add_text(r, "`");
+    r = x_expression(r, n, y, toks, t, b, 0, 0);
+    r = e_add_text(r, "` may be outside `");
+    r = x_expression(r, n, y, toks, t, a, 0, 0);
+    r = e_add_text(r, "`");
+  }
+  return r;
+}
+
+// What helps against it. `k`: what x_why found, when `answer` is 3.
+fn x_help(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], code: u64, asked: u64, answer: i64, k: [i64; C_SIZE], parts: [u64]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let node = x_about(g, n, code, asked);
+  let kind = x_kind(n, node);
+  let a = w_usage_of(n, node, 2);
+  let b = w_usage_of(n, node, 3);
+  let through = c_rd(g, C_THROUGH) != 0;
+  let broken = code == 302 and answer == 3 and c_rd(k, C_RET2) != 0;
+  if answer == 4 and code != 301 { r = e_add_text(r, "split the function into smaller ones with contracts"); return r; }
+  if answer == 6 { r = e_add_text(r, "a `forall` in it could not be settled at every place. Say what is needed about the places that this line uses"); return r; }
+  if answer == 5 {
+    r = e_add_text(r, "it multiplies or divides two variables, which cannot always be proven. ");
+    if code != 301 {
+      r = e_add_text(r, "Prove one step at a time in a function of its own, such as `fn grows(a: u32, b: u32, c: u32) -> (ok: bool) requires a <= b ensures a * c <= b * c { return true; }`, and call it before this line, as in `let step = grows(w1, w2, h);`. Then `w1 * h <= w2 * h` is known");
+      return r;
+    }
+  }
+  if code == 301 { r = x_does_not_fit(r, n, y, toks, t, node); }
+  else if code == 305 { r = x_may_change(r, n, y, toks, t, node); }
+  else if broken { r = x_broken(r, k, n, y, toks, t); r = e_add_text(r, "Check it with an `if` first, or add it to this function's own `requires`"); }
+  else if code == 302 { r = e_add_text(r, "check it with an `if` first, or add it to this function's own `requires`"); }
+  else if code == 304 { r = e_add_text(r, "one of them is wrong, or two contradict each other"); }
+  else if code == 306 { r = e_add_text(r, "check it with an `if` first, or add it to `requires`"); }
+  else if code == 308 { r = e_add_text(r, "`decreases` has to be 0 or more whenever the condition is true"); }
+  else if code == 309 { r = e_add_text(r, "it has to get smaller on every path through the loop, or the loop may never end"); }
+  else if code == 310 { r = e_add_text(r, "it has to be true before the first pass, and also when there is none"); }
+  else if code == 311 and through { r = e_add_text(r, "Say in front of this call, or in an earlier `requires` or `invariant`, that the place is inside"); }
+  else if code == 311 and kind == 61 {
+    r = e_add_text(r, "`0 <= ");
+    r = x_expression(r, n, y, toks, t, w_usage_of(n, b, 2), 0, 0);
+    r = e_add_text(r, "` and `");
+    r = x_expression(r, n, y, toks, t, w_usage_of(n, b, 2), 0, 0);
+    r = e_add_text(r, " <= ");
+    r = x_expression(r, n, y, toks, t, w_usage_of(n, b, 3), 0, 0);
+    r = e_add_text(r, "` and `");
+    r = x_expression(r, n, y, toks, t, w_usage_of(n, b, 3), 0, 0);
+    r = e_add_text(r, " <= ");
+    r = x_expression(r, n, y, toks, t, a, 0, 0);
+    r = e_add_text(r, ".len` have to be known here. Test them with an `if`");
+  } else if code == 311 {
+    r = x_places(r, n, y, toks, t, a);
+    r = e_add_text(r, ". Add a `requires`, an `invariant` or an `if` that keeps `");
+    r = x_expression(r, n, y, toks, t, b, 0, 0);
+    r = e_add_text(r, "` inside");
+  }
+  if answer == 3 { r = x_calls(r, k, n, y, toks, t, parts, code != 303 and code != 307); }
+  return r;
+}
+
+// ---- the example ----
+//
+// `k` is the array of the part that chooses facts (c_8-look): after an example it holds a value for every variable, and nothing trusts
+// it either. The question itself is read in `g`. The written question in `k` is not needed any more, so its place is used here.
+const X_TEXT = 4000000;       // how many bytes were written, and behind it the bytes
+const X_TEXT_MOST = 200000;
+const X_STACK = 4210000;
+const X_STACK_MOST = 50000;
+const X_CORNER = 4270000;     // how many places of an array are shown, and those, going up
+const X_CORNER_MOST = 1000;
+const X_F = 4280000;          // long numbers
+const X_V = 4280016;
+const X_P = 4280032;
+const X_Z = 4280048;
+
+fn x_sign(k: [i64; C_SIZE], b: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let n = r[X_TEXT];
+  if n < 0 or n >= X_TEXT_MOST or b < 0 or b > 255 { return r; }
+  r[X_TEXT + 1 + n] = b;
+  r[X_TEXT] = n + 1;
+  return r;
+}
+
+fn x_signs(k: [i64; C_SIZE], t: [u8], from: u64, to: u64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let mut i = from;
+  while i < to and i < t.len
+    decreases t.len - i
+  {
+    r = x_sign(r, t[i] as i64);
+    i += 1;
+  }
+  return r;
+}
+
+fn x_digits(k: [i64; C_SIZE], v: u64) -> (r: [i64; C_SIZE])
+{
+  let mut digits = [48u8; 20];
+  let mut at: u64 = 20;
+  let mut rest = v;
+  let mut more = true;
+  while more and at > 0
+    invariant at <= 20
+    decreases at
+  {
+    at -= 1;
+    digits[at] = (48 + rest % 10) as u8;
+    rest = rest / 10;
+    more = rest != 0;
+  }
+  let mut r = k;
+  r = x_signs(r, digits, at, 20);
+  return r;
+}
+
+// A long number: nothing when it has more than 64 bits, which no value of the program has.
+fn x_long(k: [i64; C_SIZE], at: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < at and at < C_FAR
+{
+  let mut r = k;
+  let below = c_big_sign(r, at) < 0;
+  let d0 = c_rd(r, at);
+  let d1 = c_rd(r, at + 1);
+  let d2 = c_rd(r, at + 2);
+  let a: u64 = if d0 < 0 { (0 - d0) as u64 } else { d0 as u64 };
+  let b: u64 = if d1 < 0 { (0 - d1) as u64 } else { d1 as u64 };
+  let c: u64 = if d2 < 0 { (0 - d2) as u64 } else { d2 as u64 };
+  if c > 3 { return r; }
+  if below { r = x_sign(r, 45); }
+  r = x_digits(r, a + 2147483648 * b + 4611686018427387904 * c);
+  return r;
+}
+
+// The value of a sum of the question.
+fn x_number(k: [i64; C_SIZE], g: [i64; C_SIZE], s: i64, to: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE and 0 <= to and to < C_BASE
+{
+  let mut r = k;
+  let n = c_rd(g, s);
+  let mut j = 0;
+  while j < C_W invariant 0 <= j and j <= C_W decreases C_W - j {
+    let d = c_rd(g, s + 1 + j);
+    r = c_wr(r, to + j, d);
+    j += 1;
+  }
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let p = c_term(s, i);
+    let v = c_rd(g, p);
+    j = 0;
+    while j < C_W invariant 0 <= j and j <= C_W decreases C_W - j {
+      let d = c_rd(g, p + 1 + j);
+      r = c_wr(r, X_F + j, d);
+      j += 1;
+    }
+    r = c_big_mul(r, X_F, C_L_MODEL + C_W * v, X_P);
+    r = c_big_add(r, to, X_P, to, false);
+    i += 1;
+  }
+  return r;
+}
+
+fn x_later(k: [i64; C_SIZE], what: i64, f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let n = r[X_STACK];
+  if n < 0 or n >= X_STACK_MOST { return r; }
+  r[X_STACK + 1 + n] = what;
+  r[X_STACK + 2 + n] = f;
+  r[X_STACK] = n + 2;
+  return r;
+}
+
+// Is a formula of the question true? 1 or 0 at C_RET, as c_lk_holds.
+fn x_holds(k: [i64; C_SIZE], g: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r[X_STACK] = 0;
+  r = x_later(r, 0, f);
+  let mut yes = 0;
+  let mut left = 1000000;
+  while left > 0 and r[X_STACK] >= 2 and r[X_STACK] <= X_STACK_MOST + 2
+    decreases left
+  {
+    left -= 1;
+    let n = r[X_STACK];
+    let what = r[X_STACK + n - 1];
+    let h = r[X_STACK + n];
+    r[X_STACK] = n - 2;
+    let a = c_rd(g, h);
+    let b = c_rd(g, if h < 4000000 { h + 1 } else { 0 });
+    if what == 1 { yes = if yes == 1 { 0 } else { 1 }; }
+    else if what == 2 or what == 3 {
+      if h != 0 and (yes == 1) == (what == 2) { r = x_later(r, what, b); r = x_later(r, 0, a); }
+    }
+    else if a == 0 { yes = 1; }
+    else if a == 1 { yes = 0; }
+    else if a == 2 {
+      r = x_number(r, g, b, X_V);
+      yes = if c_big_sign(r, X_V) <= 0 { 1 } else { 0 };
+    }
+    else if a == 3 { yes = if c_big_sign(r, C_L_MODEL + C_W * b) != 0 { 1 } else { 0 }; }
+    else if a == 4 { r = x_later(r, 1, 0); r = x_later(r, 0, b); }
+    else if a == 5 { yes = 1; r = x_later(r, 2, b); }
+    else if a == 6 { yes = 0; r = x_later(r, 3, b); }
+  }
+  r = c_wr(r, C_RET, yes);
+  return r;
+}
+
+// One more place where an array has something else than next to it.
+fn x_corner(k: [i64; C_SIZE], i: i64, long: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let n = r[X_CORNER];
+  if i < 0 or i >= long or n < 0 or n >= X_CORNER_MOST { return r; }
+  let mut at = n;
+  while at > 0 and r[X_CORNER + at] >= i
+    invariant 0 <= at and at <= n
+    decreases at
+  {
+    if r[X_CORNER + at] == i { return r; }
+    at -= 1;
+  }
+  let mut j = n;
+  while j > at
+    invariant at <= j and j <= n
+    decreases j - at
+  {
+    r[X_CORNER + 1 + j] = r[X_CORNER + j];
+    j -= 1;
+  }
+  r[X_CORNER + 1 + at] = i;
+  r[X_CORNER] = n + 1;
+  return r;
+}
+
+// All of them for one array, as in Picture::corners.
+fn x_corners(k: [i64; C_SIZE], record: i64, long: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r[X_CORNER] = 0;
+  r = c_lk_family(r, record);
+  let n = c_rd(r, C_ARRAY_COUNT);
+  let mut i = 0;
+  while i < n and i < C_L_ARRAY_MOST
+    invariant 0 <= i
+    decreases n - i
+  {
+    if c_rd(r, C_L_MARK + i) == 1 {
+      let rec = c_known_array(r, i);
+      let made = c_rd(r, rec + C_A_KIND);
+      if made == 0 {
+        let mut q = c_rd(r, C_L_FIRST + i);
+        let mut left = C_L_READ_MOST;
+        while 0 < q and q <= C_L_READ_MOST and left > 0
+          decreases left
+        {
+          let at = c_lk_small(r, C_L_WHERE + C_W * (q - 1));
+          r = x_corner(r, at, long);
+          q = c_rd(r, C_L_NEXT + q - 1);
+          left -= 1;
+        }
+      } else if made == 1 {
+        let place = c_rd(r, rec + C_A_B);
+        r = c_lk_number(r, place, X_V);
+        let at = c_lk_small(r, X_V);
+        r = x_corner(r, at, long);
+        if at >= 0 { r = x_corner(r, at + 1, long); }
+      } else if made == 3 {
+        let all = c_rd(r, rec + C_A_A);
+        let mut j = 0;
+        while j <= all and j <= X_CORNER_MOST
+          invariant 0 <= j
+          decreases X_CORNER_MOST + 1 - j
+        {
+          r = x_corner(r, j, long);
+          j += 1;
+        }
+      }
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// The word that is the name made at this node, also for `old(name)`.
+fn x_name_word(n: [u64], made: i64) -> (r: u64)
+{
+  let node: u64 = if made < 0 and made > -C_BASE { (0 - made) as u64 } else if made < 0 { 0 } else { made as u64 };
+  let mut e = node;
+  // Its name stands in front of its type and its value.
+  let mut left: u64 = 4;
+  while left > 0 and x_kind(n, e) != 4 and w_usage_of(n, e, 2) != 0
+    decreases left
+  {
+    left -= 1;
+    e = w_usage_of(n, e, 2);
+  }
+  return w_usage_of(n, e, 1);
+}
+
+// The name that was made at this node, or the word `old` with it.
+fn x_name(k: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8], made: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let word = x_name_word(n, made);
+  if made < 0 { r = x_signs(r, "old(", 0, 4); }
+  if word <= 1000000000 { r = x_signs(r, t, w_usage_get(toks, 3 * word + 1), w_usage_get(toks, 3 * word + 2)); }
+  if made < 0 { r = x_sign(r, 41); }
+  return r;
+}
+
+fn x_yes(k: [i64; C_SIZE], yes: bool) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  if yes { r = x_signs(r, "true", 0, 4); } else { r = x_signs(r, "false", 0, 5); }
+  return r;
+}
+
+// A name with its value: `name` is its place in the list of names. Of an array the length, and the elements that matter.
+fn x_shown(k: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8], name: i64, arrays: bool) -> (r: [i64; C_SIZE])
+  requires -C_BASE < name and name < C_BASE
+{
+  let mut r = k;
+  let made = c_rd(g, name);
+  let how = c_rd(g, name + 2) % 10;
+  let v = c_rd(g, name + 3);
+  if made == 0 { return r; }
+  if how == 1 or how == 2 {
+    r = x_name(r, n, toks, t, made);
+    r = x_sign(r, X_PART as i64);
+    if how == 1 {
+      r = x_number(r, g, v, X_V);
+      r = x_long(r, X_V);
+    } else {
+      r = x_holds(r, g, v);
+      let yes = c_rd(r, C_RET) == 1;
+      r = x_yes(r, yes);
+    }
+    r = x_sign(r, X_PART as i64);
+    return r;
+  }
+  if how != 4 or not arrays { return r; }
+  let sum = c_rd(g, v + 1);
+  r = x_number(r, g, sum, X_V);
+  let long = c_lk_small(r, X_V);
+  if c_rd(g, sum) != 0 and made > 0 {
+    r = x_name(r, n, toks, t, made);
+    r = x_signs(r, ".len", 0, 4);
+    r = x_sign(r, X_PART as i64);
+    r = x_long(r, X_V);
+    r = x_sign(r, X_PART as i64);
+  }
+  let record = c_known_array(r, c_rd(g, c_rd(g, v)));
+  let bits = c_rd(r, record + 1) == 1;
+  r = x_corners(r, record, long);
+  // What is not shown is the same as before it, so the first element is shown when it is another one.
+  if r[X_CORNER] == 0 { r = x_corner(r, 0, long); }
+  else if r[X_CORNER + 1] > 0 {
+    r = c_big3(r, X_Z, 0, 0, 0);
+    r = c_lk_element(r, record, X_Z, X_P);
+    let first = if r[X_CORNER + 1] < C_BASE { r[X_CORNER + 1] } else { 0 };
+    r = c_big3(r, X_Z, first, 0, 0);
+    r = c_lk_element(r, record, X_Z, X_V);
+    if c_big_cmp(r, X_P, X_V) != 0 { r = x_corner(r, 0, long); }
+  }
+  let many = r[X_CORNER];
+  let mut i = 0;
+  while i < many and i < X_CORNER_MOST
+    invariant 0 <= i
+    decreases many - i
+  {
+    let at = r[X_CORNER + 1 + i];
+    if 0 <= at and at < C_BASE {
+      r = c_big3(r, X_Z, at, 0, 0);
+      r = c_lk_element(r, record, X_Z, X_V);
+      r = x_name(r, n, toks, t, made);
+      r = x_sign(r, 91);
+      r = x_digits(r, at as u64);
+      r = x_sign(r, 93);
+      r = x_sign(r, X_PART as i64);
+      let yes = c_big_sign(r, X_V) != 0;
+      if bits { r = x_yes(r, yes); } else { r = x_long(r, X_V); }
+      r = x_sign(r, X_PART as i64);
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// Without arrays the values are not in `k` yet.
+fn x_values(old: [i64; C_SIZE], g: [i64; C_SIZE], values: [i64]) -> (r: [i64; C_SIZE])
+{
+  let mut r = old;
+  let n = C_W * c_rd(g, C_NV);
+  let mut i = 0;
+  while i < n and i < C_W * C_VARS
+    invariant 0 <= i
+    decreases n - i
+  {
+    r[C_L_MODEL + i] = if i < values.len as i64 { values[i] } else { 0 };
+    i += 1;
+  }
+  return r;
+}
+
+// The example and what is there after a pass, for the question that `g` asked. `arrays`: `k` looked at them.
+fn x_example(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8], code: u64, arrays: bool) -> (r: [i64; C_SIZE])
+{
+  let mut r = old;
+  r[C_ERR] = 0;
+  r[X_TEXT] = 0;
+  let mut from = c_rd(g, C_NB);
+  let mut to = c_rd(g, C_NT);
+  let mut last = 0;
+  if c_rd(g, C_THROUGH) != 0 { to = from; }
+  else if code == 302 { from = c_top(g, 2); to = c_top(g, 1); }
+  else if code == 303 { if x_part_of(n, x_index(c_rd(g, C_FN)), 51) != 0 { last = to - 4; } from = c_top(g, 1); to = c_top(g, 0); }
+  let many = to - from;
+  let pass = code == 307 or code == 309;
+  if pass { from = from - many; to = to - many; }
+  let mut p = from;
+  let mut left = 20000;
+  while p < to and left > 0
+    invariant -7000000000 < p
+    decreases left
+  {
+    left -= 1;
+    if 0 < p and p < C_BASE { r = x_shown(r, g, n, toks, t, p, arrays); }
+    p += 4;
+  }
+  if last > 0 and last < C_BASE { r = x_shown(r, g, n, toks, t, last, arrays); }
+  r = x_sign(r, X_FIELD as i64);
+  if pass {
+    p = from;
+    left = 20000;
+    while p < to and left > 0
+      invariant -7000000000 < p
+      decreases left
+    {
+      left -= 1;
+      let q = p + many;
+      if 0 < p and p < C_BASE and 0 < q and q < C_BASE {
+        // Only what the pass changed.
+        if not c_same_value(g, c_rd(g, p + 2) % 10, c_rd(g, p + 3), c_rd(g, q + 2) % 10, c_rd(g, q + 3)) { r = x_shown(r, g, n, toks, t, q, arrays); }
+      }
+      p += 4;
+    }
+  }
+  r = x_sign(r, X_FIELD as i64);
+  return r;
+}
+
+// Takes the example to the message.
+fn x_take(o: [u8], k: [i64; C_SIZE]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let n = k[X_TEXT];
+  let mut i = 0;
+  while i < n and i < X_TEXT_MOST
+    invariant 0 <= i
+    decreases n - i
+  {
+    let b = k[X_TEXT + 1 + i];
+    if 0 <= b and b <= 255 { r = e_add_byte(r, b as u8); }
+    i += 1;
+  }
+  return r;
+}
+
+// ---- why: which part of a `requires` is broken, and what is not known of a call ----
+//
+// `k` still has the values of the example, and `g` the names of the function that is called.
+const X_SEEN = 4300000;       // 1 for a variable that the question is about
+const X_OPS = 4330000;        // nodes to work out; 0 - node when both sides are ready
+const X_OPS_MOST = 2000;
+const X_NUMS = 4340000;       // the values so far: each a long number, or 1 and 0 for true and false
+const X_NUMS_MOST = 500;
+
+fn x_op(k: [i64; C_SIZE], what: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let n = r[X_OPS];
+  if n < 0 or n >= X_OPS_MOST { return r; }
+  r[X_OPS + 1 + n] = what;
+  r[X_OPS] = n + 1;
+  return r;
+}
+
+// The value of a rule or a part of it, at X_NUMS. C_RET is 1 when it is known.
+fn x_known(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], node: u64) -> (r: [i64; C_SIZE])
+{
+  let mut r = old;
+  r[C_ERR] = 0;
+  r[X_OPS] = 0;
+  if node > 1000000000 { r = c_wr(r, C_RET, 0); return r; }
+  r = x_op(r, node as i64);
+  let mut high: i64 = 0;
+  let mut left = 10000;
+  let mut fine = true;
+  while left > 0 and fine and 1 <= r[X_OPS] and r[X_OPS] <= X_OPS_MOST
+    invariant 0 <= high and high <= X_NUMS_MOST
+    decreases left
+  {
+    left -= 1;
+    let top = r[X_OPS];
+    let what = r[X_OPS + top];
+    r[X_OPS] = top - 1;
+    let ready = what < 0;
+    let e: u64 = if ready and what > -C_BASE { (0 - what) as u64 } else if ready { 0 } else { what as u64 };
+    let kind = x_kind(n, e);
+    let a = w_usage_of(n, e, 2);
+    let b = w_usage_of(n, e, 3);
+    let to = X_NUMS + C_W * high;
+    if a > 1000000000 or b > 1000000000 or high >= X_NUMS_MOST { fine = false; }
+    else if ready and kind == 10 {
+      if high >= 1 { r = c_big_copy(r, to - C_W, to - C_W, true); } else { fine = false; }
+    } else if ready and (kind == 11 or kind == 27) {
+      if high < 1 { fine = false; }
+      else if kind == 11 {
+        let no = c_big_sign(r, to - C_W) == 0;
+        r = c_big3(r, to - C_W, if no { 1 } else { 0 }, 0, 0);
+      } else {
+        // An element: the place is ready, and the array is one that the example has.
+        let made = w_usage_of(y, a, 1);
+        let at = if made < 1000000000 { c_name_find(g, made as i64) } else { 0 };
+        if x_kind(n, a) == 4 and at != 0 and c_rd(g, at + 2) == 4 {
+          let record = c_known_array(r, c_rd(g, c_rd(g, c_rd(g, at + 3))));
+          r = c_lk_element(r, record, to - C_W, X_V);
+          r = c_big_copy(r, X_V, to - C_W, false);
+        } else { fine = false; }
+      }
+    } else if ready {
+      if high < 2 { fine = false; }
+      else {
+        let p = to - 2 * C_W;
+        let q = to - C_W;
+        let way = c_big_cmp(r, p, q);
+        let left_yes = c_big_sign(r, p) != 0;
+        let right_yes = c_big_sign(r, q) != 0;
+        if kind == 12 or kind == 13 { r = c_big_add(r, p, q, p, kind == 13); }
+        else if kind == 14 { r = c_big_mul(r, p, q, p); }
+        else if kind == 15 or kind == 16 {
+          if not right_yes { fine = false; }
+          else {
+            r = c_big_divrem(r, p, q, X_V, X_P);
+            r = c_big_copy(r, if kind == 15 { X_V } else { X_P }, p, false);
+          }
+        } else {
+          let yes = if kind == 17 { way == 0 } else if kind == 18 { way != 0 } else if kind == 19 { way < 0 } else if kind == 20 { way <= 0 }
+            else if kind == 21 { way > 0 } else if kind == 22 { way >= 0 } else if kind == 23 { left_yes and right_yes }
+            else if kind == 24 { left_yes or right_yes } else { not left_yes or right_yes };
+          r = c_big3(r, p, if yes { 1 } else { 0 }, 0, 0);
+        }
+        high -= 1;
+      }
+    } else if (w_usage_of(y, e, 2) == 1 or w_usage_of(y, e, 2) == 2) and 2 <= w_usage_of(y, e, 0) and w_usage_of(y, e, 0) < 4294967296 {
+      r = c_big_u64(r, to, w_usage_of(y, e, 3), w_usage_of(y, e, 2) == 2);
+      high += 1;
+    } else if kind == 2 or kind == 3 {
+      r = c_big3(r, to, if kind == 2 { 1 } else { 0 }, 0, 0);
+      high += 1;
+    } else if kind == 4 or kind == 28 {
+      let name = if kind == 28 { b } else { e };
+      let made = w_usage_of(y, name, 1);
+      let at = if made < 1000000000 { c_name_find(g, made as i64) } else { 0 };
+      let how = c_rd(g, at + 2);
+      let v = c_rd(g, at + 3);
+      if at == 0 or x_kind(n, name) != 4 { fine = false; }
+      else if kind == 28 and how == 4 { r = x_number(r, g, c_rd(g, v + 1), to); }
+      else if kind == 4 and how == 1 { r = x_number(r, g, v, to); }
+      else if kind == 4 and how == 2 {
+        r = x_holds(r, g, v);
+        let yes = c_rd(r, C_RET) == 1;
+        r = c_big3(r, to, if yes { 1 } else { 0 }, 0, 0);
+      } else { fine = false; }
+      high += 1;
+    } else if kind == 26 { r = x_op(r, a as i64); }
+    else if kind == 10 or kind == 11 { r = x_op(r, 0 - e as i64); r = x_op(r, b as i64); }
+    else if kind == 27 { r = x_op(r, 0 - e as i64); r = x_op(r, b as i64); }
+    else if 12 <= kind and kind <= 25 { r = x_op(r, 0 - e as i64); r = x_op(r, b as i64); r = x_op(r, a as i64); }
+    else { fine = false; }
+  }
+  let known = fine and r[X_OPS] == 0 and high == 1 and c_rd(r, C_ERR) == 0;
+  r[C_ERR] = 0;
+  r = c_wr(r, C_RET, if known { 1 } else { 0 });
+  return r;
+}
+
+// Says the value at X_NUMS, of this type.
+fn x_say_known(k: [i64; C_SIZE], ty: u64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let yes = c_big_sign(r, X_NUMS) != 0;
+  if ty == 1 { r = x_yes(r, yes); } else { r = x_long(r, X_NUMS); }
+  return r;
+}
+
+// The part of a rule, made of `and`, that is false for these values: 0 when that is not known.
+fn x_false_part(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], rule: u64) -> (r: [i64; C_SIZE])
+{
+  let mut r = old;
+  let mut e = rule;
+  let mut left: u64 = 1000;
+  while left > 0 and x_kind(n, e) == 23
+    decreases left
+  {
+    left -= 1;
+    let a = w_usage_of(n, e, 2);
+    r = x_known(r, g, n, y, a);
+    e = if c_rd(r, C_RET) == 1 and c_big_sign(r, X_NUMS) == 0 { a } else { w_usage_of(n, e, 3) };
+  }
+  r = x_known(r, g, n, y, e);
+  let broken = c_rd(r, C_RET) == 1 and c_big_sign(r, X_NUMS) == 0 and e < 1000000000;
+  r = c_wr(r, C_RET2, if broken { e as i64 } else { 0 });
+  return r;
+}
+
+// Marks every variable of a formula, or with `mark` false only looks whether one of them is marked: 1 at C_RET. A plain comparison
+// such as `a < b` does not make a about b, so of it and its opposite nothing is said: -1.
+fn x_variables(old: [i64; C_SIZE], g: [i64; C_SIZE], f: i64, mark: bool) -> (r: [i64; C_SIZE])
+{
+  let mut r = old;
+  r[X_STACK] = 0;
+  r = x_later(r, 0, f);
+  let mut found = 0;
+  let mut left = 1000000;
+  while left > 0 and r[X_STACK] >= 2 and r[X_STACK] <= X_STACK_MOST + 2
+    decreases left
+  {
+    left -= 1;
+    let n = r[X_STACK];
+    let list = r[X_STACK + n - 1] == 2;
+    let h = r[X_STACK + n];
+    r[X_STACK] = n - 2;
+    let a = c_rd(g, h);
+    let b = c_rd(g, if h < 4000000 { h + 1 } else { 0 });
+    if list { if h != 0 { r = x_later(r, 2, b); r = x_later(r, 0, a); } }
+    else if a == 2 and -C_BASE < b {
+      let many = c_rd(g, b);
+      let mut i = 0;
+      while i < many
+        invariant 0 <= i
+        decreases many - i
+      {
+        let v = c_rd(g, c_term(b, i));
+        if 0 <= v and v < C_VARS { if r[X_SEEN + v] == 1 { found = 1; } if mark { r[X_SEEN + v] = 1; } }
+        i += 1;
+      }
+    }
+    else if a == 3 { if 0 <= b and b < C_VARS { if r[X_SEEN + b] == 1 { found = 1; } if mark { r[X_SEEN + b] = 1; } } }
+    else if a == 4 { r = x_later(r, 0, b); }
+    else if a == 5 or a == 6 { r = x_later(r, 2, b); }
+  }
+  r = c_wr(r, C_RET, found);
+  return r;
+}
+
+const X_CALLED = 4320000;     // how many calls the question is about, and those, the last one first
+const X_CALLED_MOST = 100;
+
+// The called functions whose result this question is about, directly or through what is known about other values, as Question::relies_on.
+fn x_relies(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8]) -> (r: [i64; C_SIZE])
+{
+  let mut r = old;
+  r[C_ERR] = 0;
+  r[X_CALLED] = 0;
+  if c_rd(g, C_OPEN_CALLS) == 0 { return r; }
+  let mut i = 0;
+  while i < C_VARS
+    invariant 0 <= i
+    decreases C_VARS - i
+  {
+    r[X_SEEN + i] = 0;
+    i += 1;
+  }
+  r = x_variables(r, g, c_rd(g, C_QGOAL), true);
+  let mut turns = 20;
+  let mut more = true;
+  while more and turns > 0
+    decreases turns
+  {
+    turns -= 1;
+    more = false;
+    let mut p = c_rd(g, C_FACTS);
+    let mut left = 20000;
+    while p > 0 and left > 0
+      invariant -C_BASE < p and p < C_BASE
+      decreases left
+    {
+      left -= 1;
+      let f = c_rd(g, p);
+      let kind = c_rd(g, f);
+      p = c_rd(g, p + 1);
+      if kind != 2 and kind != 4 {
+        r = x_variables(r, g, f, false);
+        // Whether there is a new one in it does not matter much: a few turns are enough for a message.
+        if c_rd(r, C_RET) == 1 { r = x_variables(r, g, f, true); if turns > 16 { more = true; } }
+      }
+    }
+  }
+  let mut p = c_rd(g, C_OPEN_CALLS);
+  let mut left = 20000;
+  while p > 0 and left > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases left
+  {
+    left -= 1;
+    // write_file and the like are one function, so what counts is the call.
+    let call = c_rd(g, p + 3);
+    let how = c_rd(g, p + 1);
+    let v = c_rd(g, p + 2);
+    let mut about = false;
+    if how == 1 {
+      let first = c_rd(g, c_term(v, 0));
+      if c_rd(g, v) > 0 and 0 <= first and first < C_VARS { about = r[X_SEEN + first] == 1; }
+    } else if how == 2 {
+      let first = c_rd(g, v + 1);
+      if c_rd(g, v) == 3 and 0 <= first and first < C_VARS { about = r[X_SEEN + first] == 1; }
+    } else if how == 4 {
+      let record = c_rd(g, v);
+      let mut q = c_rd(g, C_READS);
+      let mut fuel = 20000;
+      while q > 0 and fuel > 0 and not about
+        invariant -C_BASE < q and q < C_BASE
+        decreases fuel
+      {
+        fuel -= 1;
+        let e = c_rd(g, q);
+        let var = c_rd(g, e + 2);
+        if c_rd(g, e) == record and 0 <= var and var < C_VARS { about = r[X_SEEN + var] == 1; }
+        q = c_rd(g, q + 1);
+      }
+    }
+    let many = r[X_CALLED];
+    if about and 0 <= many and many < X_CALLED_MOST {
+      // Once for each function, where it was called first.
+      let mut from = 0;
+      let mut to = 0;
+      while from < many
+        invariant 0 <= to and to <= from and from <= many
+        decreases many - from
+      {
+        let other = r[X_CALLED + 1 + from];
+        if not x_same_word(toks, t, w_usage_of(n, x_index(other), 1), w_usage_of(n, x_index(call), 1)) { r[X_CALLED + 1 + to] = other; to += 1; }
+        from += 1;
+      }
+      r[X_CALLED + 1 + to] = call;
+      r[X_CALLED] = to + 1;
+    }
+    p = c_rd(g, p + 4);
+  }
+  return r;
+}
+
+// What the hint needs from the values: for a broken rule its false part at C_RET2, and in X_TEXT the values of its two sides, or of
+// all inputs. The example has been taken to the message before.
+fn x_why(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], code: u64, node: u64) -> (r: [i64; C_SIZE])
+{
+  let mut r = old;
+  r = x_relies(r, g, n, toks, t);
+  r[X_TEXT] = 0;
+  r = c_wr(r, C_RET2, 0);
+  if code != 302 { return r; }
+  r = x_false_part(r, g, n, y, x_rule(g, n, y, code, node));
+  let part = c_rd(r, C_RET2);
+  if part <= 0 { return r; }
+  let e = part as u64;
+  if 17 <= x_kind(n, e) and x_kind(n, e) <= 22 {
+    let a = w_usage_of(n, e, 2);
+    let b = w_usage_of(n, e, 3);
+    r = x_known(r, g, n, y, a);
+    r = x_say_known(r, w_usage_of(y, a, 0));
+    r = x_sign(r, X_PART as i64);
+    r = x_known(r, g, n, y, b);
+    r = x_say_known(r, w_usage_of(y, b, 0));
+    r = x_sign(r, X_PART as i64);
+  } else {
+    let mut p = c_rd(g, C_NB);
+    let end = c_rd(g, C_NT);
+    let mut left = 1000;
+    while p < end and left > 0
+      invariant -7000000000 < p
+      decreases left
+    {
+      left -= 1;
+      if 0 < p and p < C_BASE {
+        let made = c_rd(g, p);
+        let how = c_rd(g, p + 2);
+        let v = c_rd(g, p + 3);
+        if made > 0 and (how == 1 or how == 2) {
+          if r[X_TEXT] != 0 { r = x_signs(r, ", ", 0, 2); }
+          r = x_sign(r, 96);
+          r = x_name(r, n, toks, t, made);
+          r = x_signs(r, "` is ", 0, 5);
+          if how == 1 { r = x_number(r, g, v, X_V); r = x_long(r, X_V); }
+          else { r = x_holds(r, g, v); let yes = c_rd(r, C_RET) == 1; r = x_yes(r, yes); }
+        }
+      }
+      p += 4;
+    }
+    r = x_sign(r, X_PART as i64);
+  }
+  r = c_wr(r, C_RET2, part);
+  return r;
+}
+
+// Piece `which` of what x_why wrote.
+fn x_said(o: [u8], k: [i64; C_SIZE], which: i64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let many = k[X_TEXT];
+  let mut i = 0;
+  let mut piece = 0;
+  while i < many and i < X_TEXT_MOST
+    invariant 0 <= i and piece <= i
+    decreases many - i
+  {
+    let b = k[X_TEXT + 1 + i];
+    if b == X_PART as i64 { piece += 1; }
+    else if piece == which and 0 <= b and b <= 255 { r = e_add_byte(r, b as u8); }
+    i += 1;
+  }
+  return r;
+}
+
+// "`a` is 3 here, and that is not below `b`, which is 3. ", as help::broken_rule.
+fn x_broken(o: [u8], k: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let part = c_rd(k, C_RET2);
+  if part <= 0 { return r; }
+  let e = part as u64;
+  let kind = x_kind(n, e);
+  if kind < 17 or kind > 22 {
+    r = x_said(r, k, 0);
+    r = e_add_text(r, " here, so `");
+    r = x_expression(r, n, y, toks, t, e, 0, 0);
+    r = e_add_text(r, "` is false. ");
+    return r;
+  }
+  let a = w_usage_of(n, e, 2);
+  let b = w_usage_of(n, e, 3);
+  let ka = x_kind(n, a);
+  let kb = x_kind(n, b);
+  // `1 <= x` says something about x, so x comes first.
+  let turned = (ka == 1 or ka == 9) and (kind == 19 or kind == 20);
+  r = e_add_text(r, "`");
+  r = x_expression(r, n, y, toks, t, if turned { b } else { a }, 0, 0);
+  r = e_add_text(r, "` is ");
+  r = x_said(r, k, if turned { 1 } else { 0 });
+  r = e_add_text(r, " here, and that ");
+  if turned { if kind == 20 { r = e_add_text(r, "is below "); } else { r = e_add_text(r, "is not above "); } }
+  else if kind == 17 { r = e_add_text(r, "is not "); }
+  else if kind == 18 { r = e_add_text(r, "is "); }
+  else if kind == 19 { r = e_add_text(r, "is not below "); }
+  else if kind == 20 { r = e_add_text(r, "is above "); }
+  else if kind == 21 { r = e_add_text(r, "is not above "); }
+  else { r = e_add_text(r, "is below "); }
+  if turned { r = x_said(r, k, 0); }
+  else if kb == 1 or kb == 9 or kb == 2 or kb == 3 { r = x_said(r, k, 1); }
+  else {
+    r = e_add_text(r, "`");
+    r = x_expression(r, n, y, toks, t, b, 0, 0);
+    r = e_add_text(r, "`, which is ");
+    r = x_said(r, k, 1);
+  }
+  r = e_add_text(r, ". ");
+  return r;
+}
+
+// "Of `f` only the `ensures` is known here."
+fn x_calls(o: [u8], k: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], parts: [u64], more: bool) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let many = k[X_CALLED];
+  if many <= 0 or many > X_CALLED_MOST { return r; }
+  if more { r = e_add_text(r, ". "); }
+  r = e_add_text(r, "Of ");
+  let mut library = true;
+  let mut given = true;
+  let mut i = 0;
+  while i < many
+    invariant 0 <= i
+    decreases many - i
+  {
+    let f = c_rd(k, X_CALLED + 1 + i);
+    let word = w_usage_of(n, x_index(f), 1);
+    if i > 0 { r = e_add_text(r, ", "); }
+    r = e_add_text(r, "`");
+    r = x_word(r, toks, t, word);
+    r = e_add_text(r, "`");
+    // Where the function itself is: write_file and the like are in no file.
+    let own = w_usage_of(n, w_usage_of(y, x_index(f), 1), 1);
+    if own != 0 { given = false; }
+    let place = if own < 1000000000 { w_usage_get(toks, 3 * own + 1) } else { 0 };
+    let file = e_part_of(parts, place);
+    if e_cell(parts, file, E_P_KIND) == 0 { library = false; }
+    i += 1;
+  }
+  r = e_add_text(r, " only the `ensures` is known here. ");
+  if given { r = e_add_text(r, "It can be anything that this allows, and another one each time: test it with an `if`"); }
+  else if library { r = e_add_text(r, "The library cannot be changed: test the result with an `if`, or write a function of your own with the `ensures` that you need"); }
+  else { r = e_add_text(r, "If it never gives what the example says, add an `ensures` that tells so"); }
+  return r;
+}
+
+// ---- is the example certain? ----
+
+// The node that has this one in it, among the nodes of its function: they stand in front of the function, one after the other.
+fn x_above(n: [u64], node: u64, f: u64) -> (r: u64)
+{
+  let mut i = node;
+  while i < f and i < 1000000000
+    decreases f - i
+  {
+    i += 1;
+    if w_usage_of(n, i, 2) == node and x_kind(n, i) != 1 or w_usage_of(n, i, 3) == node { return i; }
+  }
+  return 0;
+}
+
+fn x_is_in(n: [u64], node: u64, top: u64, f: u64) -> (r: bool)
+{
+  let mut e = node;
+  let mut left: u64 = 2000;
+  while e != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    if e == top { return true; }
+    if e == f { return false; }
+    e = x_above(n, e, f);
+  }
+  return false;
+}
+
+// Does the last statement of this block return?
+fn x_returns(n: [u64], block: u64) -> (r: bool)
+{
+  let mut p = w_usage_of(n, block, 3);
+  let mut last: u64 = 0;
+  let mut left: u64 = 100000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    last = w_usage_of(n, p, 2);
+    p = w_usage_of(n, p, 3);
+  }
+  return x_kind(n, last) == 44;
+}
+
+// The innermost loop around this node.
+fn x_loop_of(n: [u64], node: u64, f: u64) -> (r: u64)
+{
+  let mut e = node;
+  let mut left: u64 = 2000;
+  while e != 0 and x_kind(n, e) != 46 and left > 0
+    decreases left
+  {
+    left -= 1;
+    e = x_above(n, e, f);
+  }
+  return e;
+}
+
+// Of what a loop did only the invariants are known. So an example is certain when there was no loop on the way to this place.
+fn x_certain(n: [u64], f: u64, node: u64, code: u64) -> (r: bool)
+{
+  if code == 304 or x_kind(n, f) != 55 { return true; }
+  if 307 <= code and code <= 309 { return false; }
+  let place = w_usage_of(n, node, 1);
+  let mut i = f;
+  let mut left: u64 = 1000000;
+  while i > 1 and left > 0
+    decreases left
+  {
+    left -= 1;
+    i -= 1;
+    let kind = x_kind(n, i);
+    if kind == 55 { return true; }
+    if kind == 46 {
+      if x_is_in(n, node, i, f) {
+        // The first question about an invariant is asked in front of its own loop, but the loops around that one are on the way.
+        if code != 310 or x_loop_of(n, node, f) != i { return false; }
+      } else if w_usage_of(n, i, 1) < place and x_is_in(n, i, f, f) {
+        // Up from the loop to the block that also has the place in it.
+        let mut e = i;
+        let mut counts = true;
+        let mut up: u64 = 2000;
+        while up > 0 and counts and e != 0 and e != f
+          decreases up
+        {
+          up -= 1;
+          let next = x_above(n, e, f);
+          if x_is_in(n, node, next, f) {
+            // In the other side of an `if` it was not on the way.
+            if x_kind(n, next) == 33 { counts = false; }
+            up = 0;
+          } else if x_kind(n, next) == 49 and x_returns(n, next) { counts = false; }
+          e = next;
+        }
+        if counts { return false; }
+      }
+    }
+  }
+  return true;
+}

@@ -91,6 +91,7 @@ const S_LEMMAS_END = 16;
 const S_STEPS_END = 17;
 const S_BRANCHES_END = 18;
 const S_BEST = 40;      // the column that stops the one that moves first, see `s_farthest`
+const S_LOOKS = 41;       // how often the search looked at the nodes
 const S_TIMES_END = 19;   // how much of S_TIMES is used
 
 // A formula that occurs once. S_N_KIND: 0 true; 1 a comparison: column S_N_A is at most the long number at place S_N_B (in the pool);
@@ -107,7 +108,8 @@ const S_N_NEEDED = S_N_NOW + S_NODE_MOST;
 const S_N_NEXT = S_N_NEEDED + S_NODE_MOST; // the next node with the same hash: 1 + node, or 0
 const S_N_FIRST = S_N_NEXT + S_NODE_MOST;  // the first one with a hash: 1 + node, or 0
 const S_N_HASHES = 8192;
-const S_LITS = S_N_FIRST + S_N_HASHES;
+const S_N_WANT = S_N_FIRST + S_N_HASHES;   // S_LOOKS when this look of the search needs to know S_N_CLEAR and S_N_NOW
+const S_LITS = S_N_WANT + S_NODE_MOST;
 const S_LITS_MOST = 500_000;
 
 // The facts, in order. The first ones have the same place as on the list of checker/checker.arcp.
@@ -144,7 +146,8 @@ const S_STACK_MOST = 200_000;
 const S_STACK_1 = S_TIMES + S_TIMES_MOST;
 const S_STACK_2 = S_STACK_1 + S_STACK_MOST;
 const S_STACK_3 = S_STACK_2 + S_STACK_MOST;
-const S_PROVER_END = S_STACK_3 + 5 * S_STACK_MOST;  // others may put their own places behind it, up to S_SIZE
+const S_PROVER_END = S_STACK_3 + 5 * S_STACK_MOST;
+// Behind them the equations of prover/sums.arcp, only while `s_whole_sum` works. Others may use those places at any other time.
 const S_PR = S_PROVER_END;
 
 // ---- logic and products (prover/products.arcp), in the same array, behind the rest ----
@@ -245,4 +248,4 @@ const S_PX_Y = S_PX_X + 9 * S_LONG;
 const S_PS_DEEP = 1000;
 const S_PS_AT = S_PX_Y + 9 * S_LONG;                // open formulas: which kind, how many are left, the answer so far
 const S_PH_HEAP = S_PS_AT + 3 * S_PS_DEEP;
-const S_SIZE = S_PH_HEAP + 4_000_000;
+const S_SIZE = S_PH_HEAP + 1_800_000;

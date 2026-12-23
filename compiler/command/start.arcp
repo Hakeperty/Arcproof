@@ -1,0 +1,49 @@
+// Programs that can start others, and `run`.
+
+use text;
+use "out.arcp";
+use "letters.arcp";
+use "place.arcp";
+use "show.arcp";
+
+const E_START = "start_program";
+
+// Where the first call of `start_program` stands, or t.len when there is none. The name can mean nothing else. `toks` has three numbers for
+// each token (kind, start, end), and `last` is the one at the end.
+fn e_start_at(t: [u8], toks: [u64], last: u64) -> (r: u64) ensures r <= t.len {
+  let mut k: u64 = 0;
+  while k < last and k < toks.len / 3 decreases toks.len / 3 - k {
+    let from = toks[3 * k + 1];
+    let to = toks[3 * k + 2];
+    if toks[3 * k] == 1 and from <= to and to <= t.len {
+      if is_word(t, from, to, E_START) { return from; }
+    }
+    k += 1;
+  }
+  return t.len;
+}
+
+// The remark for it: what such a program starts is not proven.
+fn e_start_remark(place: u64, there: bool) -> (r: [u64; 16]) {
+  return [if there { 1 } else { 0 }, 0u64, 0, 0, 0, 0, 0, 0, 405, place, 0, 0, 0, 0, 0, 900050];
+}
+
+fn e_add_start_remark(o: [u8], place: u64, parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let row = e_start_remark(place, true);
+  r = e_add_error_text(r, row, 1, parts, all, names, true);
+  return r;
+}
+
+// Why `run` could not start the program that it built.
+fn e_add_not_started(o: [u8], path: [u8; 4096], failed: i64) -> (r: [u8; o.len])
+  requires -4095 <= failed and failed < 0
+{
+  let mut r = o;
+  r = e_add_text(r, "cannot start ");
+  r = e_add_part(r, path, 0, text_end(path));
+  r = e_add_text(r, ": ");
+  r = e_add_reason(r, (0 - failed) as u64);
+  r = e_add_text(r, "\n");
+  return r;
+}

@@ -1,6 +1,7 @@
 // The end of the code and the program file around it.
 
 use "code.arcp";
+use "short.arcp";
 
 // The last bytes of every program that is built: "made by the ArcProof compiler".
 const W_MARK: [u8; 29] = [109, 97, 100, 101, 32, 98, 121, 32, 116, 104, 101, 32, 65, 114, 99, 80, 114, 111, 111, 102, 32, 99, 111, 109, 112, 105, 108,
@@ -73,11 +74,11 @@ fn w_memory_start(c: [u64]) -> (r: u64)
   ensures r % 4096 == 0
   ensures r >= w_head(c) + c[0] and r < w_head(c) + c[0] + 4096
 {
-  let w_size = w_head(c) + c[0];
-  return (w_size + 4095) / 4096 * 4096;
+  let size = w_head(c) + c[0];
+  return (size + 4095) / 4096 * 4096;
 }
 
-// The end of the code: the texts, the tables and the mark. Then every distance is filled in. After this the code is ready, or
+// The end of the code: short jumps, the texts, the tables and the mark. Then every distance is filled in. After this the code is ready, or
 // c[3] says why not.
 fn w_close(c: [u64]) -> (r: [u64; c.len])
   requires c.len >= W_CODE
@@ -85,6 +86,7 @@ fn w_close(c: [u64]) -> (r: [u64; c.len])
   ensures r[3] == 0 implies (r[0] <= 2147483647 and r[7] <= W_MOST)
 {
   let mut r = c;
+  r = w_shorten(r);
   r = w_write_notes(r, 0);
   r = w_write_notes(r, 1);
   // Not checked again after the mark.
@@ -126,9 +128,9 @@ fn w_close(c: [u64]) -> (r: [u64; c.len])
       r = w_wrong(r, 12);
       return r;
     }
-    let distance = (w_start + into) as i64 - (front + at + 4) as i64;
+    let w_distance = (w_start + into) as i64 - (front + at + 4) as i64;
     // Proven to fit: the file and the memory are each at most 1 GB.
-    r = w_fill32(r, at, distance as i32);
+    r = w_fill32(r, at, w_distance as i32);
     j = j + 1;
   }
   return r;
@@ -186,7 +188,7 @@ fn w_elf_head(c: [u64], h: [u8]) -> (r: [u8; h.len])
 {
   let mut r = h;
   let front = w_head(c);
-  let w_size = front + c[0];
+  let size = front + c[0];
   let w_start = w_memory_start(c);
   r[0] = 127;
   r[1] = 69;
@@ -212,7 +214,7 @@ fn w_elf_head(c: [u64], h: [u8]) -> (r: [u8; h.len])
   r = w_write_number(r, 60, 0, 2);
   r = w_write_number(r, 62, 0, 2);
   // Part 1: this whole file, to read and run. Part 2: the stack, to read and write only. Part 3: memory for arrays, all 0.
-  r = w_part(r, 64, 1, 5, 0, w_size, w_size, 4096);
+  r = w_part(r, 64, 1, 5, 0, size, size, 4096);
   r = w_part(r, 120, 1685382481, 6, 0, 0, 0, 16);
   if w_parts(c) == 3 {
     r = w_part(r, 176, 1, 6, w_start, 0, c[7], 4096);

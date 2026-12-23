@@ -63,6 +63,12 @@ const T_GOT = 39;       // the number that `t_calc` has made, or 0
 const T_NOW = 40;       // the function that is looked at
 const T_OLD = 41;       // `old(a)` has a meaning here, in a contract
 const T_CALLED_OLD = 42; // the node of a function that is called `old`, or 0
+// For the text of the error, which nothing here reads. First about the next one, then about the one that is kept:
+const T_HOW = 43;       // 1 another type, 2 no number, 3 no array, 4 no bytes, 5 no array for a call, 6 and 7 what read_file fills
+const T_ABOUT = 44;     // its node, or 0
+const T_WANT = 45;      // the types: 2 numbers for each
+const T_HAS = 47;
+const T_KEPT = 6;       // how much further the kept ones are
 const T_FROM = 64;
 
 // Tables with one entry for each token.
@@ -76,7 +82,7 @@ const T_FUNCTION = 6; // for a name: the node of the function, or 0
 const T_LOST = 7;    // for a name: 1 a constant with an error, 2 a function with an error
 const T_BROKEN = 8;
 const T_MUTE = 9;    // for a line: the parser has an error there, so nothing more is said about it
-const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program
+const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program, 6 connect, 7 send_bytes, 8 receive_bytes, 9 wait_until, 10 start_program
 const T_TABLES = 11;
 
 // Tables with one entry for each node.
@@ -217,6 +223,10 @@ fn t_say(m: [u32], code: u64, token: u64) -> (r: [u32; m.len])
   requires token <= 4294967295
 {
   let mut r = m;
+  let how = t_get(r, T_HOW);
+  let t_about = t_get(r, T_ABOUT);
+  r = t_put(r, T_HOW, 0);
+  r = t_put(r, T_ABOUT, 0);
   r = t_put(r, T_PROBLEMS, 1);
   if code != 106 { r = t_put(r, T_OTHER, 1); }
   if code == 0 or t_tget(r, T_MUTE, t_tget(r, T_LINE, token)) != 0 { return r; }
@@ -224,7 +234,31 @@ fn t_say(m: [u32], code: u64, token: u64) -> (r: [u32; m.len])
   if old == 0 or token + 1 < old {
     r = t_put(r, T_CODE, code);
     r = t_put(r, T_PLACE, token + 1);
+    r = t_put(r, T_HOW + T_KEPT, how);
+    r = t_put(r, T_ABOUT + T_KEPT, t_about);
+    let v1 = t_get(r, T_WANT);
+    r = t_put(r, T_WANT + T_KEPT, v1);
+    let v2 = t_get(r, T_WANT + 1);
+    r = t_put(r, T_WANT + 1 + T_KEPT, v2);
+    let v3 = t_get(r, T_HAS);
+    r = t_put(r, T_HAS + T_KEPT, v3);
+    let v4 = t_get(r, T_HAS + 1);
+    r = t_put(r, T_HAS + 1 + T_KEPT, v4);
   }
+  return r;
+}
+
+// What the text of the next error is about: node x, the type that is needed there and the one that it has.
+fn t_about(m: [u32], how: u64, x: u64, wanted: u64, found: u64) -> (r: [u32; m.len])
+  requires how <= 7
+{
+  let mut r = m;
+  r = t_put(r, T_HOW, how);
+  r = t_put(r, T_ABOUT, x % T_WORD);
+  r = t_put(r, T_WANT, wanted % T_WORD);
+  r = t_put(r, T_WANT + 1, wanted / T_WORD);
+  r = t_put(r, T_HAS, found % T_WORD);
+  r = t_put(r, T_HAS + 1, found / T_WORD);
   return r;
 }
 
@@ -240,6 +274,7 @@ fn t_fail(m: [u32], code: u64, token: u64) -> (r: [u32; m.len])
 fn t_fail_at(m: [u32], code: u64, x: u64) -> (r: [u32; m.len]) {
   let mut r = m;
   let v1 = t_nget(r, T_TOKEN, x);
+  if t_get(r, T_HOW) == 0 { r = t_put(r, T_ABOUT, x % T_WORD); }
   r = t_fail(r, code, v1);
   return r;
 }
@@ -633,6 +668,11 @@ const T_WRITE_FILE = "write_file";
 const T_REPLACE_FILE = "replace_file";
 const T_PRINT_ERROR = "print_error";
 const T_WRITE_PROGRAM = "write_program";
+const T_CONNECT = "connect";
+const T_SEND_BYTES = "send_bytes";
+const T_RECEIVE_BYTES = "receive_bytes";
+const T_WAIT_UNTIL = "wait_until";
+const T_START_PROGRAM = "start_program";
 
 fn t_is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
   requires from <= to and to <= t.len
@@ -652,13 +692,18 @@ fn t_is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
 // What comes with the language and is written like a function.
 fn t_given(t: [u8], from: u64, to: u64) -> (r: u64)
   requires from <= to and to <= t.len
-  ensures r <= 5
+  ensures r <= 10
 {
   if t_is_word(t, from, to, T_READ_FILE) { return 1; }
   if t_is_word(t, from, to, T_WRITE_FILE) { return 2; }
   if t_is_word(t, from, to, T_REPLACE_FILE) { return 3; }
   if t_is_word(t, from, to, T_PRINT_ERROR) { return 4; }
   if t_is_word(t, from, to, T_WRITE_PROGRAM) { return 5; }
+  if t_is_word(t, from, to, T_CONNECT) { return 6; }
+  if t_is_word(t, from, to, T_SEND_BYTES) { return 7; }
+  if t_is_word(t, from, to, T_RECEIVE_BYTES) { return 8; }
+  if t_is_word(t, from, to, T_WAIT_UNTIL) { return 9; }
+  if t_is_word(t, from, to, T_START_PROGRAM) { return 10; }
   return 0;
 }
 
@@ -730,27 +775,50 @@ fn t_put_name(m: [u32], t: [u8], i: u64) -> (r: [u32; m.len])
   return r;
 }
 
-// `write_file`, `replace_file` and `write_program` are called like functions, so a node for a function is made behind the others:
-// fn (path: [u8], data: [u8], n: u64) -> (failed: i64). It has no body, and its token says nothing.
-fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
-  requires x <= 4294967295
+// One function that comes with the language: `many` inputs from node x on, then the result, a list of all of them from the last one on,
+// and the function. `types` are those of the inputs and of the result. Input number `t_changed` has `mut`. It has no body, and its token says nothing.
+fn t_add_one(m: [u32], x: u64, many: u64, types: [u64; 5], t_changed: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295 and many <= 4
 {
   let mut r = m;
   let mut k: u64 = 0;
-  while k < 4
-    invariant k <= 4 and x <= 4294967295
-    decreases 4 - k
+  while k <= many
+    invariant k <= many + 1 and x <= 4294967295 and many <= 4
+    decreases many + 1 - k
   {
-    r = t_nput(r, T_KIND, x + k, if k < 3 { 50 } else { 51 });
-    r = t_put_type(r, x + k, if k < 2 { 6 + T_WORD * (T_OF + k) } else if k == 2 { 9 } else { 5 });
-    r = t_nput(r, T_KIND, x + 7 - k, 37);
-    r = t_nput(r, T_A, x + 7 - k, x + k);
-    if k < 3 { r = t_nput(r, T_B, x + 7 - k, x + 6 - k); }
+    r = t_nput(r, T_KIND, x + k, if k == many { 51 } else if k == t_changed { 69 } else { 50 });
+    r = t_put_type(r, x + k, types[k]);
+    r = t_nput(r, T_KIND, x + many + 1 + k, 37);
+    r = t_nput(r, T_A, x + many + 1 + k, x + many - k);
+    if k > 0 { r = t_nput(r, T_B, x + many + 1 + k, x + many + k); }
     k += 1;
   }
-  r = t_nput(r, T_KIND, x + 8, 55);
-  r = t_nput(r, T_B, x + 8, x + 7);
-  r = t_nput(r, T_OUTSIDE, x + 8, 1);
+  let f = x + 2 * many + 2;
+  r = t_nput(r, T_KIND, f, 55);
+  r = t_nput(r, T_B, f, f - 1);
+  r = t_nput(r, T_OUTSIDE, f, 1);
+  return r;
+}
+
+// They are called like functions, so a node for each of them is made behind the others. conditions/tree.arcp counts on these places.
+//   write_file, replace_file, write_program: fn (path: [u8], data: [u8], n: u64) -> (failed: i64)
+//   connect: fn (path: [u8]) -> (c: i32)
+//   send_bytes: fn (c: i32, data: [u8], from: u64, to: u64) -> (sent: i64)
+//   receive_bytes: fn (c: i32, mut data: [u8]) -> (got: i64)
+//   wait_until: fn (time: i64) -> (now: i64)
+//   start_program: fn (data: [u8], n: u64, from: u64) -> (failed: i64), behind the contracts of the others
+fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
+  requires x <= T_NODES
+{
+  let mut r = m;
+  let first = 6 + T_WORD * T_OF;  // u8, as long as the first input
+  let second = first + T_WORD;
+  r = t_add_one(r, x, 3, [first, second, 9, 5, 0], 5);
+  r = t_add_one(r, x + 9, 1, [first, 4, 0, 0, 0], 5);
+  r = t_add_one(r, x + 14, 4, [4, second, 9, 9, 5], 5);
+  r = t_add_one(r, x + 25, 2, [4, second, 5, 0, 0], 1);
+  r = t_add_one(r, x + 32, 1, [5, 5, 0, 0, 0], 5);
+  r = t_add_one(r, x + 93, 3, [first, 9, 9, 5, 0], 5);
   let count = t_get(r, T_TOKEN_COUNT);
   let mut i: u64 = 0;
   while i < count
@@ -759,6 +827,11 @@ fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   {
     let g = t_tget(r, T_GIVEN, i);
     if g == 2 or g == 3 or g == 5 { r = t_tput(r, T_FUNCTION, i, x + 8); }
+    if g == 6 { r = t_tput(r, T_FUNCTION, i, x + 13); }
+    if g == 7 { r = t_tput(r, T_FUNCTION, i, x + 24); }
+    if g == 8 { r = t_tput(r, T_FUNCTION, i, x + 31); }
+    if g == 9 { r = t_tput(r, T_FUNCTION, i, x + 36); }
+    if g == 10 { r = t_tput(r, T_FUNCTION, i, x + 101); }
     i += 1;
   }
   return r;
@@ -1072,6 +1145,9 @@ fn t_item_ends(m: [u32]) -> (r: [u32; m.len]) {
       let v1 = t_get(r, T_KEY_CODE);
       r = t_put(r, T_CODE, v1);
       r = t_put(r, T_PLACE, token + 1);
+      r = t_put(r, T_HOW + T_KEPT, 0);
+      let v3 = (t_get(r, T_KEY) + T_WORD - 1) % T_WORD;
+      r = t_put(r, T_ABOUT + T_KEPT, v3);
     }
     let v2 = t_tget(r, T_LINE, token);
     r = t_tput(r, T_MUTE, v2, 1);
@@ -1323,6 +1399,7 @@ fn t_same(m: [u32], x: u64, wanted: u64, found: u64) -> (r: [u32; m.len]) {
   let w = t_known(r, wanted);
   let f = t_known(r, found);
   if t_go_together(w, f) { return t_unite(r, w, f); }
+  r = t_about(r, 1, x, w, f);
   r = t_fail_at(r, 103, x);
   return r;
 }
@@ -1338,7 +1415,8 @@ fn t_yes_no(m: [u32], x: u64) -> (r: [u32; m.len]) {
 fn t_bytes(m: [u32], x: u64) -> (r: [u32; m.len]) {
   let mut r = m;
   let ty = t_type_at(r, x);
-  if not t_is_array(ty) { return t_fail_at(r, 103, x); }
+  if not t_is_array(ty) { r = t_about(r, 3, x, 0, ty); return t_fail_at(r, 103, x); }
+  if not t_go_together(6, ty % T_WORD) { r = t_about(r, 4, x, 6, ty % T_WORD); return t_fail_at(r, 103, x); }
   r = t_same(r, x, 6, ty % T_WORD);
   return r;
 }
@@ -1346,6 +1424,8 @@ fn t_bytes(m: [u32], x: u64) -> (r: [u32; m.len]) {
 fn t_number(m: [u32], x: u64) -> (r: [u32; m.len]) {
   let mut r = m;
   if t_is_number(t_type_at(r, x)) { return r; }
+  let ty = t_type_at(r, x);
+  r = t_about(r, 2, x, 0, ty);
   return t_fail_at(r, 103, x);
 }
 
@@ -1907,7 +1987,7 @@ fn t_element(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   if t_step == 0 { return t_then(r, 1, a); }
   let ty = t_type_at(r, a);
   if t_step == 1 {
-    if not t_is_array(ty) { return t_fail_at(r, 103, a); }
+    if not t_is_array(ty) { r = t_about(r, 3, a, 0, ty); return t_fail_at(r, 103, a); }
     return t_then(r, 2, i);
   }
   r = t_number(r, i);
@@ -1920,7 +2000,7 @@ fn t_length_of(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let a = t_nget(r, T_B, x);
   if t_step == 0 { return t_then(r, 1, a); }
   let ty = t_type_at(r, a);
-  if not t_is_array(ty) { return t_fail_at(r, 103, a); }
+  if not t_is_array(ty) { r = t_about(r, 3, a, 0, ty); return t_fail_at(r, 103, a); }
   if ty / T_WORD >= T_OF { return t_done(r, x, 9); }
   if t_nget(r, T_FIX, x) == 0 {
     r = t_keep_small(r, ty / T_WORD);
@@ -2109,7 +2189,7 @@ fn t_call(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let want = t_type_of(r, t_nget(r, T_A, t_takes));
   let found = t_type_at(r, e);
   if t_get(r, T_CONTRACT) == 0 or not t_is_number(want) or not t_is_number(found) {
-    if want / T_WORD >= T_OF and not t_is_array(found) and want / T_WORD - T_OF == t_top(r, 4) { return t_fail_at(r, 103, e); }
+    if want / T_WORD >= T_OF and not t_is_array(found) and want / T_WORD - T_OF == t_top(r, 4) { r = t_about(r, 5, e, want, found); return t_fail_at(r, 103, e); }
     let v3 = t_real(r, x, want);
     r = t_same(r, e, v3, found);
     if t_get(r, T_FAIL) != 0 { return r; }
@@ -2345,7 +2425,7 @@ fn t_store(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
       return t_statement_ends(r, false);
     }
     let ty = t_known(r, t_seen_type(r, i));
-    if in_array and not t_is_array(ty) { return t_give_up(r, 103, token, false); }
+    if in_array and not t_is_array(ty) { r = t_about(r, 3, to, 0, ty); return t_give_up(r, 103, token, false); }
     if t_get(r, T_SEEN_AT + 5 * (i - 1) + 3) == 0 { return t_give_up(r, 104, token, false); }
     let v1 = t_get(r, T_SEEN_AT + 5 * (i - 1) + 4);
     r = t_nput(r, T_REF, to, v1);
@@ -2428,10 +2508,10 @@ fn t_receives(m: [u32], a: u64, count: bool, token: u64) -> (r: [u32; m.len])
   r = t_nput(r, T_REF, a, v1);
   r = t_put_type(r, a, ty);
   if count {
-    if not t_go_together(5, ty) { return t_fail(r, 103, token); }
+    if not t_go_together(5, ty) { r = t_about(r, 7, a, 5, ty); return t_fail(r, 103, token); }
     return t_unite(r, 5, ty);
   }
-  if not t_is_array(ty) or not t_go_together(6, ty % T_WORD) { return t_fail(r, 103, token); }
+  if not t_is_array(ty) or not t_go_together(6, ty % T_WORD) { r = t_about(r, 6, a, 6, ty); return t_fail(r, 103, token); }
   r = t_unite(r, 6, ty % T_WORD);
   return r;
 }
@@ -2721,6 +2801,7 @@ fn t_short_claim(m: [u32], value: u64, result: u64) -> (r: [u32; m.len])
     let w = t_known(r, t_seen_type(r, i));
     let f = t_type_at(r, e);
     if t_is_array(w) or t_is_array(f) {
+      r = t_about(r, 1, e, w, f);
       r = t_fail(r, 103, token);
     } else if not (t_is_number(w) and t_is_number(f)) {
       r = t_same(r, e, w, f);
@@ -2816,6 +2897,7 @@ fn t_close_one(m: [u32], x: u64, ty: u64) -> (r: [u32; m.len]) {
   if v != 0 and t_is_number(ty) and (kind == 1 or kind == 9 or kind == 4 or kind == 5 or kind == 28) {
     if not t_in_range(r, v, ty) {
       let token = t_nget(r, T_TOKEN, x);
+      r = t_put(r, T_ABOUT, x);
       r = t_say(r, 105, token);
     }
   }

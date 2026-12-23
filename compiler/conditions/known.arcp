@@ -7,6 +7,7 @@
 //   k = c_known_made(k, a, place);     what read a gives, from how its array was made; for a list: at this one of its places
 //   k = c_known_instance(k, f, x, y);  when `forall` f is true, its test is true for these values of its names (y counts only with two)
 //   k = c_known_witness(k, f);         when it is false, there are values for which its test is false
+//   k = c_known_asked(k, asked, at);   those of the four that stand in a list, one after the other
 //   k = c_write(k); q = c_known_question(q, k);   the question with all facts so far, in the form of the checker, products behind it
 //
 // Each of the four adds facts that hold by definition, so any choice of them is right, and k[C_KN_ADDED] is 1 when one was new.
@@ -46,7 +47,7 @@ fn c_known_read(k: [i64; C_SIZE], i: i64) -> (e: i64)
   return c_rd(k, C_KN_READ0 + i);
 }
 
-// A `forall`: its variable, how many names, the test, the parts, and for each name its variable, from and to.
+// A `forall`: its variable, how many names, the test, the parts, for each name its variable, from and to, and 1 when it has a witness.
 fn c_known_forall(k: [i64; C_SIZE], i: i64) -> (f: i64)
   ensures -C_BASE < f and f < C_BASE
 {
@@ -471,7 +472,7 @@ fn c_known_load_forall(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
   r = c_known_next(r, q);
   let n = c_rd(r, C_RET);
   if n < 1 or n > 2 { r = c_fail(r, 3); return r; }
-  r = c_alloc(r, 4 + 3 * n);
+  r = c_alloc(r, 5 + 3 * n);
   let f = c_rd(r, C_RET);
   r = c_wr(r, f, yes);
   r = c_wr(r, f + 1, n);
@@ -512,6 +513,7 @@ fn c_known_load_forall(k: [i64; C_SIZE], q: [i64]) -> (r: [i64; C_SIZE])
     to = part + 1;
     j = j + 1;
   }
+  r = c_wr(r, f + 4 + 3 * n, 0);
   let number = c_rd(r, C_KN_FORALLS);
   if number < 0 or number >= C_TASK_END - C_KN_FORALL0 { r = c_fail(r, 2); return r; }
   r = c_wr(r, C_KN_FORALL0 + number, f);
@@ -953,7 +955,7 @@ fn c_known_at(k: [i64; C_SIZE], f: i64, first: i64, second: i64) -> (r: [i64; C_
       r = c_known_element(r, rec, at);
       let value = c_rd(r, C_RET);
       let sort = if c_rd(r, rec + 1) == 1 { 2 } else { 1 };
-    r = c_known_put(r, var, sort, value);
+      r = c_known_put(r, var, sort, value);
     } else {
       let of = c_rd(r, d + 1);
       let by = c_rd(r, d + 2);
@@ -1082,5 +1084,44 @@ fn c_known_witness(k: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
   r = c_f_two(r, 6, whole, there);
   let fact = c_rd(r, C_RET);
   r = c_known_add(r, fact);
+  let names = c_rd(r, f + 1);
+  if names >= 1 and names <= 2 { r = c_wr(r, f + 4 + 3 * names, 1); }
+  return r;
+}
+
+// Facts that somebody else has chosen, from a list that starts at this place: how many, and for each 1 and its two numbers for
+// c_known_same, 2 and two for c_known_made, 3, the `forall` and two sums for c_known_instance (the second is 0 when there is one name), or 4 and
+// the `forall` for c_known_witness. Nothing of the list is believed: a number that is not there is an error, and every fact holds.
+fn c_known_asked(k: [i64; C_SIZE], asked: [i64], c_start: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_wr(r, C_KN_AT, c_start);
+  r = c_known_next(r, asked);
+  let n = c_rd(r, C_RET);
+  if n < 0 { r = c_fail(r, 3); }
+  let mut i = 0;
+  while i < n and r[C_ERR] == 0
+    invariant 0 <= i
+    decreases n - i
+  {
+    r = c_known_next(r, asked);
+    let what = c_rd(r, C_RET);
+    r = c_known_next(r, asked);
+    let a = c_rd(r, C_RET);
+    if what == 1 or what == 2 {
+      r = c_known_next(r, asked);
+      let b = c_rd(r, C_RET);
+      if what == 1 { r = c_known_same(r, a, b); } else { r = c_known_made(r, a, b); }
+    } else if what == 3 {
+      r = c_known_sum(r, asked);
+      let first = c_rd(r, C_RET);
+      r = c_known_sum(r, asked);
+      let second = c_rd(r, C_RET);
+      r = c_known_instance(r, a, first, second);
+    } else if what == 4 {
+      r = c_known_witness(r, a);
+    } else { r = c_fail(r, 3); }
+    i = i + 1;
+  }
   return r;
 }

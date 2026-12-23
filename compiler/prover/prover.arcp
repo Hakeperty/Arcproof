@@ -77,12 +77,78 @@ fn s_true_now(a: [i64; S_SIZE], c: i64, most: i64) -> (s: [i64; S_SIZE])
   return s;
 }
 
-// S_N_CLEAR and S_N_NOW of all formulas of the question. Parts come before what they are in.
+// Marks the parts of node n: this look wants to know them.
+fn s_want_parts(a: [i64; S_SIZE], n: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= n and n < S_NODE_MOST
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  if s[S_N_KIND + n] != 3 { return s; }
+  let s_look = s[S_LOOKS];
+  let at = s[S_N_A + n];
+  let count = s[S_N_B + n];
+  if at < 0 or count < 0 or at + count > S_LITS_MOST { return s_fail(s); }
+  let mut k = 0;
+  while k < count
+    invariant 0 <= k and 0 <= at and at + count <= S_LITS_MOST
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases count - k
+  {
+    let p = s[S_LITS + at + k] / 2;
+    if p >= 0 and p < S_NODE_MOST { s[S_N_WANT + p] = s_look; }
+    k = k + 1;
+  }
+  return s;
+}
+
+// Marks all formulas inside the "or"s that the search can choose from. Nobody asks about the others, and most are only the limits of
+// a variable.
+fn s_want(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let s_look = s[S_LOOKS] + 1;
+  if s_look >= S_UNIT { return s_fail(s); }
+  s[S_LOOKS] = s_look;
+  let ors = s[S_ORS_END];
+  let useful = s[S_USEFUL_END];
+  let mut k = 0;
+  while k < ors + useful and k < 2 * S_LIST_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases ors + useful - k
+  {
+    let at = if k < ors { S_ORS + k } else { S_USEFUL + k - ors };
+    let id = if at >= S_ORS and at < S_TOLD { s[at] } else { -1 };
+    if id >= 0 and id < S_FACT_MOST {
+      let n = s[S_F_LIT + id] / 2;
+      if n >= 0 and n < S_NODE_MOST { s = s_want_parts(s, n); }
+    }
+    k = k + 1;
+  }
+  // Parts come before what they are in.
+  let mut n2 = if s[S_NODES_END] < S_NODE_MOST { s[S_NODES_END] } else { S_NODE_MOST };
+  while n2 > 0
+    invariant n2 <= S_NODE_MOST and -S_UNIT < s_look and s_look < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases n2
+  {
+    n2 = n2 - 1;
+    if s[S_N_WANT + n2] == s_look { s = s_want_parts(s, n2); }
+  }
+  return s;
+}
+
+// S_N_CLEAR and S_N_NOW of the formulas that `s_want` marked. Parts come before what they are in.
 fn s_look_at_nodes(a: [i64; S_SIZE], whole: bool) -> (s: [i64; S_SIZE])
   requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
   let mut s = a;
+  s = s_want(s);
+  let s_look = s[S_LOOKS];
   let end = s[S_NODES_END];
   let mut n = 0;
   while n < end and n < S_NODE_MOST
@@ -90,7 +156,7 @@ fn s_look_at_nodes(a: [i64; S_SIZE], whole: bool) -> (s: [i64; S_SIZE])
     invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases end - n
   {
-    if s[S_N_NEXT + n] != -1 {
+    if s[S_N_WANT + n] == s_look and s[S_N_NEXT + n] != -1 {
       let kind = s[S_N_KIND + n];
       let mut clear = s[S_N_HELD + n];
       let mut now = 0;
@@ -169,12 +235,57 @@ fn s_open_parts(a: [i64; S_SIZE], n: i64, whole: bool) -> (r: i64)
   return open;
 }
 
+// How many of the open cases are about one side of a value of column c.
+fn s_cuts_of(a: [i64; S_SIZE], c: i64) -> (r: i64)
+{
+  let mut r = 0;
+  let mut f = if a[S_DEEP] <= S_FRAME_MOST { a[S_DEEP] } else { S_FRAME_MOST };
+  while f > 0
+    invariant f <= S_FRAME_MOST and 0 <= r and r <= S_FRAME_MOST - f
+    decreases f
+  {
+    f = f - 1;
+    let at = S_FRAME + S_FRAME_SIZE * f;
+    if a[at + S_FR_KIND] == 4 {
+      let n = a[at + S_FR_WHAT] / 2;
+      if n >= 0 and n < S_NODE_MOST { if a[S_N_KIND + n] == 1 and a[S_N_A + n] == c { r = r + 1; } }
+    }
+  }
+  return r;
+}
+
+// Two variables can move each other by one, without end, when each is cut at the value found. So a variable that was cut often in
+// the cases that are open is cut in the middle of what is left of it: that ends after as many cuts as its limits have bits.
+fn s_middle(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let v = s[S_TERM];
+  if v < 0 or v >= S_COLS { return s; }
+  let c = s[S_OF_VAR + v] - 1;
+  if c < 0 or c >= S_COLS { return s; }
+  if s[S_LOW_WHY + c] < 0 or s[S_HIGH_WHY + c] < 0 or s_cuts_of(s, c) < 250 { return s; }
+  s = s_long_copy(s, S_HIGHS + S_LONG * c, S_T_2);
+  s = s_long_add(s, S_T_2, S_LOWS + S_LONG * c, -1, 0);
+  s = s_long_tidy(s, S_T_2);
+  if s_long_sign(s, S_T_2) <= 0 { return s; }
+  s = s_long_divide_small(s, S_T_2, 2);
+  s = s_long_add(s, S_T_2, S_LOWS + S_LONG * c, 1, 0);
+  s = s_long_tidy(s, S_T_2);
+  s = s_long_negate(s, S_T_2);
+  s = s_long_copy(s, S_T_2, S_ALONE);
+  s = s_long_set(s, S_TERM + 1, 1);
+  return s;
+}
+
 // Looks at both sides of a value of the sum at S_TERM: at most minus S_ALONE, or more.
 fn s_cut_sum(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
   requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
   let mut s = a;
+  if s[S_TERMS] == 1 and s[S_CUTS_NOW] >= 100 { s = s_middle(s); }
   s = s_lit_of_sum(s);
   let lit = s[S_LEFT];
   if lit < 0 { return s_fail(s); }

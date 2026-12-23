@@ -165,6 +165,24 @@ fn c_widen_value(m: [i64; C_SIZE], rec: i64, s: i64) -> (r: [i64; C_SIZE])
   return r;
 }
 
+// Where the range of an array starts whose elements have no size: at its first value, or at the first of two arrays.
+fn c_first_range(m: [i64; C_SIZE], rec: i64, made: i64, a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < rec and rec < C_BASE and -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  if made == 4 {
+    r = c_big_copy(r, b + C_A_LO, rec + C_A_LO, false);
+    r = c_big_copy(r, b + C_A_HI, rec + C_A_HI, false);
+    return r;
+  }
+  if made != 2 and (made != 3 or a < 1) { r = c_fail(r, 5); return r; }
+  let v = if made == 2 { a } else { c_rd(r, b) };
+  r = c_sum_bounds(r, v);
+  r = c_big_copy(r, C_BC, rec + C_A_LO, false);
+  r = c_big_copy(r, C_BD, rec + C_A_HI, false);
+  return r;
+}
+
 // A new array. The range of the elements comes from their type and from the values themselves. A value can be outside the type: in
 // a contract numbers have no size, and that a value in the program fits is only known on the path that calculates it. What is
 // said here holds on every path, so taking the type for granted would make something false out of what is only large.
@@ -177,7 +195,9 @@ fn c_new_array(m: [i64; C_SIZE], elem: i64, made: i64, a: i64, b: i64, c: i64) -
   let number = c_rd(r, C_ARRAY_COUNT);
   r = c_wr(r, C_ARRAY_COUNT, number + 1);
   r = c_wr(r, rec, number);
-  r = c_wr(r, rec + 1, elem);
+  // In a contract the numbers of a list have no size (16 and more, and 0 once it is noted): then only the values say the range.
+  let open = elem >= 16 or elem == 0 and made == 4;
+  r = c_wr(r, rec + 1, if open { 0 } else { elem });
   r = c_wr(r, rec + C_A_KIND, made);
   r = c_wr(r, rec + C_A_A, a);
   r = c_wr(r, rec + C_A_B, b);
@@ -186,9 +206,13 @@ fn c_new_array(m: [i64; C_SIZE], elem: i64, made: i64, a: i64, b: i64, c: i64) -
     r = c_big3(r, rec + C_A_LO, 0, 0, 0);
     r = c_big3(r, rec + C_A_HI, 0, 0, 0);
   } else {
-    r = c_ty_range(r, elem);
-    r = c_big_copy(r, C_BLO, rec + C_A_LO, false);
-    r = c_big_copy(r, C_BHI, rec + C_A_HI, false);
+    if open {
+      r = c_first_range(r, rec, made, a, b);
+    } else {
+      r = c_ty_range(r, elem);
+      r = c_big_copy(r, C_BLO, rec + C_A_LO, false);
+      r = c_big_copy(r, C_BHI, rec + C_A_HI, false);
+    }
     if made == 1 {
       r = c_widen_value(r, rec, c);
       r = c_widen(r, rec, a + C_A_LO, a + C_A_HI);

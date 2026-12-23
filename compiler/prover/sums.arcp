@@ -1,7 +1,7 @@
 // Sums that must be whole and are not: `s_tight` and `s_whole_sum`.
 //
-// The equations stand in an array of their own, g: numbers of Z digits in base S_UNIT, the lowest first, all with the sign of the number.
-// When a number gets longer or something does not fit, there is no answer (g[S_G_FINE] is 0) and the search takes another way.
+// The equations stand behind the places of the prover: numbers of Z digits in base S_UNIT, the lowest first, all with the sign of the number.
+// When a number gets longer or something does not fit, there is no answer (S_G_FINE is 0) and the search takes another way.
 
 use "places.arcp";
 use "long.arcp";
@@ -12,13 +12,15 @@ const S_TIGHT = 93;     // how many columns sit on a limit; their numbers are in
 const S_ONE_VALUE = 94; // how many of them, the first ones, have only one value
 
 const S_Z = 6;
-const S_G_FINE = 0;
-const S_G_LEFT = 1;     // 1 when a division left something
-const S_G_VARS = 2;     // how many variables
-const S_G_WORK = 3;
-const S_G_VAR = 10;                 // the variable of each place in an equation
+const S_G_FINE = S_PROVER_END + 0;
+const S_G_LEFT = S_PROVER_END + 1;     // 1 when a division left something
+const S_G_VARS = S_PROVER_END + 2;     // how many variables
+const S_G_WORK = S_PROVER_END + 3;
+const S_G_LONG = S_PROVER_END + 4;     // 0 while every factor of a variable has only one digit, so that nobody has to look at the others
+const S_G_VAR = S_PROVER_END + 10;    // the variable of each place in an equation
 const S_G_PLACE = S_G_VAR + S_COLS;   // for each variable 1 + its place, or 0
-const S_G_Q = S_G_PLACE + S_COLS;     // numbers for a moment
+const S_G_COL = S_G_PLACE + S_COLS;     // which place in the equations a variable has now that is the first, the second, ... to be solved
+const S_G_Q = S_G_COL + S_COLS;     // numbers for a moment
 const S_G_R = S_G_Q + S_Z;
 const S_G_X = S_G_R + S_Z;
 const S_G_Y = S_G_X + S_Z;
@@ -26,7 +28,6 @@ const S_G_ONE = S_G_Y + S_Z;
 // The equations: a number for each variable, what they add up to, and what is solved for. Then as many rows for the sums that are
 // solved for: a number for each variable.
 const S_G_AT = S_G_ONE + S_Z;
-const S_G_SIZE = 3_000_000;
 
 // ---- the columns that sit on a limit ----
 
@@ -127,46 +128,44 @@ fn s_tight(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
 
 // ---- numbers of Z digits ----
 
-fn s_g_fail(g: [i64; S_G_SIZE]) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+fn s_g_clear(a: [i64; S_SIZE], p: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and p + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  m[S_G_FINE] = 0;
-  return m;
-}
-
-fn s_g_clear(g: [i64; S_G_SIZE], p: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= p and p + S_Z <= S_G_SIZE
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
-{
-  let mut m = g;
+  let mut s = a;
   let mut j = 0;
   while j < S_Z
     invariant 0 <= j
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
-  { m[p + j] = 0; j = j + 1; }
-  return m;
+  { s[p + j] = 0; j = j + 1; }
+  return s;
 }
 
-fn s_g_zero(g: [i64; S_G_SIZE], p: i64) -> (r: bool)
-  requires 0 <= p and p + S_Z <= S_G_SIZE
+// Has the number no more than one digit?
+fn s_g_short(a: [i64; S_SIZE], p: i64) -> (r: bool)
+  requires 0 <= p and p + S_Z <= S_SIZE
 {
-  let mut j = 0;
-  while j < S_Z
-    invariant 0 <= j
-    decreases S_Z - j
-  {
-    if g[p + j] != 0 { return false; }
-    j = j + 1;
-  }
-  return true;
+  return a[p + 1] == 0 and a[p + 2] == 0 and a[p + 3] == 0 and a[p + 4] == 0 and a[p + 5] == 0;
 }
 
-fn s_g_sign(g: [i64; S_G_SIZE], p: i64) -> (r: i64)
-  requires 0 <= p and p + S_Z <= S_G_SIZE
+fn s_g_zero(a: [i64; S_SIZE], p: i64) -> (r: bool)
+  requires 0 <= p and p + S_Z <= S_SIZE
+{
+  return a[p] == 0 and s_g_short(a, p);
+}
+
+// The same for the factor of a variable.
+fn s_g_none(a: [i64; S_SIZE], p: i64) -> (r: bool)
+  requires 0 <= p and p + S_Z <= S_SIZE
+{
+  if a[S_G_LONG] == 0 { return a[p] == 0; }
+  return s_g_zero(a, p);
+}
+
+fn s_g_sign(a: [i64; S_SIZE], p: i64) -> (r: i64)
+  requires 0 <= p and p + S_Z <= S_SIZE
   ensures  -1 <= r and r <= 1
 {
   let mut j = S_Z;
@@ -175,16 +174,16 @@ fn s_g_sign(g: [i64; S_G_SIZE], p: i64) -> (r: i64)
     decreases j
   {
     j = j - 1;
-    if g[p + j] > 0 { return 1; }
-    if g[p + j] < 0 { return -1; }
+    if a[p + j] > 0 { return 1; }
+    if a[p + j] < 0 { return -1; }
   }
   return 0;
 }
 
 // -1, 0 or 1: is the number at x closer to 0 than the one at y, as far, or farther?
-fn s_g_compare(g: [i64; S_G_SIZE], x: i64, y: i64) -> (r: i64)
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= x and x + S_Z <= S_G_SIZE and 0 <= y and y + S_Z <= S_G_SIZE
+fn s_g_compare(a: [i64; S_SIZE], x: i64, y: i64) -> (r: i64)
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= x and x + S_Z <= S_SIZE and 0 <= y and y + S_Z <= S_SIZE
 {
   let mut j = S_Z;
   while j > 0
@@ -192,8 +191,8 @@ fn s_g_compare(g: [i64; S_G_SIZE], x: i64, y: i64) -> (r: i64)
     decreases j
   {
     j = j - 1;
-    let d = g[x + j];
-    let e = g[y + j];
+    let d = a[x + j];
+    let e = a[y + j];
     let f = if d < 0 { -d } else { d };
     let h = if e < 0 { -e } else { e };
     if f < h { return -1; }
@@ -203,69 +202,69 @@ fn s_g_compare(g: [i64; S_G_SIZE], x: i64, y: i64) -> (r: i64)
 }
 
 // Copies a number without its sign.
-fn s_g_size(g: [i64; S_G_SIZE], from: i64, to: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= from and from + S_Z <= S_G_SIZE and 0 <= to and to + S_Z <= S_G_SIZE
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+fn s_g_size(a: [i64; S_SIZE], from: i64, to: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= from and from + S_Z <= S_SIZE and 0 <= to and to + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
+  let mut s = a;
   let mut j = 0;
   while j < S_Z
     invariant 0 <= j
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
   {
-    let d = m[from + j];
-    m[to + j] = if d < 0 { -d } else { d };
+    let d = s[from + j];
+    s[to + j] = if d < 0 { -d } else { d };
     j = j + 1;
   }
-  return m;
+  return s;
 }
 
-fn s_g_negate(g: [i64; S_G_SIZE], p: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= p and p + S_Z <= S_G_SIZE
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+fn s_g_negate(a: [i64; S_SIZE], p: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and p + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
+  let mut s = a;
   let mut j = 0;
   while j < S_Z
     invariant 0 <= j
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
   {
-    let d = m[p + j];
-    m[p + j] = -d;
+    let d = s[p + j];
+    s[p + j] = -d;
     j = j + 1;
   }
-  return m;
+  return s;
 }
 
 // Gives all digits the sign of the number.
-fn s_g_tidy(g: [i64; S_G_SIZE], p: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= p and p + S_Z <= S_G_SIZE
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+fn s_g_tidy(a: [i64; S_SIZE], p: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= p and p + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  let up = s_g_sign(m, p) > 0;
+  let mut s = a;
+  let up = s_g_sign(s, p) > 0;
   let mut borrow = 0;
   let mut j = 0;
   while j < S_Z
     invariant 0 <= j and 0 <= borrow and borrow <= 1
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
   {
     if up {
-      let d = m[p + j] - borrow;
-      if d < 0 { m[p + j] = d + S_UNIT; borrow = 1; } else { m[p + j] = d; borrow = 0; }
+      let d = s[p + j] - borrow;
+      if d < 0 { s[p + j] = d + S_UNIT; borrow = 1; } else { s[p + j] = d; borrow = 0; }
     } else {
-      let e = m[p + j] + borrow;
-      if e > 0 { m[p + j] = e - S_UNIT; borrow = 1; } else { m[p + j] = e; borrow = 0; }
+      let e = s[p + j] + borrow;
+      if e > 0 { s[p + j] = e - S_UNIT; borrow = 1; } else { s[p + j] = e; borrow = 0; }
     }
     j = j + 1;
   }
-  return m;
+  return s;
 }
 
 // One digit of a product, with what was there before.
@@ -277,133 +276,157 @@ fn s_g_step(old: i64, by: i64, digit: i64, carry: i64) -> (t: i64)
 }
 
 // Adds x * y to the number at `to`, or takes it off. The three are at different places.
-fn s_g_product(g: [i64; S_G_SIZE], to: i64, x: i64, y: i64, minus: bool) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= to and to + S_Z <= S_G_SIZE and 0 <= x and x + S_Z <= S_G_SIZE and 0 <= y and y + S_Z <= S_G_SIZE
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+fn s_g_product(a: [i64; S_SIZE], to: i64, x: i64, y: i64, minus: bool) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= to and to + S_Z <= S_SIZE and 0 <= x and x + S_Z <= S_SIZE and 0 <= y and y + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
+  let mut s = a;
   let mut i = 0;
   while i < S_Z
     invariant 0 <= i
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - i
   {
-    let digit = m[y + i];
+    let digit = s[y + i];
     if digit != 0 {
       let by = if minus { -digit } else { digit };
       let mut carry = 0;
       let mut j = 0;
       while j < S_Z
         invariant 0 <= j and 0 <= i and i < S_Z and -S_UNIT < carry and carry < S_UNIT and -S_UNIT < by and by < S_UNIT
-        invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+        invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
         decreases S_Z - j
       {
-        let d = m[x + j];
+        let d = s[x + j];
         if i + j < S_Z {
-          let t = s_g_step(m[to + i + j], by, d, carry);
-          m[to + i + j] = t % S_UNIT;
+          let t = s_g_step(s[to + i + j], by, d, carry);
+          s[to + i + j] = t % S_UNIT;
           carry = t / S_UNIT;
-        } else if d != 0 or carry != 0 { m[S_G_FINE] = 0; return m; }
+        } else if d != 0 or carry != 0 { s[S_G_FINE] = 0; return s; }
         j = j + 1;
       }
-      if carry != 0 { m[S_G_FINE] = 0; return m; }
+      if carry != 0 { s[S_G_FINE] = 0; return s; }
     }
     i = i + 1;
   }
-  m = s_g_tidy(m, to);
-  return m;
+  s = s_g_tidy(s, to);
+  return s;
 }
 
 // The number at S_G_R becomes twice as large and `bit` more. When the one at S_G_Y is not larger, that is taken off, and the digit at
 // `to` gets `power` more.
-fn s_g_bit(g: [i64; S_G_SIZE], bit: i64, to: i64, power: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= bit and bit <= 1 and 0 <= to and to < S_G_SIZE and 0 <= power and power < S_UNIT
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+fn s_g_bit(a: [i64; S_SIZE], bit: i64, to: i64, power: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= bit and bit <= 1 and 0 <= to and to < S_SIZE and 0 <= power and power < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
+  let mut s = a;
   let mut carry = bit;
   let mut j = 0;
   while j < S_Z
     invariant 0 <= j and 0 <= carry and carry <= 1
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
   {
-    let t = 2 * m[S_G_R + j] + carry;
-    if t < 0 { m[S_G_FINE] = 0; return m; }
-    m[S_G_R + j] = t % S_UNIT;
+    let t = 2 * s[S_G_R + j] + carry;
+    if t < 0 { s[S_G_FINE] = 0; return s; }
+    s[S_G_R + j] = t % S_UNIT;
     carry = t / S_UNIT;
     j = j + 1;
   }
-  if carry != 0 { m[S_G_FINE] = 0; return m; }
-  if s_g_compare(m, S_G_R, S_G_Y) < 0 { return m; }
+  if carry != 0 { s[S_G_FINE] = 0; return s; }
+  if s_g_compare(s, S_G_R, S_G_Y) < 0 { return s; }
   j = 0;
   while j < S_Z
     invariant 0 <= j
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
   {
-    let t = m[S_G_R + j] - m[S_G_Y + j];
-    if t <= -S_UNIT or t >= S_UNIT { m[S_G_FINE] = 0; return m; }
-    m[S_G_R + j] = t;
+    let t = s[S_G_R + j] - s[S_G_Y + j];
+    if t <= -S_UNIT or t >= S_UNIT { s[S_G_FINE] = 0; return s; }
+    s[S_G_R + j] = t;
     j = j + 1;
   }
-  m = s_g_tidy(m, S_G_R);
-  let q = m[to] + power;
-  if q >= S_UNIT { m[S_G_FINE] = 0; return m; }
-  m[to] = q;
-  return m;
+  s = s_g_tidy(s, S_G_R);
+  let q = s[to] + power;
+  if q >= S_UNIT { s[S_G_FINE] = 0; return s; }
+  s[to] = q;
+  return s;
+}
+
+// The same as s_g_divide for numbers of one digit.
+fn s_g_divide_short(a: [i64; S_SIZE], x: i64, y: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires -S_UNIT < x and x < S_UNIT and -S_UNIT < y and y < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  if y == 0 { s[S_G_FINE] = 0; return s; }
+  let mut q = x / y;
+  let left = x % y;
+  s[S_G_LEFT] = if left == 0 { 0 } else { 1 };
+  if left != 0 and (left < 0) != (y < 0) { q = q - 1; }
+  if q <= -S_UNIT or q >= S_UNIT { s[S_G_FINE] = 0; return s; }
+  s = s_g_clear(s, S_G_Q);
+  s[S_G_Q] = q;
+  return s;
 }
 
 // S_G_Q = the number at x divided by the one at y, rounded down. S_G_LEFT says whether that left something. One bit after the other.
-fn s_g_divide(g: [i64; S_G_SIZE], x: i64, y: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= x and x + S_Z <= S_G_SIZE and 0 <= y and y + S_Z <= S_G_SIZE
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+fn s_g_divide(a: [i64; S_SIZE], x: i64, y: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= x and x + S_Z <= S_SIZE and 0 <= y and y + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  let up = s_g_sign(m, x) * s_g_sign(m, y) >= 0;
-  if s_g_zero(m, y) { m[S_G_FINE] = 0; return m; }
-  m = s_g_size(m, x, S_G_X);
-  m = s_g_size(m, y, S_G_Y);
-  m = s_g_clear(m, S_G_Q);
-  m = s_g_clear(m, S_G_R);
+  let mut s = a;
+  if s_g_short(s, x) and s_g_short(s, y) {
+    let d = s[x];
+    let e = s[y];
+    s = s_g_divide_short(s, d, e);
+    return s;
+  }
+  let up = s_g_sign(s, x) * s_g_sign(s, y) >= 0;
+  if s_g_zero(s, y) { s[S_G_FINE] = 0; return s; }
+  s = s_g_size(s, x, S_G_X);
+  s = s_g_size(s, y, S_G_Y);
+  s = s_g_clear(s, S_G_Q);
+  s = s_g_clear(s, S_G_R);
   let mut k = S_Z;
-  while k > 0 and m[S_G_FINE] == 1
+  while k > 0 and s[S_G_FINE] == 1
     invariant 0 <= k and k <= S_Z
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases k
   {
     k = k - 1;
-    let digit = m[S_G_X + k];
-    if digit > 0 or not s_g_zero(m, S_G_R) {
+    let digit = s[S_G_X + k];
+    if digit > 0 or not s_g_zero(s, S_G_R) {
       let mut power = S_UNIT / 2;
       while power > 0
         invariant 0 <= power and power < S_UNIT and 0 <= k and k < S_Z
-        invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+        invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
         decreases power
       {
         let bit = if digit > 0 { digit / power % 2 } else { 0 };
-        m = s_g_bit(m, bit, S_G_Q + k, power);
+        s = s_g_bit(s, bit, S_G_Q + k, power);
         power = power / 2;
       }
     }
   }
-  let left = not s_g_zero(m, S_G_R);
-  m[S_G_LEFT] = if left { 1 } else { 0 };
+  let left = not s_g_zero(s, S_G_R);
+  s[S_G_LEFT] = if left { 1 } else { 0 };
   if not up {
     // Rounded down is one more below 0 when something is left.
     if left {
-      m = s_g_clear(m, S_G_ONE);
-      m[S_G_ONE] = 1;
-      m = s_g_clear(m, S_G_X);
-      m[S_G_X] = 1;
-      m = s_g_product(m, S_G_Q, S_G_ONE, S_G_X, false);
+      s = s_g_clear(s, S_G_ONE);
+      s[S_G_ONE] = 1;
+      s = s_g_clear(s, S_G_X);
+      s[S_G_X] = 1;
+      s = s_g_product(s, S_G_Q, S_G_ONE, S_G_X, false);
     }
-    m = s_g_negate(m, S_G_Q);
+    s = s_g_negate(s, S_G_Q);
   }
-  return m;
+  return s;
 }
 
 // ---- the equations ----
@@ -411,252 +434,361 @@ fn s_g_divide(g: [i64; S_G_SIZE], x: i64, y: i64) -> (m: [i64; S_G_SIZE])
 // Where number j of row r is, when each row has n + 2 of them. All rows fit, see `s_g_read`.
 fn s_g_cell(r: i64, j: i64, n: i64) -> (p: i64)
   requires 0 <= r and r <= 2 * S_COLS and 0 <= j and j <= S_COLS + 2 and 0 <= n and n <= S_COLS
-  ensures  S_G_AT <= p and p + S_Z <= S_G_SIZE
+  ensures  S_G_AT <= p and p + S_Z <= S_SIZE
 {
   let before = r * (n + 2);
   let p = S_G_AT + S_Z * (before + j);
-  if p < S_G_AT or p > S_G_SIZE - S_Z { return S_G_AT; }
+  if p < S_G_AT or p > S_SIZE - S_Z { return S_G_AT; }
   return p;
 }
 
 // Marks the variables of a column.
-fn s_g_mark(g: [i64; S_G_SIZE], a: [i64; S_SIZE], c: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
+fn s_g_mark(a: [i64; S_SIZE], c: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   requires 0 <= c and c < S_COLS
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  let form = a[S_FORM_AT + c];
-  if form < S_POOL or form >= S_PLACES { m[S_G_FINE] = 0; return m; }
-  let n = a[form];
+  let mut s = a;
+  let form = s[S_FORM_AT + c];
+  if form < S_POOL or form >= S_PLACES { s[S_G_FINE] = 0; return s; }
+  let n = s[form];
   let mut at = form + 1;
   let mut k = 0;
   while k < n
     invariant 0 <= k and S_POOL < at
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases n - k
   {
-    if at > S_PLACES - 3 { m[S_G_FINE] = 0; return m; }
-    let v = a[at];
-    let digits = a[at + 2];
-    if v < 0 or v >= S_COLS or digits < 0 or digits >= S_LONG { m[S_G_FINE] = 0; return m; }
-    m[S_G_PLACE + v] = 1;
+    if at > S_PLACES - 3 { s[S_G_FINE] = 0; return s; }
+    let v = s[at];
+    let digits = s[at + 2];
+    if v < 0 or v >= S_COLS or digits < 0 or digits >= S_LONG { s[S_G_FINE] = 0; return s; }
+    s[S_G_PLACE + v] = 1;
     at = at + 3 + digits;
     k = k + 1;
   }
-  return m;
+  return s;
 }
 
 // Copies the long number at `from` in s.
-fn s_g_take(g: [i64; S_G_SIZE], a: [i64; S_SIZE], from: i64, to: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
+fn s_g_take(a: [i64; S_SIZE], from: i64, to: i64) -> (s: [i64; S_SIZE])
   requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
-  requires 0 <= from and from + S_LONG <= S_SIZE and 0 <= to and to + S_Z <= S_G_SIZE
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+  requires 0 <= from and from + S_LONG <= S_SIZE and 0 <= to and to + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  let n = a[from];
-  if n < 0 or n > S_Z { m[S_G_FINE] = 0; return m; }
+  let mut s = a;
+  let n = s[from];
+  if n < 0 or n > S_Z { s[S_G_FINE] = 0; return s; }
   let mut j = 0;
   while j < S_Z
     invariant 0 <= j
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
   {
-    m[to + j] = if j < n { a[from + 1 + j] } else { 0 };
+    s[to + j] = if j < n { s[from + 1 + j] } else { 0 };
     j = j + 1;
   }
-  return m;
+  return s;
 }
 
 // Equation r is that column c has the value it has now.
-fn s_g_equation(g: [i64; S_G_SIZE], a: [i64; S_SIZE], r: i64, c: i64, n: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
+fn s_g_equation(a: [i64; S_SIZE], r: i64, c: i64, n: i64) -> (s: [i64; S_SIZE])
   requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   requires 0 <= r and r < S_COLS and 0 <= c and c < S_COLS and 0 <= n and n <= S_COLS
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  let form = a[S_FORM_AT + c];
-  if form < S_POOL or form >= S_PLACES { m[S_G_FINE] = 0; return m; }
-  let parts = a[form];
+  let mut s = a;
+  let form = s[S_FORM_AT + c];
+  if form < S_POOL or form >= S_PLACES { s[S_G_FINE] = 0; return s; }
+  let parts = s[form];
   let mut at = form + 1;
   let mut k = 0;
   while k < parts
     invariant 0 <= k and S_POOL < at
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases parts - k
   {
-    if at > S_PLACES - 2 - S_LONG { m[S_G_FINE] = 0; return m; }
-    let v = a[at];
-    let digits = a[at + 2];
-    if v < 0 or v >= S_COLS or digits < 0 or digits >= S_LONG { m[S_G_FINE] = 0; return m; }
-    let j = m[S_G_PLACE + v] - 1;
-    if j < 0 or j >= n { m[S_G_FINE] = 0; return m; }
-    m = s_g_take(m, a, at + 2, s_g_cell(r, j, n));
+    if at > S_PLACES - 2 - S_LONG { s[S_G_FINE] = 0; return s; }
+    let v = s[at];
+    let digits = s[at + 2];
+    if v < 0 or v >= S_COLS or digits < 0 or digits >= S_LONG { s[S_G_FINE] = 0; return s; }
+    let j = s[S_G_PLACE + v] - 1;
+    if j < 0 or j >= n { s[S_G_FINE] = 0; return s; }
+    s = s_g_take(s, at + 2, s_g_cell(r, j, n));
+    if digits > 1 { s[S_G_LONG] = 1; }
     at = at + 3 + digits;
     k = k + 1;
   }
-  m = s_g_take(m, a, S_VALUES + S_LONG * c, s_g_cell(r, n, n));
-  return m;
+  s = s_g_take(s, S_VALUES + S_LONG * c, s_g_cell(r, n, n));
+  return s;
 }
 
-// Writes the first `count` tight columns as equations. The array has only zeros before.
-fn s_g_read(g: [i64; S_G_SIZE], a: [i64; S_SIZE], count: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
+// Zeros from place `from` up to `to`.
+fn s_g_zeros(a: [i64; S_SIZE], from: i64, to: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= from and to <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let mut p = from;
+  while p < to
+    invariant 0 <= p and to <= S_SIZE
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+    decreases to - p
+  { s[p] = 0; p = p + 1; }
+  return s;
+}
+
+// Writes the first `count` tight columns as equations. What the last ones left is taken away as far as it is looked at.
+fn s_g_read(a: [i64; S_SIZE], count: i64) -> (s: [i64; S_SIZE])
   requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   requires 0 <= count and count <= S_COLS
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  m[S_G_FINE] = 1;
+  let mut s = a;
+  s = s_g_zeros(s, S_PROVER_END, S_G_VAR);
+  s = s_g_zeros(s, S_G_PLACE, S_G_COL);
+  s[S_G_FINE] = 1;
   let mut r = 0;
   while r < count
     invariant 0 <= r and count <= S_COLS
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases count - r
   {
-    let c = a[S_STACK_2 + r];
-    if c < 0 or c >= S_COLS { m[S_G_FINE] = 0; return m; }
-    m = s_g_mark(m, a, c);
+    let c = s[S_STACK_2 + r];
+    if c < 0 or c >= S_COLS { s[S_G_FINE] = 0; return s; }
+    s = s_g_mark(s, c);
     r = r + 1;
   }
   let mut n = 0;
   let mut v = 0;
   while v < S_COLS
     invariant 0 <= v and v <= S_COLS and 0 <= n and n <= v
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_COLS - v
   {
-    if m[S_G_PLACE + v] == 1 {
-      m[S_G_VAR + n] = v;
+    if s[S_G_PLACE + v] == 1 {
+      s[S_G_VAR + n] = v;
+      s[S_G_COL + n] = n;
       n = n + 1;
-      m[S_G_PLACE + v] = n;
+      s[S_G_PLACE + v] = n;
     }
     v = v + 1;
   }
-  m[S_G_VARS] = n;
-  if (count + n) * (n + 2) > (S_G_SIZE - S_G_AT) / S_Z - 1 { m[S_G_FINE] = 0; return m; }
+  s[S_G_VARS] = n;
+  let cells = (count + n) * (n + 2);
+  if cells > (S_SIZE - S_G_AT) / S_Z - 1 { s[S_G_FINE] = 0; return s; }
+  s = s_g_zeros(s, S_G_AT, S_G_AT + S_Z * cells);
   r = 0;
   while r < count
     invariant 0 <= r and count <= S_COLS and 0 <= n and n <= S_COLS
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases count - r
   {
-    let c = a[S_STACK_2 + r];
-    if c < 0 or c >= S_COLS { m[S_G_FINE] = 0; return m; }
-    m = s_g_equation(m, a, r, c, n);
+    let c = s[S_STACK_2 + r];
+    if c < 0 or c >= S_COLS { s[S_G_FINE] = 0; return s; }
+    s = s_g_equation(s, r, c, n);
     r = r + 1;
   }
   r = 0;
   while r < n
     invariant 0 <= r and 0 <= count and count <= S_COLS and n <= S_COLS
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases n - r
   {
-    m[s_g_cell(count + r, r, n)] = 1;
+    s[s_g_cell(count + r, r, n)] = 1;
     r = r + 1;
   }
-  return m;
+  return s;
 }
 
-fn s_g_swap(g: [i64; S_G_SIZE], x: i64, y: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= x and x + S_Z <= S_G_SIZE and 0 <= y and y + S_Z <= S_G_SIZE
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+// The place of the variable that is number j now.
+fn s_g_col(a: [i64; S_SIZE], j: i64, n: i64) -> (c: i64)
+  requires 0 <= j and j < n and n <= S_COLS
+  ensures  0 <= c and c < n
 {
-  let mut m = g;
+  let c = a[S_G_COL + j];
+  if c < 0 or c >= n { return j; }
+  return c;
+}
+
+// Variables i and j change their numbers. Their factors stay where they are.
+fn s_g_exchange(a: [i64; S_SIZE], i: i64, j: i64, n: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= i and i < n and 0 <= j and j < n and n <= S_COLS
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let d = s[S_G_COL + i];
+  let e = s[S_G_COL + j];
+  s[S_G_COL + i] = e;
+  s[S_G_COL + j] = d;
+  return s;
+}
+
+// The same as s_g_add when S_G_Q has one digit and the others may have more.
+fn s_g_add_short(a: [i64; S_SIZE], to: i64, x: i64, minus: bool) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= to and to + S_Z <= S_SIZE and 0 <= x and x + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
+{
+  let mut s = a;
+  let q = s[S_G_Q];
+  let by = if minus { -q } else { q };
+  let mut carry = 0;
+  let mut more = false;
+  let mut less = false;
   let mut j = 0;
   while j < S_Z
-    invariant 0 <= j
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant 0 <= j and -S_UNIT < carry and carry < S_UNIT and -S_UNIT < by and by < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
   {
-    let d = m[x + j];
-    let e = m[y + j];
-    m[x + j] = e;
-    m[y + j] = d;
+    let t = s_g_step(s[to + j], by, s[x + j], carry);
+    let d = t % S_UNIT;
+    s[to + j] = d;
+    carry = t / S_UNIT;
+    if d > 0 { more = true; }
+    if d < 0 { less = true; }
     j = j + 1;
   }
-  return m;
+  if carry != 0 { s[S_G_FINE] = 0; return s; }
+  if more and less { s = s_g_tidy(s, to); }
+  return s;
 }
 
-// Variables i and j of the equations change places, and so do their sums.
-fn s_g_exchange(g: [i64; S_G_SIZE], i: i64, j: i64, rows: i64, n: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= i and i < n and 0 <= j and j < n and 0 <= rows and rows <= S_COLS and n <= S_COLS
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+// Adds S_G_Q times the factor at x to the one at `to`, or takes it off. When one digit is no longer enough, S_G_LONG says so from then on.
+fn s_g_add(a: [i64; S_SIZE], to: i64, x: i64, minus: bool) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= to and to + S_Z <= S_SIZE and 0 <= x and x + S_Z <= S_SIZE
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  if i == j { return m; }
-  let mut r = 0;
-  while r < rows
-    invariant 0 <= r and rows <= S_COLS and 0 <= i and i < n and 0 <= j and j < n and n <= S_COLS
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
-    decreases rows - r
-  {
-    m = s_g_swap(m, s_g_cell(r, i, n), s_g_cell(r, j, n));
-    r = r + 1;
+  let mut s = a;
+  if s[S_G_LONG] == 0 {
+    let d = s[x];
+    if d == 0 { return s; }
+    let q = s[S_G_Q];
+    let t = s_g_step(s[to], if minus { -q } else { q }, d, 0);
+    if -S_UNIT < t and t < S_UNIT { s[to] = t; return s; }
+    s[S_G_LONG] = 1;
   }
-  let mut k = 0;
-  while k < n
-    invariant 0 <= k and 0 <= rows and rows <= S_COLS and 0 <= i and i < n and 0 <= j and j < n and n <= S_COLS
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
-    decreases n - k
-  {
-    m = s_g_swap(m, s_g_cell(rows + i, k, n), s_g_cell(rows + j, k, n));
-    k = k + 1;
-  }
-  return m;
+  if s_g_zero(s, x) { return s; }
+  if s_g_short(s, S_G_Q) { s = s_g_add_short(s, to, x, minus); return s; }
+  s = s_g_product(s, to, S_G_Q, x, minus);
+  return s;
 }
 
 // Takes variable i off variable j as often as it goes into it in equation i.
-fn s_g_reduce(g: [i64; S_G_SIZE], i: i64, j: i64, rows: i64, n: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
+fn s_g_reduce(a: [i64; S_SIZE], i: i64, j: i64, rows: i64, n: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   requires 0 <= i and i < n and 0 <= j and j < n and 0 <= rows and rows <= S_COLS and n <= S_COLS
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
-  m = s_g_divide(m, s_g_cell(i, j, n), s_g_cell(i, i, n));
-  if m[S_G_FINE] != 1 or s_g_zero(m, S_G_Q) { return m; }
-  let s_work = m[S_G_WORK] + 2 * (rows + n);
-  if s_work >= S_UNIT { m[S_G_FINE] = 0; return m; }
-  m[S_G_WORK] = s_work;
-  let mut r = 0;
+  let mut s = a;
+  let from = s_g_col(s, i, n);
+  let to = s_g_col(s, j, n);
+  s = s_g_divide(s, s_g_cell(i, to, n), s_g_cell(i, from, n));
+  if s[S_G_FINE] != 1 or s_g_zero(s, S_G_Q) { return s; }
+  let s_work = s[S_G_WORK] + 2 * (rows + n);
+  if s_work >= S_UNIT { s[S_G_FINE] = 0; return s; }
+  s[S_G_WORK] = s_work;
+  let plus = s[S_G_Q];
+  let minus = -plus;
+  // The equations in front of i have neither of them.
+  let mut x = s_g_cell(i, from, n);
+  let mut y = s_g_cell(i, to, n);
+  let mut r = i;
   while r < rows
-    invariant 0 <= r and rows <= S_COLS and 0 <= i and i < n and 0 <= j and j < n and n <= S_COLS
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant S_G_AT <= x and x <= S_SIZE + S_Z * (S_COLS + 2) and S_G_AT <= y and y <= S_SIZE + S_Z * (S_COLS + 2) and 0 <= n and n <= S_COLS
+    invariant -S_UNIT < plus and plus < S_UNIT and -S_UNIT < minus and minus < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases rows - r
   {
-    m = s_g_product(m, s_g_cell(r, j, n), S_G_Q, s_g_cell(r, i, n), true);
+    if x > S_SIZE - S_Z or y > S_SIZE - S_Z { s[S_G_FINE] = 0; return s; }
+    // Most are 0, and most of the others have one digit: no call for those.
+    if s[S_G_LONG] == 0 {
+      let d = s[x];
+      if d != 0 {
+        let t = s_g_step(s[y], minus, d, 0);
+        if -S_UNIT < t and t < S_UNIT { s[y] = t; } else { s = s_g_add(s, y, x, true); }
+      }
+    } else { s = s_g_add(s, y, x, true); }
+    x = x + S_Z * (n + 2);
+    y = y + S_Z * (n + 2);
     r = r + 1;
   }
+  x = s_g_cell(rows + from, 0, n);
+  y = s_g_cell(rows + to, 0, n);
   let mut k = 0;
   while k < n
-    invariant 0 <= k and 0 <= rows and rows <= S_COLS and 0 <= i and i < n and 0 <= j and j < n and n <= S_COLS
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant S_G_AT <= x and x <= S_SIZE and S_G_AT <= y and y <= S_SIZE and -S_UNIT < plus and plus < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases n - k
   {
-    m = s_g_product(m, s_g_cell(rows + i, k, n), S_G_Q, s_g_cell(rows + j, k, n), false);
+    if x > S_SIZE - S_Z or y > S_SIZE - S_Z { s[S_G_FINE] = 0; return s; }
+    if s[S_G_LONG] == 0 {
+      let d = s[y];
+      if d != 0 {
+        let t = s_g_step(s[x], plus, d, 0);
+        if -S_UNIT < t and t < S_UNIT { s[x] = t; } else { s = s_g_add(s, x, y, false); }
+      }
+    } else { s = s_g_add(s, x, y, false); }
+    x = x + S_Z;
+    y = y + S_Z;
     k = k + 1;
   }
-  return m;
+  return s;
 }
 
-// The variable from i on whose number in equation i is closest to 0 but not 0, the first one of those. -1 when there is none.
-fn s_g_smallest(g: [i64; S_G_SIZE], i: i64, n: i64) -> (best: i64)
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
+// `s_g_smallest` while all factors have one digit.
+fn s_g_smallest_short(a: [i64; S_SIZE], i: i64, n: i64) -> (best: i64)
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   requires 0 <= i and i <= S_COLS and 0 <= n and n <= S_COLS
   ensures  -1 <= best and best < n
 {
+  let row = s_g_cell(i, 0, n);
   let mut best = -1;
+  let mut least = S_UNIT;
   let mut j = i;
   while j < n
-    invariant 0 <= j and -1 <= best and best < n and 0 <= i and i <= S_COLS and n <= S_COLS
+    invariant 0 <= j and -1 <= best and best < n and n <= S_COLS and S_G_AT <= row and row <= S_SIZE
     decreases n - j
   {
-    if not s_g_zero(g, s_g_cell(i, j, n)) {
-      if best < 0 { best = j; } else if s_g_compare(g, s_g_cell(i, j, n), s_g_cell(i, best, n)) < 0 { best = j; }
+    let c = a[S_G_COL + j];
+    if c < 0 or c >= n { return -1; }
+    let p = row + S_Z * c;
+    if p >= S_SIZE { return -1; }
+    let d = a[p];
+    if d != 0 {
+      let size = if d < 0 { -d } else { d };
+      if size < least {
+        best = j;
+        least = size;
+        if size == 1 { return best; }
+      }
+    }
+    j = j + 1;
+  }
+  return best;
+}
+
+// The variable from i on whose number in equation i is closest to 0 but not 0, the first one of those. -1 when there is none.
+fn s_g_smallest(a: [i64; S_SIZE], i: i64, n: i64) -> (best: i64)
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= i and i <= S_COLS and 0 <= n and n <= S_COLS
+  ensures  -1 <= best and best < n
+{
+  if a[S_G_LONG] == 0 { return s_g_smallest_short(a, i, n); }
+  let mut best = -1;
+  let mut at = 0;
+  let mut j = i;
+  while j < n
+    invariant 0 <= j and -1 <= best and best < n and 0 <= i and i <= S_COLS and n <= S_COLS and 0 <= at and at + S_Z <= S_SIZE
+    decreases n - j
+  {
+    let p = s_g_cell(i, s_g_col(a, j, n), n);
+    if not s_g_none(a, p) {
+      if best < 0 or s_g_compare(a, p, at) < 0 { best = j; at = p; }
     }
     j = j + 1;
   }
@@ -664,75 +796,82 @@ fn s_g_smallest(g: [i64; S_G_SIZE], i: i64, n: i64) -> (best: i64)
 }
 
 // Euclid's algorithm on the variables from i on, until equation i has only variable i left of them. S_G_FINE is 0 when it has none.
-fn s_g_euclid(g: [i64; S_G_SIZE], i: i64, rows: i64, n: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
+fn s_g_euclid(a: [i64; S_SIZE], i: i64, rows: i64, n: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   requires 0 <= i and i < rows and rows <= S_COLS and 0 <= n and n <= S_COLS
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
+  let mut s = a;
   // Each round makes the smallest number smaller, and after two it has at most half of its size.
   let mut rounds = 64 * S_Z;
-  while rounds > 0 and m[S_G_FINE] == 1
+  let row = s_g_cell(i, 0, n);
+  while rounds > 0 and s[S_G_FINE] == 1
+    invariant S_G_AT <= row and row <= S_SIZE - S_Z
     invariant 0 <= i and i < rows and rows <= S_COLS and 0 <= n and n <= S_COLS
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases rounds
   {
     rounds = rounds - 1;
-    let best = s_g_smallest(m, i, n);
-    if best < 0 or i >= n { m[S_G_FINE] = 0; return m; }
-    m = s_g_exchange(m, i, best, rows, n);
+    let best = s_g_smallest(s, i, n);
+    if best < 0 or i >= n { s[S_G_FINE] = 0; return s; }
+    s = s_g_exchange(s, i, best, n);
     let mut left = false;
     let mut j = i + 1;
     while j < n
-      invariant 0 <= i and i < j and i < n and rows <= S_COLS and 0 <= rows and n <= S_COLS
-      invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+      invariant 0 <= i and i < j and i < n and rows <= S_COLS and 0 <= rows and n <= S_COLS and S_G_AT <= row and row <= S_SIZE - S_Z
+      invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
       decreases n - j
     {
-      m = s_g_reduce(m, i, j, rows, n);
-      if not s_g_zero(m, s_g_cell(i, j, n)) { left = true; }
+      let p = row + S_Z * s_g_col(s, j, n);
+      if p > S_SIZE - S_Z { s[S_G_FINE] = 0; return s; }
+      if s[p] != 0 or s[S_G_LONG] != 0 and not s_g_zero(s, p) {
+        s = s_g_reduce(s, i, j, rows, n);
+        if not s_g_none(s, p) { left = true; }
+      }
       j = j + 1;
     }
-    if not left { return m; }
+    if not left { return s; }
   }
-  m[S_G_FINE] = 0;
-  return m;
+  s[S_G_FINE] = 0;
+  return s;
 }
 
 // Solves equation i, which has only the variables up to i. S_G_LEFT is 1 when the answer is not whole. It is rounded down, in S_G_Q.
-fn s_g_solve(g: [i64; S_G_SIZE], i: i64, n: i64) -> (m: [i64; S_G_SIZE])
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= i and i < S_COLS and 0 <= n and n <= S_COLS
-  ensures  forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+fn s_g_solve(a: [i64; S_SIZE], i: i64, n: i64) -> (s: [i64; S_SIZE])
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires 0 <= i and i < n and n <= S_COLS
+  ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
-  let mut m = g;
+  let mut s = a;
   let rest = s_g_cell(i, n, n);
   let mut j = 0;
   while j < i
-    invariant 0 <= j and i < S_COLS and 0 <= n and n <= S_COLS and S_G_AT <= rest and rest + S_Z <= S_G_SIZE
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant 0 <= j and i < n and n <= S_COLS and S_G_AT <= rest and rest + S_Z <= S_SIZE
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases i - j
   {
-    m = s_g_product(m, rest, s_g_cell(i, j, n), s_g_cell(j, n + 1, n), true);
+    let p = s_g_cell(i, s_g_col(s, j, n), n);
+    if not s_g_zero(s, p) { s = s_g_product(s, rest, p, s_g_cell(j, n + 1, n), true); }
     j = j + 1;
   }
-  m = s_g_divide(m, rest, s_g_cell(i, i, n));
+  let last = s_g_cell(i, s_g_col(s, i, n), n);
+  s = s_g_divide(s, rest, last);
   let to = s_g_cell(i, n + 1, n);
   j = 0;
   while j < S_Z
-    invariant 0 <= j and S_G_AT <= to and to + S_Z <= S_G_SIZE
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant 0 <= j and S_G_AT <= to and to + S_Z <= S_SIZE
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
-  { let d = m[S_G_Q + j]; m[to + j] = d; j = j + 1; }
-  return m;
+  { let d = s[S_G_Q + j]; s[to + j] = d; j = j + 1; }
+  return s;
 }
 
 // ---- the answer ----
 
 // Copies a number of g to a long one in s.
-fn s_long_from(a: [i64; S_SIZE], g: [i64; S_G_SIZE], p: i64, to: i64) -> (s: [i64; S_SIZE])
+fn s_long_from(a: [i64; S_SIZE], p: i64, to: i64) -> (s: [i64; S_SIZE])
   requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
-  requires forall at0 in 0..S_G_SIZE: -S_UNIT < g[at0] and g[at0] < S_UNIT
-  requires 0 <= p and p + S_Z <= S_G_SIZE and 0 <= to and to + S_LONG <= S_SIZE
+  requires 0 <= p and p + S_Z <= S_SIZE and 0 <= to and to + S_LONG <= S_SIZE
   ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
 {
   let mut s = a;
@@ -743,7 +882,7 @@ fn s_long_from(a: [i64; S_SIZE], g: [i64; S_G_SIZE], p: i64, to: i64) -> (s: [i6
     invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases S_Z - j
   {
-    let d = g[p + j];
+    let d = s[p + j];
     s[to + 1 + j] = d;
     j = j + 1;
     if d != 0 { n = j; }
@@ -771,59 +910,60 @@ fn s_whole_sum(a: [i64; S_SIZE], only_fixed: bool, limit_digits: i64) -> (s: [i6
   if count <= 0 or count > S_COLS { return s; }
   let high = limit_digits - 1;
   let s_top = if high == 0 { 1048576 } else { 262144 };
-  let mut m = [0; S_G_SIZE];
-  m = s_g_read(m, s, count);
-  let n = m[S_G_VARS];
+  s = s_g_read(s, count);
+  let n = s[S_G_VARS];
   if n < 0 or n > S_COLS { return s; }
   let mut i = 0;
   let mut found = false;
-  while i < count and m[S_G_FINE] == 1 and not found
+  while i < count and s[S_G_FINE] == 1 and not found
     invariant 0 <= i and i <= count and count <= S_COLS and 0 <= n and n <= S_COLS and (found implies i < count)
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+    invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases count - i + (if found { 0 } else { 1 })
   {
-    m = s_g_euclid(m, i, count, n);
-    if m[S_G_FINE] == 1 {
-      m = s_g_solve(m, i, n);
-      if m[S_G_LEFT] == 1 { found = true; }
+    s = s_g_euclid(s, i, count, n);
+    if s[S_G_FINE] == 1 {
+      if i >= n { return s; }
+      s = s_g_solve(s, i, n);
+      if s[S_G_LEFT] == 1 { found = true; }
     }
     if not found { i = i + 1; }
   }
-  let s_work = s[S_WORK] + m[S_G_WORK];
-  if s_work < 0 or s_work >= S_UNIT { s[S_FINE] = 0; return s; }
-  s[S_WORK] = s_work;
-  if not found or m[S_G_FINE] != 1 { return s; }
+  let s_work = s[S_WORK] + s[S_G_WORK];
+  if s_work < 0 { s[S_FINE] = 0; return s; }
+  s[S_WORK] = s_work % S_UNIT;
+  if not found or s[S_G_FINE] != 1 { return s; }
+  if i >= n { return s; }
+  let row = s_g_col(s, i, n);
   let mut terms = 0;
   let mut k = 0;
   while k < n
-    invariant 0 <= k and n <= S_COLS and 0 <= terms and terms <= S_CAP and 0 <= i and i < count and count <= S_COLS
+    invariant 0 <= k and n <= S_COLS and 0 <= terms and terms <= S_CAP and 0 <= row and row < n and 0 <= count and count <= S_COLS
     invariant 0 <= high and high < S_Z and 1 <= s_top
-    invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
     invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
     decreases n - k
   {
-    let p = s_g_cell(count + i, k, n);
-    if not s_g_zero(m, p) {
+    let p = s_g_cell(count + row, k, n);
+    if not s_g_zero(s, p) {
       if terms >= S_CAP { return s; }
       let mut j = S_Z - 1;
       while j >= high
-        invariant 0 <= high and high < S_Z and j < S_Z and S_G_AT <= p and p + S_Z <= S_G_SIZE
-        invariant forall at0 in 0..S_G_SIZE: -S_UNIT < m[at0] and m[at0] < S_UNIT
+        invariant 0 <= high and high < S_Z and j < S_Z and S_G_AT <= p and p + S_Z <= S_SIZE
+        invariant forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT
         decreases j + 1
       {
-        let d = m[p + j];
+        let d = s[p + j];
         let most = if j == high { s_top } else { 1 };
         if d >= most or -d >= most { return s; }
         j = j - 1;
       }
-      s[S_TERM + S_S_TERM * terms] = m[S_G_VAR + k];
-      s = s_long_from(s, m, p, S_TERM + S_S_TERM * terms + 1);
+      s[S_TERM + S_S_TERM * terms] = s[S_G_VAR + k];
+      s = s_long_from(s, p, S_TERM + S_S_TERM * terms + 1);
       terms = terms + 1;
     }
     k = k + 1;
   }
   s[S_TERMS] = terms;
-  s = s_long_from(s, m, S_G_Q, S_ALONE);
+  s = s_long_from(s, S_G_Q, S_ALONE);
   s = s_long_negate(s, S_ALONE);
   s[S_LEFT] = 1;
   return s;

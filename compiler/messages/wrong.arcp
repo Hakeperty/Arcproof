@@ -1,0 +1,1645 @@
+// What an error of the types says. As messages/tell.arcp: nothing trusts this file, it runs
+// when the program is refused already, and what it writes only goes to the screen.
+//
+// `m` is the table of the types with the error in it, `y` is empty: nothing is known about a program with an error.
+
+use "../types/types.arcp";
+use "../writer/usage.arcp";
+use "../command/out.arcp";
+use "../command/data.arcp";
+use "../command/place.arcp";
+use "../command/letters.arcp";
+use "tell.arcp";
+
+// ---- places in the tree ----
+
+fn j_kept(m: [u32], cell: u64) -> (r: u64)
+{
+  return t_get(m, (cell % 100) + T_KEPT);
+}
+
+// The type that is needed (T_WANT) or there (T_HAS).
+fn j_kept_type(m: [u32], cell: u64) -> (r: u64)
+{
+  return (j_kept(m, cell) % T_WORD) + T_WORD * (j_kept(m, (cell % 100) + 1) % T_WORD);
+}
+
+fn j_type(m: [u32], x: u64) -> (r: u64)
+{
+  return t_type_of(m, x);
+}
+
+// Is token k this word?
+fn j_is(toks: [u64], t: [u8], k: u64, w: [u8]) -> (r: bool)
+{
+  if k > 1000000000 { return false; }
+  let from = w_usage_get(toks, 3 * k + 1);
+  let to = w_usage_get(toks, 3 * k + 2);
+  if to < from or to > t.len or to - from != w.len { return false; }
+  let mut i: u64 = 0;
+  while i < w.len
+    decreases w.len - i
+  {
+    if e_byte_at(t, from + i) != w[i] as u64 { return false; }
+    i += 1;
+  }
+  return true;
+}
+
+// The node of this kind with this token, or 0.
+fn j_at(n: [u64], token: u64, kind: u64) -> (r: u64)
+{
+  let mut i = w_usage_get(n, 0);
+  while i > 0
+    decreases i
+  {
+    i -= 1;
+    if x_kind(n, i) == kind and w_usage_of(n, i, 1) == token { return i; }
+  }
+  return 0;
+}
+
+// The function around this node: the nodes of a function stand in front of it.
+fn j_function(n: [u64], node: u64) -> (r: u64)
+{
+  let count = w_usage_get(n, 0);
+  let mut i = node;
+  while i < count
+    decreases count - i
+  {
+    if x_kind(n, i) == 55 { return i; }
+    i += 1;
+  }
+  return 0;
+}
+
+// The function that this token is in.
+fn j_function_at(n: [u64], token: u64) -> (r: u64)
+{
+  let mut i = w_usage_get(n, 0);
+  let mut best: u64 = 0;
+  while i > 0
+    decreases i
+  {
+    i -= 1;
+    if x_kind(n, i) == 55 and w_usage_of(n, i, 1) <= token and (best == 0 or w_usage_of(n, i, 1) > w_usage_of(n, best, 1)) { best = i; }
+  }
+  return best;
+}
+
+fn j_first(n: [u64], f: u64) -> (r: u64)
+  ensures r <= f
+{
+  let mut i = f;
+  while i > 1 and x_kind(n, i - 1) != 55
+    invariant i <= f
+    decreases i
+  {
+    i -= 1;
+  }
+  return i;
+}
+
+// What has this node in it, the lists left out.
+fn j_above(n: [u64], node: u64, f: u64) -> (r: u64)
+{
+  let mut e = x_above(n, node, f);
+  let mut left: u64 = 100000;
+  while left > 0 and e != 0 and x_kind(n, e) == 37
+    decreases left
+  {
+    left -= 1;
+    e = x_above(n, e, f);
+  }
+  return e;
+}
+
+// The first node of this kind in a list, or 0.
+fn j_in_list(n: [u64], list: u64, kind: u64) -> (r: u64)
+{
+  let mut c = list;
+  let mut left: u64 = 100000;
+  while c != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    if x_kind(n, w_usage_of(n, c, 2)) == kind { return w_usage_of(n, c, 2); }
+    c = w_usage_of(n, c, 3);
+  }
+  return 0;
+}
+
+// The word of a name: of an input, a result, a `let` or the name itself.
+fn j_word_of(n: [u64], node: u64) -> (r: u64)
+{
+  let kind = x_kind(n, node);
+  let mut e = node;
+  if kind == 50 or kind == 69 or kind == 51 or kind == 40 or kind == 41 or kind == 35 or kind == 39 { e = w_usage_of(n, node, 2); }
+  if kind == 66 or kind == 67 { e = w_usage_of(n, node, 3); }
+  if x_kind(n, e) == 39 { e = w_usage_of(n, e, 2); }
+  return w_usage_of(n, e, 1);
+}
+
+// ---- names that can be seen ----
+
+const J_BEST = 0;      // how far away the nearest name is
+const J_NEAR = 1;      // its token
+const J_NODE = 2;      // where the name itself is made, when it can be seen
+const J_CONTRACT = 3;  // it stands in a contract
+const J_RESULT = 4;    // the result can be seen
+const J_BEFORE = 5;    // it was made earlier, and cannot be seen any more
+const J_SIZE = 6;
+
+fn j_small(b: u64) -> (r: u64) = if 65 <= b and b <= 90 { b + 32 } else { b };
+
+fn j_byte(b: u64) -> (r: u8)
+{
+  if b > 255 { return 0; }
+  return b as u8;
+}
+
+fn j_least(a: u64, b: u64) -> (r: u64) = if a < b { a } else { b };
+
+// How many letters have to be put in, left out, changed or swapped to get from one name to the other. 1000: too long.
+fn j_distance(a: [u8], from: u64, to: u64, b: [u8], start: u64, end: u64) -> (r: u64)
+{
+  if from > to or to > a.len or start > end or end > b.len or to - from > 60 or end - start > 80 { return 1000; }
+  let mut before = [0u64; 81];
+  let mut last = [0u64; 81];
+  let mut now = [0u64; 81];
+  let mut j: u64 = 0;
+  while j <= end - start
+    decreases end - start + 1 - j
+  {
+    last[j] = j;
+    j += 1;
+  }
+  let mut i: u64 = 1;
+  while i <= to - from
+    invariant 1 <= i
+    decreases to - from + 1 - i
+  {
+    now[0] = i;
+    j = 1;
+    while j <= end - start
+      invariant 1 <= j and 1 <= i and i <= to - from
+      decreases end - start + 1 - j
+    {
+      let x = j_small(e_byte_at(a, from + i - 1));
+      let z = j_small(e_byte_at(b, start + j - 1));
+      let mut least = j_least(last[j] % 1000, now[j - 1] % 1000) + 1;
+      least = j_least(least, last[j - 1] % 1000 + (if x == z { 0 } else { 1 }));
+      if i > 1 and j > 1 {
+        if x == j_small(e_byte_at(b, start + j - 2)) and j_small(e_byte_at(a, from + i - 2)) == z { least = j_least(least, before[j - 2] % 1000 + 1); }
+      }
+      now[j] = least;
+      j += 1;
+    }
+    before = last;
+    last = now;
+    i += 1;
+  }
+  return last[end - start] % 1000;
+}
+
+// How far away a name may be to be meant.
+fn j_most(size: u64) -> (r: u64)
+{
+  if size <= 2 { return 0; }
+  if size <= 5 { return 1; }
+  if size <= 8 { return 2; }
+  return 3;
+}
+
+fn j_from(toks: [u64], k: u64) -> (r: u64)
+{
+  if k > 1000000000 { return 0; }
+  return w_usage_get(toks, 3 * k + 1);
+}
+
+fn j_to(toks: [u64], k: u64) -> (r: u64)
+{
+  if k > 1000000000 { return 0; }
+  return w_usage_get(toks, 3 * k + 2);
+}
+
+// Does the first name stand in front of the second one in a dictionary?
+fn j_in_front(toks: [u64], t: [u8], a: u64, b: u64) -> (r: bool)
+{
+  let mut i = j_from(toks, a);
+  let mut j = j_from(toks, b);
+  let a_to = j_to(toks, a);
+  let b_to = j_to(toks, b);
+  let mut left: u64 = 1000;
+  while left > 0 and i < a_to and j < b_to
+    decreases left
+  {
+    left -= 1;
+    if e_byte_at(t, i) != e_byte_at(t, j) { return e_byte_at(t, i) < e_byte_at(t, j); }
+    i += 1;
+    j += 1;
+  }
+  return i >= a_to and j < b_to;
+}
+
+// Is this name nearer than the best one so far? `skip`: the same name does not count.
+fn j_nearer(w: [u64; J_SIZE], toks: [u64], t: [u8], token: u64, name: u64) -> (r: [u64; J_SIZE])
+{
+  let mut r = w;
+  if x_same_word(toks, t, token, name) { return r; }
+  let from = j_from(toks, token);
+  let to = j_to(toks, token);
+  if to < from { return r; }
+  let far = j_distance(t, from, to, t, j_from(toks, name), j_to(toks, name));
+  if far > j_most(to - from) { return r; }
+  if far < r[J_BEST] or far == r[J_BEST] and j_in_front(toks, t, name, r[J_NEAR]) {
+    r[J_BEST] = far;
+    r[J_NEAR] = name;
+  }
+  return r;
+}
+
+fn j_seen(w: [u64; J_SIZE], n: [u64], toks: [u64], t: [u8], token: u64, node: u64) -> (r: [u64; J_SIZE])
+{
+  let mut r = w;
+  let name = j_word_of(n, node);
+  if x_same_word(toks, t, token, name) { if r[J_NODE] == 0 { r[J_NODE] = node; } return r; }
+  return j_nearer(r, toks, t, token, name);
+}
+
+// Goes from the place up to its function, past everything that is made in front of it. `token`: the name that is looked for.
+fn j_names(n: [u64], toks: [u64], t: [u8], token: u64, node: u64) -> (r: [u64; J_SIZE])
+{
+  let mut r = [0u64; J_SIZE];
+  r[J_BEST] = 1000;
+  let f = j_function(n, node);
+  let mut e = node;
+  let mut left: u64 = 200000;
+  let mut in_ensures = false;
+  while e != 0 and e != f and left > 0
+    decreases left
+  {
+    left -= 1;
+    let up = x_above(n, e, f);
+    let kind = x_kind(n, up);
+    if kind == 37 and w_usage_of(n, up, 3) == e {
+      let made = w_usage_of(n, up, 2);
+      let what = x_kind(n, made);
+      if what == 40 or what == 41 { r = j_seen(r, n, toks, t, token, made); }
+    }
+    if kind == 34 and w_usage_of(n, up, 3) == e {
+      let mut c = w_usage_of(n, up, 2);
+      let mut more: u64 = 10;
+      while c != 0 and more > 0
+        decreases more
+      {
+        more -= 1;
+        r = j_seen(r, n, toks, t, token, w_usage_of(n, w_usage_of(n, c, 2), 2));
+        c = w_usage_of(n, c, 3);
+      }
+    }
+    if kind == 52 or kind == 53 or kind == 54 or kind == 47 and w_usage_of(n, up, 2) == e or kind == 48 and w_usage_of(n, up, 2) == e { r[J_CONTRACT] = 1; }
+    if kind == 53 { in_ensures = true; }
+    e = up;
+  }
+  let mut c = w_usage_of(n, f, 3);
+  let mut more: u64 = 100000;
+  while c != 0 and more > 0
+    decreases more
+  {
+    more -= 1;
+    let mut part = w_usage_of(n, c, 2);
+    if x_kind(n, part) == 70 { part = w_usage_of(n, part, 3); }
+    let kind = x_kind(n, part);
+    if kind == 50 or kind == 69 { r = j_seen(r, n, toks, t, token, part); }
+    if kind == 51 and in_ensures { r[J_RESULT] = 1; r = j_seen(r, n, toks, t, token, part); }
+    c = w_usage_of(n, c, 3);
+  }
+  if r[J_NODE] == 0 {
+    let mut i = j_first(n, f);
+    while i < f and i < node
+      decreases f - i
+    {
+      let kind = x_kind(n, i);
+      if kind == 40 or kind == 41 {
+        if x_same_word(toks, t, token, j_word_of(n, i)) and w_usage_of(n, i, 1) < token { r[J_BEFORE] = i; }
+      }
+      i += 1;
+    }
+  }
+  return r;
+}
+
+// ---- small pieces of text ----
+
+// `word` between two marks.
+fn j_mark(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = e_add_byte(r, 96);
+  r = x_word(r, toks, t, k);
+  r = e_add_byte(r, 96);
+  return r;
+}
+
+fn j_value(o: [u8], n: [u64], toks: [u64], t: [u8], node: u64, level: u64) -> (r: [u8; o.len])
+  requires level <= 15
+{
+  let mut r = o;
+  let y = [0u64; 4];
+  r = x_expression(r, n, y, toks, t, node, level, 0);
+  return r;
+}
+
+// `fee(cents: u32, member: bool)`
+fn j_head(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], f: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = x_word(r, toks, t, w_usage_of(n, f, 1));
+  r = e_add_byte(r, 40);
+  let mut c = w_usage_of(n, f, 3);
+  let mut left: u64 = 1000;
+  let mut first = true;
+  while c != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let part = w_usage_of(n, c, 2);
+    let kind = x_kind(n, part);
+    if kind == 50 or kind == 69 {
+      if not first { r = e_add_text(r, ", "); }
+      first = false;
+      if kind == 69 { r = e_add_text(r, "mut "); }
+      r = x_word(r, toks, t, j_word_of(n, part));
+      r = e_add_text(r, ": ");
+      r = x_type(r, j_type(m, part));
+    }
+    c = w_usage_of(n, c, 3);
+  }
+  r = e_add_byte(r, 41);
+  return r;
+}
+
+// "expected i32, found u8"
+fn j_expected(o: [u8], wanted: u64, found: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = e_add_text(r, "expected ");
+  r = x_type(r, wanted);
+  r = e_add_text(r, ", found ");
+  r = x_type(r, found);
+  return r;
+}
+
+fn j_number_type(ty: u64) -> (r: bool) = 2 <= ty and ty <= 9;
+
+// `e as i64`
+fn j_cast(o: [u8], n: [u64], toks: [u64], t: [u8], e: u64, ty: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = e_add_byte(r, 96);
+  r = j_value(r, n, toks, t, e, 8);
+  r = e_add_text(r, " as ");
+  r = x_type(r, ty);
+  r = e_add_byte(r, 96);
+  return r;
+}
+
+fn j_every(o: [u8], a: u64, b: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = e_add_text(r, ": every ");
+  r = x_type(r, a);
+  r = e_add_text(r, " fits ");
+  r = x_type(r, b);
+  return r;
+}
+
+// How to use the value e of one type where another is needed. `inner`: the type in front of its last `as`, or 0.
+fn j_into(o: [u8], n: [u64], toks: [u64], t: [u8], e: u64, found: u64, wanted: u64, inner: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if x_kind(n, e) == 26 and inner == wanted and inner != 0 {
+    r = e_add_text(r, "remove `as ");
+    r = x_type(r, found);
+    r = e_add_text(r, "`: `");
+    r = j_value(r, n, toks, t, w_usage_of(n, e, 2), 0);
+    r = e_add_text(r, "` is ");
+    r = x_type(r, wanted);
+    r = e_add_text(r, " already");
+    return r;
+  }
+  if j_number_type(found) and j_number_type(wanted) {
+    if x_always_fits(found, wanted) {
+      r = e_add_text(r, "write ");
+      r = j_cast(r, n, toks, t, e, wanted);
+      r = j_every(r, found, wanted);
+      return r;
+    }
+    r = j_cast(r, n, toks, t, e, wanted);
+    r = e_add_text(r, " changes the type, but not every ");
+    r = x_type(r, found);
+    r = e_add_text(r, " fits: it has to be proven to be from ");
+    r = x_signed_number(r, true, x_low(wanted));
+    r = e_add_text(r, " to ");
+    r = e_add_number(r, x_high(wanted));
+    return r;
+  }
+  if found > 4294967295 or wanted > 4294967295 { return r; }
+  if found == 1 {
+    if wanted == 1 { return r; }
+    r = e_add_text(r, "to make a number of it, write `if ");
+    r = j_value(r, n, toks, t, e, 0);
+    r = e_add_text(r, " { 1 } else { 0 }`");
+    return r;
+  }
+  if wanted == 1 {
+    let word = w_usage_of(n, e, 1);
+    if x_kind(n, e) == 1 and j_is(toks, t, word, "0") { r = e_add_text(r, "write `false`"); return r; }
+    if x_kind(n, e) == 1 and j_is(toks, t, word, "1") { r = e_add_text(r, "write `true`"); return r; }
+    r = e_add_text(r, "compare it, as in `");
+    r = j_value(r, n, toks, t, e, 6);
+    r = e_add_text(r, " != 0`");
+  }
+  return r;
+}
+
+// How to use two values of different types together. `kind`: of the calculation that they stand in, or 0.
+fn j_together(o: [u8], n: [u64], toks: [u64], t: [u8], kind: u64, a: u64, x: u64, b: u64, z: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if x > 4294967295 or z > 4294967295 { return r; }
+  if x == 1 or z == 1 { r = e_add_text(r, "a yes/no value and a number do not go together"); return r; }
+  let inside = w_usage_of(n, b, 2);
+  if 12 <= kind and kind <= 16 and x_kind(n, b) == 26 and x_kind(n, inside) == 1 {
+    // `a + b / 2 as u8` changes only the 2.
+    r = e_add_text(r, "`as ");
+    r = x_type(r, z);
+    r = e_add_text(r, "` belongs only to `");
+    r = j_value(r, n, toks, t, inside, 0);
+    r = e_add_text(r, "` here. Remove it, or write `(");
+    r = j_value(r, n, toks, t, a, x_level(kind));
+    r = x_piece(r, kind);
+    r = j_value(r, n, toks, t, inside, x_level(kind) + 1);
+    r = e_add_text(r, ") as ");
+    r = x_type(r, z);
+    r = e_add_text(r, "` to change the whole");
+    return r;
+  }
+  if x_always_fits(x, z) {
+    r = e_add_text(r, "write ");
+    r = j_cast(r, n, toks, t, a, z);
+    r = j_every(r, x, z);
+    return r;
+  }
+  if x_always_fits(z, x) {
+    r = e_add_text(r, "write ");
+    r = j_cast(r, n, toks, t, b, x);
+    r = j_every(r, z, x);
+    return r;
+  }
+  let mut both: u64 = 3;
+  while both <= 5
+    decreases 6 - both
+  {
+    if x_always_fits(x, both) and x_always_fits(z, both) {
+      r = e_add_text(r, "write ");
+      r = j_cast(r, n, toks, t, a, both);
+      r = e_add_text(r, " and ");
+      r = j_cast(r, n, toks, t, b, both);
+      r = e_add_text(r, ": both always fit ");
+      r = x_type(r, both);
+      return r;
+    }
+    both += 1;
+  }
+  r = e_add_text(r, "no type holds every ");
+  r = x_type(r, x);
+  r = e_add_text(r, " and every ");
+  r = x_type(r, z);
+  r = e_add_text(r, ". ");
+  r = j_cast(r, n, toks, t, b, x);
+  r = e_add_text(r, " works where it is proven to fit");
+  return r;
+}
+
+// "The inputs are `f(a: i32)`"
+fn j_inputs(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], f: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = e_add_text(r, "The inputs are `");
+  r = j_head(r, m, n, toks, t, f);
+  r = e_add_byte(r, 96);
+  return r;
+}
+
+// The function that this call calls.
+fn j_called(m: [u32], call: u64) -> (r: u64)
+{
+  let name = t_tget(m, T_NAME, t_nget(m, T_TOKEN, call));
+  return t_tget(m, T_FUNCTION, name);
+}
+
+// Behind the text there is no example and nothing after a pass.
+fn j_hint(o: [u8]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = x_field(r);
+  r = x_field(r);
+  r = x_field(r);
+  return r;
+}
+
+fn j_both(o: [u8], text: [u8], hint: [u8]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = e_add_text(r, text);
+  r = j_hint(r);
+  r = e_add_text(r, hint);
+  return r;
+}
+
+fn j_only(o: [u8], text: [u8]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = e_add_text(r, text);
+  r = j_hint(r);
+  return r;
+}
+
+// `name`, a text behind it, and the hint.
+fn j_name_both(o: [u8], toks: [u64], t: [u8], k: u64, text: [u8], hint: [u8]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = j_mark(r, toks, t, k);
+  r = j_both(r, text, hint);
+  return r;
+}
+
+// ---- AP0103: another type ----
+
+fn j_type_error(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let how = j_kept(m, T_HOW);
+  let e = j_kept(m, T_ABOUT);
+  let wanted = j_kept_type(m, T_WANT);
+  let found = j_kept_type(m, T_HAS);
+  let f = j_function(n, e);
+  let kind = x_kind(n, e);
+  if how == 1 or how == 5 {
+    if how == 5 {
+      r = e_add_text(r, "expected [");
+      r = x_type(r, wanted % T_WORD);
+      r = e_add_text(r, "], found ");
+      r = x_type(r, found);
+    } else { r = j_expected(r, wanted, found); }
+    r = j_hint(r);
+    let up = j_above(n, e, f);
+    let what = x_kind(n, up);
+    let inside = w_usage_of(n, e, 2);
+    let inner = if kind == 26 { j_type(m, inside) } else { 0 };
+    let start = e_used(r);
+    if how == 5 { }
+    else if 12 <= what and what <= 22 and w_usage_of(n, up, 3) == e {
+      if inner == wanted and x_kind(n, inside) != 1 { r = j_into(r, n, toks, t, e, found, wanted, inner); }
+      else { r = j_together(r, n, toks, t, what, w_usage_of(n, up, 2), wanted, e, found); }
+    }
+    else if what == 33 and x_kind(n, x_above(n, up, f)) == 32 and w_usage_of(n, up, 3) == e {
+      if inner == wanted and x_kind(n, inside) != 1 { r = j_into(r, n, toks, t, e, found, wanted, inner); }
+      else { r = j_together(r, n, toks, t, 0, w_usage_of(n, up, 2), wanted, e, found); }
+    }
+    else { r = j_into(r, n, toks, t, e, found, wanted, inner); }
+    if what == 29 {
+      if e_used(r) != start { r = e_add_text(r, ". "); }
+      r = j_inputs(r, m, n, toks, t, j_called(m, up));
+    }
+    return r;
+  }
+  if how == 2 {
+    r = e_add_text(r, "expected a number, found ");
+    r = x_type(r, found);
+    r = j_hint(r);
+    if found >= T_WORD {
+      r = e_add_text(r, "one element of it is `");
+      r = j_value(r, n, toks, t, e, 10);
+      r = e_add_text(r, "[0]`, and the number of its elements is `");
+      r = j_value(r, n, toks, t, e, 10);
+      r = e_add_text(r, ".len`");
+    }
+    return r;
+  }
+  if how == 3 {
+    r = e_add_byte(r, 96);
+    r = j_value(r, n, toks, t, e, 0);
+    r = e_add_text(r, "` is no array, but ");
+    r = x_type(r, found);
+    r = j_hint(r);
+    return r;
+  }
+  if how == 4 {
+    r = e_add_text(r, "expected an array of u8, found one of ");
+    r = x_type(r, found);
+    r = j_hint(r);
+    if x_kind(n, j_above(n, e, f)) == 61 { r = e_add_text(r, "only a part of a text, which is an array of `u8`, can be printed"); }
+    else { r = e_add_text(r, "a path is a text"); }
+    return r;
+  }
+  if how == 6 or how == 7 {
+    r = j_mark(r, toks, t, w_usage_of(n, e, 1));
+    r = e_add_text(r, " has to be ");
+    if how == 6 { r = e_add_text(r, "an array of u8"); } else { r = e_add_text(r, "an i64"); }
+    r = e_add_text(r, " here, and is ");
+    r = x_type(r, found);
+    r = j_hint(r);
+    r = e_add_text(r, "`text, size = read_file(path);` puts the bytes in an array of `u8`, and how many there are in an `i64`");
+    return r;
+  }
+  if kind == 17 or kind == 18 {
+    r = j_both(r, "arrays cannot be compared as a whole", "in a contract, say it for each element: `forall i in 0..a.len: a[i] == b[i]`");
+    return r;
+  }
+  if kind == 26 {
+    r = e_add_text(r, "a number cannot become a ");
+    r = x_type(r, j_type(m, w_usage_of(n, e, 3)));
+    r = j_hint(r);
+    r = e_add_text(r, "compare it, as in `x != 0`");
+    return r;
+  }
+  let up = x_above(n, e, w_usage_get(n, 0));
+  if x_kind(n, up) == 56 or x_kind(n, e) == 56 {
+    // A constant.
+    let value = if x_kind(n, e) == 56 { w_usage_of(n, e, 3) } else { e };
+    let name = w_usage_of(n, if x_kind(n, e) == 56 { e } else { up }, 2);
+    let want = if x_kind(n, name) == 39 { j_type(m, name) } else { 0 };
+    if want < T_WORD and (x_kind(n, value) == 30 or x_kind(n, value) == 31) {
+      r = j_mark(r, toks, t, j_word_of(n, name));
+      r = j_both(r, " is an array, so it needs the type of one", "write it as in `const SIZES: [u8; 3] = [1, 2, 3];`");
+      return r;
+    }
+    if x_kind(n, value) != 30 and x_kind(n, value) != 31 {
+      let own = t_nget(m, T_OWN, value);
+      r = j_expected(r, want, if x_kind(n, value) == 60 { j_type(m, value) } else if t_yes_or_no(m, value) != 0 { 1 } else if own < T_WORD { own } else { 0 });
+      r = j_hint(r);
+      return r;
+    }
+    r = j_both(r, "the elements of this constant do not have its type", "the number of elements has to be the same, and each one has the type in `[ ]`");
+    return r;
+  }
+  if j_type(m, e) >= T_WORD and kind != 0 {
+    r = e_add_text(r, "an array cannot be printed as a whole");
+    r = j_hint(r);
+    if j_type(m, e) % T_WORD == 6 {
+      r = e_add_text(r, "a text is printed with `");
+      r = j_value(r, n, toks, t, e, 10);
+      r = e_add_text(r, "[0..");
+      r = j_value(r, n, toks, t, e, 10);
+      r = e_add_text(r, ".len]`, and numbers in a loop");
+    } else { r = e_add_text(r, "print its elements in a loop"); }
+    return r;
+  }
+  r = e_add_text(r, "wrong type");
+  r = j_hint(r);
+  return r;
+}
+
+// ---- AP0101: a name that is not there ----
+
+// The word in small letters, when it is one of the words of the language that was written with a capital letter.
+fn j_small_word(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
+{
+  let words = "|fn|requires|ensures|let|mut|if|else|return|print|true|false|and|or|not|implies|as|bool|while|invariant|decreases|forall|match|struct|enum|const|i8|i16|i32|i64|u8|u16|u32|u64|";
+  let mut r = o;
+  let from = j_from(toks, k);
+  let to = j_to(toks, k);
+  if to <= from or to > t.len or to - from > 60 { return r; }
+  let mut large = false;
+  let mut p = from;
+  while p < to
+    invariant from <= p
+    decreases to - p
+  {
+    if j_small(e_byte_at(t, p)) != e_byte_at(t, p) { large = true; }
+    p += 1;
+  }
+  if not large { return r; }
+  let mut i: u64 = 0;
+  while i < words.len
+    decreases words.len - i
+  {
+    if words[i] == 124 {
+      let mut j: u64 = 0;
+      while j < to - from and e_byte_at(words, i + 1 + j) == j_small(e_byte_at(t, from + j))
+        decreases to - from - j
+      {
+        j += 1;
+      }
+      if j == to - from and e_byte_at(words, i + 1 + j) == 124 {
+        r = e_add_text(r, "write `");
+        r = e_add_part(r, words, i + 1, i + 1 + j);
+        r = e_add_byte(r, 96);
+        return r;
+      }
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// Where the base of a name ends: `min` of `min_i32`.
+fn j_base(a: [u8], from: u64, to: u64) -> (r: u64)
+{
+  if to < from or to > a.len { return to; }
+  if to - from < 3 { return to; }
+  let c = e_byte_at(a, to - 3);
+  if (c == 105 or c == 117) and to - from >= 4 {
+    if e_byte_at(a, to - 4) == 95 {
+      if e_byte_at(a, to - 2) == 49 and e_byte_at(a, to - 1) == 54 { return to - 4; }
+      if e_byte_at(a, to - 2) == 51 and e_byte_at(a, to - 1) == 50 { return to - 4; }
+      if e_byte_at(a, to - 2) == 54 and e_byte_at(a, to - 1) == 52 { return to - 4; }
+    }
+  }
+  if c == 95 and e_byte_at(a, to - 1) == 56 and (e_byte_at(a, to - 2) == 105 or e_byte_at(a, to - 2) == 117) { return to - 3; }
+  return to;
+}
+
+// Adds "the library has `min_i8`, ..." when this library has functions with this base. `use`: how to get it, or "".
+fn j_library(o: [u8], library: [u8], w: [u8], size: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let mut first = true;
+  let mut i: u64 = 0;
+  while i < library.len and library.len - i > 4
+    decreases library.len - i
+  {
+    if library[i] == 10 and library[i + 1] == 102 and library[i + 2] == 110 and library[i + 3] == 32 {
+      let from = i + 4;
+      let mut to = from;
+      while to < library.len and e_byte_at(library, to) != 40
+        invariant from <= to
+        decreases library.len - to
+      {
+        to += 1;
+      }
+      let base = j_base(library, from, to);
+      if base >= from and base - from == size {
+        let mut j: u64 = 0;
+        while j < size and e_byte_at(library, from + j) == e_byte_at(w, j)
+          invariant from + size == base
+          decreases size - j
+        {
+          j += 1;
+        }
+        if j == size {
+          if first { r = e_add_text(r, "the library has "); } else { r = e_add_text(r, ", "); }
+          first = false;
+          r = e_add_byte(r, 96);
+          r = e_add_part(r, library, from, to);
+          r = e_add_byte(r, 96);
+        }
+      }
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// The word that the library uses for what other languages call this one.
+fn j_wanted(toks: [u64], t: [u8], k: u64) -> (r: [u8; 64])
+{
+  let mut r = [0u8; 64];
+  let from = j_from(toks, k);
+  let to = j_to(toks, k);
+  if from > to or to > t.len { return r; }
+  let base = j_base(t, from, to);
+  let mut w = [0u8; 64];
+  let mut i: u64 = 0;
+  while i < 60 and from + i < base
+    invariant i <= 60
+    decreases 60 - i
+  {
+    w[i] = j_byte(e_byte_at(t, from + i));
+    i += 1;
+  }
+  let words = "|pow=power|sqrt=root|isqrt=root|minimum=min|maximum=max|absolute=abs|div_ceil=divide_up|ceil_div=divide_up|signum=sign|strlen=text_end|text_len=text_end|text_length=text_end|same_text=same_bytes|text_eq=same_bytes|strcmp=same_bytes|equal=same_bytes|";
+  let mut p: u64 = 0;
+  while p < words.len
+    decreases words.len - p
+  {
+    if words[p] == 124 {
+      let mut j: u64 = 0;
+      while j < i and e_byte_at(words, p + 1 + j) == e_byte_at(w, j)
+        decreases i - j
+      {
+        j += 1;
+      }
+      if j == i and e_byte_at(words, p + 1 + i) == 61 {
+        let mut q: u64 = 0;
+        while q < 60 and e_byte_at(words, p + 2 + i + q) != 124
+          decreases 60 - q
+        {
+          r[q] = j_byte(e_byte_at(words, p + 2 + i + q));
+          q += 1;
+        }
+        return r;
+      }
+    }
+    p += 1;
+  }
+  return w;
+}
+
+fn j_size(w: [u8]) -> (r: u64)
+  ensures r <= w.len
+{
+  let mut i: u64 = 0;
+  while i < w.len
+    invariant i <= w.len
+    decreases w.len - i
+  {
+    if w[i] == 0 { return i; }
+    i += 1;
+  }
+  return i;
+}
+
+// Does the program have a function of this library already? Then it has a `use` for it.
+fn j_uses(t: [u8], w: [u8]) -> (r: bool)
+{
+  let mut i: u64 = 0;
+  while i < t.len and t.len - i > w.len
+    decreases t.len - i
+  {
+    let mut j: u64 = 0;
+    while j < w.len and e_byte_at(t, i + j) == w[j] as u64
+      decreases w.len - j
+    {
+      j += 1;
+    }
+    if j == w.len { return true; }
+    i += 1;
+  }
+  return false;
+}
+
+fn j_no_function(o: [u8], n: [u64], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if j_is(toks, t, k, "println") or j_is(toks, t, k, "printf") { r = e_add_text(r, "write `print(...)`"); return r; }
+  if j_is(toks, t, k, "assert") or j_is(toks, t, k, "assume") { r = e_add_text(r, "what has to be true goes into `requires`, `ensures` or `invariant`"); return r; }
+  if j_is(toks, t, k, "len") { r = e_add_text(r, "the length of an array is `a.len`"); return r; }
+  if j_is(toks, t, k, "sum") or j_is(toks, t, k, "floor") or j_is(toks, t, k, "round") { r = e_add_text(r, "ArcProof does not have it ready-made: write it yourself"); return r; }
+  if j_is(toks, t, k, "exit") or j_is(toks, t, k, "quit") or j_is(toks, t, k, "halt") {
+    r = e_add_text(r, "`main` ends the program: write `fn main() -> (code: u8)`, and there `return 1;`");
+    return r;
+  }
+  if j_is(toks, t, k, "eprint") or j_is(toks, t, k, "eprintln") { r = e_add_text(r, "write `print_error(...)`"); return r; }
+  if j_is(toks, t, k, "open") or j_is(toks, t, k, "read") or j_is(toks, t, k, "read_to_string") or j_is(toks, t, k, "write") {
+    r = e_add_text(r, "a file is read with `text, size = read_file(path);`, and written with `let failed = write_file(path, text, n);`");
+    return r;
+  }
+  let w = j_wanted(toks, t, k);
+  let size = j_size(w);
+  let start = e_used(r);
+  r = j_library(r, E_MATH, w, size);
+  if e_used(r) != start {
+    if not j_uses(t, "use math;") { r = e_add_text(r, ": add `use math;` at the top"); }
+    return r;
+  }
+  r = j_library(r, E_TEXTS, w, size);
+  if e_used(r) != start {
+    if not j_uses(t, "use text;") { r = e_add_text(r, ": add `use text;` at the top"); }
+    return r;
+  }
+  let mut near = [0u64; J_SIZE];
+  near[J_BEST] = 1000;
+  let mut i = w_usage_get(n, 0);
+  while i > 0
+    decreases i
+  {
+    i -= 1;
+    if x_kind(n, i) == 55 {
+      if not j_is(toks, t, w_usage_of(n, i, 1), "main") { near = j_nearer(near, toks, t, k, w_usage_of(n, i, 1)); }
+    }
+  }
+  if near[J_BEST] < 1000 {
+    r = e_add_text(r, "did you mean ");
+    r = j_mark(r, toks, t, near[J_NEAR]);
+    r = e_add_byte(r, 63);
+    return r;
+  }
+  if j_uses(t, "use math;") { r = e_add_text(r, "write it yourself, or see what the library has with `arcproof library math`"); }
+  else if j_uses(t, "use text;") { r = e_add_text(r, "write it yourself, or see what the library has with `arcproof library text`"); }
+  return r;
+}
+
+fn j_no_name(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64, parts: [u64]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let call = j_at(n, token, 29);
+  let mut node = call;
+  if node == 0 { node = j_at(n, token, 4); }
+  if node == 0 { node = j_at(n, token, 66); }
+  // `mut a` has the word behind it.
+  let k = if x_kind(n, node) == 66 { j_word_of(n, node) } else { token };
+  if call != 0 { r = e_add_text(r, "there is no function called "); } else { r = e_add_text(r, "nothing here is called "); }
+  r = j_mark(r, toks, t, k);
+  r = j_hint(r);
+  let start = e_used(r);
+  r = j_small_word(r, toks, t, k);
+  if e_used(r) != start { return r; }
+  let w = j_names(n, toks, t, k, node);
+  if call != 0 {
+    if w[J_NODE] != 0 { r = j_name_both_hint(r, toks, t, k, " is a value and not a function. To multiply, write `*`"); return r; }
+    r = j_no_function(r, n, toks, t, k);
+    return r;
+  }
+  let f = j_function(n, node);
+  let name = t_tget(m, T_NAME, k);
+  let made = t_tget(m, T_CONSTANT, name);
+  if made != 0 {
+    let at = j_from(toks, t_nget(m, T_TOKEN, made));
+    let part = e_part_of(parts, at);
+    if part == e_part_of(parts, j_from(toks, k)) {
+      r = j_name_both_hint(r, toks, t, k, " is made further down, on line ");
+      r = e_add_number(r, e_count_lines(t, e_cell(parts, part, E_P_FROM), at) + 1);
+      r = e_add_text(r, ". A constant stands above the place where it is used");
+      return r;
+    }
+  }
+  let g = t_tget(m, T_FUNCTION, name);
+  if g != 0 {
+    r = j_name_both_hint(r, toks, t, k, " is a function: `");
+    r = j_head(r, m, n, toks, t, g);
+    r = e_add_byte(r, 96);
+    return r;
+  }
+  let result = j_in_list(n, w_usage_of(n, f, 3), 51);
+  let up = j_above(n, node, f);
+  if result != 0 {
+    let own = j_word_of(n, result);
+    if x_same_word(toks, t, own, k) {
+      if w[J_CONTRACT] != 0 { r = e_add_text(r, "the result has no value yet here. Only `ensures` can talk about it"); }
+      else {
+        r = e_add_text(r, "this is the name of the result, and it has no value in the body. Write `return ...;`, or make it first with `let mut ");
+        r = x_word(r, toks, t, k);
+        r = e_add_text(r, " = ...;`");
+      }
+      return r;
+    }
+    if w[J_CONTRACT] != 0 and w[J_RESULT] != 0 and (j_is(toks, t, k, "result") or j_is(toks, t, k, "ret") or j_is(toks, t, k, "res") or j_is(toks, t, k, "output") or j_is(toks, t, k, "answer")) {
+      r = e_add_text(r, "the result is called ");
+      r = j_mark(r, toks, t, own);
+      r = e_add_text(r, " here");
+      return r;
+    }
+  }
+  // Both names of `text, size = read_file(path);`.
+  if x_kind(n, up) == 65 or x_kind(n, up) == 64 {
+    let both = if x_kind(n, up) == 64 { w_usage_of(n, up, 2) } else { up };
+    r = e_add_text(r, "make both names first: `let mut ");
+    r = x_word(r, toks, t, w_usage_of(n, w_usage_of(n, both, 2), 1));
+    r = e_add_text(r, " = [0u8; 65536]; let mut ");
+    r = x_word(r, toks, t, w_usage_of(n, w_usage_of(n, both, 3), 1));
+    r = e_add_text(r, " = 0;`");
+    return r;
+  }
+  if w[J_BEFORE] != 0 { r = e_add_text(r, "it was made inside `{ }` that has ended. Make it in front of that"); return r; }
+  if w[J_BEST] < 1000 {
+    r = e_add_text(r, "did you mean ");
+    r = j_mark(r, toks, t, w[J_NEAR]);
+    r = e_add_byte(r, 63);
+    return r;
+  }
+  if x_kind(n, up) == 42 and w_usage_of(n, up, 2) == node {
+    r = e_add_text(r, "make it with `let mut ");
+    r = x_word(r, toks, t, k);
+    r = e_add_text(r, " = ");
+    r = j_value(r, n, toks, t, w_usage_of(n, up, 3), 0);
+    r = e_add_text(r, ";`");
+  }
+  return r;
+}
+
+fn j_name_both_hint(o: [u8], toks: [u64], t: [u8], k: u64, text: [u8]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  r = j_mark(r, toks, t, k);
+  r = e_add_text(r, text);
+  return r;
+}
+
+// ---- AP0102: a name that is there already ----
+
+// 0 for yes and no, 1 for a number, 2 for an array.
+fn j_sort(m: [u32], node: u64) -> (r: u64)
+{
+  let ty = j_type(m, node);
+  if ty >= T_WORD { return 2; }
+  if ty == 1 { return 0; }
+  return 1;
+}
+
+fn j_twice(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let name = t_tget(m, T_NAME, token);
+  let f = j_at(n, token, 55);
+  if f != 0 or j_at(n, token, 56) != 0 {
+    if t_tget(m, T_GIVEN, name) != 0 { r = j_name_both(r, toks, t, token, " comes with ArcProof", "choose another name"); }
+    else if f != 0 and t_tget(m, T_CONSTANT, name) != 0 { r = j_name_both(r, toks, t, token, " is already a constant", "choose another name"); }
+    else if j_is(toks, t, token, "old") { r = j_both(r, "a function cannot be called `old`", "`old(a)` is the array of a `mut` input as it was when the function started. Choose another name"); }
+    else {
+      r = e_add_text(r, "there are two functions called ");
+      r = j_mark(r, toks, t, token);
+      r = j_hint(r);
+      r = e_add_text(r, "give one of them another name");
+    }
+    return r;
+  }
+  let all = j_at(n, token, 34);
+  if all != 0 {
+    let mut c = w_usage_of(n, all, 2);
+    let mut left: u64 = 10;
+    let mut word = j_word_of(n, w_usage_of(n, w_usage_of(n, c, 2), 2));
+    while c != 0 and left > 0
+      decreases left
+    {
+      left -= 1;
+      let k = j_word_of(n, w_usage_of(n, w_usage_of(n, c, 2), 2));
+      let w = j_names(n, toks, t, k, all);
+      if w[J_NODE] != 0 { word = k; }
+      c = w_usage_of(n, c, 3);
+    }
+    r = j_name_both(r, toks, t, word, " is already used here", "choose another name for the `forall`");
+    return r;
+  }
+  let mut made = j_at(n, token, 40);
+  if made == 0 { made = j_at(n, token, 41); }
+  let word = if made != 0 { j_word_of(n, made) } else { token };
+  r = j_mark(r, toks, t, word);
+  r = e_add_text(r, " already exists");
+  r = j_hint(r);
+  if made != 0 {
+    let w = j_names(n, toks, t, word, made);
+    let old = w[J_NODE];
+    let value = w_usage_of(n, made, 3);
+    if old != 0 and j_sort(m, w_usage_of(n, old, 2)) == j_sort(m, value) {
+      let kind = x_kind(n, old);
+      if kind == 50 {
+        r = e_add_text(r, "it is an input, and inputs cannot be changed. Write `let ");
+        r = x_word(r, toks, t, word);
+        r = e_add_text(r, "2 = ...;` here, and use that name below");
+        return r;
+      }
+      if kind == 40 {
+        r = e_add_text(r, "to change it, write `let mut ");
+        r = x_word(r, toks, t, word);
+        r = e_add_text(r, "` the first time and `");
+      } else { r = e_add_text(r, "to change it, leave out the `let`: `"); }
+      r = x_word(r, toks, t, word);
+      r = e_add_text(r, " = ");
+      r = j_value(r, n, toks, t, value, 0);
+      r = e_add_text(r, ";`");
+      if kind == 40 { r = e_add_text(r, " here"); }
+      return r;
+    }
+  }
+  r = e_add_text(r, "choose another name");
+  return r;
+}
+
+// ---- AP0104: a name that cannot be changed ----
+
+fn j_fixed(o: [u8], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let line = j_at(n, token, 64);
+  let changed = j_at(n, token, 66);
+  let mut node = if changed != 0 { changed } else { j_at(n, token, 4) };
+  let mut word = if changed != 0 { j_word_of(n, changed) } else { token };
+  let f = j_function(n, node);
+  if line != 0 {
+    // The first of the two that cannot be changed.
+    let both = w_usage_of(n, line, 2);
+    word = w_usage_of(n, w_usage_of(n, both, 2), 1);
+    let w = j_names(n, toks, t, word, line);
+    if x_kind(n, w[J_NODE]) == 41 or x_kind(n, w[J_NODE]) == 69 { word = w_usage_of(n, w_usage_of(n, both, 3), 1); }
+    node = line;
+  }
+  r = j_mark(r, toks, t, word);
+  r = e_add_text(r, " cannot be changed");
+  r = j_hint(r);
+  let up = x_above(n, node, f);
+  let kind = x_kind(n, up);
+  if line != 0 or kind == 65 {
+    r = e_add_text(r, "`read_file` changes it. Make it with `let mut ");
+    r = x_word(r, toks, t, word);
+    r = e_add_byte(r, 96);
+    return r;
+  }
+  let w = j_names(n, toks, t, word, node);
+  let made = x_kind(n, w[J_NODE]);
+  if made != 50 and made != 69 {
+    r = e_add_text(r, "write `let mut ");
+    r = x_word(r, toks, t, word);
+    r = e_add_text(r, "` where it is made");
+    return r;
+  }
+  if changed != 0 {
+    r = e_add_text(r, "write `mut ");
+    r = x_word(r, toks, t, word);
+    r = e_add_text(r, "` in the inputs of this function, and it changes the array of its caller. Or copy it first, with `let mut`");
+  } else if kind == 27 {
+    r = e_add_text(r, "an input keeps its value. Start with `let mut r = ");
+    r = x_word(r, toks, t, word);
+    r = e_add_text(r, ";`, change `r` and return it. Or write `mut ");
+    r = x_word(r, toks, t, word);
+    r = e_add_text(r, "` in the inputs, and the function changes the array of its caller");
+  } else { r = e_add_text(r, "inputs keep their value. Copy it to a new name first, with `let mut`"); }
+  return r;
+}
+
+// ---- AP0105: a number that does not fit ----
+
+fn j_holds(ty: u64, minus: bool, v: u64) -> (r: bool)
+{
+  if minus and v != 0 { return v <= x_low(ty); }
+  return v <= x_high(ty);
+}
+
+// The smallest type with or without a sign that holds this number, or 0.
+fn j_smallest(signed: bool, minus: bool, v: u64) -> (r: u64)
+{
+  let first: u64 = if signed { 2 } else { 6 };
+  let mut i: u64 = 0;
+  while i < 4
+    decreases 4 - i
+  {
+    if j_holds(first + i, minus, v) { return first + i; }
+    i += 1;
+  }
+  return 0;
+}
+
+fn j_large(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let e = j_kept(m, T_ABOUT);
+  let v = t_nget(m, T_FIX, e);
+  if v == 0 { r = j_only(r, "this number is too large for every type"); return r; }
+  let mut ty = j_type(m, e);
+  let own = t_nget(m, T_OWN, e);
+  if not j_number_type(ty) { ty = own; }
+  if not j_number_type(ty) {
+    // A constant: the type that stands behind its name.
+    let up = j_above(n, e, w_usage_get(n, 0));
+    let top = if x_kind(n, up) == 56 { up } else { j_above(n, up, w_usage_get(n, 0)) };
+    ty = j_type(m, w_usage_of(n, top, 2)) % T_WORD;
+  }
+  let d = t_load(m, v);
+  let minus = t_is_minus(m, v);
+  let small = d[3] == 0 and d[4] == 0 and d[2] < 4 and d[0] < 2147483648 and d[1] < 2147483648;
+  let value = if small { d[0] % 2147483648 + 2147483648 * (d[1] % 2147483648) + 4611686018427387904 * (d[2] % 4) } else { 0 };
+  if small { r = x_signed_number(r, minus, value); } else { r = j_value(r, n, toks, t, e, 0); }
+  r = e_add_text(r, " does not fit ");
+  r = x_type(r, ty);
+  r = e_add_text(r, ", which goes from ");
+  r = x_signed_number(r, true, x_low(ty));
+  r = e_add_text(r, " to ");
+  r = e_add_number(r, x_high(ty));
+  r = j_hint(r);
+  if not small { r = e_add_text(r, "no type is large enough for it"); return r; }
+  let mut other = j_smallest(x_signed(ty), minus, value);
+  if other == 0 { other = j_smallest(not x_signed(ty), minus, value); }
+  if other == 0 { r = e_add_text(r, "no type is large enough for it"); return r; }
+  if minus and not x_signed(ty) and ty >= 6 {
+    r = x_type(r, ty);
+    r = e_add_text(r, " has no negative numbers. Types that start with `i` have them, such as ");
+    r = x_type(r, if j_holds(ty - 4, minus, value) { ty - 4 } else { other });
+    return r;
+  }
+  r = e_add_text(r, "use a larger type, such as ");
+  r = x_type(r, other);
+  return r;
+}
+
+// ---- calls, contracts and `main` ----
+
+fn j_count(n: [u64], list: u64, kind: u64) -> (r: u64)
+{
+  let mut c = list;
+  let mut left: u64 = 100000;
+  let mut count: u64 = 0;
+  while c != 0 and left > 0
+    invariant count + left <= 100000
+    decreases left
+  {
+    left -= 1;
+    if kind == 0 or x_kind(n, w_usage_of(n, c, 2)) == kind { count += 1; }
+    c = w_usage_of(n, c, 3);
+  }
+  return count;
+}
+
+fn j_many(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let call = j_at(n, token, 29);
+  let f = j_called(m, call);
+  let list = w_usage_of(n, f, 3);
+  let many = j_count(n, list, 50) % 1000000 + j_count(n, list, 69) % 1000000;
+  r = j_mark(r, toks, t, token);
+  r = e_add_text(r, " takes ");
+  r = e_add_number(r, many);
+  if many == 1 { r = e_add_text(r, " input, not "); } else { r = e_add_text(r, " inputs, not "); }
+  r = e_add_number(r, j_count(n, w_usage_of(n, call, 3), 0));
+  r = j_hint(r);
+  r = e_add_text(r, "its inputs are `");
+  r = j_head(r, m, n, toks, t, f);
+  r = e_add_byte(r, 96);
+  return r;
+}
+
+fn j_main(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if j_at(n, token, 29) != 0 { r = j_only(r, "`main` cannot be called"); return r; }
+  let f = j_function_at(n, token);
+  let main = j_is(toks, t, w_usage_of(n, f, 1), "main");
+  let list = w_usage_of(n, f, 3);
+  if j_at(n, token, 44) != 0 {
+    if main { r = j_both(r, "this `main` returns nothing", "leave the `return` out, or write `fn main() -> (code: u8)` to end the program with a number"); }
+    else { r = j_both(r, "this function has no result, so it returns nothing", "leave the `return` out, or add a result, as in `-> (r: i32)`"); }
+    return r;
+  }
+  if not main {
+    r = j_mark(r, toks, t, token);
+    r = j_both(r, " returns nothing and changes nothing, and only `main` can do that", "add a result, as in `-> (r: i32)`, or an array that it changes, as in `mut a: [i32]`");
+    return r;
+  }
+  if token == w_usage_of(n, f, 1) {
+    if j_in_list(n, list, 53) != 0 or j_in_list(n, list, 54) != 0 { r = j_both(r, "`main` has no `ensures`, because nothing calls it", "leave it out"); }
+    else { r = j_both(r, "this `main` takes nothing, so there is nothing to require", "remove the `requires`"); }
+    return r;
+  }
+  let result = j_in_list(n, list, 51);
+  if result != 0 and j_word_of(n, result) == token {
+    r = j_both(r, "`main` returns nothing, or a u8 that the program ends with", "write `fn main() { ... }` and print the result, or `fn main() -> (code: u8) { ... }`");
+    return r;
+  }
+  r = e_add_text(r, "`main` cannot take an array such as ");
+  r = j_mark(r, toks, t, token);
+  r = j_hint(r);
+  r = e_add_text(r, "its inputs are numbers, `bool` and texts. For a text, say how long it can be: `");
+  r = x_word(r, toks, t, token);
+  r = e_add_text(r, ": [u8; 4096]`");
+  return r;
+}
+
+fn j_lengths(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if j_at(n, token, 60) != 0 { r = j_both(r, "an empty text is no array, because an array has at least 1 element", "treat it apart, for example with a length of 0"); return r; }
+  let e = j_kept(m, T_ABOUT);
+  let up = x_above(n, e, w_usage_get(n, 0));
+  let b = if x_kind(n, e) == 38 or x_kind(n, e) == 31 { w_usage_of(n, e, 3) } else { e };
+  if x_kind(n, e) == 38 and x_kind(n, w_usage_of(n, e, 2)) == 38 {
+    r = j_both(r, "an array cannot hold arrays", "use one array, and find a place in it with `row * WIDTH + column`");
+    return r;
+  }
+  if x_kind(n, e) == 38 and b == 0 {
+    r = j_both(r, "this array needs a length", "write it as in `[u8; 200]`. Only an input can be `[u8]`, and with an input `a` the type `[u8; a.len]` is as long as that");
+    return r;
+  }
+  if w_usage_of(n, b, 1) == token and b != e or x_kind(n, up) == 31 and w_usage_of(n, up, 3) == e {
+    if t_nget(m, T_FIX, b) != 0 {
+      r = e_add_text(r, "an array cannot have ");
+      r = j_value(r, n, toks, t, b, 0);
+      r = e_add_text(r, " elements");
+      r = j_hint(r);
+      r = e_add_text(r, "it can have 1 to 1073741824");
+      return r;
+    }
+    r = e_add_byte(r, 96);
+    r = j_value(r, n, toks, t, b, 0);
+    r = e_add_text(r, "` is not a length that is known here");
+    r = j_hint(r);
+    r = e_add_text(r, "a length is a number, a constant, or `a.len` of an input `a`");
+    return r;
+  }
+  r = j_both(r, "an array cannot hold arrays", "use one array, and find a place in it with `row * WIDTH + column`");
+  return r;
+}
+
+// A calculation that cannot stand in a `forall`.
+fn j_in_forall(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  // What starts at this token and is refused: an operation, a call, an element or a `forall`.
+  let mut e = j_kept(m, T_ABOUT);
+  if e == 0 {
+    let mut i = w_usage_get(n, 0);
+    while i > 0 and e == 0
+      decreases i
+    {
+      i -= 1;
+      let kind = x_kind(n, i);
+      if w_usage_of(n, i, 1) == token and 12 <= kind and kind <= 34 { e = i; }
+    }
+  }
+  let f = j_function(n, e);
+  let mut whole = false;
+  if x_kind(n, x_above(n, e, f)) == 36 or x_kind(n, x_above(n, e, f)) == 35 { whole = true; }
+  // In the test or an end there is another `forall`: that one is meant.
+  let mut inner: u64 = 0;
+  let mut i = e;
+  if i < 1000000000 { i += 1; }
+  while i > 0 and inner == 0 and j_kept(m, T_ABOUT) != 0
+    decreases i
+  {
+    i -= 1;
+    if x_kind(n, i) == 55 { i = 0; }
+    else if x_kind(n, i) == 34 { if x_is_in(n, i, e, f) { inner = i; } }
+  }
+  r = e_add_byte(r, 96);
+  r = j_value(r, n, toks, t, e, 0);
+  r = e_add_text(r, "` cannot stand in a `forall`");
+  r = j_hint(r);
+  let kind = x_kind(n, e);
+  if inner != 0 { r = e_add_text(r, "a `forall` cannot stand in another one. One with two names is `forall i in 0..n, j in i..n: ...`"); }
+  else if whole and j_kept(m, T_ABOUT) != 0 { r = e_add_text(r, "where the second name starts and ends cannot be an element that depends on the first"); }
+  else if kind == 27 {
+    let mut reads = false;
+    let place = w_usage_of(n, e, 3);
+    let mut k = place;
+    if k < 1000000000 { k += 1; }
+    while k > 0
+      decreases k
+    {
+      k -= 1;
+      if x_kind(n, k) == 55 { k = 0; }
+      else if x_kind(n, k) == 27 { if x_is_in(n, k, place, f) { reads = true; } }
+    }
+    if reads { r = e_add_text(r, "an index in a `forall` cannot be an element itself"); }
+    else { r = e_add_text(r, "an index can have only one name of the `forall` in it. For every cell of a grid, write `forall i in 0..a.len: ...`; its row is `i / WIDTH` and its column `i % WIDTH`"); }
+  }
+  else if kind == 29 { r = e_add_text(r, "a function that is called here cannot get a name of the `forall`. Write out what it calculates"); }
+  else { r = e_add_text(r, "the names of a `forall` can be compared, added, subtracted, multiplied or divided by a fixed number, and used as an index"); }
+  return r;
+}
+
+// Something that only a contract can have, or only a body.
+fn j_contract(o: [u8], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let call = j_at(n, token, 29);
+  if call != 0 {
+    if x_kind(n, j_in_list(n, w_usage_of(n, j_function(n, call), 3), 54)) == 54 { r = e_add_text(r, "a one-line function is its own contract, so it can only call other one-line functions"); }
+    else {
+      r = e_add_text(r, "a contract can only call one-line functions, and ");
+      r = j_mark(r, toks, t, token);
+      r = e_add_text(r, " is not one");
+    }
+    r = j_hint(r);
+    r = e_add_text(r, "write out what you want to say, or write ");
+    r = j_mark(r, toks, t, token);
+    r = e_add_text(r, " as one line: `fn ");
+    r = x_word(r, toks, t, token);
+    r = e_add_text(r, "(...) -> (...) = ...;`");
+    return r;
+  }
+  let either = j_at(n, token, 25);
+  if either != 0 {
+    r = e_add_text(r, "`implies` is only for contracts, not for what a program works out");
+    r = j_hint(r);
+    r = e_add_text(r, "write `not ");
+    r = j_value(r, n, toks, t, w_usage_of(n, either, 2), 4);
+    r = e_add_text(r, " or ");
+    r = j_value(r, n, toks, t, w_usage_of(n, either, 3), 3);
+    r = e_add_byte(r, 96);
+    return r;
+  }
+  if j_at(n, token, 34) != 0 { r = j_both(r, "`forall` is only for contracts", "write a loop"); return r; }
+  r = j_both(r, "contracts do not need `as`", "numbers of different types can be compared and added directly in a contract");
+  return r;
+}
+
+fn j_mut(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let f = j_at(n, token, 55);
+  if f != 0 {
+    if j_is(toks, t, token, "main") { r = j_both(r, "`main` is not called by a function, so there is no array of a caller that it could change", "leave out the `mut`, and copy the input to a name made with `let mut`"); }
+    else { r = j_both(r, "a one-line function changes nothing", "leave out the `mut`, or write a body between `{` and `}`"); }
+    return r;
+  }
+  let e = j_kept(m, T_ABOUT);
+  if e == 0 {
+    r = j_name_both(r, toks, t, token, " is no array, so it cannot be an input with `mut`", "only arrays are changed for the caller. To work with another value here, write `let mut` and a new name in the body, and to give it back, return it");
+    return r;
+  }
+  if x_kind(n, e) == 66 {
+    r = e_add_text(r, "the function does not change this input, so there is no `mut` in front of ");
+    r = j_mark(r, toks, t, j_word_of(n, e));
+    r = j_hint(r);
+    r = e_add_text(r, "write ");
+    r = j_mark(r, toks, t, j_word_of(n, e));
+    return r;
+  }
+  r = e_add_text(r, "this input is changed by the call, and `");
+  r = j_value(r, n, toks, t, e, 0);
+  r = e_add_text(r, "` does not say `mut`");
+  r = j_hint(r);
+  if x_kind(n, e) == 4 {
+    r = e_add_text(r, "write `mut ");
+    r = x_word(r, toks, t, w_usage_of(n, e, 1));
+    r = e_add_text(r, "`, so that everyone sees that this call changes it. ");
+  } else { r = e_add_text(r, "give it an array that has a name: make it first with `let mut`, and write `mut` and that name here. "); }
+  r = j_inputs(r, m, n, toks, t, j_called(m, j_above(n, e, j_function(n, e))));
+  return r;
+}
+
+fn j_alone(o: [u8], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let line = j_at(n, token, 68);
+  let call = j_at(n, token, 29);
+  if line != 0 {
+    r = e_add_text(r, "the result of `");
+    r = j_value(r, n, toks, t, w_usage_of(n, line, 3), 0);
+    r = e_add_text(r, "` is not used");
+    r = j_hint(r);
+    r = e_add_text(r, "write `let result = ");
+    r = j_value(r, n, toks, t, w_usage_of(n, line, 3), 0);
+    r = e_add_text(r, ";`, and look at it");
+    return r;
+  }
+  if x_kind(n, j_above(n, call, j_function(n, call))) == 40 or x_kind(n, j_above(n, call, j_function(n, call))) == 41 {
+    r = j_mark(r, toks, t, token);
+    r = e_add_text(r, " returns nothing, so its call has no value");
+    r = j_hint(r);
+    r = e_add_text(r, "write it as a line of its own: `");
+    r = j_value(r, n, toks, t, call, 0);
+    r = e_add_text(r, ";`");
+    return r;
+  }
+  r = j_name_both(r, toks, t, token, " changes an array, so its call cannot be a part of something else", "write it as a line of its own: `let x = ...;` with nothing but the call, and use `x` here");
+  return r;
+}
+
+fn j_two_names(o: [u8], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  // The last call that starts in front of this token, with this token in it.
+  let mut e: u64 = 0;
+  let mut i = w_usage_get(n, 0);
+  while i > 0 and e == 0
+    decreases i
+  {
+    i -= 1;
+    if w_usage_of(n, i, 1) == token and x_kind(n, i) != 37 { e = i; }
+  }
+  let f = j_function(n, e);
+  let mut call = e;
+  let mut left: u64 = 2000;
+  while left > 0 and call != 0 and (x_kind(n, call) != 29 or j_in_list(n, w_usage_of(n, call, 3), 66) == 0)
+    decreases left
+  {
+    left -= 1;
+    call = x_above(n, call, f);
+  }
+  // Of the inputs with `mut`, the one whose name stands in the call twice.
+  let mut word = j_word_of(n, j_in_list(n, w_usage_of(n, call, 3), 66));
+  let mut c = w_usage_of(n, call, 3);
+  let mut more: u64 = 1000;
+  let mut found = false;
+  while c != 0 and more > 0 and not found
+    decreases more
+  {
+    more -= 1;
+    let a = w_usage_of(n, c, 2);
+    if x_kind(n, a) == 66 {
+      let mut k = call;
+      while k > 0
+        decreases k
+      {
+        k -= 1;
+        if x_kind(n, k) == 55 or w_usage_of(n, k, 1) < w_usage_of(n, call, 1) and x_kind(n, k) != 37 { k = 0; }
+        else if x_kind(n, k) == 4 and w_usage_of(n, k, 1) != j_word_of(n, a) {
+          if x_same_word(toks, t, w_usage_of(n, k, 1), j_word_of(n, a)) { word = j_word_of(n, a); found = true; }
+        }
+      }
+    }
+    c = w_usage_of(n, c, 3);
+  }
+  r = j_mark(r, toks, t, w_usage_of(n, call, 1));
+  r = e_add_text(r, " changes ");
+  r = j_mark(r, toks, t, word);
+  r = e_add_text(r, ", and gets it in another input too");
+  r = j_hint(r);
+  r = e_add_text(r, "then it would have two names for one array. Make a copy in front of the call, as in `let before = ");
+  r = x_word(r, toks, t, word);
+  r = e_add_text(r, ";`, and give it that");
+  return r;
+}
+
+fn j_old(o: [u8], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let e = j_at(n, token, 67);
+  let f = j_function(n, e);
+  let mut up = e;
+  let mut left: u64 = 2000;
+  let mut says = false;
+  while left > 0 and up != 0 and up != f
+    decreases left
+  {
+    left -= 1;
+    let next = x_above(n, up, f);
+    let kind = x_kind(n, next);
+    if kind == 53 or (kind == 47 or kind == 48) and w_usage_of(n, next, 2) == up { says = true; }
+    up = next;
+  }
+  r = e_add_byte(r, 96);
+  r = j_value(r, n, toks, t, e, 0);
+  if says { r = j_both(r, "`: this is not an input with `mut`", "only the arrays of `mut` inputs have an old value. Everything else that a contract talks about has one value"); }
+  else { r = j_both(r, "` has no meaning here", "it is the array of a `mut` input as it was when the function started, for `ensures` and `invariant`. In `requires` the array has not changed yet, so its name is enough. A body that needs the old elements makes a copy first, with `let`"); }
+  return r;
+}
+
+// Dividing in a contract.
+fn j_divide(o: [u8], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let e = j_kept_or(n, token);
+  r = e_add_byte(r, 96);
+  r = j_value(r, n, toks, t, w_usage_of(n, e, 3), 0);
+  r = e_add_text(r, "` is not a fixed number, so a contract cannot divide by it");
+  r = j_hint(r);
+  if j_in_list(n, w_usage_of(n, j_function(n, e), 3), 54) != 0 { r = e_add_text(r, "a one-line function is its own contract. Write a body between `{` and `}`, and an `ensures` such as `r * b <= a`"); }
+  else { r = e_add_text(r, "say it with a multiplication, as in `r * b <= a`, and calculate it in a body between `{` and `}`"); }
+  return r;
+}
+
+fn j_kept_or(n: [u64], token: u64) -> (r: u64)
+{
+  let e = j_at(n, token, 15);
+  if e != 0 { return e; }
+  return j_at(n, token, 16);
+}
+
+// The text and the hint of the error in `m`, with everything that a told error has. Nothing is written when there is nothing to say
+// that the usual text of the code does not say.
+fn j_say(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], parts: [u64]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let code = t_get(m, T_CODE);
+  let place = t_get(m, T_PLACE);
+  if place == 0 { return r; }
+  let token = place - 1;
+  if code == 103 { r = j_type_error(r, m, n, toks, t, token); }
+  else if code == 101 { r = j_no_name(r, m, n, toks, t, token, parts); }
+  else if code == 102 { r = j_twice(r, m, n, toks, t, token); }
+  else if code == 104 { r = j_fixed(r, n, toks, t, token); }
+  else if code == 105 { r = j_large(r, m, n, toks, t, token); }
+  else if code == 106 {
+    r = j_name_both(r, toks, t, w_usage_of(n, j_function_at(n, token), 1), " can reach its end without a `return`", "write a `return` in front of this `}`, for when no other one was reached");
+  }
+  else if code == 107 { r = j_both(r, "this never runs: every path before it returns", "remove it"); }
+  else if code == 108 { r = j_many(r, m, n, toks, t, token); }
+  else if code == 109 { r = j_main(r, m, n, toks, t, token); }
+  else if code == 110 { r = j_both(r, "only `main` can print", "return the value and print it in `main`"); }
+  else if code == 112 { r = j_lengths(r, m, n, toks, t, token); }
+  else if code == 113 {
+    r = e_add_byte(r, 96);
+    r = j_value(r, n, toks, t, j_kept(m, T_ABOUT), 0);
+    r = j_both(r, "` is not a fixed value", "a constant is a number, true or false, an array of those, or a calculation with only constants");
+  }
+  else if code == 115 { r = j_two_names(r, n, toks, t, token); }
+  else if code == 116 { r = j_alone(r, n, toks, t, token); }
+  else if code == 117 { r = j_old(r, n, toks, t, token); }
+  else if code == 118 { r = j_mut(r, m, n, toks, t, token); }
+  else if code == 202 { r = j_divide(r, n, toks, t, token); }
+  else if code == 203 { r = j_only(r, "this divides by zero"); }
+  else if code == 204 {
+    r = e_add_text(r, "this call of ");
+    r = j_mark(r, toks, t, token);
+    r = j_both(r, " can come back to a function that is still running", "this version has no recursion yet: use a `while` loop");
+  }
+  else if code == 205 { r = j_contract(r, n, toks, t, token); }
+  else if code == 206 { r = j_in_forall(r, m, n, toks, t, token); }
+  else if code == 207 {
+    let call = j_at(n, token, 29);
+    let w = j_names(n, toks, t, token, call);
+    r = j_mark(r, toks, t, token);
+    r = e_add_text(r, " reaches outside of the program, so it cannot be called ");
+    if w[J_CONTRACT] != 0 { r = j_both(r, "in a contract, or in what `main` requires", "call it in a body, and say with the result what you need"); }
+    else { r = j_both(r, "inside something else", "give its result a name first, as in `let result = ...;`, and use that name here"); }
+  }
+  else { return r; }
+  r = x_field(r);
+  r = e_add_byte(r, 49);
+  r = x_field(r);
+  return r;
+}

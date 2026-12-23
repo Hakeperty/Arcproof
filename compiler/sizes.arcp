@@ -14,6 +14,7 @@ use "conditions/arrays.arcp";
 use "conditions/forall.arcp";
 use "conditions/known.arcp";
 use "conditions/look.arcp";
+use "conditions/example.arcp";
 use "types/lengths.arcp";
 use "prover/places.arcp";
 use "prover/long.arcp";
@@ -33,10 +34,14 @@ use "writer/given.arcp";
 use "writer/usage.arcp";
 use "command/order.arcp";
 use "command/progress.arcp";
+use "messages/tell.arcp";
+use "messages/guess.arcp";
+use "messages/wrong.arcp";
+use "command/start.arcp";
 
 const TEXT = 1500000;    // bytes of all files, with remarks; a larger program is refused (AP0002)
 const NODES = 1835008;   // 4 numbers for each node
-const CODES = W_CODE + 4194304;
+const CODES = W_CODE + 4063232;
 const OUT = 4194304;
 const ROOM = 1000000;    // numbers of a question
 const PROOF = 4000000;   // and with its proof
@@ -73,6 +78,69 @@ fn values_of(old: [i64; VALUES], s: [i64; S_SIZE]) -> (r: [i64; VALUES])
       j += 1;
     }
     v += 1;
+  }
+  return r;
+}
+
+// The prover has an array of its own, `s`, and what is asked stands in another one, `t`, so that a mistake of the prover can never change
+// a question. Only these two go across: which variables are numbers, and the values that were found. Both are looked at where they arrive.
+fn take_kinds(old: [i64; S_SIZE], t: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
+  requires forall x in 0..S_SIZE: -S_UNIT < old[x] and old[x] < S_UNIT
+  requires forall x in 0..S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
+  ensures  forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+{
+  let mut s = old;
+  let n = t[S_PR_VARS];
+  s[S_PR_VARS] = n;
+  let mut v = 0;
+  while v < n and v < S_PV_MOST
+    invariant 0 <= v
+    invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+    decreases S_PV_MOST - v
+  {
+    s[S_PV_KIND + v] = t[S_PV_KIND + v];
+    v += 1;
+  }
+  return s;
+}
+
+fn take_values(old: [i64; S_SIZE], s: [i64; S_SIZE]) -> (t: [i64; S_SIZE])
+  requires forall x in 0..S_SIZE: -S_UNIT < old[x] and old[x] < S_UNIT
+  requires forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
+  ensures  forall x in 0..S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
+{
+  let mut t = old;
+  let vars = t[S_PR_VARS];
+  let n = if vars < 0 { 0 } else if vars > S_PV_MOST { S_LONG * S_PV_MOST } else { S_LONG * vars };
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and n <= S_LONG * S_PV_MOST
+    invariant forall x in 0..S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
+    decreases n - i
+  {
+    t[S_PV_MODEL + i] = s[S_PV_MODEL + i];
+    i += 1;
+  }
+  return t;
+}
+
+// The question in q has `long` numbers. What `write_arrays` has put behind it in g comes behind it here too. When something is wrong
+// the first number is 0, and then nobody reads it.
+fn with_arrays(q: [i64], g: [i64; C_SIZE], long: i64) -> (r: [i64; q.len])
+{
+  let mut r = q;
+  let all = g[C_OUTN];
+  if g[C_ERR] != 0 or long < 0 or long > all or all > r.len as i64 or all > C_SIZE - C_OUT0 {
+    if r.len > 0 { r[0] = 0; }
+    return r;
+  }
+  let mut i = long;
+  while i < all
+    invariant 0 <= i and all <= r.len and all <= C_SIZE - C_OUT0
+    decreases all - i
+  {
+    r[i] = g[C_OUT0 + i];
+    i += 1;
   }
   return r;
 }

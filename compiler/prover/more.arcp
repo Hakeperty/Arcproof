@@ -95,6 +95,101 @@ fn s_q_sign(t: [i64; S_Q]) -> (r: i64)
   return 0;
 }
 
+// One side for `s_quick`: with high the largest value that the sum at `form` can have, else the smallest, against the number at `most`.
+// 1 it is at most that, 2 it is more, 0 this side does not tell. -1 when a factor has more than one
+// digit or a limit more than three (those of i64 have three): `s_quick_long` is for that. The sum is c0 + c1 * S_UNIT + c2 * S_UNIT^2 + c3 * S_UNIT^3.
+fn s_quick_short(a: [i64; S_SIZE], form: i64, n: i64, high: bool, most: i64) -> (r: i64)
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_POOL <= form and form + 5 <= S_PLACES and 0 <= n and n <= S_CAP and 0 <= most and most + S_LONG <= S_SIZE
+  ensures  -1 <= r and r <= 2
+{
+  let digits = a[most];
+  if digits < 0 or digits > 3 { return -1; }
+  let mut c0 = if digits > 0 { -a[most + 1] } else { 0 };
+  let mut c1 = if digits > 1 { -a[most + 2] } else { 0 };
+  let mut c2 = if digits > 2 { -a[most + 3] } else { 0 };
+  let mut c3 = 0;
+  let mut at = form + 1;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and k <= n and n <= S_CAP and S_POOL < at and at <= S_PLACES + S_LONG
+    invariant -S_UNIT * (k + 1) < c0 and c0 < S_UNIT * (k + 1) and -S_UNIT * (2 * k + 1) < c1 and c1 < S_UNIT * (2 * k + 1)
+    invariant -S_UNIT * (2 * k + 1) < c2 and c2 < S_UNIT * (2 * k + 1) and -S_UNIT * k <= c3 and c3 <= S_UNIT * k
+    decreases n - k
+  {
+    if at + 2 + S_LONG > S_PLACES { return 0; }
+    let p = a[at + 1];
+    if p < 0 or p >= S_COLS { return 0; }
+    if a[at + 2] != 1 { return -1; }
+    let by = a[at + 3];
+    let own = (by > 0) == high;
+    if a[(if own { S_HIGH_WHY } else { S_LOW_WHY }) + p] < 0 { return 0; }
+    let x = (if own { S_HIGHS } else { S_LOWS }) + S_LONG * p;
+    let long = a[x];
+    if long < 0 or long > 3 { return -1; }
+    if long > 0 {
+      let u = s_q_step(0, by, a[x + 1], 0);
+      c0 = c0 + u % S_UNIT;
+      c1 = c1 + u / S_UNIT;
+      if long > 1 {
+        let v = s_q_step(0, by, a[x + 2], 0);
+        c1 = c1 + v % S_UNIT;
+        c2 = c2 + v / S_UNIT;
+        if long > 2 {
+          let w = s_q_step(0, by, a[x + 3], 0);
+          c2 = c2 + w % S_UNIT;
+          c3 = c3 + w / S_UNIT;
+        }
+      }
+    }
+    at = at + 4;
+    k = k + 1;
+  }
+  // Each lower part gets smaller than S_UNIT, so the highest one that is not 0 has the sign of the sum.
+  c1 = c1 + c0 / S_UNIT;
+  c0 = c0 % S_UNIT;
+  c2 = c2 + c1 / S_UNIT;
+  c1 = c1 % S_UNIT;
+  c3 = c3 + c2 / S_UNIT;
+  c2 = c2 % S_UNIT;
+  let s_top = if c3 != 0 { c3 } else if c2 != 0 { c2 } else if c1 != 0 { c1 } else { c0 };
+  let over = s_top > 0;
+  if high { return if over { 0 } else { 1 }; }
+  return if over { 2 } else { 0 };
+}
+
+// The same with numbers of any length.
+fn s_quick_long(a: [i64; S_SIZE], form: i64, n: i64, high: bool, most: i64) -> (r: i64)
+  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
+  requires S_POOL <= form and form + 5 <= S_PLACES and 0 <= n and n <= S_CAP and 0 <= most and most + S_LONG <= S_SIZE
+  ensures  0 <= r and r <= 2
+{
+  let mut t = [0; S_Q];
+  let mut at = form + 1;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and n <= S_CAP and S_POOL < at and at <= S_PLACES + S_LONG
+    invariant forall i0 in 0..S_Q: -S_UNIT < t[i0] and t[i0] < S_UNIT
+    decreases n - k
+  {
+    if at + 2 + S_LONG > S_PLACES { return 0; }
+    let p = a[at + 1];
+    let digits = a[at + 2];
+    if p < 0 or p >= S_COLS or digits <= 0 or digits >= S_LONG { return 0; }
+    let own = (a[at + 2 + digits] > 0) == high;
+    if a[(if own { S_HIGH_WHY } else { S_LOW_WHY }) + p] < 0 { return 0; }
+    t = s_q_add(t, a, (if own { S_HIGHS } else { S_LOWS }) + S_LONG * p, at + 2);
+    at = at + 3 + digits;
+    k = k + 1;
+  }
+  t = s_q_add_digit(t, a, most, -1, 0);
+  if t[S_Q_BAD] != 0 { return 0; }
+  let sign = s_q_sign(t);
+  if high and sign <= 0 { return 1; }
+  if not high and sign > 0 { return 2; }
+  return 0;
+}
+
 // Is column c at most the number at `most`? 1 yes, 2 no, 0 not clear from the limits of c and of its variables.
 fn s_quick(a: [i64; S_SIZE], c: i64, most: i64) -> (r: i64)
   requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
@@ -109,44 +204,11 @@ fn s_quick(a: [i64; S_SIZE], c: i64, most: i64) -> (r: i64)
   if n < 0 or n > S_CAP { return 0; }
   // A single variable has no parts to look at.
   if n == 1 and a[form + 3] == 1 and a[form + 4] == 1 { return 0; }
-  let mut pass = 0;
-  while pass < 2
-    invariant 0 <= pass
-    decreases 2 - pass
-  {
-    let high = pass == 0;
-    let mut t = [0; S_Q];
-    let mut all = true;
-    let mut at = form + 1;
-    let mut k = 0;
-    while k < n
-      invariant 0 <= k and n <= S_CAP and S_POOL < at and at <= S_PLACES + S_LONG
-      invariant forall i0 in 0..S_Q: -S_UNIT < t[i0] and t[i0] < S_UNIT
-      decreases n - k
-    {
-      if at + 2 + S_LONG > S_PLACES { return 0; }
-      let p = a[at + 1];
-      let digits = a[at + 2];
-      if p < 0 or p >= S_COLS or digits <= 0 or digits >= S_LONG { return 0; }
-      let own = (a[at + 2 + digits] > 0) == high;
-      if a[(if own { S_HIGH_WHY } else { S_LOW_WHY }) + p] < 0 {
-        all = false;
-        k = n;
-      } else {
-        t = s_q_add(t, a, (if own { S_HIGHS } else { S_LOWS }) + S_LONG * p, at + 2);
-        at = at + 3 + digits;
-        k = k + 1;
-      }
-    }
-    if all {
-      t = s_q_add_digit(t, a, most, -1, 0);
-      if t[S_Q_BAD] == 0 {
-        let sign = s_q_sign(t);
-        if high and sign <= 0 { return 1; }
-        if not high and sign > 0 { return 2; }
-      }
-    }
-    pass = pass + 1;
-  }
-  return 0;
+  // First from above: 1 when it is always at most that. Then from below.
+  let mut r = s_quick_short(a, form, n, true, most);
+  if r < 0 { r = s_quick_long(a, form, n, true, most); }
+  if r != 0 { return r; }
+  r = s_quick_short(a, form, n, false, most);
+  if r < 0 { r = s_quick_long(a, form, n, false, most); }
+  return r;
 }

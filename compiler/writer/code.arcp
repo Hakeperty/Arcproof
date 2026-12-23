@@ -6,8 +6,9 @@
 //   c[1]  how many labels                           c[5]  how many texts and tables
 //   c[2]  how many jumps                            c[6]  how many bytes of them are kept
 //   c[3]  0, or what went wrong (see below)         c[7]  how much memory the arrays need
+//   c[8]  1 more than where the code ended when rax got the value of a name, or 0; c[9] the place of that name
 //   W_LAB + l            the place of label l plus 1, or 0 when it has none yet
-//   W_JMP + 2 * j        where the four bytes of jump j are, and then its label
+//   W_JMP + 2 * j        where the four bytes of jump j are, and then its label; W_TRAP for a `ud2` (see `w_trap`)
 //   W_FAR + 2 * j        where the four bytes of far place j are, and then how far into the memory for arrays
 //   W_NOTE + 4 * j       text or table j: its label, where its bytes start in the kept bytes, how many, and 0 for a text, 1 for a table
 //   W_KEEP + i           a kept byte
@@ -44,7 +45,14 @@ const W_COPY_PATH = 7;
 const W_SYSTEM = 8;
 const W_READ_FILE = 9;
 const W_WRITE_FILE = 10;
-const W_FIRST = 11;
+const W_CONNECT_TO = 11;
+const W_TALK = 12;
+const W_WAIT_UNTIL = 13;
+const W_START_PROGRAM = 14;
+const W_FIRST = 15;
+
+// In the table of jumps in place of a label: here is a `ud2`, and no distance.
+const W_TRAP = W_LABELS;
 
 // Space for what is waiting to be printed. Behind it stands where the printing goes: 1 for the output, 2 for the error output.
 const W_BUFFER = 8192;
@@ -264,6 +272,33 @@ fn w_here(c: [u64], l: u64) -> (r: [u64; c.len])
     return r;
   }
   r[W_LAB + l] = n + 1;
+  // rax can be something else for who comes from there.
+  r[8] = 0;
+  return r;
+}
+
+// The place of the name that rax has the value of now, or 0 when that is not known.
+fn w_rax_is(c: [u64]) -> (r: u64)
+  requires c.len >= W_CODE
+{
+  if c[8] > 0 and c[8] - 1 == c[0] {
+    return c[9];
+  }
+  return 0;
+}
+
+// The last instruction left rax as it is, or put the value of this place in it. 0: that is not known.
+fn w_rax_has(c: [u64], kept: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures r[3] == c[3] and r[0] == c[0]
+{
+  let mut r = c;
+  if kept == 0 or r[0] > c.len {
+    r[8] = 0;
+    return r;
+  }
+  r[8] = r[0] + 1;
+  r[9] = kept;
   return r;
 }
 
@@ -295,15 +330,63 @@ fn w_to(c: [u64], l: u64) -> (r: [u64; c.len])
   return r;
 }
 
-// An instruction of one, two or three bytes that ends with the distance to a label.
+// Does something in the code go to label l?
+fn w_wants(c: [u64], l: u64) -> (r: bool)
+  requires c.len >= W_CODE
+{
+  let mut j: u64 = 0;
+  while j < c[2] and j < W_JUMPS
+    invariant j <= W_JUMPS
+    decreases W_JUMPS - j
+  {
+    if c[W_JMP + 2 * j + 1] == l {
+      return true;
+    }
+    j = j + 1;
+  }
+  return false;
+}
+
+// `ud2` where nothing comes by itself: behind a jump or a `ret`. A check that is near can stop here, with a short jump. `w_shorten`
+// takes away those that no check needs.
+fn w_trap(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies r[0] == c[0] + 2
+{
+  let mut r = c;
+  let j = r[2];
+  let n = r[0];
+  if r[3] != 0 {
+    return r;
+  }
+  if j >= W_JUMPS {
+    r[3] = 3;
+    return r;
+  }
+  r = w_put2(r, 15, 11);
+  if r[3] != 0 {
+    return r;
+  }
+  r[W_JMP + 2 * j] = n;
+  r[W_JMP + 2 * j + 1] = W_TRAP;
+  r[2] = j + 1;
+  return r;
+}
+
+// An instruction of one, two or three bytes that ends with the distance to a label. Nothing comes by itself behind a jump (233).
 fn w_to1(c: [u64], b0: u8, l: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 5
+  ensures (r[3] == 0 and b0 != 233) implies r[0] == c[0] + 5
+  ensures (r[3] == 0 and b0 == 233) implies r[0] == c[0] + 7
 {
   let mut r = c;
   r = w_put1(r, b0);
   r = w_to(r, l);
+  if b0 == 233 {
+    r = w_trap(r);
+  }
   return r;
 }
 
@@ -392,8 +475,8 @@ fn w_finish(c: [u64]) -> (r: [u64; c.len])
       r = w_wrong(r, 12);
       return r;
     }
-    let distance = (place - 1) as i64 - (at as i64 + 4);
-    r = w_fill32(r, at, distance as i32);
+    let w_distance = (place - 1) as i64 - (at as i64 + 4);
+    r = w_fill32(r, at, w_distance as i32);
     j = j + 1;
   }
   return r;

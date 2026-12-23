@@ -1,0 +1,430 @@
+// Short jumps. A jump whose label is near gets a distance of one byte, and a check that fails goes to a
+// `ud2` near it. The code only gets shorter, so each byte moves to the front.
+//
+// `gone[j]`: how many bytes jump or trap j loses. `shift[j]`: how many bytes all of those in front of j lose.
+// `aim[j]`: for a check 1 more than the number of the trap that it goes to, or 0; for another jump the first jump behind its label.
+// Every function here changes the array of its caller in its place, so that the four are there only once: memory is short.
+
+use "code.arcp";
+
+// How far a check looks for a `ud2`. The longest short jump is 127, but not every jump in between gets short.
+const W_REACH = 120;
+const W_ENDS = W_JUMPS + 1;
+
+// How many bytes each jump loses when it is short, and each trap when it is not there.
+fn w_most_gone(old: [u8; W_JUMPS], c: [u64]) -> (r: [u8; W_JUMPS])
+  requires c.len >= W_CODE
+  ensures forall i in 0..W_JUMPS: r[i] <= 4
+{
+  let mut r = old;
+  r = [0; W_JUMPS];
+  let jumps = c[2];
+  let mut j: u64 = 0;
+  while j < jumps and j < W_JUMPS
+    invariant j <= W_JUMPS
+    invariant forall i in 0..W_JUMPS: r[i] <= 4
+    decreases W_JUMPS - j
+  {
+    let at = c[W_JMP + 2 * j];
+    if c[W_JMP + 2 * j + 1] == W_TRAP {
+      r[j] = 2;
+    } else if at >= 2 {
+      let last = w_byte(c, at - 1);
+      if last == 233 {
+        r[j] = 3;
+      } else if w_byte(c, at - 2) == 15 and last / 16 == 8 {
+        r[j] = 4;
+      }
+    }
+    j = j + 1;
+  }
+  return r;
+}
+
+fn w_shifts(old: [u32; W_ENDS], gone: [u8; W_JUMPS]) -> (r: [u32; W_ENDS])
+  requires forall i in 0..W_JUMPS: gone[i] <= 4
+{
+  let mut r = old;
+  let mut sum: u32 = 0;
+  let mut j: u64 = 0;
+  while j < W_JUMPS
+    invariant j <= W_JUMPS
+    invariant sum <= 4 * j
+    decreases W_JUMPS - j
+  {
+    r[j] = sum;
+    sum = sum + gone[j] as u32;
+    j = j + 1;
+  }
+  r[W_JUMPS] = sum;
+  return r;
+}
+
+// Where a place of the code comes when `less` bytes in front of it are gone.
+fn w_moved(at: u64, less: u32) -> (r: u64)
+  ensures r <= 4294967296
+{
+  if at > 4294967296 or at < less as u64 {
+    return 0;
+  }
+  return at - less as u64;
+}
+
+// The first jump that stands at `place` or behind it.
+fn w_first_behind(c: [u64], place: u64) -> (r: u64)
+  requires c.len >= W_CODE
+  ensures r <= W_JUMPS
+{
+  let mut low: u64 = 0;
+  let mut high: u64 = if c[2] <= W_JUMPS { c[2] } else { W_JUMPS };
+  while low < high
+    invariant low <= high and high <= W_JUMPS
+    decreases high - low
+  {
+    let half = low + (high - low) / 2;
+    if c[W_JMP + 2 * half] < place {
+      low = half + 1;
+    } else {
+      high = half;
+    }
+  }
+  return low;
+}
+
+// Which trap each check goes to: the last one that is near in front of it, or else the last one that is near behind it.
+fn w_near_traps(old: [u32; W_JUMPS], c: [u64], gone: [u8; W_JUMPS], shift: [u32; W_ENDS]) -> (r: [u32; W_JUMPS])
+  requires c.len >= W_CODE
+  ensures forall i in 0..W_JUMPS: r[i] <= W_JUMPS
+{
+  let mut r = old;
+  r = [0; W_JUMPS];
+  let jumps: u64 = if c[2] <= W_JUMPS { c[2] } else { W_JUMPS };
+  let mut last: u64 = 0;
+  let mut place: u64 = 0;
+  let mut i: u64 = 0;
+  while i < jumps
+    invariant i <= jumps and jumps <= W_JUMPS and last <= W_JUMPS and place <= 4294967296
+    invariant forall k in 0..W_JUMPS: r[k] <= W_JUMPS
+    decreases jumps - i
+  {
+    if c[W_JMP + 2 * i + 1] == W_STOP and gone[i] > 0 {
+      let end = w_moved(c[W_JMP + 2 * i], shift[i]);
+      if last == 0 or end > place + W_REACH {
+        last = 0;
+        let mut k = i + 1;
+        while k < jumps
+          invariant k <= jumps and last <= W_JUMPS and place <= 4294967296
+          decreases jumps - k
+        {
+          let there = w_moved(c[W_JMP + 2 * k], shift[k]);
+          if there > end + W_REACH {
+            k = jumps;
+          } else {
+            if c[W_JMP + 2 * k + 1] == W_TRAP {
+              last = k + 1;
+              place = there;
+            }
+            k = k + 1;
+          }
+        }
+      }
+      r[i] = last as u32;
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// A check without a trap keeps its four bytes, and a trap that a check goes to stays.
+fn w_with_traps(gone: [u8; W_JUMPS], c: [u64], aim: [u32; W_JUMPS]) -> (r: [u8; W_JUMPS])
+  requires c.len >= W_CODE
+  requires forall i in 0..W_JUMPS: gone[i] <= 4
+  requires forall i in 0..W_JUMPS: aim[i] <= W_JUMPS
+  ensures forall i in 0..W_JUMPS: r[i] <= 4
+{
+  let mut r = gone;
+  let jumps = c[2];
+  let mut j: u64 = 0;
+  while j < jumps and j < W_JUMPS
+    invariant j <= W_JUMPS
+    invariant forall i in 0..W_JUMPS: r[i] <= 4
+    decreases W_JUMPS - j
+  {
+    if aim[j] > 0 {
+      r[aim[j] - 1] = 0;
+    } else if c[W_JMP + 2 * j + 1] == W_STOP {
+      r[j] = 0;
+    }
+    j = j + 1;
+  }
+  return r;
+}
+
+// For each jump that is no check the first one behind its label.
+fn w_behind_labels(aim: [u32; W_JUMPS], c: [u64]) -> (r: [u32; W_JUMPS])
+  requires c.len >= W_CODE
+  requires forall i in 0..W_JUMPS: aim[i] <= W_JUMPS
+  ensures forall i in 0..W_JUMPS: r[i] <= W_JUMPS
+{
+  let mut r = aim;
+  let jumps = c[2];
+  let mut j: u64 = 0;
+  while j < jumps and j < W_JUMPS
+    invariant j <= W_JUMPS
+    invariant forall i in 0..W_JUMPS: r[i] <= W_JUMPS
+    decreases W_JUMPS - j
+  {
+    let l = c[W_JMP + 2 * j + 1];
+    if l < W_LABELS and l != W_STOP {
+      let place = c[W_LAB + l];
+      if place > 0 {
+        r[j] = w_first_behind(c, place - 1) as u32;
+      }
+    }
+    j = j + 1;
+  }
+  return r;
+}
+
+// The distance of jump j when it is short, from behind its one byte. 1000 when it has no place to go to.
+fn w_distance(c: [u64], j: u64, less: u8, shift: [u32; W_ENDS], aim: [u32; W_JUMPS]) -> (r: i64)
+  requires c.len >= W_CODE
+  requires j < W_JUMPS
+  requires less <= 4
+  requires aim[j] <= W_JUMPS
+{
+  let from = w_moved(c[W_JMP + 2 * j], shift[j]) as i64 + 4 - less as i64;
+  let l = c[W_JMP + 2 * j + 1];
+  if l == W_STOP {
+    if aim[j] == 0 {
+      return 1000;
+    }
+    let k = aim[j] as u64 - 1;
+    return w_moved(c[W_JMP + 2 * k], shift[k]) as i64 - from;
+  }
+  if l >= W_LABELS {
+    return 1000;
+  }
+  let place = c[W_LAB + l];
+  if place == 0 {
+    return 1000;
+  }
+  return w_moved(place - 1, shift[aim[j]]) as i64 - from;
+}
+
+// Those that do not reach get their four bytes back.
+fn w_that_reach(gone: [u8; W_JUMPS], c: [u64], shift: [u32; W_ENDS], aim: [u32; W_JUMPS]) -> (r: [u8; W_JUMPS])
+  requires c.len >= W_CODE
+  requires forall i in 0..W_JUMPS: gone[i] <= 4
+  requires forall i in 0..W_JUMPS: aim[i] <= W_JUMPS
+  ensures forall i in 0..W_JUMPS: r[i] <= 4
+{
+  let mut r = gone;
+  let jumps = c[2];
+  let mut j: u64 = 0;
+  while j < jumps and j < W_JUMPS
+    invariant j <= W_JUMPS
+    invariant forall i in 0..W_JUMPS: r[i] <= 4
+    decreases W_JUMPS - j
+  {
+    if r[j] > 0 and c[W_JMP + 2 * j + 1] != W_TRAP {
+      let w_far = w_distance(c, j, r[j], shift, aim);
+      if w_far < -128 or w_far > 127 {
+        r[j] = 0;
+      }
+    }
+    j = j + 1;
+  }
+  return r;
+}
+
+// The one byte of each short jump.
+fn w_short_bytes(old: [u8; W_JUMPS], c: [u64], gone: [u8; W_JUMPS], shift: [u32; W_ENDS], aim: [u32; W_JUMPS]) -> (r: [u8; W_JUMPS])
+  requires c.len >= W_CODE
+  requires forall i in 0..W_JUMPS: gone[i] <= 4
+  requires forall i in 0..W_JUMPS: aim[i] <= W_JUMPS
+{
+  let mut r = old;
+  let jumps = c[2];
+  let mut j: u64 = 0;
+  while j < jumps and j < W_JUMPS
+    invariant j <= W_JUMPS
+    decreases W_JUMPS - j
+  {
+    if gone[j] > 0 and c[W_JMP + 2 * j + 1] != W_TRAP {
+      let w_far = w_distance(c, j, gone[j], shift, aim);
+      if w_far >= 0 and w_far <= 127 {
+        r[j] = w_far as u8;
+      } else if w_far < 0 and w_far >= -128 {
+        r[j] = (w_far + 256) as u8;
+      }
+    }
+    j = j + 1;
+  }
+  return r;
+}
+
+// Labels and far places move with the code. This has to come before the table of jumps changes.
+fn w_move_places(c: [u64], shift: [u32; W_ENDS]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[0] == c[0] and r[2] == c[2]
+{
+  let mut r = c;
+  let w_labels = r[1];
+  let fars = r[4];
+  let mut l: u64 = 0;
+  while l < w_labels and l < W_LABELS
+    invariant l <= W_LABELS
+    invariant r[0] == c[0] and r[2] == c[2] and r[3] == c[3]
+    decreases W_LABELS - l
+  {
+    let place = r[W_LAB + l];
+    if place > 0 {
+      let k = w_first_behind(r, place - 1);
+      r[W_LAB + l] = w_moved(place - 1, shift[k]) + 1;
+    }
+    l = l + 1;
+  }
+  let mut j: u64 = 0;
+  while j < fars and j < W_FARS
+    invariant j <= W_FARS
+    invariant r[0] == c[0] and r[2] == c[2] and r[3] == c[3]
+    decreases W_FARS - j
+  {
+    let place = r[W_FAR + 2 * j];
+    let k = w_first_behind(r, place);
+    r[W_FAR + 2 * j] = w_moved(place, shift[k]);
+    j = j + 1;
+  }
+  return r;
+}
+
+// The bytes from..end of the code go to `at`, which is not behind them.
+fn w_move_down(c: [u64], from: u64, end: u64, at: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  requires at <= from and from <= end and end <= c.len - W_CODE
+  ensures forall i in 0..W_CODE: r[i] == c[i]
+{
+  let mut r = c;
+  let mut k = from;
+  while k < end
+    invariant from <= k and k <= end
+    invariant forall i in 0..W_CODE: r[i] == c[i]
+    decreases end - k
+  {
+    r[W_CODE + at + (k - from)] = r[W_CODE + k];
+    k = k + 1;
+  }
+  return r;
+}
+
+// Leaves out what is gone. The table of jumps keeps those with four bytes, for `w_finish`.
+fn w_move_code(c: [u64], gone: [u8; W_JUMPS], bytes: [u8; W_JUMPS]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let n = r[0];
+  let jumps = r[2];
+  if r[3] != 0 {
+    return r;
+  }
+  if n > r.len - W_CODE or jumps > W_JUMPS {
+    r[3] = 1;
+    return r;
+  }
+  let mut from: u64 = 0;
+  let mut at: u64 = 0;
+  let mut kept: u64 = 0;
+  let mut j: u64 = 0;
+  while j < jumps
+    invariant j <= jumps and kept <= j
+    invariant at <= from and from <= n
+    invariant r[3] == 0
+    decreases jumps - j
+  {
+    let end = r[W_JMP + 2 * j];
+    let l = r[W_JMP + 2 * j + 1];
+    // A trap has two bytes and a distance four.
+    if end < from or end > n or n - end < 2 or (l != W_TRAP and n - end < 4) {
+      r = w_wrong(r, 12);
+      return r;
+    }
+    r = w_move_down(r, from, end, at);
+    at = at + (end - from);
+    from = end;
+    if gone[j] == 0 {
+      if l != W_TRAP {
+        r[W_JMP + 2 * kept] = at;
+        r[W_JMP + 2 * kept + 1] = l;
+        kept = kept + 1;
+      }
+    } else if l == W_TRAP {
+      from = from + 2;
+    } else {
+      if at < 2 {
+        r = w_wrong(r, 12);
+        return r;
+      }
+      if gone[j] == 3 {
+        r[W_CODE + at - 1] = 235;
+      } else {
+        // 0F 8x becomes 7x.
+        at = at - 1;
+        r[W_CODE + at - 1] = 112 + r[W_CODE + at] % 16;
+      }
+      r[W_CODE + at] = bytes[j] as u64;
+      at = at + 1;
+      from = from + 4;
+    }
+    j = j + 1;
+  }
+  r = w_move_down(r, from, n, at);
+  r[0] = at + (n - from);
+  r[2] = kept;
+  return r;
+}
+
+fn w_shorten(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if r[3] != 0 {
+    return r;
+  }
+  // The first guess: every jump is short, and there is no trap.
+  let mut gone = [0u8; W_JUMPS];
+  let mut shift = [0u32; W_ENDS];
+  let mut aim = [0u32; W_JUMPS];
+  gone = w_most_gone(gone, r);
+  shift = w_shifts(shift, gone);
+  aim = w_near_traps(aim, r, gone, shift);
+  gone = w_with_traps(gone, r, aim);
+  aim = w_behind_labels(aim, r);
+  shift = w_shifts(shift, gone);
+  // A jump that gets its four bytes back makes others longer, so again until all reach.
+  let mut settled = false;
+  let mut left: u64 = W_JUMPS;
+  while not settled and left > 0
+    invariant forall i in 0..W_JUMPS: gone[i] <= 4
+    invariant forall i in 0..W_JUMPS: aim[i] <= W_JUMPS
+    decreases left
+  {
+    let before = shift[W_JUMPS];
+    gone = w_that_reach(gone, r, shift, aim);
+    shift = w_shifts(shift, gone);
+    settled = shift[W_JUMPS] == before;
+    left = left - 1;
+  }
+  if not settled {
+    r = w_wrong(r, 7);
+    return r;
+  }
+  let mut bytes = [0u8; W_JUMPS];
+  bytes = w_short_bytes(bytes, r, gone, shift, aim);
+  r = w_move_places(r, shift);
+  r = w_move_code(r, gone, bytes);
+  return r;
+}

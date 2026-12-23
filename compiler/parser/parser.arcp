@@ -933,8 +933,8 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
   ensures forall i in 1..r[0]: r[4 * i + 2] <= i and r[4 * i + 3] <= i and r[4 * i + 1] <= last
 {
   let mut o = old;
-  let mut s = stack;
-  let mut c = marks;
+  let mut s = [0u64; stack.len];
+  let mut c = [0u8; marks.len];
   let mut n: u64 = 1; // nodes, and the first is none
   let mut h: u64 = 5; // height of the stack
   let mut at: u64 = 0;

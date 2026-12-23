@@ -8,6 +8,9 @@
 //
 //   k = c_look_begin(k);                       once for each question, behind c_known_begin
 //   k = c_look(k, model);                      model: W digits for each variable
+//   k[C_L_ASK]                                 which facts were asked for this time, as c_known_asked reads them
+//
+// This has a `k` of its own. The facts that count are made again from that list, in an array that this file never sees.
 //   k[C_LOOK_NEXT]                             1 facts were added: settle it again, 2 the values are real, 3 it is not clear: stop
 //
 // The places of this part are in the same array, behind the written question.
@@ -34,6 +37,7 @@ const C_LOOK_LINES = C_LOOK0 + 11;   // how many sums are on the list C_L_LINE
 const C_LOOK_NEW = C_LOOK0 + 12;     // how many reads there were when the look started
 const C_LOOK_CLEAR = C_LOOK0 + 13;   // 0 when not every place could be looked at
 const C_LOOK_TERMS = C_LOOK0 + 14;   // how many sums are on the list C_L_TERM, for each name
+const C_LOOK_ASKED = C_LOOK0 + 30;   // how many numbers the list at C_L_ASK has
 const C_LOOK_COUNTS = C_LOOK0 + 20;  // how many numbers are on each of the lists C_L_LIST
 // Long numbers, 16 places for each.
 const C_LN = C_LOOK0 + 64;
@@ -84,7 +88,9 @@ const C_L_LINE_MOST = 5000;
 const C_L_LINE = C_L_WRONG + 2 * C_L_WRONG_MOST;
 const C_L_KEEP = C_L_LINE + C_L_LINE_MOST;
 const C_L_KEEP_MOST = 40000;
-const C_L_END = C_L_KEEP + C_L_KEEP_MOST;
+const C_L_ASK = C_L_KEEP + C_L_KEEP_MOST;      // how many facts were asked for, and those
+const C_L_ASK_MOST = 400000;
+const C_L_END = C_L_ASK + C_L_ASK_MOST;
 // How many wrong places of one `forall` are looked at in one round, and up to how many places all are tried.
 const C_AT_ONCE = 6;
 const C_FEW = 5000;
@@ -1331,6 +1337,47 @@ fn c_lk_load(m: [i64; C_SIZE], model: [i64]) -> (r: [i64; C_SIZE])
   return r;
 }
 
+// One more number of the list.
+fn c_lk_say(m: [i64; C_SIZE], v: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_LOOK_ASKED);
+  if n < 0 or n >= C_L_ASK_MOST { r = c_fail(r, 2); return r; }
+  r = c_wr(r, C_L_ASK + n, v);
+  r = c_wr(r, C_LOOK_ASKED, n + 1);
+  return r;
+}
+
+// Which fact is asked for: 1 same, 2 made, 3 instance, 4 witness.
+fn c_lk_ask(m: [i64; C_SIZE], what: i64, a: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let n = c_rd(r, C_L_ASK);
+  r = c_wr(r, C_L_ASK, n + 1);
+  r = c_lk_say(r, what);
+  r = c_lk_say(r, a);
+  return r;
+}
+
+fn c_lk_say_sum(m: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = m;
+  let n = if s > 0 { c_rd(r, s) } else { 0 };
+  if n < 0 { r = c_fail(r, 3); return r; }
+  let size = 1 + C_W + n * C_TERM;
+  let mut i = 0;
+  while i < size
+    invariant 0 <= i
+    decreases size - i
+  {
+    let d = if s > 0 { c_rd(r, s + i) } else { 0 };
+    r = c_lk_say(r, d);
+    i = i + 1;
+  }
+  return r;
+}
+
 fn c_lk_added(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
 {
   let mut r = m;
@@ -1355,6 +1402,8 @@ fn c_lk_point(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
   if order == 0 {
     let w = c_rd(r, c_known_read(r, near - 1) + 2);
     if c_big_cmp(r, C_L_MODEL + C_W * w, C_L_MODEL + C_W * v) != 0 {
+      r = c_lk_ask(r, 1, near - 1);
+      r = c_lk_say(r, i);
       r = c_known_same(r, near - 1, i);
       r = c_lk_added(r);
     }
@@ -1501,6 +1550,8 @@ fn c_lk_made(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
     let near = c_lk_nearest(r, c_rd(r, rec), C_LN_S);
     if near > 0 {
       if c_big_cmp(r, C_L_WHERE + C_W * (near - 1), C_LN_S) == 0 {
+        r = c_lk_ask(r, 1, near - 1);
+        r = c_lk_say(r, i);
         r = c_known_same(r, near - 1, i);
         r = c_lk_added(r);
       }
@@ -1514,6 +1565,8 @@ fn c_lk_made(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
   if made == 4 { next = if c_big_sign(r, C_L_MODEL + C_W * a) == 0 { c } else { b }; }
   let small = c_lk_small(r, C_LN_S);
   let place = if small < 0 { 0 } else { small };
+  r = c_lk_ask(r, 2, i);
+  r = c_lk_say(r, place);
   r = c_known_made(r, i, place);
   r = c_lk_added(r);
   if next != 0 { r = c_lk_before(r, next, at); }
@@ -1589,6 +1642,7 @@ fn c_lk_forall(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
   if c_big_sign(r, C_L_MODEL + C_W * yes) == 0 {
     if c_rd(r, C_L_SHOWN + yes) != 1 {
       r = c_wr(r, C_L_SHOWN + yes, 1);
+      r = c_lk_ask(r, 4, i);
       r = c_known_witness(r, i);
       r = c_wr(r, C_LOOK_ADDED, 1);
     }
@@ -1620,6 +1674,9 @@ fn c_lk_forall(m: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
   {
     let a = c_rd(r, C_L_WRONG + 2 * j);
     let b = c_rd(r, C_L_WRONG + 2 * j + 1);
+    r = c_lk_ask(r, 3, i);
+    r = c_lk_say_sum(r, a);
+    r = c_lk_say_sum(r, b);
     r = c_known_instance(r, i, a, b);
     r = c_lk_added(r);
     j = j + 1;
@@ -1703,6 +1760,8 @@ fn c_look(k: [i64; C_SIZE], model: [i64]) -> (r: [i64; C_SIZE])
 {
   let mut r = k;
   r = c_wr(r, C_LOOK_NEXT, 3);
+  r = c_wr(r, C_L_ASK, 0);
+  r = c_wr(r, C_LOOK_ASKED, 1);
   r = c_wr(r, C_LOOK_ADDED, 0);
   r = c_wr(r, C_LOOK_CLEAR, 1);
   r = c_big3(r, C_LN_ONE, 1, 0, 0);

@@ -21,6 +21,7 @@ fn s_no_nodes(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
     h = h + 1;
   }
   s[S_NODES_END] = 0;
+  s[S_LOOKS] = 0;
   s[S_LITS_END] = 0;
   return s;
 }
@@ -115,6 +116,7 @@ fn s_new_node(a: [i64; S_SIZE], kind: i64, x: i64, b: i64) -> (s: [i64; S_SIZE])
   s[S_N_NOW + n] = 0;
   s[S_N_NEEDED + n] = 0;
   s[S_N_NEXT + n] = 0;
+  s[S_N_WANT + n] = 0;
   s[S_NODES_END] = n + 1;
   s[S_LEFT] = n;
   return s;

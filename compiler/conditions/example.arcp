@@ -1,0 +1,662 @@
+// Part 9: are these values an example that meets the whole question? Trusted.
+//
+// AP0304 asks whether the `requires` of a function can be met at all. That is only right when there is such an example, so the values
+// that were found are looked at here once more, by nothing but the question: the numbers in their ranges, the facts, the goal, the
+// products, the elements of arrays and every `forall`. Where it cannot be sure, the answer is no, and then nothing is accepted.
+//
+//   k = c_known_example(k, model, start);   k as after c_known_begin and c_known_asked. The values: W digits for each variable, from `c_start` on
+//   k[C_RET]                                1 only when they are an example
+//
+// A `forall` over many places is not tried at each. Every variable has a lowest and a highest value here. A test that is true for
+// all values between them is true at all those places at once. If it is not clear, the places are cut in two halves.
+
+use "memory.arcp";
+use "divide.arcp";
+use "walk.arcp";
+use "arrays.arcp";
+use "known.arcp";
+
+const C_EX0 = 4600000;
+const C_EX_BOXES = C_EX0;            // how many parts of a `forall` are still to look at
+const C_EX_ONE = C_EX0 + 64;         // long numbers, 16 places for each
+const C_EX_LO = C_EX0 + 80;          // c_ex_ends
+const C_EX_HI = C_EX0 + 96;
+const C_EX_P = C_EX0 + 112;
+const C_EX_AT = C_EX0 + 128;         // the lowest and the highest place of an element
+const C_EX_AT2 = C_EX0 + 144;
+const C_EX_X = C_EX0 + 160;          // what was found
+const C_EX_X2 = C_EX0 + 176;
+const C_EX_Q = C_EX0 + 192;
+const C_EX_Q2 = C_EX0 + 208;
+const C_EX_R = C_EX0 + 224;
+const C_EX_R2 = C_EX0 + 240;
+const C_EX_SIZE = C_EX0 + 256;
+const C_EX_SIZE2 = C_EX0 + 272;
+const C_EX_VAL = C_EX0 + 1000;       // the lowest value of each variable
+const C_EX_TOP = C_EX_VAL + C_VARS * C_W;    // the highest
+const C_EX_OPEN = C_EX_TOP + C_VARS * C_W;   // 1 when nothing is known about it
+const C_EX_READ_MOST = 20000;
+const C_EX_NEXT = C_EX_OPEN + C_VARS;      // 1 + the next read of the same array, by place, or 0
+const C_EX_WHERE = C_EX_NEXT + C_EX_READ_MOST;
+const C_EX_ARRAY_MOST = 5000;
+const C_EX_FIRST = C_EX_WHERE + C_EX_READ_MOST * C_W;    // 1 + its first read, or 0
+const C_EX_BOX = C_EX_FIRST + C_EX_ARRAY_MOST;         // the parts: for each of two names from and to
+const C_EX_BOX_MOST = 2000;
+const C_EX_BOX_SIZE = 4 * C_W;
+const C_EX_BUDGET = 100000;
+
+// The lowest and the highest value of a sum, at C_EX_LO and C_EX_HI. C_RET is 0 when nothing is known about one of its variables.
+fn c_ex_ends(k: [i64; C_SIZE], s: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < s and s < C_BASE
+{
+  let mut r = k;
+  let n = c_rd(r, s);
+  r = c_big_copy(r, s + 1, C_EX_LO, false);
+  r = c_big_copy(r, s + 1, C_EX_HI, false);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let p = c_term(s, i);
+    let v = c_rd(r, p);
+    if v < 0 or v >= C_VARS or c_rd(r, C_EX_OPEN + v) != 0 { r = c_wr(r, C_RET, 0); return r; }
+    let low = C_EX_VAL + C_W * v;
+    let high = C_EX_TOP + C_W * v;
+    let below = c_big_sign(r, p + 1) < 0;
+    r = c_big_mul(r, p + 1, if below { high } else { low }, C_EX_P);
+    r = c_big_add(r, C_EX_LO, C_EX_P, C_EX_LO, false);
+    r = c_big_mul(r, p + 1, if below { low } else { high }, C_EX_P);
+    r = c_big_add(r, C_EX_HI, C_EX_P, C_EX_HI, false);
+    i = i + 1;
+  }
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+// Is the formula true for all these values? At C_RET 1 yes, 0 it is false for all of them, 2 that is not clear.
+// The stack of tasks: 0 a formula, 1 turn the answer round, 2 and 3 the rest of an `and`, `or`, 4 and 5 the same when a part before was
+// not clear.
+fn c_ex_truth(k: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_wr(r, C_WP, C_WORK0);
+  r = c_work(r, 0, f);
+  let mut now = 2;
+  let mut fuel = 100000000;
+  while fuel > 0 and r[C_ERR] == 0 and c_rd(r, C_WP) > C_WORK0
+    invariant 0 <= fuel and 0 <= now and now <= 2
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let wp = c_rd(r, C_WP);
+    let what = c_rd(r, wp - 2);
+    let g = c_rd(r, wp - 1);
+    r = c_wr(r, C_WP, wp - 2);
+    let a = c_rd(r, g);
+    let b = c_rd(r, g + 1);
+    if what == 1 { if now != 2 { now = 1 - now; } }
+    else if what >= 2 {
+      let all = what == 2 or what == 4;
+      // With this answer of one part, the whole is known.
+      let ends = if all { 0 } else { 1 };
+      if now != ends {
+        let unclear = what >= 4 or now == 2;
+        if g == 0 { now = if unclear { 2 } else { 1 - ends }; }
+        else { r = c_work(r, if all { if unclear { 4 } else { 2 } } else { if unclear { 5 } else { 3 } }, b); r = c_work(r, 0, a); }
+      }
+    }
+    else if a == 0 { now = 1; }
+    else if a == 1 { now = 0; }
+    else if a == 2 {
+      r = c_ex_ends(r, b);
+      if c_rd(r, C_RET) == 0 { now = 2; }
+      else if c_big_sign(r, C_EX_HI) <= 0 { now = 1; }
+      else if c_big_sign(r, C_EX_LO) > 0 { now = 0; }
+      else { now = 2; }
+    }
+    else if a == 3 {
+      if b < 0 or b >= C_VARS or c_rd(r, C_EX_OPEN + b) != 0 { now = 2; }
+      else if c_big_sign(r, C_EX_VAL + C_W * b) != 0 { now = 1; }
+      else if c_big_sign(r, C_EX_TOP + C_W * b) == 0 { now = 0; }
+      else { now = 2; }
+    }
+    else if a == 4 { r = c_work(r, 1, 0); r = c_work(r, 0, b); }
+    else if a == 5 { now = 1; r = c_work(r, 2, b); }
+    else if a == 6 { now = 0; r = c_work(r, 3, b); }
+    else { r = c_fail(r, 3); }
+  }
+  if r[C_ERR] != 0 or fuel == 0 { now = 2; }
+  r = c_wr(r, C_RET, now);
+  return r;
+}
+
+// A value of an element, a sum or a formula, at C_EX_X and C_EX_X2. C_RET 0: not known.
+fn c_ex_value(k: [i64; C_SIZE], elem: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < v and v < C_BASE
+{
+  let mut r = k;
+  if elem == 1 {
+    r = c_ex_truth(r, v);
+    let now = c_rd(r, C_RET);
+    if now == 2 { r = c_wr(r, C_RET, 0); return r; }
+    r = c_big3(r, C_EX_X, now, 0, 0);
+    r = c_big3(r, C_EX_X2, now, 0, 0);
+    r = c_wr(r, C_RET, 1);
+    return r;
+  }
+  r = c_ex_ends(r, v);
+  r = c_big_copy(r, C_EX_LO, C_EX_X, false);
+  r = c_big_copy(r, C_EX_HI, C_EX_X2, false);
+  return r;
+}
+
+// An array that nothing is known about by itself has at each place what was read at the nearest place before it, and before the
+// first the same as there. 1 + the number of that read, or 0 when nothing was read.
+fn c_ex_nearest(k: [i64; C_SIZE], id: i64, at: i64) -> (i: i64)
+  requires -C_BASE < id and id < C_BASE and -C_BASE < at and at < C_BASE
+  ensures -C_BASE < i and i < C_BASE
+{
+  let mut best = c_rd(k, C_EX_FIRST + id);
+  let mut i = best;
+  let mut fuel = C_EX_READ_MOST;
+  while i > 0 and fuel > 0
+    invariant -C_BASE < i and i < C_BASE and -C_BASE < best and best < C_BASE
+    decreases fuel
+  {
+    if c_big_cmp(k, C_EX_WHERE + C_W * (i - 1), at) > 0 { return best; }
+    best = i;
+    i = c_rd(k, C_EX_NEXT + i - 1);
+    fuel = fuel - 1;
+  }
+  return best;
+}
+
+// What the array of this record has at the places from C_EX_AT to C_EX_AT2, at C_EX_X and C_EX_X2. C_RET 0: that is not known, or not the same
+// at all of them.
+fn c_ex_element(k: [i64; C_SIZE], record: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < record and record < C_BASE
+{
+  let mut r = k;
+  let mut rec = record;
+  let one = c_big_cmp(r, C_EX_AT, C_EX_AT2) == 0;
+  let mut fuel = C_EX_ARRAY_MOST;
+  while fuel > 0
+    invariant -C_BASE < rec and rec < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let elem = c_rd(r, rec + 1);
+    let made = c_rd(r, rec + C_A_KIND);
+    let a = c_rd(r, rec + C_A_A);
+    let b = c_rd(r, rec + C_A_B);
+    let c = c_rd(r, rec + C_A_C);
+    if made == 0 {
+      let id = c_rd(r, rec);
+      let i = c_ex_nearest(r, id, C_EX_AT);
+      if i != c_ex_nearest(r, id, C_EX_AT2) { r = c_wr(r, C_RET, 0); return r; }
+      if i <= 0 { r = c_big3(r, C_EX_X, 0, 0, 0); r = c_big3(r, C_EX_X2, 0, 0, 0); r = c_wr(r, C_RET, 1); return r; }
+      let v = c_rd(r, c_known_read(r, i - 1) + 2);
+      if v < 0 or v >= C_VARS or c_rd(r, C_EX_OPEN + v) != 0 { r = c_wr(r, C_RET, 0); return r; }
+      r = c_big_copy(r, C_EX_VAL + C_W * v, C_EX_X, false);
+      r = c_big_copy(r, C_EX_TOP + C_W * v, C_EX_X2, false);
+      r = c_wr(r, C_RET, 1);
+      return r;
+    } else if made == 1 {
+      // The array a with c at the place b.
+      r = c_ex_ends(r, b);
+      if c_rd(r, C_RET) == 0 { return r; }
+      if c_big_cmp(r, C_EX_HI, C_EX_AT) < 0 or c_big_cmp(r, C_EX_LO, C_EX_AT2) > 0 { rec = a; }
+      else if one and c_big_cmp(r, C_EX_LO, C_EX_AT) == 0 and c_big_cmp(r, C_EX_HI, C_EX_AT) == 0 { r = c_ex_value(r, elem, c); return r; }
+      else { r = c_wr(r, C_RET, 0); return r; }
+    } else if made == 2 {
+      r = c_ex_value(r, elem, a);
+      return r;
+    } else if made == 3 {
+      // a values in a list. Nobody may ask about a place outside, so it can be anything there: the first one.
+      if not one { r = c_wr(r, C_RET, 0); return r; }
+      let mut i = c_rd(r, C_EX_AT);
+      r = c_big3(r, C_EX_P, i, 0, 0);
+      if i < 0 or i >= a or c_big_cmp(r, C_EX_P, C_EX_AT) != 0 { i = 0; }
+      let v = c_rd(r, b + i);
+      r = c_ex_value(r, elem, v);
+      return r;
+    } else if made == 4 {
+      // The array b when the variable a is true, or else c.
+      if a < 0 or a >= C_VARS or c_rd(r, C_EX_OPEN + a) != 0 { r = c_wr(r, C_RET, 0); return r; }
+      if c_big_sign(r, C_EX_VAL + C_W * a) != 0 { rec = b; }
+      else if c_big_sign(r, C_EX_TOP + C_W * a) == 0 { rec = c; }
+      else { r = c_wr(r, C_RET, 0); return r; }
+    } else { r = c_fail(r, 3); r = c_wr(r, C_RET, 0); return r; }
+  }
+  r = c_wr(r, C_RET, 0);
+  return r;
+}
+
+// From now on this variable is between these two numbers, or nothing is known about it.
+fn c_ex_put(k: [i64; C_SIZE], v: i64, known: bool, lo: i64, hi: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < lo and lo < C_BASE and -C_BASE < hi and hi < C_BASE
+{
+  let mut r = k;
+  if v < 0 or v >= C_VARS { r = c_fail(r, 3); return r; }
+  r = c_wr(r, C_EX_OPEN + v, if known { 0 } else { 1 });
+  if known {
+    r = c_big_copy(r, lo, C_EX_VAL + C_W * v, false);
+    r = c_big_copy(r, hi, C_EX_TOP + C_W * v, false);
+  }
+  return r;
+}
+
+// ---- `forall` ----
+
+// Everything in it that depends on its names, in their order.
+fn c_ex_fill(k: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = k;
+  let mut p = c_rd(r, f + 3);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let d = c_rd(r, p);
+    let a = c_rd(r, d + 1);
+    if c_rd(r, d) == 1 {
+      let at = c_rd(r, a + 1);
+      let v = c_rd(r, a + 2);
+      r = c_ex_ends(r, at);
+      if c_rd(r, C_RET) == 1 {
+        r = c_big_copy(r, C_EX_LO, C_EX_AT, false);
+        r = c_big_copy(r, C_EX_HI, C_EX_AT2, false);
+        let rec = c_rd(r, a);
+        r = c_ex_element(r, rec);
+      }
+      let known = c_rd(r, C_RET) == 1;
+      r = c_ex_put(r, v, known, C_EX_X, C_EX_X2);
+    } else {
+      let by = c_rd(r, d + 2);
+      let q = c_rd(r, d + 3);
+      let rest = c_rd(r, d + 4);
+      r = c_ex_ends(r, a);
+      let known = c_rd(r, C_RET) == 1;
+      if known {
+        r = c_big_copy(r, C_EX_LO, C_EX_X, false);
+        r = c_big_copy(r, C_EX_HI, C_EX_X2, false);
+        r = c_big_divrem(r, C_EX_X, by, C_EX_Q, C_EX_R);
+        r = c_big_divrem(r, C_EX_X2, by, C_EX_Q2, C_EX_R2);
+      }
+      // The quotient goes only up or only down, and while it stays the same, the rest only goes up.
+      let up = c_big_cmp(r, C_EX_Q, C_EX_Q2);
+      r = c_ex_put(r, q, known, if up <= 0 { C_EX_Q } else { C_EX_Q2 }, if up <= 0 { C_EX_Q2 } else { C_EX_Q });
+      r = c_ex_put(r, rest, known and up == 0, C_EX_R, C_EX_R2);
+    }
+    p = c_rd(r, p + 1);
+  }
+  if p > 0 { r = c_fail(r, 2); }
+  return r;
+}
+
+// Are all names in their ranges? 1 yes, 0 no, 2 not clear, at C_RET. Each end that is not known makes it not clear.
+fn c_ex_inside(k: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = k;
+  let n = c_rd(r, f + 1);
+  let mut now = 1;
+  let mut i = 0;
+  while i < n and i < 2
+    invariant 0 <= i and 0 <= now and now <= 2
+    decreases n - i
+  {
+    let v = c_rd(r, f + 4 + 3 * i);
+    let lo = c_rd(r, f + 5 + 3 * i);
+    let hi = c_rd(r, f + 6 + 3 * i);
+    r = c_ex_ends(r, lo);
+    if c_rd(r, C_RET) == 0 { now = 2; }
+    else {
+      if c_big_cmp(r, C_EX_TOP + C_W * v, C_EX_LO) < 0 { r = c_wr(r, C_RET, 0); return r; }
+      if c_big_cmp(r, C_EX_VAL + C_W * v, C_EX_HI) < 0 { now = 2; }
+    }
+    r = c_ex_ends(r, hi);
+    if c_rd(r, C_RET) == 0 { now = 2; }
+    else {
+      if c_big_cmp(r, C_EX_VAL + C_W * v, C_EX_HI) >= 0 { r = c_wr(r, C_RET, 0); return r; }
+      if c_big_cmp(r, C_EX_TOP + C_W * v, C_EX_LO) >= 0 { now = 2; }
+    }
+    i = i + 1;
+  }
+  r = c_wr(r, C_RET, now);
+  return r;
+}
+
+fn c_ex_box(b: i64) -> (at: i64)
+  requires 0 <= b and b <= C_EX_BOX_MOST
+  ensures 0 <= at and at <= C_SIZE - C_EX_BOX_SIZE
+{
+  return C_EX_BOX + C_EX_BOX_SIZE * b;
+}
+
+// The whole of a `forall` as the first part. C_RET 0 when its ends are not known.
+fn c_ex_whole(k: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = k;
+  let n = c_rd(r, f + 1);
+  if n < 1 or n > 2 { r = c_fail(r, 3); r = c_wr(r, C_RET, 0); return r; }
+  let to = c_ex_box(0);
+  r = c_wr(r, C_EX_BOXES, 0);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    let v = c_rd(r, f + 4 + 3 * i);
+    let lo = c_rd(r, f + 5 + 3 * i);
+    let hi = c_rd(r, f + 6 + 3 * i);
+    if v < 0 or v >= C_VARS { r = c_fail(r, 3); r = c_wr(r, C_RET, 0); return r; }
+    r = c_ex_ends(r, lo);
+    if c_rd(r, C_RET) == 0 { return r; }
+    r = c_big_copy(r, C_EX_LO, C_EX_X, false);
+    r = c_ex_ends(r, hi);
+    if c_rd(r, C_RET) == 0 { return r; }
+    r = c_big_add(r, C_EX_HI, C_EX_ONE, C_EX_X2, true);
+    // No place at all: then it is true.
+    if c_big_cmp(r, C_EX_X, C_EX_X2) > 0 { r = c_wr(r, C_RET, 1); return r; }
+    // The ends of the second name can depend on the first.
+    r = c_ex_put(r, v, true, C_EX_X, C_EX_X2);
+    r = c_big_copy(r, C_EX_X, to + 2 * C_W * i, false);
+    r = c_big_copy(r, C_EX_X2, to + 2 * C_W * i + C_W, false);
+    i = i + 1;
+  }
+  r = c_wr(r, C_EX_BOXES, 1);
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+// The two halves of the part at `at` in its place and behind it. C_RET 0 when it is only one place, or when there is no room.
+fn c_ex_halves(k: [i64; C_SIZE], b: i64, names: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= b and b < C_EX_BOX_MOST - 1 and 1 <= names and names <= 2
+{
+  let mut r = k;
+  let at = c_ex_box(b);
+  let to = c_ex_box(b + 1);
+  // The name with the most values.
+  r = c_big_add(r, at + C_W, at, C_EX_SIZE, true);
+  let mut p = at;
+  if names == 2 {
+    r = c_big_add(r, at + 3 * C_W, at + 2 * C_W, C_EX_SIZE2, true);
+    if c_big_cmp(r, C_EX_SIZE2, C_EX_SIZE) > 0 { r = c_big_copy(r, C_EX_SIZE2, C_EX_SIZE, false); p = at + 2 * C_W; }
+  }
+  if c_big_sign(r, C_EX_SIZE) <= 0 { r = c_wr(r, C_RET, 0); return r; }
+  let mut j = 0;
+  while j < C_EX_BOX_SIZE
+    invariant 0 <= j
+    decreases C_EX_BOX_SIZE - j
+  {
+    let d = c_rd(r, at + j);
+    r = c_wr(r, to + j, d);
+    j = j + 1;
+  }
+  // The middle, from below. The first part ends there, the second starts behind it.
+  r = c_big3(r, C_EX_P, 2, 0, 0);
+  r = c_big_divrem(r, C_EX_SIZE, C_EX_P, C_EX_Q, C_EX_R);
+  r = c_big_add(r, p, C_EX_Q, C_EX_Q, false);
+  r = c_big_copy(r, C_EX_Q, p + C_W, false);
+  r = c_big_add(r, C_EX_Q, C_EX_ONE, to + (p - at), false);
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+// Is the test true at every place? 1 only when that is certain.
+fn c_ex_forall(k: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < f and f < C_BASE
+{
+  let mut r = k;
+  r = c_ex_whole(r, f);
+  if c_rd(r, C_RET) == 0 { return r; }
+  let n = c_rd(r, f + 1);
+  if n < 1 or n > 2 { r = c_wr(r, C_RET, 0); return r; }
+  let x = c_rd(r, f + 4);
+  let y = c_rd(r, f + 7);
+  let test = c_rd(r, f + 2);
+  let mut budget = C_EX_BUDGET;
+  while budget > 0 and c_rd(r, C_EX_BOXES) > 0 and r[C_ERR] == 0
+    invariant 0 <= budget
+    decreases budget
+  {
+    budget = budget - 1;
+    let b = c_rd(r, C_EX_BOXES) - 1;
+    if b < 0 or b >= C_EX_BOX_MOST - 1 { r = c_wr(r, C_RET, 0); return r; }
+    let at = c_ex_box(b);
+    r = c_ex_put(r, x, true, at, at + C_W);
+    if n == 2 { r = c_ex_put(r, y, true, at + 2 * C_W, at + 3 * C_W); }
+    r = c_ex_fill(r, f);
+    r = c_ex_inside(r, f);
+    let mut fine = c_rd(r, C_RET) == 0;
+    if not fine { r = c_ex_truth(r, test); fine = c_rd(r, C_RET) == 1; }
+    if fine { r = c_wr(r, C_EX_BOXES, b); }
+    else {
+      r = c_ex_halves(r, b, n);
+      if c_rd(r, C_RET) == 0 { return r; }
+      r = c_wr(r, C_EX_BOXES, b + 2);
+    }
+  }
+  let done = c_rd(r, C_EX_BOXES) == 0 and r[C_ERR] == 0;
+  // Its names have no value outside of it.
+  r = c_ex_put(r, x, false, C_EX_X, C_EX_X);
+  if n == 2 { r = c_ex_put(r, y, false, C_EX_X, C_EX_X); }
+  r = c_wr(r, C_RET, if done { 1 } else { 0 });
+  return r;
+}
+
+// ---- the whole question ----
+
+// The values, each in its range. C_RET 0 when one is not.
+fn c_ex_load(k: [i64; C_SIZE], model: [i64], c_start: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let n = c_rd(r, C_NV);
+  if n < 0 or n > C_VARS or c_start < 0 or c_start > C_SIZE { r = c_fail(r, 2); r = c_wr(r, C_RET, 0); return r; }
+  r = c_big3(r, C_EX_ONE, 1, 0, 0);
+  let mut v = 0;
+  while v < n
+    invariant 0 <= v
+    decreases n - v
+  {
+    let low = C_EX_VAL + C_W * v;
+    let mut j = 0;
+    while j < C_W
+      invariant 0 <= j
+      decreases C_W - j
+    {
+      let i = c_start + C_W * v + j;
+      let d = if 0 <= i and i < model.len as i64 { model[i] } else { 0 };
+      r = c_wr(r, low + j, d);
+      j = j + 1;
+    }
+    r = c_big_copy(r, low, C_EX_TOP + C_W * v, false);
+    r = c_wr(r, C_EX_OPEN + v, 0);
+    let p = C_VAR0 + C_VS * v;
+    // All digits have the sign of the number, so that a number is written in one way only.
+    let sign = c_big_sign(r, low);
+    j = 0;
+    while j < C_W
+      invariant 0 <= j
+      decreases C_W - j
+    {
+      if c_rd(r, low + j) * sign < 0 { r = c_wr(r, C_RET, 0); return r; }
+      j = j + 1;
+    }
+    if c_rd(r, p) == 1 {
+      if c_big_cmp(r, p + 1, low) > 0 or c_big_cmp(r, low, p + 1 + C_W) > 0 { r = c_wr(r, C_RET, 0); return r; }
+    } else if sign < 0 or c_big_cmp(r, low, C_EX_ONE) > 0 { r = c_wr(r, C_RET, 0); return r; }
+    v = v + 1;
+  }
+  let fine = if r[C_ERR] == 0 { 1 } else { 0 };
+  r = c_wr(r, C_RET, fine);
+  return r;
+}
+
+// Read i among the others of its array, by place. C_RET 0 when there is another value at the same place.
+fn c_ex_point(k: [i64; C_SIZE], i: i64) -> (r: [i64; C_SIZE])
+  requires 0 <= i and i < C_EX_READ_MOST
+{
+  let mut r = k;
+  let e = c_known_read(r, i);
+  let id = c_rd(r, c_rd(r, e));
+  let at = c_rd(r, e + 1);
+  let v = c_rd(r, e + 2);
+  let where = C_EX_WHERE + C_W * i;
+  if v < 0 or v >= C_VARS { r = c_fail(r, 3); r = c_wr(r, C_RET, 0); return r; }
+  r = c_ex_ends(r, at);
+  if c_rd(r, C_RET) == 0 { return r; }
+  r = c_big_copy(r, C_EX_LO, where, false);
+  let near = c_ex_nearest(r, id, where);
+  let order = if near > 0 { c_big_cmp(r, C_EX_WHERE + C_W * (near - 1), where) } else { 1 };
+  if order == 0 {
+    let w = c_rd(r, c_known_read(r, near - 1) + 2);
+    let same = if c_big_cmp(r, C_EX_VAL + C_W * w, C_EX_VAL + C_W * v) == 0 { 1 } else { 0 };
+    r = c_wr(r, C_RET, same);
+    return r;
+  }
+  if order > 0 {
+    let first = c_rd(r, C_EX_FIRST + id);
+    r = c_wr(r, C_EX_NEXT + i, first);
+    r = c_wr(r, C_EX_FIRST + id, i + 1);
+  } else {
+    let next = c_rd(r, C_EX_NEXT + near - 1);
+    r = c_wr(r, C_EX_NEXT + i, next);
+    r = c_wr(r, C_EX_NEXT + near - 1, i + 1);
+  }
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+// Are the values of all reads those of real arrays? First the arrays that nothing is known about by themselves, then the others.
+fn c_ex_reads(k: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let arrays = c_rd(r, C_ARRAY_COUNT);
+  let n = c_rd(r, C_KN_READS);
+  if arrays > C_EX_ARRAY_MOST or n > C_EX_READ_MOST { r = c_wr(r, C_RET, 0); return r; }
+  let mut j = 0;
+  while j < arrays
+    invariant 0 <= j
+    decreases arrays - j
+  {
+    r = c_wr(r, C_EX_FIRST + j, 0);
+    j = j + 1;
+  }
+  let mut round = 0;
+  while round < 2
+    invariant 0 <= round
+    decreases 2 - round
+  {
+    let mut i = 0;
+    while i < n and i < C_EX_READ_MOST
+      invariant 0 <= i
+      decreases n - i
+    {
+      let e = c_known_read(r, i);
+      let rec = c_rd(r, e);
+      let any = c_rd(r, rec + C_A_KIND) == 0;
+      if round == 0 and any {
+        r = c_ex_point(r, i);
+        if c_rd(r, C_RET) == 0 { return r; }
+      }
+      if round == 1 and not any {
+        let at = c_rd(r, e + 1);
+        let v = c_rd(r, e + 2);
+        r = c_ex_ends(r, at);
+        if c_rd(r, C_RET) == 0 { return r; }
+        r = c_big_copy(r, C_EX_LO, C_EX_AT, false);
+        r = c_big_copy(r, C_EX_HI, C_EX_AT2, false);
+        r = c_ex_element(r, rec);
+        if c_rd(r, C_RET) == 0 { return r; }
+        if c_big_cmp(r, C_EX_X, C_EX_VAL + C_W * v) != 0 or c_big_cmp(r, C_EX_X2, C_EX_VAL + C_W * v) != 0 { r = c_wr(r, C_RET, 0); return r; }
+      }
+      i = i + 1;
+    }
+    round = round + 1;
+  }
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+fn c_ex_products(k: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  let mut n = c_rd(r, C_PCOUNT);
+  let mut q = c_rd(r, C_PFIRST);
+  while n > 0
+    invariant -C_BASE < q and q < C_BASE
+    decreases n
+  {
+    let value = c_rd(r, q);
+    let x = c_rd(r, q + 1);
+    let y = c_rd(r, q + 2);
+    r = c_ex_ends(r, x);
+    if c_rd(r, C_RET) == 0 { return r; }
+    r = c_big_copy(r, C_EX_LO, C_EX_X, false);
+    r = c_ex_ends(r, y);
+    if c_rd(r, C_RET) == 0 { return r; }
+    r = c_big_mul(r, C_EX_X, C_EX_LO, C_EX_X);
+    r = c_ex_ends(r, value);
+    if c_rd(r, C_RET) == 0 { return r; }
+    if c_big_cmp(r, C_EX_LO, C_EX_X) != 0 { r = c_wr(r, C_RET, 0); return r; }
+    q = c_rd(r, q + 3);
+    n = n - 1;
+  }
+  r = c_wr(r, C_RET, 1);
+  return r;
+}
+
+fn c_known_example(k: [i64; C_SIZE], model: [i64], c_start: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  r = c_ex_load(r, model, c_start);
+  if c_rd(r, C_RET) != 1 or r[C_ERR] != 0 { r = c_wr(r, C_RET, 0); return r; }
+  // The facts are true and the goal is false.
+  let mut p = c_rd(r, C_FACTS);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    fuel = fuel - 1;
+    let fact = c_rd(r, p);
+    r = c_ex_truth(r, fact);
+    if c_rd(r, C_RET) != 1 { r = c_wr(r, C_RET, 0); return r; }
+    p = c_rd(r, p + 1);
+  }
+  let goal = c_rd(r, C_QGOAL);
+  r = c_ex_truth(r, goal);
+  if c_rd(r, C_RET) != 0 or p > 0 { r = c_wr(r, C_RET, 0); return r; }
+  r = c_ex_products(r);
+  if c_rd(r, C_RET) != 1 { r = c_wr(r, C_RET, 0); return r; }
+  r = c_ex_reads(r);
+  if c_rd(r, C_RET) != 1 { r = c_wr(r, C_RET, 0); return r; }
+  // A `forall` that is true is true at every place. One that is false has a place among the facts, from c_known_witness.
+  let foralls = c_rd(r, C_KN_FORALLS);
+  let mut i = 0;
+  while i < foralls
+    invariant 0 <= i
+    decreases foralls - i
+  {
+    let f = c_known_forall(r, i);
+    let yes = c_rd(r, f);
+    if f <= 0 or yes < 0 or yes >= C_VARS { r = c_fail(r, 3); r = c_wr(r, C_RET, 0); return r; }
+    if c_big_sign(r, C_EX_VAL + C_W * yes) == 0 {
+      if c_rd(r, f + 4 + 3 * c_rd(r, f + 1)) != 1 { r = c_wr(r, C_RET, 0); return r; }
+    } else {
+      r = c_ex_forall(r, f);
+      if c_rd(r, C_RET) != 1 { r = c_wr(r, C_RET, 0); return r; }
+    }
+    i = i + 1;
+  }
+  let fine = if r[C_ERR] == 0 { 1 } else { 0 };
+  r = c_wr(r, C_RET, fine);
+  return r;
+}

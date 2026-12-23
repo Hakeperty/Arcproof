@@ -1,0 +1,2829 @@
+// Looks for invariants that are missing. Nothing trusts it: what it finds is only text for the user, and it runs only
+// when a function of the program is refused already. It guesses many comparisons for each loop and puts all of them in (`z_begin`).
+// `main` asks the questions of the function again; those that are not proven are taken out, again and again, because the others
+// may have needed them (Houdini). If the rest is enough to prove the function, what is not needed is taken out too, from the back.
+
+use "../command/data.arcp";
+use "../command/out.arcp";
+use "../command/letters.arcp";
+use "../command/place.arcp";
+use "../command/show.arcp";
+use "../writer/usage.arcp";
+use "tell.arcp";
+
+const Z_SIZE = 285000;
+const Z_BIG = 1152921504606846976;   // no number here is that large; what would be is not a guess
+const Z_MOST = 40;         // names of a function
+// One number each.
+const Z_BAD = 0;           // the last sum had a number that is too large
+const Z_RET = 1;           // what the last function gave, and a second and a third
+const Z_RET2 = 2;
+const Z_RET3 = 3;
+const Z_NAMES = 4;         // how many names
+const Z_SEEN_MANY = 5;     // how many can be seen here
+const Z_BEFORE_MANY = 6;
+const Z_RETURNED_MANY = 7;
+const Z_TASKS = 8;         // the end of the tasks of `walk`
+const Z_STEP_TASKS = 9;    // and of `steps`
+const Z_FRAMES = 10;       // how many frames of `steps`
+const Z_SNAPS = 11;
+const Z_LOOPS_MANY = 12;
+const Z_GUESSES = 13;
+const Z_FIRST = 14;        // the first node of the function, and the node of the function itself
+const Z_F = 15;
+const Z_BASE = 16;         // the first new node, and how many
+const Z_NODES = 17;
+const Z_PHASE = 18;        // 0 nothing, 1 take out what is wrong, 2 is it enough, 3 take out what is not needed, 4 found, 5 not found
+const Z_WRONG = 19;        // a question of this pass was not proven
+const Z_CHUNK = 20;        // so many guesses are out for a try, from Z_TRY on
+const Z_TRY = 21;
+const Z_ASKED = 22;        // questions in all passes
+const Z_ATOMS_MANY = 23;
+const Z_OWN = 24;          // how many of the atoms are from the condition of the loop
+const Z_GIVEN_MANY = 25;
+const Z_FROM = 26;         // the first guess of this loop
+const Z_NAME = 100;        // 4 for each name: where it is made, 1 for `.len` of it, 0 number 1 bool 2 array, the type
+const Z_SEEN = 300;
+const Z_BEFORE = 400;      // nodes of comparisons that were true at some time
+const Z_BEFORE_MOST = 300;
+const Z_RETURNED = 700;
+const Z_RETURNED_MOST = 20;
+const Z_COPY = 750;        // which array an array was made from
+const Z_LOW = 800;         // the values that a name can have, when Z_KNOWN is 1
+const Z_HIGH = 850;
+const Z_KNOWN = 900;
+const Z_ATOMS = 1000;
+const Z_ATOMS_MOST = 200;
+const Z_GIVEN = 1200;      // 2 each: the name and the node that it is given
+const Z_GIVEN_MOST = 100;
+const Z_WORK = 1500;       // a stack for one function
+const Z_WORK_MOST = 1000;
+const Z_FRAME = 3000;      // for each name 0 the same, 1 between two numbers more, 2 not clear; and those two. The first number: 0 when it returned
+const Z_FRAME_W = 121;
+const Z_FRAME_MOST = 24;
+const Z_TASK = 6000;       // 3 each
+const Z_TASK_MOST = 1000;
+const Z_STEP_TASK = 9000;
+const Z_W = 42;            // a sum: 1 when it is one, the number without a name, and one for each name
+const Z_SUM = 12000;       // sums for one function each
+const Z_START = 14000;     // what each name was last given, in the values that the names had first
+const Z_SNAP = 16000;      // the same, for the other side of an `if` and for after a loop
+const Z_SNAP_W = 1680;
+const Z_SNAP_MOST = 20;
+const Z_LOOP = 50000;      // 4 each: the node, the first guess, the end of the guesses, the last cell of its own invariants
+const Z_LOOP_MOST = 30;
+const Z_GUESS = 52000;     // the loop, what it says (see z_say), its first and last new node, its cell, 1 when it is in, and the sum
+const Z_GUESS_W = 50;
+const Z_GUESS_MOST = 1000;
+const Z_NEW = 110000;      // 8 each: kind, token, two parts, type, where it is made, 1 or 2 when it is a number, and that
+const Z_NEW_MOST = 10000;
+const Z_RANGE = 192000;    // 3 for each node of the function: 1, low, high
+const Z_RANGE_MOST = 30000;
+
+fn z_rd(h: [i64; Z_SIZE], i: i64) -> (v: i64)
+  ensures -Z_BIG < v and v < Z_BIG
+{
+  if i < 0 or i >= Z_SIZE { return 0; }
+  let v = h[i];
+  if v <= -Z_BIG or v >= Z_BIG { return 0; }
+  return v;
+}
+
+fn z_wr(h: [i64; Z_SIZE], i: i64, v: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  if i < 0 or i >= Z_SIZE { return r; }
+  if v <= -Z_BIG or v >= Z_BIG { r[Z_BAD] = 1; r[i] = 0; return r; }
+  r[i] = v;
+  return r;
+}
+
+// a * b, or a number that is too large.
+fn z_times(a: i64, b: i64) -> (r: i64)
+  ensures -Z_BIG <= r and r <= Z_BIG
+{
+  if a == 0 or b == 0 { return 0; }
+  if a == 1 and -Z_BIG < b and b < Z_BIG { return b; }
+  if b == 1 and -Z_BIG < a and a < Z_BIG { return a; }
+  if a == -1 and -Z_BIG < b and b < Z_BIG { return -b; }
+  if b == -1 and -Z_BIG < a and a < Z_BIG { return -a; }
+  if -1000000000 <= a and a <= 1000000000 and -1000000000 <= b and b <= 1000000000 { return a * b; }
+  return Z_BIG;
+}
+
+fn z_index(v: i64) -> (r: u64) = if v < 0 { 0 } else { v as u64 };
+
+fn z_kind(n: [u64], e: i64) -> (r: u64)
+  ensures r < 128
+{
+  return w_usage_of(n, z_index(e), 0) % 128;
+}
+
+// Part j of a node.
+fn z_part(n: [u64], e: i64, j: u64) -> (r: i64)
+  ensures 0 <= r and r <= 1000000000
+{
+  let v = w_usage_of(n, z_index(e), j);
+  if v > 1000000000 { return 0; }
+  return v as i64;
+}
+
+// The number that this expression always is: 1 or 0 in Z_RET, and the number in Z_RET2.
+fn z_fixed(h: [i64; Z_SIZE], n: [u64], y: [u64], e: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r[Z_RET] = 0;
+  r[Z_RET2] = 0;
+  let mut at = z_index(e);
+  let mut minus = false;
+  let mut left: u64 = 100;
+  while left > 0 and at < 1000000000 and (z_kind(n, at as i64) == 26 or z_kind(n, at as i64) == 10)
+    decreases left
+  {
+    left -= 1;
+    if z_kind(n, at as i64) == 10 { minus = not minus; at = z_index(z_part(n, at as i64, 3)); } else { at = z_index(z_part(n, at as i64, 2)); }
+  }
+  let kind = if at < 1000000000 { z_kind(n, at as i64) } else { 0 };
+  if kind != 1 and kind != 5 and kind != 9 and kind != 28 { return r; }
+  let how = w_usage_of(y, at, 2);
+  let v = w_usage_of(y, at, 3);
+  if how != 1 and how != 2 or v >= Z_BIG as u64 { return r; }
+  r[Z_RET] = 1;
+  if (how == 2) != minus { r[Z_RET2] = -(v as i64); } else { r[Z_RET2] = v as i64; }
+  return r;
+}
+
+// Which name is this, or -1.
+fn z_var(h: [i64; Z_SIZE], made: i64, long: i64) -> (r: i64)
+  ensures -1 <= r and r < Z_MOST
+{
+  let many = z_rd(h, Z_NAMES);
+  let mut i = 0;
+  while i < many and i < Z_MOST
+    invariant 0 <= i
+    decreases many - i
+  {
+    if z_rd(h, Z_NAME + 4 * i) == made and z_rd(h, Z_NAME + 4 * i + 1) == long { return i; }
+    i += 1;
+  }
+  return -1;
+}
+
+// The name of a node that is one, or -1.
+fn z_var_of(h: [i64; Z_SIZE], n: [u64], y: [u64], e: i64) -> (r: i64)
+  ensures -1 <= r and r < Z_MOST
+{
+  let kind = z_kind(n, e);
+  if kind == 4 { return z_var(h, z_part(y, e, 1), 0); }
+  if kind == 28 and z_kind(n, z_part(n, e, 3)) == 4 { return z_var(h, z_part(y, z_part(n, e, 3), 1), 1); }
+  return -1;
+}
+
+fn z_what(h: [i64; Z_SIZE], v: i64) -> (r: i64)
+  requires -1 <= v and v < Z_MOST
+{
+  if v < 0 { return 3; }
+  return z_rd(h, Z_NAME + 4 * v + 2);
+}
+
+fn z_add_name(h: [i64; Z_SIZE], made: i64, long: i64, ty: u64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let many = z_rd(r, Z_NAMES);
+  if many < 0 or many >= Z_MOST { r = z_wr(r, Z_PHASE, 5); return r; }
+  let flat = ty % 4294967296;
+  let what = if ty >= 4294967296 { 2 } else if flat == 1 { 1 } else if 2 <= flat and flat <= 9 { 0 } else { 3 };
+  r = z_wr(r, Z_NAME + 4 * many, made);
+  r = z_wr(r, Z_NAME + 4 * many + 1, long);
+  r = z_wr(r, Z_NAME + 4 * many + 2, if long == 1 { 0 } else { what });
+  r = z_wr(r, Z_NAME + 4 * many + 3, if long == 1 { 9 } else { flat as i64 });
+  r[Z_NAMES] = many + 1;
+  return r;
+}
+
+fn z_see(h: [i64; Z_SIZE], v: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let many = z_rd(r, Z_SEEN_MANY);
+  if v < 0 or many < 0 or many >= Z_MOST { return r; }
+  r = z_wr(r, Z_SEEN + many, v);
+  r[Z_SEEN_MANY] = many + 1;
+  return r;
+}
+
+fn z_is_seen(h: [i64; Z_SIZE], v: i64) -> (r: bool)
+{
+  let many = z_rd(h, Z_SEEN_MANY);
+  let mut i = 0;
+  while i < many and i < Z_MOST
+    invariant 0 <= i
+    decreases many - i
+  {
+    if z_rd(h, Z_SEEN + i) == v { return true; }
+    i += 1;
+  }
+  return false;
+}
+
+// ---- sums: what stands at `at` is 1 when it is one, then the number, then how often each name is in it ----
+
+fn z_number_sum(h: [i64; Z_SIZE], at: i64, k: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= at and at <= Z_SIZE
+{
+  let mut r = h;
+  let mut i = 0;
+  while i < Z_W
+    invariant 0 <= i
+    decreases Z_W - i
+  {
+    r = z_wr(r, at + i, 0);
+    i += 1;
+  }
+  r = z_wr(r, at, 1);
+  r = z_wr(r, at + 1, k);
+  return r;
+}
+
+fn z_name_sum(h: [i64; Z_SIZE], at: i64, v: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= at and at <= Z_SIZE and -1 <= v and v < Z_MOST
+{
+  let mut r = h;
+  r = z_number_sum(r, at, 0);
+  if v < 0 { r = z_wr(r, at, 0); } else { r = z_wr(r, at + 2 + v, 1); }
+  return r;
+}
+
+// to = ca * a + cb * b + k. `to` can be one of the two.
+fn z_mix(h: [i64; Z_SIZE], to: i64, a: i64, ca: i64, b: i64, cb: i64, k: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= to and to <= Z_SIZE and 0 <= a and a <= Z_SIZE and 0 <= b and b <= Z_SIZE and -Z_BIG < k and k < Z_BIG
+{
+  let mut r = h;
+  let fine = z_rd(r, a) == 1 and z_rd(r, b) == 1;
+  r[Z_BAD] = 0;
+  let mut i = 1;
+  while i < Z_W
+    invariant 1 <= i
+    decreases Z_W - i
+  {
+    let x = z_times(z_rd(r, a + i), ca) + z_times(z_rd(r, b + i), cb);
+    r = z_wr(r, to + i, if i == 1 { x + k } else { x });
+    i += 1;
+  }
+  let h1 = if fine and r[Z_BAD] == 0 { 1 } else { 0 };
+  r = z_wr(r, to, h1);
+  return r;
+}
+
+fn z_copy(h: [i64; Z_SIZE], to: i64, a: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= to and to <= Z_SIZE and 0 <= a and a <= Z_SIZE
+{
+  let mut r = h;
+  let mut i = 0;
+  while i < Z_W
+    invariant 0 <= i
+    decreases Z_W - i
+  {
+    let v = z_rd(r, a + i);
+    r = z_wr(r, to + i, v);
+    i += 1;
+  }
+  return r;
+}
+
+fn z_same(h: [i64; Z_SIZE], a: i64, b: i64) -> (r: bool)
+  requires 0 <= a and a <= Z_SIZE and 0 <= b and b <= Z_SIZE
+{
+  let mut i = 0;
+  while i < Z_W
+    invariant 0 <= i
+    decreases Z_W - i
+  {
+    if z_rd(h, a + i) != z_rd(h, b + i) { return false; }
+    i += 1;
+  }
+  return true;
+}
+
+// Has it a name in it, or only a number?
+fn z_has_names(h: [i64; Z_SIZE], at: i64) -> (r: bool)
+  requires 0 <= at and at <= Z_SIZE
+{
+  let mut i = 0;
+  while i < Z_MOST
+    invariant 0 <= i
+    decreases Z_MOST - i
+  {
+    if z_rd(h, at + 2 + i) != 0 { return true; }
+    i += 1;
+  }
+  return false;
+}
+
+// The expression as a sum, at `to`.
+fn z_sum(h: [i64; Z_SIZE], n: [u64], y: [u64], e: i64, to: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= to and to <= Z_SIZE
+{
+  let mut r = h;
+  r = z_number_sum(r, to, 0);
+  r[Z_BAD] = 0;
+  let mut deep = 1;
+  r = z_wr(r, Z_WORK, e);
+  r = z_wr(r, Z_WORK + 1, 1);
+  let mut left = 2000;
+  while deep > 0 and left > 0
+    invariant deep <= 500
+    decreases left
+  {
+    left -= 1;
+    deep -= 1;
+    let x = z_rd(r, Z_WORK + 2 * deep);
+    let c = z_rd(r, Z_WORK + 2 * deep + 1);
+    let kind = z_kind(n, x);
+    let a = z_part(n, x, 2);
+    let b = z_part(n, x, 3);
+    r = z_fixed(r, n, y, x);
+    let mut fine = false;
+    if r[Z_RET] == 1 {
+      let k = z_rd(r, to + 1) + z_times(z_rd(r, Z_RET2), c);
+      r = z_wr(r, to + 1, k);
+      fine = true;
+    } else if kind == 4 or kind == 28 {
+      let v = z_var_of(r, n, y, x);
+      if v >= 0 and z_what(r, v) == 0 {
+        let k = z_rd(r, to + 2 + v) + c;
+        r = z_wr(r, to + 2 + v, k);
+        fine = true;
+      }
+    } else if kind == 10 and deep < 490 {
+      r = z_wr(r, Z_WORK + 2 * deep, b);
+      r = z_wr(r, Z_WORK + 2 * deep + 1, -c);
+      deep += 1;
+      fine = true;
+    } else if kind == 26 and deep < 490 {
+      r = z_wr(r, Z_WORK + 2 * deep, a);
+      r = z_wr(r, Z_WORK + 2 * deep + 1, c);
+      deep += 1;
+      fine = true;
+    } else if (kind == 12 or kind == 13) and deep < 490 {
+      r = z_wr(r, Z_WORK + 2 * deep, a);
+      r = z_wr(r, Z_WORK + 2 * deep + 1, c);
+      r = z_wr(r, Z_WORK + 2 * deep + 2, b);
+      r = z_wr(r, Z_WORK + 2 * deep + 3, if kind == 12 { c } else { -c });
+      deep += 2;
+      fine = true;
+    } else if kind == 14 and deep < 490 {
+      r = z_fixed(r, n, y, b);
+      let mut other = a;
+      if r[Z_RET] == 0 { r = z_fixed(r, n, y, a); other = b; }
+      if r[Z_RET] == 1 {
+        let k = z_times(z_rd(r, Z_RET2), c);
+        r = z_wr(r, Z_WORK + 2 * deep, other);
+        r = z_wr(r, Z_WORK + 2 * deep + 1, k);
+        deep += 1;
+        fine = true;
+      }
+    }
+    if not fine { r = z_wr(r, to, 0); return r; }
+  }
+  if deep > 0 or r[Z_BAD] != 0 { r = z_wr(r, to, 0); }
+  return r;
+}
+
+const Z_S1 = Z_SUM;             // the results of z_sums
+const Z_S2 = Z_SUM + 42;
+const Z_SA = Z_SUM + 84;        // for z_sums alone
+const Z_SB = Z_SUM + 126;
+const Z_T = Z_SUM + 168;        // of one test, while others are made from it
+const Z_T2 = Z_SUM + 210;
+const Z_U = Z_SUM + 252;        // while a guess is made
+const Z_V = Z_SUM + 294;
+const Z_X = Z_SUM + 336;
+const Z_Y = Z_SUM + 378;
+const Z_K = Z_SUM + 420;
+const Z_ONE = Z_SUM + 462;      // 1
+const Z_MAP = 104800;      // for each node of an expression that is copied, the new one
+const Z_MAP_MOST = 4000;
+const Z_SUBS = 27;         // how many names are something else in a copy, and at Z_SUB for each where it is made and the node
+const Z_OVERS = 28;        // the same for nodes
+const Z_FORALLS = 29;
+const Z_CLASHES = 31;      // how many foralls of a contract have a name that something in the body has too: 35 and its name
+const Z_CLASH_I = 32;
+const Z_CLASH = 262;
+const Z_CLASH_MOST = 18;
+const Z_SAID = 30;         // the last of these guesses is about arrays: 6, or 5
+const Z_SUB = 910;
+const Z_OVER = 930;
+const Z_FORALL = 950;      // nodes
+const Z_FORALL_MOST = 40;
+const Z_DURING = 103000;          // what each name is in a loop
+const Z_G = Z_SUM + 504;        // for z_say alone
+
+// The comparison as "this sum is at most 0", at Z_S1. For `==` and `!=` both directions, because either may be meant. Z_RET says how many.
+fn z_sums(h: [i64; Z_SIZE], n: [u64], y: [u64], e: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r[Z_RET] = 0;
+  let kind = z_kind(n, e);
+  if kind < 17 or kind > 22 { return r; }
+  r = z_sum(r, n, y, z_part(n, e, 2), Z_SA);
+  r = z_sum(r, n, y, z_part(n, e, 3), Z_SB);
+  let mut many = 1;
+  if kind == 17 or kind == 18 { r = z_mix(r, Z_S1, Z_SA, 1, Z_SB, -1, 0); r = z_mix(r, Z_S2, Z_SB, 1, Z_SA, -1, 0); many = 2; }
+  else if kind == 19 { r = z_mix(r, Z_S1, Z_SA, 1, Z_SB, -1, 1); }
+  else if kind == 20 { r = z_mix(r, Z_S1, Z_SA, 1, Z_SB, -1, 0); }
+  else if kind == 21 { r = z_mix(r, Z_S1, Z_SB, 1, Z_SA, -1, 1); }
+  else { r = z_mix(r, Z_S1, Z_SB, 1, Z_SA, -1, 0); }
+  r[Z_RET] = if z_rd(r, Z_S1) == 1 { many } else { 0 };
+  return r;
+}
+
+// ---- which values ----
+
+// The values that a name can have, from its type and from comparisons with only that name in them.
+fn z_name_ranges(h: [i64; Z_SIZE], n: [u64], y: [u64]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let many = z_rd(r, Z_NAMES);
+  let mut v = 0;
+  while v < many and v < Z_MOST
+    invariant 0 <= v
+    decreases many - v
+  {
+    let ty = z_rd(r, Z_NAME + 4 * v + 3);
+    let mut low = 0;
+    let mut high = 0;
+    let mut fine = z_what(r, v) == 0;
+    if ty == 2 { low = -128; high = 127; } else if ty == 3 { low = -32768; high = 32767; }
+    else if ty == 4 { low = -2147483648; high = 2147483647; } else if ty == 6 { high = 255; } else if ty == 7 { high = 65535; }
+    else if ty == 8 { high = 4294967295; } else if ty == 9 { high = Z_BIG - 1; } else { low = -Z_BIG + 1; high = Z_BIG - 1; }
+    r = z_wr(r, Z_LOW + v, low);
+    r = z_wr(r, Z_HIGH + v, high);
+    r = z_wr(r, Z_KNOWN + v, if fine { 1 } else { 0 });
+    v += 1;
+  }
+  let last = z_rd(r, Z_BEFORE_MANY);
+  let mut i = 0;
+  while i < last and i < Z_BEFORE_MOST
+    invariant 0 <= i
+    decreases last - i
+  {
+    let e = z_rd(r, Z_BEFORE + i);
+    i += 1;
+    r = z_sums(r, n, y, e);
+    let both = r[Z_RET];
+    if both >= 1 and z_kind(n, e) != 18 {
+      let mut only = -1;
+      let mut names = 0;
+      let mut w = 0;
+      while w < Z_MOST
+        invariant 0 <= w and 0 <= names and names <= w and -1 <= only and only < Z_MOST
+        decreases Z_MOST - w
+      {
+        if z_rd(r, Z_S1 + 2 + w) != 0 { only = w; names += 1; }
+        w += 1;
+      }
+      if names == 1 and only >= 0 {
+        let c = z_rd(r, Z_S1 + 2 + only);
+        let k = z_rd(r, Z_S1 + 1);
+        if (c == 1 or both == 2 and c == -1) {
+          let most = if c == 1 { -k } else { k };
+          if most < z_rd(r, Z_HIGH + only) { r = z_wr(r, Z_HIGH + only, most); }
+        }
+        if (c == -1 or both == 2 and c == 1) {
+          let least = if c == 1 { -k } else { k };
+          if least > z_rd(r, Z_LOW + only) { r = z_wr(r, Z_LOW + only, least); }
+        }
+      }
+    }
+  }
+  return r;
+}
+
+fn z_range_at(h: [i64; Z_SIZE], e: i64) -> (r: i64)
+{
+  let i = z_rd(h, Z_FIRST);
+  if i < 0 or e < i or e - i >= Z_RANGE_MOST { return Z_SIZE; }
+  return Z_RANGE + 3 * (e - i);
+}
+
+// The lowest and the highest value of every expression of the function: the parts of a node stand in front of it.
+fn z_ranges(h: [i64; Z_SIZE], n: [u64], y: [u64]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r = z_name_ranges(r, n, y);
+  let f = z_rd(r, Z_F);
+  let mut e = z_rd(r, Z_FIRST);
+  let mut left = Z_RANGE_MOST;
+  while e < f and left > 0
+    decreases left
+  {
+    left -= 1;
+    let kind = z_kind(n, e);
+    let to = z_range_at(r, e);
+    if 0 <= to and to < Z_SIZE {
+      let a = z_range_at(r, z_part(n, e, 2));
+      let b = z_range_at(r, z_part(n, e, 3));
+      let mut fine = false;
+      let mut low = 0;
+      let mut high = 0;
+      r[Z_BAD] = 0;
+      let known = 0 <= a and a < Z_SIZE and 0 <= b and b < Z_SIZE and z_rd(r, a) == 1 and z_rd(r, b) == 1;
+      let al = if known { z_rd(r, a + 1) } else { 0 };
+      let ah = if known { z_rd(r, a + 2) } else { 0 };
+      let bl = if known { z_rd(r, b + 1) } else { 0 };
+      let bh = if known { z_rd(r, b + 2) } else { 0 };
+      r = z_fixed(r, n, y, e);
+      let v = z_var_of(r, n, y, e);
+      if r[Z_RET] == 1 { fine = true; low = z_rd(r, Z_RET2); high = low; }
+      else if v >= 0 {
+        fine = z_rd(r, Z_KNOWN + v) == 1;
+        low = z_rd(r, Z_LOW + v);
+        high = z_rd(r, Z_HIGH + v);
+      } else if kind == 26 and 0 <= a and a < Z_SIZE {
+        fine = z_rd(r, a) == 1;
+        low = z_rd(r, a + 1);
+        high = z_rd(r, a + 2);
+      } else if kind == 10 and 0 <= b and b < Z_SIZE {
+        fine = z_rd(r, b) == 1;
+        low = -z_rd(r, b + 2);
+        high = -z_rd(r, b + 1);
+      } else if known and kind == 12 { fine = true; low = al + bl; high = ah + bh; }
+      else if known and kind == 13 { fine = true; low = al - bh; high = ah - bl; }
+      else if known and kind == 14 and (al == ah or bl == bh) {
+        fine = true;
+        let c = if bl == bh { bl } else { al };
+        let x = z_times(c, if bl == bh { al } else { bl });
+        let y2 = z_times(c, if bl == bh { ah } else { bh });
+        low = if x <= y2 { x } else { y2 };
+        high = if x <= y2 { y2 } else { x };
+      } else if known and kind == 15 and bl == bh and bl > 0 { fine = true; low = al / bl; high = ah / bl; }
+      else if known and kind == 16 and bl == bh and bl > 0 {
+        fine = true;
+        low = if al < 0 { if al > 1 - bl { al } else { 1 - bl } } else { 0 };
+        high = if ah > 0 { if ah < bl - 1 { ah } else { bl - 1 } } else { 0 };
+      }
+      r = z_wr(r, to + 1, low);
+      r = z_wr(r, to + 2, high);
+      let h2 = if fine and r[Z_BAD] == 0 { 1 } else { 0 };
+      r = z_wr(r, to, h2);
+    }
+    e += 1;
+  }
+  return r;
+}
+
+// ---- how much a pass adds ----
+
+// What `name = e` adds to the name: Z_RET 1 and between Z_RET2 and Z_RET3 more, or 2 when that is not clear.
+fn z_step(h: [i64; Z_SIZE], n: [u64], y: [u64], v: i64, node: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let mut e = node;
+  let mut low = 0;
+  let mut high = 0;
+  let mut left = 200;
+  r[Z_BAD] = 0;
+  while left > 0 and r[Z_BAD] == 0
+    invariant -Z_BIG < low and low < Z_BIG and -Z_BIG < high and high < Z_BIG
+    decreases left
+  {
+    left -= 1;
+    let kind = z_kind(n, e);
+    let a = z_part(n, e, 2);
+    let b = z_part(n, e, 3);
+    if kind == 4 {
+      let same = z_var_of(r, n, y, e) == v;
+      r[Z_RET] = if same { 1 } else { 2 };
+      r = z_wr(r, Z_RET2, low);
+      r = z_wr(r, Z_RET3, high);
+      return r;
+    }
+    let mut other = 0;
+    if kind == 26 { e = a; }
+    else if kind == 12 or kind == 13 {
+      other = b;
+      e = a;
+      // `1 + x` as well: go to the side that has the name.
+      if kind == 12 and not z_leads(r, n, y, v, a) { other = a; e = b; }
+      let at = z_range_at(r, other);
+      if at < 0 or at >= Z_SIZE or z_rd(r, at) != 1 { r[Z_RET] = 2; return r; }
+      if kind == 12 { low += z_rd(r, at + 1); high += z_rd(r, at + 2); } else { low -= z_rd(r, at + 2); high -= z_rd(r, at + 1); }
+      if low <= -Z_BIG or low >= Z_BIG or high <= -Z_BIG or high >= Z_BIG { r[Z_RET] = 2; return r; }
+    } else if kind == 15 and z_leads(r, n, y, v, a) and low == 0 and high == 0 {
+      // x / n is less than x by more the larger x is.
+      let at = z_range_at(r, a);
+      r = z_fixed(r, n, y, b);
+      let by = z_rd(r, Z_RET2);
+      if r[Z_RET] == 0 or by <= 1 or at < 0 or at >= Z_SIZE or z_rd(r, at) != 1 { r[Z_RET] = 2; return r; }
+      let most = z_rd(r, at + 2);
+      let least = z_rd(r, at + 1);
+      if least < 0 { r[Z_RET] = 2; return r; }
+      r[Z_RET] = 1;
+      r = z_wr(r, Z_RET2, most / by - most);
+      r = z_wr(r, Z_RET3, least / by - least);
+      return r;
+    } else { r[Z_RET] = 2; return r; }
+  }
+  r[Z_RET] = 2;
+  return r;
+}
+
+// Is it the name itself with something added to it?
+fn z_leads(h: [i64; Z_SIZE], n: [u64], y: [u64], v: i64, node: i64) -> (r: bool)
+{
+  let mut e = node;
+  let mut left = 200;
+  while left > 0
+    decreases left
+  {
+    left -= 1;
+    let kind = z_kind(n, e);
+    if kind == 4 { return z_var_of(h, n, y, e) == v; }
+    if kind == 12 and z_kind(n, z_part(n, e, 3)) == 4 and z_var_of(h, n, y, z_part(n, e, 3)) == v { return true; }
+    if kind != 12 and kind != 13 and kind != 26 { return false; }
+    e = z_part(n, e, 2);
+  }
+  return false;
+}
+
+fn z_frame(d: i64) -> (r: i64)
+  ensures Z_FRAME <= r and r <= Z_FRAME + Z_FRAME_W * Z_FRAME_MOST
+{
+  if d < 0 or d >= Z_FRAME_MOST { return Z_FRAME; }
+  return Z_FRAME + Z_FRAME_W * d;
+}
+
+fn z_open_frame(h: [i64; Z_SIZE]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let d = z_rd(r, Z_FRAMES);
+  if d < 0 or d >= Z_FRAME_MOST { r = z_wr(r, Z_PHASE, 5); return r; }
+  let at = z_frame(d);
+  let mut i = 0;
+  while i < Z_FRAME_W
+    invariant 0 <= i
+    decreases Z_FRAME_W - i
+  {
+    r = z_wr(r, at + i, 0);
+    i += 1;
+  }
+  r = z_wr(r, at, 1);
+  r[Z_FRAMES] = d + 1;
+  return r;
+}
+
+// In the last frame but `back`, this name gets so much more.
+fn z_follow(h: [i64; Z_SIZE], back: i64, v: i64, how: i64, low: i64, high: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= back and back <= 5 and -Z_BIG < low and low < Z_BIG and -Z_BIG < high and high < Z_BIG
+{
+  let mut r = h;
+  if v < 0 or v >= Z_MOST { return r; }
+  let at = z_frame(z_rd(r, Z_FRAMES) - 1 - back) + 1 + 3 * v;
+  let old = z_rd(r, at);
+  if old == 2 or how == 2 { r = z_wr(r, at, 2); return r; }
+  let a = z_rd(r, at + 1);
+  let b = z_rd(r, at + 2);
+  r[Z_BAD] = 0;
+  r = z_wr(r, at + 1, a + low);
+  r = z_wr(r, at + 2, b + high);
+  let h3 = if r[Z_BAD] == 0 { 1 } else { 2 };
+  r = z_wr(r, at, h3);
+  return r;
+}
+
+fn z_task(h: [i64; Z_SIZE], end: i64, first: i64, a: i64, b: i64, c: i64) -> (r: [i64; Z_SIZE])
+  requires (end == Z_TASKS and first == Z_TASK) or (end == Z_STEP_TASKS and first == Z_STEP_TASK)
+{
+  let mut r = h;
+  let many = z_rd(r, end);
+  if many < 0 or many >= Z_TASK_MOST { r = z_wr(r, Z_PHASE, 5); return r; }
+  r = z_wr(r, first + 3 * many, a);
+  r = z_wr(r, first + 3 * many + 1, b);
+  r = z_wr(r, first + 3 * many + 2, c);
+  r = z_wr(r, end, many + 1);
+  return r;
+}
+
+// The name that a condition like `k < n` or `k > n` compares, and where it stops when it moves one at a time: Z_RET is the name or
+// -1, and the sum goes to `to`. `from`: at which atom to begin; Z_RET2 is where to go on.
+fn z_stop(h: [i64; Z_SIZE], n: [u64], y: [u64], from: i64, to: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= to and to <= Z_SIZE and 0 <= from and from <= Z_ATOMS_MOST
+{
+  let mut r = h;
+  let own = z_rd(r, Z_OWN);
+  let frame = z_frame(z_rd(r, Z_FRAMES) - 1);
+  let mut i = from;
+  while i < own and i < Z_ATOMS_MOST
+    invariant 0 <= i and i <= Z_ATOMS_MOST
+    decreases Z_ATOMS_MOST - i
+  {
+    let e = z_rd(r, Z_ATOMS + i);
+    i += 1;
+    let kind = z_kind(n, e);
+    let a = z_part(n, e, 2);
+    let v = z_var_of(r, n, y, a);
+    if 18 <= kind and kind <= 22 and z_kind(n, a) == 4 and v >= 0 {
+      r = z_sum(r, n, y, z_part(n, e, 3), to);
+      let mut fine = z_rd(r, to) == 1 and z_rd(r, frame + 1 + 3 * v) != 0;
+      let mut w = 0;
+      while w < Z_MOST
+        invariant 0 <= w
+        decreases Z_MOST - w
+      {
+        if z_rd(r, to + 2 + w) != 0 and z_rd(r, frame + 1 + 3 * w) != 0 { fine = false; }
+        w += 1;
+      }
+      if fine {
+        let k = z_rd(r, to + 1) + (if kind == 20 { 1 } else if kind == 22 { -1 } else { 0 });
+        r = z_wr(r, to + 1, k);
+        r[Z_RET] = v;
+        r[Z_RET2] = i;
+        return r;
+      }
+    }
+  }
+  r[Z_RET] = -1;
+  r[Z_RET2] = i;
+  return r;
+}
+
+// The comparisons in a condition, and the yes/no parts that are none, behind those that are there.
+fn z_atoms(h: [i64; Z_SIZE], n: [u64], e: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let mut deep = 1;
+  r = z_wr(r, Z_WORK, e);
+  let mut left = 2000;
+  while deep > 0 and left > 0
+    invariant deep <= 900
+    decreases left
+  {
+    left -= 1;
+    deep -= 1;
+    let x = z_rd(r, Z_WORK + deep);
+    let kind = z_kind(n, x);
+    if (kind == 23 or kind == 24) and deep < 890 {
+      r = z_wr(r, Z_WORK + deep, z_part(n, x, 3));
+      r = z_wr(r, Z_WORK + deep + 1, z_part(n, x, 2));
+      deep += 2;
+    } else if kind == 11 { r = z_wr(r, Z_WORK + deep, z_part(n, x, 3)); deep += 1; }
+    else {
+      let many = z_rd(r, Z_ATOMS_MANY);
+      if 0 <= many and many < Z_ATOMS_MOST { r = z_wr(r, Z_ATOMS + many, x); r[Z_ATOMS_MANY] = many + 1; }
+    }
+  }
+  return r;
+}
+
+fn z_test_atoms(h: [i64; Z_SIZE], n: [u64], test: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r[Z_ATOMS_MANY] = 0;
+  r = z_atoms(r, n, test);
+  r[Z_OWN] = r[Z_ATOMS_MANY];
+  return r;
+}
+
+fn z_learn(h: [i64; Z_SIZE], n: [u64], e: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r = z_test_atoms(r, n, e);
+  let many = z_rd(r, Z_ATOMS_MANY);
+  let mut i = 0;
+  while i < many and i < Z_ATOMS_MOST
+    invariant 0 <= i
+    decreases many - i
+  {
+    let last = z_rd(r, Z_BEFORE_MANY);
+    let x = z_rd(r, Z_ATOMS + i);
+    if 0 <= last and last < Z_BEFORE_MOST { r = z_wr(r, Z_BEFORE + last, x); r[Z_BEFORE_MANY] = last + 1; }
+    i += 1;
+  }
+  return r;
+}
+
+// How often a loop inside another one runs, when that is a fixed number: from `let mut c = 0;` in `block` to `c < 8`. Z_RET 1 and Z_RET2.
+// Its own frame is the last one.
+fn z_passes(h: [i64; Z_SIZE], n: [u64], y: [u64], block: i64, test: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r = z_test_atoms(r, n, test);
+  r = z_stop(r, n, y, 0, Z_K);
+  let v = z_rd(r, Z_RET);
+  let end = z_rd(r, Z_K + 1);
+  r[Z_RET] = 0;
+  if v < 0 or v >= Z_MOST or z_has_names(r, Z_K) { return r; }
+  let at = z_frame(z_rd(r, Z_FRAMES) - 1) + 1 + 3 * v;
+  let by = z_rd(r, at + 1);
+  if z_rd(r, at) != 1 or by != z_rd(r, at + 2) or by != 1 and by != -1 { return r; }
+  let mut p = z_part(n, block, 3);
+  let mut left = 10000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let s = z_part(n, p, 2);
+    if (z_kind(n, s) == 40 or z_kind(n, s) == 41) and s == z_rd(r, Z_NAME + 4 * v) {
+      r = z_fixed(r, n, y, z_part(n, s, 3));
+      if r[Z_RET] == 0 { return r; }
+      let many = z_times(end - z_rd(r, Z_RET2), by);
+      if many < 0 or many >= Z_BIG { r[Z_RET] = 0; return r; }
+      r = z_wr(r, Z_RET2, many);
+      return r;
+    }
+    p = z_part(n, p, 3);
+  }
+  return r;
+}
+
+fn z_step_task(h: [i64; Z_SIZE], what: i64, node: i64, block: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r = z_task(r, Z_STEP_TASKS, Z_STEP_TASK, what, node, block);
+  return r;
+}
+
+// What a block adds to each name that it changes: in the first frame, which is 0 when every path returns.
+fn z_steps(h: [i64; Z_SIZE], n: [u64], y: [u64], body: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r[Z_FRAMES] = 0;
+  r[Z_STEP_TASKS] = 0;
+  r = z_open_frame(r);
+  r = z_step_task(r, 1, body, 0);
+  let mut left = 100000;
+  while left > 0 and z_rd(r, Z_STEP_TASKS) > 0 and r[Z_PHASE] != 5
+    decreases left
+  {
+    left -= 1;
+    let last = z_rd(r, Z_STEP_TASKS) - 1;
+    r[Z_STEP_TASKS] = last;
+    let what = z_rd(r, Z_STEP_TASK + 3 * last);
+    let x = z_rd(r, Z_STEP_TASK + 3 * last + 1);
+    let block = z_rd(r, Z_STEP_TASK + 3 * last + 2);
+    let kind = z_kind(n, x);
+    let a = z_part(n, x, 2);
+    let b = z_part(n, x, 3);
+    if what == 1 {
+      // A block, or an `if` behind `else`.
+      if kind == 49 { r = z_step_task(r, 2, b, x); } else if kind == 45 { r = z_step_task(r, 3, x, block); }
+    } else if what == 2 {
+      if x != 0 { r = z_step_task(r, 2, b, block); r = z_step_task(r, 3, a, block); }
+    } else if what == 8 {
+      // The arrays that a call changes.
+      if x != 0 {
+        if z_kind(n, a) == 66 { let v = z_var(r, z_part(y, a, 1), 0); r = z_follow(r, 0, v, 2, 0, 0); }
+        r = z_step_task(r, 8, b, 0);
+      }
+    } else if what == 3 and kind == 42 {
+      if z_kind(n, b) == 29 { r = z_step_task(r, 8, z_part(n, b, 3), 0); }
+      if z_kind(n, a) == 4 {
+        let v = z_var_of(r, n, y, a);
+        r = z_step(r, n, y, v, b);
+        let how = r[Z_RET];
+        let low = z_rd(r, Z_RET2);
+        let high = z_rd(r, Z_RET3);
+        r = z_follow(r, 0, v, how, low, high);
+      } else { let v = z_var_of(r, n, y, z_part(n, a, 2)); r = z_follow(r, 0, v, 2, 0, 0); }
+    } else if what == 3 and (kind == 40 or kind == 41 or kind == 68) {
+      if z_kind(n, b) == 29 { r = z_step_task(r, 8, z_part(n, b, 3), 0); }
+    } else if what == 3 and kind == 64 {
+      let v = z_var_of(r, n, y, z_part(n, a, 2));
+      let w = z_var_of(r, n, y, z_part(n, a, 3));
+      r = z_follow(r, 0, v, 2, 0, 0);
+      r = z_follow(r, 0, w, 2, 0, 0);
+    } else if what == 3 and kind == 44 { let at = z_frame(z_rd(r, Z_FRAMES) - 1); r = z_wr(r, at, 0); }
+    else if what == 3 and kind == 45 {
+      r = z_step_task(r, 5, x, block);
+      r = z_step_task(r, 1, z_part(n, b, 3), block);
+      r = z_step_task(r, 4, 0, 0);
+      r = z_step_task(r, 1, z_part(n, b, 2), block);
+      r = z_open_frame(r);
+    } else if what == 3 and kind == 46 {
+      r = z_step_task(r, 6, x, block);
+      r = z_step_task(r, 1, z_part(n, z_part(n, b, 3), 3), block);
+      r = z_open_frame(r);
+    } else if what == 4 { r = z_open_frame(r); }
+    else if what == 5 {
+      let d = z_rd(r, Z_FRAMES);
+      let one = z_frame(d - 2);
+      let two = z_frame(d - 1);
+      let here = z_frame(d - 3);
+      let live_one = z_rd(r, one) == 1;
+      let live_two = z_rd(r, two) == 1;
+      if not live_one and not live_two { r = z_wr(r, here, 0); }
+      let mut v = 0;
+      while v < Z_MOST
+        invariant 0 <= v
+        decreases Z_MOST - v
+      {
+        let s1 = if live_one { z_rd(r, one + 1 + 3 * v) } else { 0 };
+        let s2 = if live_two { z_rd(r, two + 1 + 3 * v) } else { 0 };
+        if s1 != 0 or s2 != 0 {
+          let l1 = z_rd(r, one + 2 + 3 * v);
+          let h1 = z_rd(r, one + 3 + 3 * v);
+          let l2 = z_rd(r, two + 2 + 3 * v);
+          let h2 = z_rd(r, two + 3 + 3 * v);
+          if s1 == 2 or s2 == 2 { r = z_follow(r, 2, v, 2, 0, 0); }
+          else if not live_two { r = z_follow(r, 2, v, 1, l1, h1); }
+          else if not live_one { r = z_follow(r, 2, v, 1, l2, h2); }
+          else { r = z_follow(r, 2, v, 1, if l1 < l2 { l1 } else { l2 }, if h1 > h2 { h1 } else { h2 }); }
+        }
+        v += 1;
+      }
+      r = z_wr(r, Z_FRAMES, d - 2);
+    } else if what == 6 {
+      let d = z_rd(r, Z_FRAMES);
+      let in_it = z_frame(d - 1);
+      if z_rd(r, in_it) == 1 {
+        r = z_passes(r, n, y, block, a);
+        let clear = r[Z_RET] == 1;
+        let many = z_rd(r, Z_RET2);
+        let mut v = 0;
+        while v < Z_MOST
+          invariant 0 <= v
+          decreases Z_MOST - v
+        {
+          let s = z_rd(r, in_it + 1 + 3 * v);
+          let low = z_times(z_rd(r, in_it + 2 + 3 * v), many);
+          let high = z_times(z_rd(r, in_it + 3 + 3 * v), many);
+          if s == 1 and clear and low > -Z_BIG and low < Z_BIG and high > -Z_BIG and high < Z_BIG { r = z_follow(r, 1, v, 1, low, high); }
+          else if s != 0 { r = z_follow(r, 1, v, 2, 0, 0); }
+          v += 1;
+        }
+      }
+      r = z_wr(r, Z_FRAMES, d - 1);
+    }
+  }
+  r[Z_FRAMES] = 1;
+  if z_rd(r, Z_FRAME) == 0 {
+    // Every path returns, so nothing comes around.
+    r[Z_FRAMES] = 0;
+    r = z_open_frame(r);
+  }
+  return r;
+}
+
+// Does the loop change this name, and by how much? As z_step.
+fn z_changed(h: [i64; Z_SIZE], v: i64) -> (r: i64)
+{
+  if v < 0 or v >= Z_MOST { return 0; }
+  return z_rd(h, Z_FRAME + 1 + 3 * v);
+}
+
+fn z_low(h: [i64; Z_SIZE], v: i64) -> (r: i64)
+  ensures -Z_BIG < r and r < Z_BIG
+{
+  if v < 0 or v >= Z_MOST { return 0; }
+  return z_rd(h, Z_FRAME + 2 + 3 * v);
+}
+
+fn z_high(h: [i64; Z_SIZE], v: i64) -> (r: i64)
+  ensures -Z_BIG < r and r < Z_BIG
+{
+  if v < 0 or v >= Z_MOST { return 0; }
+  return z_rd(h, Z_FRAME + 3 + 3 * v);
+}
+
+// Where the sum stands that this name was at the start.
+fn z_start(v: i64) -> (r: i64)
+  ensures Z_START <= r and r < Z_START + Z_W * Z_MOST
+{
+  if v < 0 or v >= Z_MOST { return Z_START; }
+  return Z_START + Z_W * v;
+}
+
+// ---- one guess ----
+
+fn z_common(a: i64, b: i64) -> (r: i64)
+  requires -Z_BIG < a and a < Z_BIG and -Z_BIG < b and b < Z_BIG
+  ensures 0 <= r and r < Z_BIG
+{
+  let mut x = if a < 0 { -a } else { a };
+  let mut y = if b < 0 { -b } else { b };
+  while y > 0
+    invariant 0 <= x and x < Z_BIG and 0 <= y and y < Z_BIG
+    decreases y
+  {
+    let rest = x % y;
+    x = y;
+    y = rest;
+  }
+  return x;
+}
+
+fn z_guess(i: i64) -> (r: i64)
+  ensures Z_GUESS <= r and r <= Z_GUESS + Z_GUESS_W * Z_GUESS_MOST
+{
+  if i < 0 or i >= Z_GUESS_MOST { return Z_GUESS + Z_GUESS_W * Z_GUESS_MOST; }
+  return Z_GUESS + Z_GUESS_W * i;
+}
+
+// What 0: the sum is at most 0. 1: it is 0. 2: the only name in it, as often as it is there, leaves the number when it is divided.
+// 3: the only name in it. 4: `not` that name.
+fn z_say(h: [i64; Z_SIZE], at: i64, what: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= at and at <= Z_SIZE and 0 <= what and what <= 4
+{
+  let mut r = h;
+  if z_rd(r, at) != 1 { return r; }
+  let mut g = 0;
+  let mut v = 0;
+  while v < Z_MOST
+    invariant 0 <= v and 0 <= g and g < Z_BIG
+    decreases Z_MOST - v
+  {
+    let c = z_rd(r, at + 2 + v);
+    // Only what can be seen here.
+    if c != 0 and not z_is_seen(r, v) { return r; }
+    g = z_common(g, c);
+    v += 1;
+  }
+  if g <= 0 { return r; }
+  let k = z_rd(r, at + 1);
+  if what == 1 and k % g != 0 { return r; }
+  if what >= 2 { g = 1; }
+  r = z_number_sum(r, Z_G, if k > 0 and k % g != 0 { k / g + 1 } else { k / g });
+  v = 0;
+  while v < Z_MOST
+    invariant 0 <= v and 0 < g
+    decreases Z_MOST - v
+  {
+    let c = z_rd(r, at + 2 + v);
+    r = z_wr(r, Z_G + 2 + v, c / g);
+    v += 1;
+  }
+  // Once for each loop.
+  let many = z_rd(r, Z_GUESSES);
+  let mut i = z_rd(r, Z_FROM);
+  if many < 0 or many >= Z_GUESS_MOST or i < 0 or many - i >= 200 { return r; }
+  while i < many
+    invariant 0 <= i
+    decreases many - i
+  {
+    if z_rd(r, z_guess(i) + 1) == what and z_same(r, z_guess(i) + 6, Z_G) { return r; }
+    i += 1;
+  }
+  let to = z_guess(many);
+  let h4 = z_rd(r, Z_LOOPS_MANY);
+  r = z_wr(r, to, h4);
+  r = z_wr(r, to + 1, what);
+  r = z_wr(r, to + 5, 1);
+  r = z_copy(r, to + 6, Z_G);
+  r[Z_GUESSES] = many + 1;
+  return r;
+}
+
+fn z_say_mix(h: [i64; Z_SIZE], a: i64, ca: i64, b: i64, cb: i64, k: i64, what: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= a and a <= Z_SIZE and 0 <= b and b <= Z_SIZE and -Z_BIG < k and k < Z_BIG and 0 <= what and what <= 4
+{
+  let mut r = h;
+  r = z_mix(r, Z_U, a, ca, b, cb, k);
+  r = z_say(r, Z_U, what);
+  return r;
+}
+
+// Is a name in this sum that the loop changes?
+fn z_moves(h: [i64; Z_SIZE], at: i64) -> (r: bool)
+  requires 0 <= at and at <= Z_SIZE
+{
+  let mut v = 0;
+  while v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    if z_rd(h, at + 2 + v) != 0 and z_changed(h, v) != 0 { return true; }
+    v += 1;
+  }
+  return false;
+}
+
+// The most that a pass adds to this sum: Z_RET 1 and Z_RET2.
+fn z_most_added(h: [i64; Z_SIZE], at: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= at and at <= Z_SIZE
+{
+  let mut r = h;
+  let mut all = 0;
+  let mut v = 0;
+  r[Z_RET] = 0;
+  while v < Z_MOST
+    invariant 0 <= v and -Z_BIG < all and all < Z_BIG
+    decreases Z_MOST - v
+  {
+    let c = z_rd(r, at + 2 + v);
+    let how = z_changed(r, v);
+    if c != 0 and how != 0 {
+      if how != 1 { return r; }
+      let x = all + z_times(c, if c > 0 { z_high(r, v) } else { z_low(r, v) });
+      if x <= -Z_BIG or x >= Z_BIG { return r; }
+      all = x;
+    }
+    v += 1;
+  }
+  r[Z_RET] = 1;
+  r[Z_RET2] = all;
+  return r;
+}
+
+// The tests of each `if` in a block behind the atoms, and what is given to names in them behind those: not in loops.
+fn z_inside(h: [i64; Z_SIZE], n: [u64], y: [u64], body: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r[Z_STEP_TASKS] = 0;
+  r[Z_GIVEN_MANY] = 0;
+  r = z_step_task(r, 1, body, 0);
+  let mut left = 100000;
+  while left > 0 and z_rd(r, Z_STEP_TASKS) > 0
+    decreases left
+  {
+    left -= 1;
+    let last = z_rd(r, Z_STEP_TASKS) - 1;
+    r[Z_STEP_TASKS] = last;
+    let x = z_rd(r, Z_STEP_TASK + 3 * last + 1);
+    let kind = z_kind(n, x);
+    let a = z_part(n, x, 2);
+    let b = z_part(n, x, 3);
+    if kind == 49 { r = z_step_task(r, 1, b, 0); }
+    else if kind == 37 { r = z_step_task(r, 1, b, 0); r = z_step_task(r, 1, a, 0); }
+    else if kind == 33 { r = z_step_task(r, 1, b, 0); r = z_step_task(r, 1, a, 0); }
+    else if kind == 45 { r = z_atoms(r, n, a); r = z_step_task(r, 1, b, 0); }
+    else if kind == 42 and z_kind(n, a) == 4 {
+      let many = z_rd(r, Z_GIVEN_MANY);
+      if 0 <= many and many < Z_GIVEN_MOST {
+        let h5 = z_var_of(r, n, y, a);
+        r = z_wr(r, Z_GIVEN + 2 * many, h5);
+        r = z_wr(r, Z_GIVEN + 2 * many + 1, b);
+        r[Z_GIVEN_MANY] = many + 1;
+      }
+    }
+  }
+  return r;
+}
+
+fn z_is_number(h: [i64; Z_SIZE], v: i64) -> (r: bool)
+{
+  if v < 0 or v >= Z_MOST or v >= z_rd(h, Z_NAMES) { return false; }
+  return z_what(h, v) == 0;
+}
+
+// A number that the loop changes, and that can be seen in front of it.
+fn z_mine(h: [i64; Z_SIZE], v: i64) -> (r: bool)
+{
+  return z_is_number(h, v) and z_changed(h, v) != 0 and z_is_seen(h, v);
+}
+
+// The condition was true a pass ago, so it is off by at most what one pass adds. The same with the tests of each `if`.
+fn z_from_tests(h: [i64; Z_SIZE], n: [u64], y: [u64]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let many = z_rd(r, Z_ATOMS_MANY);
+  let own = z_rd(r, Z_OWN);
+  let mut i = 0;
+  while i < many and i < Z_ATOMS_MOST
+    invariant 0 <= i
+    decreases many - i
+  {
+    let h6 = z_rd(r, Z_ATOMS + i);
+    r = z_sums(r, n, y, h6);
+    let both = r[Z_RET];
+    let mut j = 0;
+    while j < both and j < 2
+      invariant 0 <= j
+      decreases both - j
+    {
+      let s = Z_S1 + 42 * j;
+      if z_moves(r, s) {
+        if i < own {
+          r = z_most_added(r, s);
+          let by = z_rd(r, Z_RET2);
+          if r[Z_RET] == 1 and by > 0 { r = z_say_mix(r, s, 1, s, 0, -by, 0); }
+        }
+        r = z_say_mix(r, s, 1, s, 0, -1, 0);
+        r = z_say(r, s, 0);
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// `if 3 * mid <= a { low = mid; } else { high = mid; }`: what was tested is then true of low, and its opposite of high.
+fn z_from_given(h: [i64; Z_SIZE], n: [u64], y: [u64]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let many = z_rd(r, Z_ATOMS_MANY);
+  let given = z_rd(r, Z_GIVEN_MANY);
+  let mut i = z_rd(r, Z_OWN);
+  while 0 <= i and i < many and i < Z_ATOMS_MOST
+    decreases many - i
+  {
+    let h7 = z_rd(r, Z_ATOMS + i);
+    r = z_sums(r, n, y, h7);
+    let both = r[Z_RET];
+    let mut j = 0;
+    while j < both and j < 2
+      invariant 0 <= j
+      decreases both - j
+    {
+      r = z_copy(r, Z_T, Z_S1 + 42 * j);
+      let mut g = 0;
+      while g < given and g < Z_GIVEN_MOST
+        invariant 0 <= g
+        decreases given - g
+      {
+        let x = z_rd(r, Z_GIVEN + 2 * g);
+        let h8 = z_rd(r, Z_GIVEN + 2 * g + 1);
+        r = z_sum(r, n, y, h8, Z_X);
+        if z_rd(r, Z_X) == 1 and z_is_number(r, x) and 0 <= x and x < Z_MOST {
+          let mut v = 0;
+          while v < Z_MOST
+            invariant 0 <= v
+            decreases Z_MOST - v
+          {
+            let c = z_rd(r, Z_T + 2 + v);
+            if c != 0 and v != x and z_rd(r, Z_X + 2 + v) == 1 {
+              // It is given v plus a number, so v is x minus that.
+              r = z_name_sum(r, Z_Y, v);
+              r = z_mix(r, Z_Y, Z_X, 1, Z_Y, -1, 0);
+              if not z_has_names(r, Z_Y) {
+                r = z_name_sum(r, Z_Y, x);
+                r = z_mix(r, Z_Y, Z_Y, 1, Z_X, -1, 0);
+                r = z_mix(r, Z_V, Z_T, 1, Z_Y, c, 0);
+                r = z_say(r, Z_V, 0);
+                r = z_say_mix(r, Z_V, -1, Z_V, 0, 1, 0);
+              }
+            }
+            v += 1;
+          }
+        }
+        g += 1;
+      }
+      // z_sum used the places of the second one.
+      let h9 = z_rd(r, Z_ATOMS + i);
+      r = z_sums(r, n, y, h9);
+      j += 1;
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// The value at the start, when it only goes one way from there. And one name that changes by the same amount in every pass counts the
+// passes: the others have moved by so many steps.
+fn z_from_start(h: [i64; Z_SIZE]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let mut v = 0;
+  while v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    if z_mine(r, v) {
+      r = z_name_sum(r, Z_X, v);
+      r = z_say_mix(r, z_start(v), 1, Z_X, -1, 0, 0);
+      r = z_say_mix(r, Z_X, 1, z_start(v), -1, 0, 0);
+    }
+    v += 1;
+  }
+  v = 0;
+  while v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    let by = z_low(r, v);
+    if z_mine(r, v) and z_changed(r, v) == 1 and by == z_high(r, v) and by != 0 and z_rd(r, z_start(v)) == 1 {
+      // size * passes
+      let size = if by < 0 { -by } else { by };
+      r = z_name_sum(r, Z_X, v);
+      r = z_mix(r, Z_X, Z_X, if by < 0 { -1 } else { 1 }, z_start(v), if by < 0 { 1 } else { -1 }, 0);
+      if size > 1 and not z_has_names(r, z_start(v)) {
+        let h10 = z_rd(r, z_start(v) + 1) % size;
+        r = z_number_sum(r, Z_Y, h10);
+        r = z_wr(r, Z_Y + 2 + v, size);
+        r = z_say(r, Z_Y, 2);
+      }
+      let mut x = 0;
+      while x < Z_MOST
+        invariant 0 <= x
+        decreases Z_MOST - x
+      {
+        if x != v and z_mine(r, x) and z_changed(r, x) == 1 and z_rd(r, z_start(x)) == 1 {
+          let low = z_low(r, x);
+          let high = z_high(r, x);
+          r = z_name_sum(r, Z_Y, x);
+          r = z_mix(r, Z_Y, Z_Y, size, z_start(x), -size, 0);
+          if low == high { r = z_say_mix(r, Z_Y, 1, Z_X, -low, 0, 1); }
+          else {
+            r = z_say_mix(r, Z_Y, 1, Z_X, -high, 0, 0);
+            r = z_say_mix(r, Z_X, low, Z_Y, -1, 0, 0);
+          }
+        }
+        x += 1;
+      }
+    }
+    v += 1;
+  }
+  return r;
+}
+
+// What was true before, about the value that a changed name had then.
+fn z_from_before(h: [i64; Z_SIZE], n: [u64], y: [u64]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let many = z_rd(r, Z_BEFORE_MANY);
+  let mut i = 0;
+  while i < many and i < Z_BEFORE_MOST
+    invariant 0 <= i
+    decreases many - i
+  {
+    let h11 = z_rd(r, Z_BEFORE + i);
+    r = z_sums(r, n, y, h11);
+    let both = r[Z_RET];
+    let mut j = 0;
+    while j < both and j < 2
+      invariant 0 <= j
+      decreases both - j
+    {
+      let s = Z_S1 + 42 * j;
+      if z_moves(r, s) { r = z_say(r, s, 0); }
+      let mut x = 0;
+      while x < Z_MOST
+        invariant 0 <= x
+        decreases Z_MOST - x
+      {
+        // It started as the value of another name.
+        let at = z_start(x);
+        if z_mine(r, x) and z_rd(r, at) == 1 and z_rd(r, at + 1) == 0 {
+          let mut p = 0;
+          while p < Z_MOST
+            invariant 0 <= p
+            decreases Z_MOST - p
+          {
+            let c = z_rd(r, s + 2 + p);
+            if c != 0 and z_rd(r, at + 2 + p) == 1 {
+              r = z_name_sum(r, Z_X, p);
+              if z_same(r, Z_X, at) {
+                r = z_name_sum(r, Z_Y, x);
+                r = z_mix(r, Z_Y, Z_Y, 1, Z_X, -1, 0);
+                r = z_say_mix(r, s, 1, Z_Y, c, 0, 0);
+              }
+            }
+            p += 1;
+          }
+        }
+        x += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// What the function promises, about what it will return, and for the passes so far instead of all of them.
+fn z_from_promises(h: [i64; Z_SIZE], n: [u64], y: [u64]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let f = z_rd(r, Z_F);
+  let result = z_rd(r, Z_NAMES) - 1;
+  if result < 0 or result >= Z_MOST or z_kind(n, z_rd(r, Z_NAME + 4 * result)) != 51 { return r; }
+  let mut p = z_part(n, f, 3);
+  let mut left = 10000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let item = z_part(n, p, 2);
+    p = z_part(n, p, 3);
+    if z_kind(n, item) == 53 {
+      let mut e = z_part(n, item, 3);
+      let mut more = 200;
+      while e != 0 and more > 0
+        decreases more
+      {
+        more -= 1;
+        let mut one = e;
+        // `a and b` leans to the left.
+        if z_kind(n, e) == 23 { one = z_part(n, e, 3); e = z_part(n, e, 2); } else { e = 0; }
+        let mut back = 0;
+        while back < z_rd(r, Z_RETURNED_MANY) and back < Z_RETURNED_MOST
+          invariant 0 <= back
+          decreases Z_RETURNED_MOST - back
+        {
+          let h12 = z_rd(r, Z_RETURNED + back);
+          r = z_promise(r, n, y, one, h12, result);
+          back += 1;
+        }
+      }
+    }
+  }
+  return r;
+}
+
+fn z_promise(h: [i64; Z_SIZE], n: [u64], y: [u64], e: i64, back: i64, result: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= result and result < Z_MOST
+{
+  let mut r = h;
+  let what = if z_kind(n, e) == 17 { 1 } else { 0 };
+  // The result is what is returned.
+  r = z_sum(r, n, y, back, Z_X);
+  r = z_name_sum(r, Z_Y, result);
+  r = z_mix(r, Z_X, Z_X, 1, Z_Y, -1, 0);
+  r = z_sums(r, n, y, e);
+  if z_rd(r, Z_X) != 1 { r[Z_RET] = 0; }
+  if r[Z_RET] == 0 or z_kind(n, e) == 18 { r = z_promise_tree(r, n, y, e, back, result); return r; }
+  let c = z_rd(r, Z_S1 + 2 + result);
+  r = z_copy(r, Z_T2, Z_S1);
+  if c != 0 { r = z_mix(r, Z_T, Z_S1, 1, Z_X, c, 0); } else { r = z_copy(r, Z_T, Z_S1); }
+  r = z_say(r, Z_T, what);
+  // `k < n` in the condition: k goes where n is.
+  let own = z_rd(r, Z_OWN);
+  let mut i = 0;
+  while i < own and i < Z_ATOMS_MOST
+    invariant 0 <= i
+    decreases own - i
+  {
+    let t = z_rd(r, Z_ATOMS + i);
+    let kind = z_kind(n, t);
+    i += 1;
+    let end = z_part(n, t, 3);
+    let v = z_var_of(r, n, y, end);
+    if 17 <= kind and kind <= 22 and z_kind(n, end) == 4 and v >= 0 {
+      r = z_sum(r, n, y, z_part(n, t, 2), Z_Y);
+      let many = z_rd(r, Z_T2 + 2 + v);
+      if z_rd(r, Z_Y) == 1 and z_moves(r, Z_Y) and many != 0 {
+        r = z_name_sum(r, Z_V, v);
+        r = z_mix(r, Z_Y, Z_Y, 1, Z_V, -1, 0);
+        r = z_say_mix(r, Z_T, 1, Z_Y, many, 0, what);
+      }
+    }
+  }
+  return r;
+}
+
+// ---- a copy of an expression, with something else for some names ----
+
+fn z_sub(h: [i64; Z_SIZE], made: i64, node: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let i = z_rd(r, Z_SUBS);
+  if i < 0 or i >= 5 { return r; }
+  r = z_wr(r, Z_SUB + 2 * i, made);
+  r = z_wr(r, Z_SUB + 2 * i + 1, node);
+  r[Z_SUBS] = i + 1;
+  return r;
+}
+
+fn z_over(h: [i64; Z_SIZE], old: i64, node: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let i = z_rd(r, Z_OVERS);
+  if i < 0 or i >= 5 { return r; }
+  r = z_wr(r, Z_OVER + 2 * i, old);
+  r = z_wr(r, Z_OVER + 2 * i + 1, node);
+  r[Z_OVERS] = i + 1;
+  return r;
+}
+
+// What stands for this in one of the two lists, or 0.
+fn z_instead(h: [i64; Z_SIZE], many: i64, list: i64, what: i64) -> (r: i64)
+  requires 0 <= list and list <= 1000
+{
+  let mut i = 0;
+  while i < many and i < 5
+    invariant 0 <= i
+    decreases 5 - i
+  {
+    if z_rd(h, list + 2 * i) == what { return z_rd(h, list + 2 * i + 1); }
+    i += 1;
+  }
+  return 0;
+}
+
+// The new node for x, when it is one of those that are copied, from `low` to `e`.
+fn z_mapped(h: [i64; Z_SIZE], low: i64, e: i64, x: i64) -> (r: i64)
+{
+  if low <= 0 or x < low or x > e or x - low >= Z_MAP_MOST { return x; }
+  return z_rd(h, Z_MAP + (x - low));
+}
+
+// Does this name of a `forall` need another word? `x`: where it is made, or the name there.
+fn z_has_clash(h: [i64; Z_SIZE], x: i64) -> (r: bool)
+{
+  let many = z_rd(h, Z_CLASHES);
+  let mut i = 0;
+  while i < 2 * many and i < 2 * Z_CLASH_MOST
+    invariant 0 <= i
+    decreases 2 * Z_CLASH_MOST - i
+  {
+    if z_rd(h, Z_CLASH + i) == x { return true; }
+    i += 1;
+  }
+  return false;
+}
+
+// The names of the function that are also those of a `forall` in its contract, or `i`.
+fn z_clashes(h: [i64; Z_SIZE], n: [u64], toks: [u64], t: [u8], first: u64, f: u64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let names = z_rd(r, Z_NAMES);
+  let mut v = 0;
+  while v < names and v < Z_MOST
+    invariant 0 <= v
+    decreases names - v
+  {
+    let word = x_name_word(n, z_rd(r, Z_NAME + 4 * v));
+    if word < 1000000000 {
+      let at = w_usage_get(toks, 3 * word + 1);
+      if at < 1000000000 and w_usage_get(toks, 3 * word + 2) == at + 1 and e_byte_at(t, at) == 105 { r[Z_CLASH_I] = 1; }
+    }
+    let mut e = first;
+    while e < f
+      decreases f - e
+    {
+      if x_kind(n, e) == 35 {
+        let name = w_usage_of(n, e, 2);
+        let many = z_rd(r, Z_CLASHES);
+        if 0 <= many and many < Z_CLASH_MOST and name < 1000000000 and e < 1000000000 and x_same_word(toks, t, word, w_usage_of(n, name, 1)) {
+          r = z_wr(r, Z_CLASH + 2 * many, e as i64);
+          r = z_wr(r, Z_CLASH + 2 * many + 1, name as i64);
+          r[Z_CLASHES] = many + 1;
+        }
+      }
+      e += 1;
+    }
+    v += 1;
+  }
+  return r;
+}
+
+// Copies the expression e behind the new nodes, without `as`, which keeps the value anyway. Z_RET is the copy, or 0 when a contract
+// cannot say it here. All its nodes stand in front of it, one after the other.
+fn z_tree(h: [i64; Z_SIZE], n: [u64], y: [u64], e: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let subs = z_rd(r, Z_SUBS);
+  let overs = z_rd(r, Z_OVERS);
+  let mut low = e;
+  let mut left = 1000;
+  while left > 0
+    invariant low <= e
+    decreases left
+  {
+    left -= 1;
+    let a = z_part(n, low, 2);
+    let b = z_part(n, low, 3);
+    if a > 0 and a < low { low = a; } else if b > 0 and b < low { low = b; } else { left = 0; }
+  }
+  if low <= 0 or e <= 0 or e > 1000000000 or e - low >= Z_MAP_MOST { r[Z_RET] = 0; return r; }
+  let mut i = low;
+  while i <= e
+    invariant 0 < low and low <= i and e <= 1000000000 and e - low < Z_MAP_MOST
+    decreases e - i
+  {
+    let kind = z_kind(n, i);
+    let made = z_part(y, i, 1);
+    let inside = low <= made and made <= e;
+    let other = z_instead(r, overs, Z_OVER, i);
+    let name = if kind == 4 and not inside { z_instead(r, subs, Z_SUB, made) } else { 0 };
+    let a = z_mapped(r, low, e, z_part(n, i, 2));
+    let b = z_mapped(r, low, e, z_part(n, i, 3));
+    let mut new = 0;
+    if other != 0 { new = other; }
+    else if name != 0 { new = name; }
+    else if kind == 26 { new = a; }
+    else if kind == 29 or kind == 30 or kind == 31 or kind == 32 or kind == 66 or kind == 60 { r[Z_RET] = 0; return r; }
+    else {
+      // The name behind `old` does not have to be seen, and the name in front of a range is made there.
+      if kind == 4 and not inside and made != 0 and z_kind(n, i + 1) != 67 and not z_is_seen(r, z_var(r, made, 0)) { r[Z_RET] = 0; return r; }
+      if w_usage_of(y, z_index(i), 3) >= Z_BIG as u64 { r[Z_RET] = 0; return r; }
+      let mut token = z_part(n, i, 1);
+      if kind == 4 and z_has_clash(r, if inside { made } else { i }) { token = token + X_WORD_LONGER as i64; }
+      r = z_new(r, kind as i64, token, a, b);
+      new = z_rd(r, Z_RET);
+      let ty = w_usage_of(y, z_index(i), 0);
+      let place = z_mapped(r, low, e, made);
+      r = z_new_known(r, if ty < Z_BIG as u64 { ty as i64 } else { 0 }, place, z_part(y, i, 2), w_usage_of(y, z_index(i), 3) as i64);
+    }
+    r = z_wr(r, Z_MAP + (i - low), new);
+    i += 1;
+  }
+  let copy = z_rd(r, Z_MAP + (e - low));
+  r[Z_RET] = copy;
+  return r;
+}
+
+// Are the new nodes from `a` on, `long` of them, the same as those from `b` on?
+fn z_same_nodes(h: [i64; Z_SIZE], a: i64, b: i64, long: i64) -> (r: bool)
+  requires -Z_BIG < a and a < Z_BIG and -Z_BIG < b and b < Z_BIG and 0 <= long and long <= Z_NEW_MOST
+{
+  let base = z_rd(h, Z_BASE);
+  if a < base or b < base or a - base >= Z_NEW_MOST or b - base >= Z_NEW_MOST { return false; }
+  let mut i = 0;
+  while i < long
+    invariant 0 <= i and long <= Z_NEW_MOST and 0 <= a - base and a - base < Z_NEW_MOST and 0 <= b - base and b - base < Z_NEW_MOST
+    decreases long - i
+  {
+    let mut j = 0;
+    while j < 8
+      invariant 0 <= j
+      decreases 8 - j
+    {
+      let x = z_rd(h, Z_NEW + 8 * (a - base + i) + j);
+      let y = z_rd(h, Z_NEW + 8 * (b - base + i) + j);
+      // Parts and places of names are nodes; those of the guess itself count from its own first one.
+      let here = (j == 2 or j == 3 or j == 5) and x >= a and y >= b;
+      if here and x - a != y - b or not here and x != y { return false; }
+      j += 1;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+// The guess that is the new node e; all its own nodes are from `first` on.
+fn z_say_tree(h: [i64; Z_SIZE], first: i64, e: i64) -> (r: [i64; Z_SIZE])
+  requires -Z_BIG < first and first < Z_BIG and -Z_BIG < e and e < Z_BIG
+{
+  let mut r = h;
+  let many = z_rd(r, Z_GUESSES);
+  let from = z_rd(r, Z_FROM);
+  let long = e - first + 1;
+  if e == 0 or many < 0 or many >= Z_GUESS_MOST or from < 0 or many - from >= 240 or long < 1 or long > Z_NEW_MOST { return r; }
+  let mut i = from;
+  while i < many
+    invariant 0 <= i
+    decreases many - i
+  {
+    let row = z_guess(i);
+    let other = z_rd(r, row + 2);
+    if z_rd(r, row + 1) >= 5 and z_rd(r, row + 3) - other + 1 == long and z_same_nodes(r, first, other, long) { return r; }
+    i += 1;
+  }
+  let to = z_guess(many);
+  let loops = z_rd(r, Z_LOOPS_MANY);
+  let what = z_rd(r, Z_SAID);
+  r = z_wr(r, to, loops);
+  r = z_wr(r, to + 1, what);
+  r = z_wr(r, to + 2, first);
+  r = z_wr(r, to + 3, e);
+  r = z_wr(r, to + 5, 1);
+  r[Z_GUESSES] = many + 1;
+  return r;
+}
+
+fn z_next_node(h: [i64; Z_SIZE]) -> (r: i64)
+  ensures -Z_BIG < r and r < Z_BIG
+{
+  let base = z_rd(h, Z_BASE);
+  let many = z_rd(h, Z_NODES);
+  if base < 0 or base > 1000000000 or many < 0 or many > Z_NEW_MOST { return 0; }
+  return base + many;
+}
+
+// A promise that is no sum: as it is, with what is returned instead of the result.
+fn z_promise_tree(h: [i64; Z_SIZE], n: [u64], y: [u64], e: i64, back: i64, result: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= result and result < Z_MOST
+{
+  let mut r = h;
+  if z_kind(n, e) == 34 { return r; }
+  r[Z_SAID] = 5;
+  let own = z_rd(r, Z_OWN);
+  let mut i = -1;
+  while i < own and i < Z_ATOMS_MOST
+    invariant -1 <= i
+    decreases own - i
+  {
+    let t = if i >= 0 { z_rd(r, Z_ATOMS + i) } else { 0 };
+    let kind = z_kind(n, t);
+    let end = z_part(n, t, 3);
+    let v = z_var_of(r, n, y, end);
+    let mut fine = i < 0;
+    if i >= 0 and 17 <= kind and kind <= 22 and z_kind(n, end) == 4 and v >= 0 {
+      r = z_sum(r, n, y, z_part(n, t, 2), Z_Y);
+      fine = z_rd(r, Z_Y) == 1 and z_moves(r, Z_Y);
+    }
+    if fine {
+      let first = z_next_node(r);
+      r[Z_SUBS] = 0;
+      r[Z_OVERS] = 0;
+      r = z_tree(r, n, y, back);
+      let value = z_rd(r, Z_RET);
+      let mut k = 1;
+      if i >= 0 { r = z_tree(r, n, y, z_part(n, t, 2)); k = z_rd(r, Z_RET); }
+      if value != 0 and k != 0 {
+        let made = z_rd(r, Z_NAME + 4 * result);
+        r = z_sub(r, made, value);
+        if i >= 0 { let limit = z_part(y, end, 1); r = z_sub(r, limit, k); }
+        r = z_tree(r, n, y, e);
+        let copy = z_rd(r, Z_RET);
+        r = z_say_tree(r, first, copy);
+      }
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// Every `forall` with one name in it.
+fn z_foralls(h: [i64; Z_SIZE], n: [u64], e: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r[Z_FORALLS] = 0;
+  let mut deep = 1;
+  r = z_wr(r, Z_WORK, e);
+  let mut left = 2000;
+  while deep > 0 and left > 0
+    invariant deep <= 900
+    decreases left
+  {
+    left -= 1;
+    deep -= 1;
+    let x = z_rd(r, Z_WORK + deep);
+    let kind = z_kind(n, x);
+    if 12 <= kind and kind <= 25 and deep < 890 {
+      r = z_wr(r, Z_WORK + deep, z_part(n, x, 3));
+      r = z_wr(r, Z_WORK + deep + 1, z_part(n, x, 2));
+      deep += 2;
+    } else if kind == 11 { r = z_wr(r, Z_WORK + deep, z_part(n, x, 3)); deep += 1; }
+    else if kind == 34 and z_part(n, z_part(n, x, 2), 3) == 0 {
+      let many = z_rd(r, Z_FORALLS);
+      if 0 <= many and many < Z_FORALL_MOST { r = z_wr(r, Z_FORALL + many, x); r[Z_FORALLS] = many + 1; }
+    }
+  }
+  return r;
+}
+
+// A new node for where what is done ends: name number `v`, or that and 1.
+fn z_end_node(h: [i64; Z_SIZE], n: [u64], v: i64, more: bool) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r = z_new_name(r, n, v);
+  if more {
+    let name = z_rd(r, Z_RET);
+    r = z_new_number(r, 1);
+    let one = z_rd(r, Z_RET);
+    r = z_new(r, 12, 0, name, one);
+  }
+  return r;
+}
+
+// This `forall` of a contract with another name `sub_made` in it (`back` is what it is), and for the places that the loop has done so
+// far, and for the others.
+fn z_said_forall(h: [i64; Z_SIZE], n: [u64], y: [u64], f: i64, sub_made: i64, back: i64, back_name: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let range = z_part(n, z_part(n, f, 2), 2);
+  let from = z_part(n, range, 2);
+  let low = z_part(n, from, 3);
+  let high = z_part(n, range, 3);
+  let own = z_rd(r, Z_OWN);
+  let mut i = -1;
+  while i < own and i < Z_ATOMS_MOST
+    invariant -1 <= i
+    decreases own - i
+  {
+    let t = if i >= 0 { z_rd(r, Z_ATOMS + i) } else { 0 };
+    let kind = z_kind(n, t);
+    let mut side: u64 = 2;
+    while side <= 3
+      invariant 2 <= side
+      decreases 4 - side
+    {
+      let x = z_part(n, t, side);
+      let v = z_var_of(r, n, y, x);
+      // 0: as it is. 1 and 2: up to the end and from there on; 3 and 4: the same with one more.
+      let mut way = if i < 0 { 0 } else { 1 };
+      let mut last = 4;
+      if i < 0 { last = if side == 2 { 0 } else { -1 }; }
+      else if kind < 12 or kind > 22 or z_kind(n, x) != 4 or z_changed(r, v) == 0 { last = -1; }
+      while way <= last
+        invariant 0 <= way and last <= 4
+        decreases last - way
+      {
+        let first = z_next_node(r);
+        r[Z_SUBS] = 0;
+        r[Z_OVERS] = 0;
+        let mut fine = true;
+        if sub_made != 0 {
+          if back != 0 { r = z_tree(r, n, y, back); } else { r = z_new_name(r, n, back_name); }
+          let value = z_rd(r, Z_RET);
+          fine = value != 0;
+          r = z_sub(r, sub_made, value);
+        }
+        if way > 0 {
+          r = z_end_node(r, n, v, way >= 3);
+          let end = z_rd(r, Z_RET);
+          r = z_over(r, if way == 1 or way == 3 { high } else { low }, end);
+        }
+        r = z_tree(r, n, y, f);
+        let copy = z_rd(r, Z_RET);
+        if fine { r = z_say_tree(r, first, copy); }
+        way += 1;
+      }
+      side += 1;
+    }
+    i += 1;
+  }
+  return r;
+}
+
+// What the loop has not reached is still what it was: `forall i in k..a.len: r[i] == a[i]`. `made`: where the older array was made,
+// or that with a minus for `old(a)`.
+fn z_kept(h: [i64; Z_SIZE], n: [u64], y: [u64], a: i64, made: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= a and a < Z_MOST and -Z_BIG < made and made < Z_BIG
+{
+  let mut r = h;
+  let own = z_rd(r, Z_OWN);
+  let older = if made < 0 { z_index(-made) } else { z_index(made) };
+  // How long both are.
+  let ty = w_usage_of(y, older, 0) / 4294967296;
+  let mut i = 0;
+  while i < own and i < Z_ATOMS_MOST
+    invariant 0 <= i
+    decreases own - i
+  {
+    let t = z_rd(r, Z_ATOMS + i);
+    let kind = z_kind(n, t);
+    i += 1;
+    let mut side: u64 = 2;
+    while side <= 3
+      invariant 2 <= side
+      decreases 4 - side
+    {
+      let x = z_part(n, t, side);
+      let v = z_var_of(r, n, y, x);
+      let mut way = 1;
+      if kind < 12 or kind > 22 or z_kind(n, x) != 4 or z_changed(r, v) == 0 { way = 5; }
+      while way <= 4
+        invariant 1 <= way
+        decreases 5 - way
+      {
+        let first = z_next_node(r);
+        let word = if z_rd(r, Z_CLASH_I) == 1 { X_WORD_I as i64 + 1 } else { X_WORD_I as i64 };
+        r = z_new(r, 4, word, 0, 0);
+        let bound = z_rd(r, Z_RET);
+        let whole = way == 2 or way == 4;
+        // Up from the end, or down from it.
+        if way == 1 { r = z_end_node(r, n, v, false); }
+        else if way == 3 { r = z_end_node(r, n, v, true); }
+        else { r = z_new_number(r, 0); }
+        let low = z_rd(r, Z_RET);
+        r = z_new(r, 35, 0, bound, low);
+        let from = z_rd(r, Z_RET);
+        if whole { r = z_end_node(r, n, v, way == 4); }
+        else {
+          let word_of = x_name_word(n, if made < 0 { z_rd(r, Z_NAME + 4 * a) } else { made });
+          r = z_new(r, 4, z_token(word_of), 0, 0);
+          r = z_new_known(r, 0, if made < 0 { -made } else { made }, 0, 0);
+          let name = z_rd(r, Z_RET);
+          r = z_new(r, 28, 0, 0, name);
+          if ty < 2147483648 { r = z_new_known(r, 9, 0, 1, ty as i64); }
+        }
+        let high = z_rd(r, Z_RET);
+        r = z_new(r, 36, 0, from, high);
+        let range = z_rd(r, Z_RET);
+        r = z_new(r, 37, 0, range, 0);
+        let list = z_rd(r, Z_RET);
+        // a[i]
+        r = z_new_name(r, n, a);
+        let one = z_rd(r, Z_RET);
+        r = z_new(r, 4, word, 0, 0);
+        r = z_new_known(r, 5, from, 0, 0);
+        let place = z_rd(r, Z_RET);
+        let elem = w_usage_of(y, older, 0) % 4294967296;
+        r = z_new(r, 27, 0, one, place);
+        r = z_new_known(r, elem as i64, 0, 0, 0);
+        let left = z_rd(r, Z_RET);
+        let word_old = x_name_word(n, if made < 0 { -made } else { made });
+        r = z_new(r, 4, z_token(word_old), 0, 0);
+        r = z_new_known(r, 0, if made < 0 { -made } else { made }, 0, 0);
+        if made < 0 {
+          let inside = z_rd(r, Z_RET);
+          r = z_new(r, 67, 0, 0, inside);
+          r = z_new_known(r, 0, -made, 0, 0);
+        }
+        let two = z_rd(r, Z_RET);
+        r = z_new(r, 4, word, 0, 0);
+        r = z_new_known(r, 5, from, 0, 0);
+        let place2 = z_rd(r, Z_RET);
+        r = z_new(r, 27, 0, two, place2);
+        r = z_new_known(r, elem as i64, 0, 0, 0);
+        let right = z_rd(r, Z_RET);
+        r = z_new(r, 17, 0, left, right);
+        let test = z_rd(r, Z_RET);
+        r = z_new(r, 34, 0, list, test);
+        r = z_new_known(r, 1, 0, 0, 0);
+        let all = z_rd(r, Z_RET);
+        r = z_say_tree(r, first, all);
+        way += 1;
+      }
+      side += 1;
+    }
+  }
+  return r;
+}
+
+fn z_token(word: u64) -> (r: i64)
+  ensures 0 <= r and r <= 1000000000
+{
+  if word > 1000000000 { return 0; }
+  return word as i64;
+}
+
+// Each `forall` of the contract, for the places that the loop has done so far.
+fn z_from_arrays(h: [i64; Z_SIZE], n: [u64], y: [u64]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r[Z_SAID] = 6;
+  let result = z_rd(r, Z_NAMES) - 1;
+  let made = if result >= 0 and result < Z_MOST { z_rd(r, Z_NAME + 4 * result) } else { 0 };
+  let gives = z_kind(n, made) == 51;
+  let f = z_rd(r, Z_F);
+  let mut turn = 0;
+  while turn < 2
+    invariant 0 <= turn
+    decreases 2 - turn
+  {
+    // First what is promised, then what is required.
+    let mut p = z_part(n, f, 3);
+    let mut left = 10000;
+    while p != 0 and left > 0
+      decreases left
+    {
+      left -= 1;
+      let item = z_part(n, p, 2);
+      p = z_part(n, p, 3);
+      if z_kind(n, item) == (if turn == 0 { 53 } else { 52 }) {
+        r = z_foralls(r, n, z_part(n, item, 3));
+        let many = z_rd(r, Z_FORALLS);
+        let mut i = 0;
+        while i < many and i < Z_FORALL_MOST
+          invariant 0 <= i
+          decreases many - i
+        {
+          let e = z_rd(r, Z_FORALL + i);
+          i += 1;
+          if turn == 0 and gives {
+            let mut back = 0;
+            while back < z_rd(r, Z_RETURNED_MANY) and back < Z_RETURNED_MOST
+              invariant 0 <= back
+              decreases Z_RETURNED_MOST - back
+            {
+              let value = z_rd(r, Z_RETURNED + back);
+              r = z_said_forall(r, n, y, e, made, value, 0);
+              back += 1;
+            }
+          } else if turn == 0 { r = z_said_forall(r, n, y, e, 0, 0, 0); }
+          else {
+            let mut a = 0;
+            while a < Z_MOST
+              invariant 0 <= a
+              decreases Z_MOST - a
+            {
+              let from = z_rd(r, Z_COPY + a);
+              if z_what(r, a) == 2 and z_changed(r, a) != 0 and from > 0 { r = z_said_forall(r, n, y, e, from, 0, a); }
+              a += 1;
+            }
+          }
+        }
+      }
+    }
+    turn += 1;
+  }
+  let mut a = 0;
+  while a < Z_MOST
+    invariant 0 <= a
+    decreases Z_MOST - a
+  {
+    let from = z_rd(r, Z_COPY + a);
+    if z_what(r, a) == 2 and z_changed(r, a) != 0 and z_is_seen(r, a) and from != 0 {
+      if from < 0 or z_changed(r, z_var(r, from, 0)) == 0 { r = z_kept(r, n, y, a, from); }
+    }
+    a += 1;
+  }
+  return r;
+}
+
+// Order between a name that changes and every other.
+fn z_from_order(h: [i64; Z_SIZE]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let mut x = 0;
+  while x < Z_MOST
+    invariant 0 <= x
+    decreases Z_MOST - x
+  {
+    if z_mine(r, x) {
+      r = z_name_sum(r, Z_X, x);
+      let mut v = 0;
+      while v < Z_MOST
+        invariant 0 <= v
+        decreases Z_MOST - v
+      {
+        if v != x and z_is_number(r, v) and z_is_seen(r, v) and (z_changed(r, v) == 0 or x < v) {
+          r = z_name_sum(r, Z_Y, v);
+          r = z_say_mix(r, Z_X, 1, Z_Y, -1, 0, 0);
+          r = z_say_mix(r, Z_X, 1, Z_Y, -1, 1, 0);
+          r = z_say_mix(r, Z_Y, 1, Z_X, -1, 0, 0);
+          r = z_say_mix(r, Z_Y, 1, Z_X, -1, 1, 0);
+        }
+        v += 1;
+      }
+      r = z_say_mix(r, Z_X, -1, Z_X, 0, 0, 0);
+    }
+    x += 1;
+  }
+  x = 0;
+  while x < Z_MOST
+    invariant 0 <= x
+    decreases Z_MOST - x
+  {
+    if x < z_rd(r, Z_NAMES) and z_what(r, x) == 1 and z_changed(r, x) != 0 and z_is_seen(r, x) {
+      r = z_name_sum(r, Z_X, x);
+      r = z_say(r, Z_X, 3);
+      r = z_say(r, Z_X, 4);
+    }
+    x += 1;
+  }
+  return r;
+}
+
+// ---- through the body, as the conditions go, but only what may help with a guess is remembered ----
+
+fn z_set(h: [i64; Z_SIZE], n: [u64], y: [u64], v: i64, value: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  if v < 0 or v >= Z_MOST { return r; }
+  r = z_sum(r, n, y, value, Z_X);
+  if z_rd(r, Z_X) != 1 or not z_is_number(r, v) { r = z_wr(r, z_start(v), 0); return r; }
+  let h13 = z_rd(r, Z_X + 1);
+  r = z_number_sum(r, Z_Y, h13);
+  let mut w = 0;
+  while w < Z_MOST
+    invariant 0 <= w
+    decreases Z_MOST - w
+  {
+    let c = z_rd(r, Z_X + 2 + w);
+    if c != 0 {
+      if z_rd(r, z_start(w)) == 1 { r = z_mix(r, Z_Y, Z_Y, 1, z_start(w), c, 0); }
+      else { r = z_name_sum(r, Z_V, w); r = z_mix(r, Z_Y, Z_Y, 1, Z_V, c, 0); }
+    }
+    w += 1;
+  }
+  r = z_copy(r, z_start(v), Z_Y);
+  return r;
+}
+
+fn z_forget(h: [i64; Z_SIZE], v: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  if 0 <= v and v < Z_MOST { r = z_wr(r, z_start(v), 0); }
+  return r;
+}
+
+// The place for what name v was, on the last level.
+fn z_snap(h: [i64; Z_SIZE], v: i64) -> (r: i64)
+  ensures 0 <= r and r < Z_SIZE
+{
+  let d = z_rd(h, Z_SNAPS) - 1;
+  if d < 0 or d >= Z_SNAP_MOST or v < 0 or v >= Z_MOST { return Z_SNAP + Z_SNAP_W * Z_SNAP_MOST; }
+  return Z_SNAP + Z_SNAP_W * d + Z_W * v;
+}
+
+fn z_open_snap(h: [i64; Z_SIZE]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let d = z_rd(r, Z_SNAPS);
+  if d < 0 or d >= Z_SNAP_MOST { r = z_wr(r, Z_PHASE, 5); return r; }
+  r[Z_SNAPS] = d + 1;
+  let mut v = 0;
+  while v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    let h14 = z_snap(r, v);
+    r = z_copy(r, h14, z_start(v));
+    v += 1;
+  }
+  return r;
+}
+
+fn z_close_snap(h: [i64; Z_SIZE]) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let d = z_rd(r, Z_SNAPS);
+  if d > 0 { r[Z_SNAPS] = d - 1; }
+  return r;
+}
+
+fn z_walk_task(h: [i64; Z_SIZE], what: i64, node: i64, more: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r = z_task(r, Z_TASKS, Z_TASK, what, node, more);
+  return r;
+}
+
+// A loop: its guesses, and what is known in it and after it. What is known after it waits on a level of its own.
+fn z_loop(h: [i64; Z_SIZE], n: [u64], y: [u64], x: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let test = z_part(n, x, 2);
+  let loop_node = z_part(n, x, 3);
+  let body = z_part(n, z_part(n, loop_node, 3), 3);
+  let which = z_rd(r, Z_LOOPS_MANY);
+  if which < 0 or which >= Z_LOOP_MOST { r = z_wr(r, Z_PHASE, 5); return r; }
+  r = z_learn(r, n, test);
+  r = z_ranges(r, n, y);
+  r = z_steps(r, n, y, body);
+  r = z_test_atoms(r, n, test);
+  r = z_inside(r, n, y, body);
+  r[Z_FROM] = r[Z_GUESSES];
+  r = z_from_tests(r, n, y);
+  r = z_from_given(r, n, y);
+  r = z_from_start(r);
+  r = z_from_before(r, n, y);
+  r = z_from_promises(r, n, y);
+  r = z_from_order(r);
+  r = z_from_arrays(r, n, y);
+  let at = Z_LOOP + 4 * which;
+  r = z_wr(r, at, x);
+  let h15 = z_rd(r, Z_FROM);
+  r = z_wr(r, at + 1, h15);
+  let h16 = z_rd(r, Z_GUESSES);
+  r = z_wr(r, at + 2, h16);
+  let mut own = z_part(n, loop_node, 2);
+  let mut last = 0;
+  let mut left = 10000;
+  while own != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    last = own;
+    own = z_part(n, own, 3);
+  }
+  r = z_wr(r, at + 3, last);
+  r[Z_LOOPS_MANY] = which + 1;
+
+  // The usual end of `k < n` is `k == n`. What moves along with k is then known too.
+  r = z_open_snap(r);
+  let mut v = 0;
+  while v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    // 2: this name keeps what it is.
+    let h17 = z_snap(r, v);
+    let h18 = if z_changed(r, v) != 0 { 0 } else { 2 };
+    r = z_wr(r, h17, h18);
+    v += 1;
+  }
+  let mut from = 0;
+  let mut stops = 20;
+  while stops > 0
+    invariant 0 <= from and from <= Z_ATOMS_MOST
+    decreases stops
+  {
+    stops -= 1;
+    r = z_stop(r, n, y, from, Z_K);
+    let k = z_rd(r, Z_RET);
+    let next = z_rd(r, Z_RET2);
+    if k < 0 or k >= Z_MOST or next < 0 or next > Z_ATOMS_MOST { stops = 0; }
+    else {
+      from = next;
+      let by = z_low(r, k);
+      let start = z_start(k);
+      if z_changed(r, k) == 1 and by == z_high(r, k) and (by == 1 or by == -1) and z_rd(r, start) == 1 {
+        // The passes, when k is known, and when it is at the end.
+        r = z_name_sum(r, Z_X, k);
+        r = z_mix(r, Z_X, Z_X, by, start, -by, 0);
+        r = z_mix(r, Z_Y, Z_K, by, start, -by, 0);
+        v = 0;
+        while v < Z_MOST
+          invariant 0 <= v
+          decreases Z_MOST - v
+        {
+          let s = z_low(r, v);
+          if v != k and z_changed(r, v) == 1 and s == z_high(r, v) and z_rd(r, z_start(v)) == 1 {
+            let h19 = z_snap(r, v);
+            r = z_mix(r, h19, z_start(v), 1, Z_Y, s, 0);
+            // For in the loop, behind those of the first name that stops.
+            r = z_mix(r, Z_V, z_start(v), 1, Z_X, s, 0);
+            r = z_copy(r, z_during(v), Z_V);
+          } else if z_changed(r, v) != 0 { r = z_wr(r, z_during(v), 0); }
+          v += 1;
+        }
+      }
+      let h20 = z_snap(r, k);
+      r = z_copy(r, h20, Z_K);
+      r = z_wr(r, z_during(k), 0);
+    }
+  }
+  v = 0;
+  while v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    if z_changed(r, v) != 0 { r = z_copy(r, z_start(v), z_during(v)); }
+    r = z_wr(r, z_during(v), 0);
+    v += 1;
+  }
+  // Its own invariants.
+  own = z_part(n, loop_node, 2);
+  left = 10000;
+  while own != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    r = z_learn(r, n, z_part(n, own, 2));
+    own = z_part(n, own, 3);
+  }
+  r = z_walk_task(r, 6, x, 0);
+  r = z_walk_task(r, 1, body, 0);
+  return r;
+}
+
+fn z_walk(h: [i64; Z_SIZE], n: [u64], y: [u64], body: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r[Z_TASKS] = 0;
+  r = z_walk_task(r, 1, body, 0);
+  let mut left = 200000;
+  while left > 0 and z_rd(r, Z_TASKS) > 0 and r[Z_PHASE] != 5
+    decreases left
+  {
+    left -= 1;
+    let last = z_rd(r, Z_TASKS) - 1;
+    r[Z_TASKS] = last;
+    let what = z_rd(r, Z_TASK + 3 * last);
+    let x = z_rd(r, Z_TASK + 3 * last + 1);
+    let kind = z_kind(n, x);
+    let a = z_part(n, x, 2);
+    let b = z_part(n, x, 3);
+    if what == 1 {
+      if kind == 49 { let h21 = z_rd(r, Z_SEEN_MANY); r = z_walk_task(r, 3, h21, 0); r = z_walk_task(r, 2, b, 0); }
+      else if kind == 45 { r = z_walk_task(r, 7, x, 0); }
+    } else if what == 2 {
+      if x != 0 { r = z_walk_task(r, 2, b, 0); r = z_walk_task(r, 7, a, 0); }
+    } else if what == 3 { r[Z_SEEN_MANY] = x; }
+    else if what == 4 {
+      // The other side of an `if`: what the first one knows waits.
+      let mut v = 0;
+      while v < Z_MOST
+        invariant 0 <= v
+        decreases Z_MOST - v
+      {
+        r = z_copy(r, Z_V, z_start(v));
+        let h22 = z_snap(r, v);
+        r = z_copy(r, z_start(v), h22);
+        let h23 = z_snap(r, v);
+        r = z_copy(r, h23, Z_V);
+        v += 1;
+      }
+    } else if what == 5 {
+      let mut v = 0;
+      while v < Z_MOST
+        invariant 0 <= v
+        decreases Z_MOST - v
+      {
+        if not z_same(r, z_start(v), z_snap(r, v)) { r = z_wr(r, z_start(v), 0); }
+        v += 1;
+      }
+      r = z_close_snap(r);
+    } else if what == 6 {
+      let mut v = 0;
+      while v < Z_MOST
+        invariant 0 <= v
+        decreases Z_MOST - v
+      {
+        if z_rd(r, z_snap(r, v)) != 2 { let h24 = z_snap(r, v); r = z_copy(r, z_start(v), h24); }
+        v += 1;
+      }
+      r = z_close_snap(r);
+    } else if what == 7 and (kind == 40 or kind == 41) {
+      let v = z_var(r, x, 0);
+      r = z_see(r, v);
+      if v >= 0 and z_what(r, v) == 2 and z_kind(n, b) == 4 { r = z_wr(r, Z_COPY + v, z_part(y, b, 1)); }
+      r = z_set(r, n, y, v, b);
+    } else if what == 7 and kind == 42 {
+      if z_kind(n, a) == 4 { let v = z_var_of(r, n, y, a); r = z_set(r, n, y, v, b); }
+    } else if what == 7 and kind == 64 { let v = z_var_of(r, n, y, z_part(n, a, 3)); r = z_forget(r, v); }
+    else if what == 7 and kind == 45 {
+      r = z_learn(r, n, a);
+      r = z_open_snap(r);
+      r = z_walk_task(r, 5, 0, 0);
+      r = z_walk_task(r, 1, z_part(n, b, 3), 0);
+      r = z_walk_task(r, 4, 0, 0);
+      r = z_walk_task(r, 1, z_part(n, b, 2), 0);
+    } else if what == 7 and kind == 46 { r = z_loop(r, n, y, x); }
+  }
+  return r;
+}
+
+// What a name is in the loop: only for z_loop.
+fn z_during(v: i64) -> (r: i64)
+  ensures 0 <= r and r < Z_SIZE
+{
+  if v < 0 or v >= Z_MOST { return Z_DURING; }
+  return Z_DURING + Z_W * v;
+}
+
+// ---- the guesses as nodes behind the tree ----
+
+fn z_new(h: [i64; Z_SIZE], kind: i64, token: i64, a: i64, b: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let i = z_rd(r, Z_NODES);
+  if i < 0 or i >= Z_NEW_MOST { r = z_wr(r, Z_PHASE, 5); r[Z_RET] = 0; return r; }
+  let at = Z_NEW + 8 * i;
+  r = z_wr(r, at, kind);
+  r = z_wr(r, at + 1, token);
+  r = z_wr(r, at + 2, a);
+  r = z_wr(r, at + 3, b);
+  r = z_wr(r, at + 4, if 17 <= kind and kind <= 22 or kind == 11 { 1 } else { 5 });
+  r = z_wr(r, at + 5, 0);
+  r = z_wr(r, at + 6, 0);
+  r = z_wr(r, at + 7, 0);
+  r[Z_NODES] = i + 1;
+  r[Z_RET] = z_rd(r, Z_BASE) + i;
+  return r;
+}
+
+// What is known of the last new node: the type, where it is made, 1 or 2 when it is a number, and that.
+fn z_new_known(h: [i64; Z_SIZE], ty: i64, made: i64, how: i64, value: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let i = z_rd(r, Z_NODES) - 1;
+  if i < 0 or i >= Z_NEW_MOST { return r; }
+  r = z_wr(r, Z_NEW + 8 * i + 4, ty);
+  r = z_wr(r, Z_NEW + 8 * i + 5, made);
+  r = z_wr(r, Z_NEW + 8 * i + 6, how);
+  r = z_wr(r, Z_NEW + 8 * i + 7, value);
+  return r;
+}
+
+fn z_new_number(h: [i64; Z_SIZE], k: i64) -> (r: [i64; Z_SIZE])
+  requires -Z_BIG <= k and k <= Z_BIG
+{
+  let mut r = h;
+  r = z_new(r, 1, 0, 0, 0);
+  r = z_new_known(r, 5, 0, if k < 0 { 2 } else { 1 }, if k < 0 { -k } else { k });
+  return r;
+}
+
+fn z_new_name(h: [i64; Z_SIZE], n: [u64], v: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  if v < 0 or v >= Z_MOST { r[Z_RET] = 0; return r; }
+  let made = z_rd(r, Z_NAME + 4 * v);
+  let word = x_name_word(n, made);
+  r = z_new(r, 4, if word < 1000000000 { word as i64 } else { 0 }, 0, 0);
+  if z_rd(r, Z_NAME + 4 * v + 1) == 1 {
+    r = z_new_known(r, 0, made, 0, 0);
+    let inside = z_rd(r, Z_RET);
+    r = z_new(r, 28, 0, 0, inside);
+  } else { let h25 = z_rd(r, Z_NAME + 4 * v + 3); r = z_new_known(r, h25, made, 0, 0); }
+  return r;
+}
+
+// The names of a guess with this sign, plus a number: `s + 8 * k + 1`.
+fn z_new_side(h: [i64; Z_SIZE], n: [u64], at: i64, sign: i64, k: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= at and at <= Z_SIZE and -Z_BIG <= k and k <= Z_BIG
+{
+  let mut r = h;
+  let mut all = 0;
+  let mut v = 0;
+  while v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    let c = z_rd(r, at + 2 + v);
+    if c > 0 and sign > 0 or c < 0 and sign < 0 {
+      r = z_new_name(r, n, v);
+      let mut one = z_rd(r, Z_RET);
+      if c != 1 and c != -1 {
+        r = z_new_number(r, if c < 0 { -c } else { c });
+        let number = z_rd(r, Z_RET);
+        r = z_new(r, 14, 0, number, one);
+        one = z_rd(r, Z_RET);
+      }
+      if all != 0 { r = z_new(r, 12, 0, all, one); one = z_rd(r, Z_RET); }
+      all = one;
+    }
+    v += 1;
+  }
+  if all == 0 { r = z_new_number(r, k); }
+  else if k != 0 {
+    r = z_new_number(r, k);
+    let number = z_rd(r, Z_RET);
+    r = z_new(r, 12, 0, all, number);
+  } else { r[Z_RET] = all; }
+  return r;
+}
+
+fn z_new_two(h: [i64; Z_SIZE], n: [u64], at: i64, op: i64, first: i64, k: i64, second: i64, k2: i64) -> (r: [i64; Z_SIZE])
+  requires 0 <= at and at <= Z_SIZE and -Z_BIG <= k and k <= Z_BIG and -Z_BIG <= k2 and k2 <= Z_BIG
+{
+  let mut r = h;
+  r = z_new_side(r, n, at, first, k);
+  let a = z_rd(r, Z_RET);
+  r = z_new_side(r, n, at, second, k2);
+  let b = z_rd(r, Z_RET);
+  r = z_new(r, op, 0, a, b);
+  return r;
+}
+
+// Is there just one name with this sign, and just once?
+fn z_alone(h: [i64; Z_SIZE], at: i64, sign: i64) -> (r: bool)
+  requires 0 <= at and at <= Z_SIZE
+{
+  let mut many = 0;
+  let mut v = 0;
+  while v < Z_MOST
+    invariant 0 <= v and 0 <= many and many <= 2 * v
+    decreases Z_MOST - v
+  {
+    let c = z_rd(h, at + 2 + v);
+    if c > 0 and sign > 0 or c < 0 and sign < 0 { many += if c == 1 or c == -1 { 1 } else { 2 }; }
+    v += 1;
+  }
+  return many == 1;
+}
+
+fn z_has_sign(h: [i64; Z_SIZE], at: i64, sign: i64) -> (r: bool)
+  requires 0 <= at and at <= Z_SIZE
+{
+  let mut v = 0;
+  while v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    let c = z_rd(h, at + 2 + v);
+    if c > 0 and sign > 0 or c < 0 and sign < 0 { return true; }
+    v += 1;
+  }
+  return false;
+}
+
+// The guess as a person would write it: `k < n` and not `k - n + 1 <= 0`.
+fn z_write_guess(h: [i64; Z_SIZE], n: [u64], i: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let row = z_guess(i);
+  let at = row + 6;
+  let what = z_rd(r, row + 1);
+  let k = z_rd(r, at + 1);
+  if what >= 5 {
+    // It stands there already.
+    let ready = z_rd(r, row + 3);
+    r = z_new(r, 37, 0, ready, 0);
+    let cell = z_rd(r, Z_RET);
+    r = z_wr(r, row + 4, cell);
+    return r;
+  }
+  let h26 = z_rd(r, Z_BASE) + z_rd(r, Z_NODES);
+  r = z_wr(r, row + 2, h26);
+  let left = z_has_sign(r, at, 1);
+  let right = z_has_sign(r, at, -1);
+  let op = if what == 1 { 17 } else { 20 };
+  if what >= 2 {
+    let mut v = 0;
+    while v < Z_MOST and z_rd(r, at + 2 + v) == 0
+      invariant 0 <= v
+      decreases Z_MOST - v
+    {
+      v += 1;
+    }
+    let size = if v < Z_MOST { z_rd(r, at + 2 + v) } else { 1 };
+    r = z_new_name(r, n, v);
+    let name = z_rd(r, Z_RET);
+    if what == 2 {
+      r = z_new_number(r, size);
+      let by = z_rd(r, Z_RET);
+      r = z_new(r, 16, 0, name, by);
+      let rest = z_rd(r, Z_RET);
+      r = z_new_number(r, k);
+      let is = z_rd(r, Z_RET);
+      r = z_new(r, 17, 0, rest, is);
+    } else if what == 4 { r = z_new(r, 11, 0, 0, name); }
+  }
+  // `cells == 8 * row` and not the other way round.
+  else if left and right and what == 1 and not (z_alone(r, at, 1) and k <= 0) and z_alone(r, at, -1) and k >= 0 { r = z_new_two(r, n, at, 17, -1, 0, 1, k); }
+  // One side has only a number, which may be below zero.
+  else if left and not right { r = z_new_two(r, n, at, op, 1, 0, -1, -k); }
+  else if right and not left { r = z_new_two(r, n, at, op, 1, k, -1, 0); }
+  else if what == 0 and k == 1 { r = z_new_two(r, n, at, 19, 1, 0, -1, 0); }
+  else if k > 0 { r = z_new_two(r, n, at, op, 1, k, -1, 0); }
+  else { r = z_new_two(r, n, at, op, 1, 0, -1, -k); }
+  let e = z_rd(r, Z_RET);
+  r = z_wr(r, row + 3, e);
+  r = z_new(r, 37, 0, e, 0);
+  let h27 = z_rd(r, Z_RET);
+  r = z_wr(r, row + 4, h27);
+  return r;
+}
+
+// Everything that is guessed about this function, ready to be put behind the tree. Z_PHASE is 1 when there is something to try.
+fn z_begin(old: [i64; Z_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], f: u64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = old;
+  let mut i = 0;
+  while i < Z_GUESS
+    invariant 0 <= i
+    decreases Z_GUESS - i
+  {
+    r[i] = 0;
+    i += 1;
+  }
+  r = z_wr(r, Z_BASE, z_part(n, 0, 0));
+  if f >= 100000000 or z_rd(r, Z_BASE) == 0 or w_usage_of(n, z_index(z_rd(r, Z_BASE)) + Z_NEW_MOST as u64 + 10, 0) != 0 or n.len / 4 <= z_index(z_rd(r, Z_BASE)) + Z_NEW_MOST as u64 + 10 { r[Z_PHASE] = 5; return r; }
+  r = z_wr(r, Z_F, f as i64);
+  r = z_number_sum(r, Z_ONE, 1);
+  // The nodes of a function stand in front of it.
+  let mut first = f;
+  let mut left: u64 = 1000000;
+  while first > 1 and left > 0 and (first == f or x_kind(n, first - 1) != 55) 
+    invariant first <= f
+    decreases left
+  {
+    left -= 1;
+    first -= 1;
+  }
+  r = z_wr(r, Z_FIRST, first as i64);
+  // The inputs, their lengths, and what is made in the body.
+  let mut p = z_part(n, f as i64, 3);
+  let mut body = 0;
+  let mut result = 0;
+  let mut more = 10000;
+  while p != 0 and more > 0
+    decreases more
+  {
+    more -= 1;
+    let item = z_part(n, p, 2);
+    let kind = z_kind(n, item);
+    if kind == 50 or kind == 69 { r = z_add_name(r, item, 0, w_usage_of(y, z_index(item), 0)); }
+    // What a `mut` input is a changed copy of has a name too.
+    if kind == 69 { let v = z_var(r, item, 0); if v >= 0 { r = z_wr(r, Z_COPY + v, -item); } }
+    if kind == 51 { result = item; }
+    if kind == 49 { body = item; }
+    if kind == 52 { r = z_learn_part(r, n, z_part(n, item, 3)); }
+    p = z_part(n, p, 3);
+  }
+  p = z_part(n, f as i64, 3);
+  more = 10000;
+  while p != 0 and more > 0
+    decreases more
+  {
+    more -= 1;
+    let item = z_part(n, p, 2);
+    let kind = z_kind(n, item);
+    if (kind == 50 or kind == 69) and w_usage_of(y, z_index(item), 0) / 4294967296 >= 2147483648 { r = z_add_name(r, item, 1, 9); }
+    p = z_part(n, p, 3);
+  }
+  let mut v = 0;
+  while v < z_rd(r, Z_NAMES) and v < Z_MOST
+    invariant 0 <= v
+    decreases Z_MOST - v
+  {
+    r = z_see(r, v);
+    v += 1;
+  }
+  let mut e = first;
+  while e < f
+    decreases f - e
+  {
+    let kind = x_kind(n, e);
+    if kind == 40 or kind == 41 { r = z_add_name(r, e as i64, 0, w_usage_of(y, e, 0)); }
+    if kind == 44 {
+      let many = z_rd(r, Z_RETURNED_MANY);
+      if 0 <= many and many < Z_RETURNED_MOST { r = z_wr(r, Z_RETURNED + many, z_part(n, e as i64, 3)); r[Z_RETURNED_MANY] = many + 1; }
+    }
+    e += 1;
+  }
+  r = z_clashes(r, n, toks, t, first, f);
+  // The result comes last. Nobody can see it in the body.
+  if result != 0 { r = z_add_name(r, result, 0, w_usage_of(y, z_index(result), 0)); }
+  if r[Z_PHASE] != 5 and body != 0 { r = z_walk(r, n, y, body); }
+  let loops = z_rd(r, Z_LOOPS_MANY);
+  if r[Z_PHASE] == 5 or loops <= 0 or z_rd(r, Z_GUESSES) <= 0 { r[Z_PHASE] = 5; return r; }
+  let most = if loops > 2 { 400 / loops } else { 200 } - 20;
+  i = 0;
+  while i < z_rd(r, Z_GUESSES) and i < Z_GUESS_MOST
+    invariant 0 <= i
+    decreases Z_GUESS_MOST - i
+  {
+    let first_one = z_rd(r, Z_LOOP + 4 * z_rd(r, z_guess(i)) + 1);
+    if i - first_one >= most and z_rd(r, z_guess(i) + 1) != 6 { r = z_wr(r, z_guess(i) + 5, 0); } else { r = z_write_guess(r, n, i); }
+    i += 1;
+  }
+  if r[Z_PHASE] != 5 { r[Z_PHASE] = 1; }
+  return r;
+}
+
+fn z_learn_part(h: [i64; Z_SIZE], n: [u64], e: i64) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  r = z_learn(r, n, e);
+  return r;
+}
+
+// The new nodes, behind the tree.
+fn z_put_nodes(n: [u64], h: [i64; Z_SIZE], from: i64) -> (r: [u64; n.len])
+  requires from == 0 or from == 4
+{
+  let mut r = n;
+  let base = z_index(z_rd(h, Z_BASE));
+  let many = z_rd(h, Z_NODES);
+  let mut i = 0;
+  while i < many and i < Z_NEW_MOST
+    invariant 0 <= i and base < Z_BIG
+    decreases many - i
+  {
+    let at = 4 * (base + i as u64);
+    let mut j = 0;
+    while j < 4
+      invariant 0 <= j
+      decreases 4 - j
+    {
+      if at + j as u64 < r.len { r[at + j as u64] = z_index(z_rd(h, Z_NEW + 8 * i + from + j)); }
+      j += 1;
+    }
+    i += 1;
+  }
+  return r;
+}
+
+fn z_put_one(n: [u64], node: i64, j: u64, v: i64) -> (r: [u64; n.len])
+  requires j <= 3
+{
+  let mut r = n;
+  if node > 0 and node < 1000000000 {
+    let at = 4 * node as u64 + j;
+    if at < r.len { r[at] = z_index(v); }
+  }
+  return r;
+}
+
+// Behind the own invariants of each loop come the guesses that are in, or none.
+fn z_link(n: [u64], h: [i64; Z_SIZE], some: bool) -> (r: [u64; n.len])
+{
+  let mut r = n;
+  let loops = z_rd(h, Z_LOOPS_MANY);
+  let mut l = 0;
+  while l < loops and l < Z_LOOP_MOST
+    invariant 0 <= l
+    decreases loops - l
+  {
+    let at = Z_LOOP + 4 * l;
+    let mut last = z_rd(h, at + 3);
+    let whole = z_part(r, z_rd(h, at), 3);
+    let end = z_rd(h, at + 2);
+    let mut i = z_rd(h, at + 1);
+    while some and 0 <= i and i < end and i < Z_GUESS_MOST
+      decreases end - i
+    {
+      if z_rd(h, z_guess(i) + 5) == 1 {
+        let cell = z_rd(h, z_guess(i) + 4);
+        if last == 0 { r = z_put_one(r, whole, 2, cell); } else { r = z_put_one(r, last, 3, cell); }
+        last = cell;
+      }
+      i += 1;
+    }
+    if last == 0 { r = z_put_one(r, whole, 2, 0); } else { r = z_put_one(r, last, 3, 0); }
+    l += 1;
+  }
+  return r;
+}
+
+// ---- the passes ----
+
+// Is this question about a guess? In the first passes only those are asked.
+fn z_about(h: [i64; Z_SIZE], node: i64) -> (r: bool)
+{
+  let base = z_rd(h, Z_BASE);
+  return base <= node and node < base + z_rd(h, Z_NODES);
+}
+
+fn z_answer(h: [i64; Z_SIZE], node: i64, right: bool) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let asked = z_rd(r, Z_ASKED);
+  if asked < 0 or asked > 30000 { r[Z_PHASE] = 5; return r; }
+  r[Z_ASKED] = asked + 1;
+  if right { return r; }
+  r[Z_WRONG] = 1;
+  if r[Z_PHASE] != 1 { return r; }
+  let many = z_rd(r, Z_GUESSES);
+  let mut i = 0;
+  while i < many and i < Z_GUESS_MOST
+    invariant 0 <= i
+    decreases many - i
+  {
+    let row = z_guess(i);
+    if z_rd(r, row + 5) == 1 and z_rd(r, row + 2) <= node and node <= z_rd(r, row + 3) { r = z_wr(r, row + 5, 0); return r; }
+    i += 1;
+  }
+  return r;
+}
+
+fn z_many_in(h: [i64; Z_SIZE]) -> (r: i64)
+  ensures 0 <= r and r <= Z_GUESS_MOST
+{
+  let mut many = 0;
+  let mut i = 0;
+  while i < z_rd(h, Z_GUESSES) and i < Z_GUESS_MOST
+    invariant 0 <= i and 0 <= many and many <= i and i <= Z_GUESS_MOST
+    decreases Z_GUESS_MOST - i
+  {
+    if z_rd(h, z_guess(i) + 5) == 1 { many += 1; }
+    i += 1;
+  }
+  return many;
+}
+
+// A pass is over; `done` when the conditions got to the end. What comes next?
+fn z_next(h: [i64; Z_SIZE], done: bool) -> (r: [i64; Z_SIZE])
+{
+  let mut r = h;
+  let wrong = r[Z_WRONG] != 0 or not done;
+  r[Z_WRONG] = 0;
+  let phase = r[Z_PHASE];
+  if phase == 1 {
+    if not done or z_many_in(r) == 0 { r[Z_PHASE] = 5; }
+    else if not wrong { r[Z_PHASE] = 2; }
+    return r;
+  }
+  if phase != 2 and phase != 3 { r[Z_PHASE] = 5; return r; }
+  if phase == 2 {
+    if wrong { r[Z_PHASE] = 5; return r; }
+    r[Z_PHASE] = 3;
+    r[Z_TRY] = z_rd(r, Z_GUESSES);
+    r[Z_CHUNK] = (z_many_in(r) + 1) / 2;
+  } else {
+    // Those that were out for this try have a 2.
+    let mut i = 0;
+    let mut lowest = -1;
+    while i < z_rd(r, Z_GUESSES) and i < Z_GUESS_MOST
+      invariant 0 <= i
+      decreases Z_GUESS_MOST - i
+    {
+      if z_rd(r, z_guess(i) + 5) == 2 {
+        if lowest < 0 { lowest = i; }
+        r = z_wr(r, z_guess(i) + 5, if wrong { 1 } else { 0 });
+      }
+      i += 1;
+    }
+    let size = z_rd(r, Z_CHUNK);
+    if wrong and size > 1 { r = z_wr(r, Z_CHUNK, size / 2); } else { r = z_wr(r, Z_TRY, lowest); }
+  }
+  // The next to be left out, from the back.
+  let mut i = z_rd(r, Z_TRY) - 1;
+  let mut left = z_rd(r, Z_CHUNK);
+  let mut some = false;
+  while i >= 0 and left > 0
+    decreases i
+  {
+    if z_rd(r, z_guess(i) + 5) == 1 { r = z_wr(r, z_guess(i) + 5, 2); left -= 1; some = true; }
+    i -= 1;
+  }
+  if not some { r[Z_PHASE] = 4; }
+  return r;
+}
+
+// What was found: for each invariant the byte where `decreases` stands, and its text.
+fn z_found(o: [u8], h: [i64; Z_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8]) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let mut i = 0;
+  while i < z_rd(h, Z_GUESSES) and i < Z_GUESS_MOST
+    invariant 0 <= i
+    decreases Z_GUESS_MOST - i
+  {
+    let row = z_guess(i);
+    if z_rd(h, row + 5) == 1 {
+      let token = z_part(n, z_part(n, z_rd(h, Z_LOOP + 4 * z_rd(h, row)), 3), 1);
+      r = e_add_number(r, w_usage_get(toks, 3 * z_index(token) + 1));
+      r = e_add_byte(r, X_PART as u8);
+      r = e_add_text(r, "invariant ");
+      r = x_expression(r, n, y, toks, t, z_index(z_rd(h, row + 3)), 0, 0);
+      r = e_add_byte(r, X_PART as u8);
+    }
+    i += 1;
+  }
+  r = e_add_byte(r, X_FIELD as u8);
+  return r;
+}
+
+// The error whose text starts at `told` gets them.
+fn z_attach(errors: [u64], told: u64, from: u64, to: u64) -> (r: [u64; errors.len])
+{
+  let mut r = errors;
+  let mut i: u64 = 1;
+  while i <= E_MOST_ERRORS
+    decreases E_MOST_ERRORS + 1 - i
+  {
+    if e_told(r, i) and e_cell(r, i, E_A) == told { r = e_put_cell(r, i, E_B, from); r = e_put_cell(r, i, E_B_TO, to); return r; }
+    i += 1;
+  }
+  return r;
+}
