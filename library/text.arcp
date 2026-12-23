@@ -59,3 +59,207 @@ fn same_bytes(a: [u8], b: [u8]) -> (r: bool)
 {
   return is_word(a, 0, a.len, b);
 }
+
+// A space, a tab or the end of a line (10, and the 13 that some systems put in front of it).
+fn is_space(c: u8) -> (r: bool) = c == 32 or c == 9 or c == 10 or c == 13;
+
+fn is_digit(c: u8) -> (r: bool) = 48 <= c and c <= 57;
+
+// Letters of ASCII only: a to z and A to Z.
+fn is_letter(c: u8) -> (r: bool) = (97 <= c and c <= 122) or (65 <= c and c <= 90);
+
+// The small letter for a large one, and every other byte as it is. Letters of ASCII only.
+fn small_letter(c: u8) -> (r: u8) = if 65 <= c and c <= 90 { c + 32 } else { c };
+
+fn large_letter(c: u8) -> (r: u8) = if 97 <= c and c <= 122 { c - 32 } else { c };
+
+// The first place from `from` on, and in front of `to`, that is no space, or `to` when there are only spaces.
+fn skip_spaces(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures forall i in from..r: t[i] == 32 or t[i] == 9 or t[i] == 10 or t[i] == 13
+  ensures r < to implies not is_space(t[r])
+{
+  let mut k = from;
+  while k < to and is_space(t[k])
+    invariant from <= k and k <= to
+    invariant forall i in from..k: t[i] == 32 or t[i] == 9 or t[i] == 10 or t[i] == 13
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// The place behind the last byte from `from` up to `to` - 1 that is no space, or `from` when there are only spaces.
+// So `skip_spaces` and then this one give the text without the spaces at both ends.
+fn spaces_begin(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures forall i in r..to: t[i] == 32 or t[i] == 9 or t[i] == 10 or t[i] == 13
+  ensures r > from implies not is_space(t[r - 1])
+{
+  let mut k = to;
+  while k > from and is_space(t[k - 1])
+    invariant from <= k and k <= to
+    invariant forall i in k..to: t[i] == 32 or t[i] == 9 or t[i] == 10 or t[i] == 13
+    decreases k - from
+  {
+    k = k - 1;
+  }
+  return k;
+}
+
+// Does the text `w` stand in `t` at the place `at`, and end in front of `to`?
+fn stands_at(t: [u8], at: u64, to: u64, w: [u8]) -> (r: bool)
+  requires at <= to and to <= t.len
+  ensures r == (w.len <= to - at and forall i in 0..w.len: t[at + i] == w[i])
+{
+  if w.len > to - at { return false; }
+  return is_word(t, at, at + w.len, w);
+}
+
+// find_text, and what it says about one place that the caller chooses. `asked` is used in the contract and in the invariant only, so the
+// result does not depend on it. As this is proven for every `asked`, there is no earlier place with the text.
+fn find_text_and(t: [u8], from: u64, to: u64, w: [u8], asked: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures r < to implies (w.len <= to - r and forall i in 0..w.len: t[r + i] == w[i])
+  ensures (from <= asked and asked < r and w.len <= to - asked) implies not forall i in 0..w.len: t[asked + i] == w[i]
+{
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    invariant (from <= asked and asked < k and w.len <= to - asked) implies not forall i in 0..w.len: t[asked + i] == w[i]
+    decreases to - k
+  {
+    if stands_at(t, k, to, w) { return k; }
+    k = k + 1;
+  }
+  return to;
+}
+
+// The first place from `from` on where the text `w` stands and ends in front of `to`, or `to` when there is none.
+// That it is the first one is proven in find_text_and: a contract cannot say it for all places at once.
+fn find_text(t: [u8], from: u64, to: u64, w: [u8]) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures r < to implies (w.len <= to - r and forall i in 0..w.len: t[r + i] == w[i])
+  ensures (r > from and w.len <= to - from) implies not forall i in 0..w.len: t[from + i] == w[i]
+{
+  return find_text_and(t, from, to, w, from);
+}
+
+// How many bytes are the same at the start of the part of `a` from `a_from` up to `a_to` - 1 and of the part of `b`.
+// At the first place that is not the same one text ends or has the smaller byte, and that one comes first in the order of words.
+fn same_start(a: [u8], a_from: u64, a_to: u64, b: [u8], b_from: u64, b_to: u64) -> (r: u64)
+  requires a_from <= a_to and a_to <= a.len and b_from <= b_to and b_to <= b.len
+  ensures r <= a_to - a_from and r <= b_to - b_from
+  ensures forall i in 0..r: a[a_from + i] == b[b_from + i]
+  ensures (r < a_to - a_from and r < b_to - b_from) implies a[a_from + r] != b[b_from + r]
+{
+  let mut k: u64 = 0;
+  while k < a_to - a_from and k < b_to - b_from and a[a_from + k] == b[b_from + k]
+    invariant k <= a_to - a_from and k <= b_to - b_from
+    invariant forall i in 0..k: a[a_from + i] == b[b_from + i]
+    decreases a_to - a_from - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// Makes the letters from `from` up to `to` - 1 small. Letters of ASCII only.
+fn make_small(mut t: [u8], from: u64, to: u64)
+  requires from <= to and to <= t.len
+  ensures forall i in from..to: (65 <= old(t)[i] and old(t)[i] <= 90) implies t[i] == old(t)[i] + 32
+  ensures forall i in from..to: (old(t)[i] < 65 or old(t)[i] > 90) implies t[i] == old(t)[i]
+  ensures forall i in 0..from: t[i] == old(t)[i]
+  ensures forall i in to..t.len: t[i] == old(t)[i]
+{
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    invariant forall i in from..k: (65 <= old(t)[i] and old(t)[i] <= 90) implies t[i] == old(t)[i] + 32
+    invariant forall i in from..k: (old(t)[i] < 65 or old(t)[i] > 90) implies t[i] == old(t)[i]
+    invariant forall i in 0..from: t[i] == old(t)[i]
+    invariant forall i in k..t.len: t[i] == old(t)[i]
+    decreases to - k
+  {
+    t[k] = small_letter(t[k]);
+    k = k + 1;
+  }
+}
+
+// The end of a field in a line of a CSV file that starts at `from`: the first `mark` (44 is a comma) that is not between quotes ("), or `to`.
+// Without a quote in the field the contract says exactly which place it is. With quotes it says only that a `mark` is there, or `to`.
+fn field_end(t: [u8], from: u64, to: u64, mark: u8) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures r < to implies t[r] == mark
+  ensures (forall i in from..to: t[i] != 34) implies forall i in from..r: t[i] != mark
+{
+  let mut k = from;
+  let mut quoted = false;
+  while k < to and (quoted or t[k] != mark)
+    invariant from <= k and k <= to
+    invariant (forall i in from..to: t[i] != 34) implies (not quoted and forall i in from..k: t[i] != mark)
+    decreases to - k
+  {
+    if t[k] == 34 { quoted = not quoted; }
+    k = k + 1;
+  }
+  return k;
+}
+
+// Are the n bytes of `a` from `x` on the same as those of `b` from `y` on? Both can be the same array.
+fn same_part(a: [u8], x: u64, b: [u8], y: u64, n: u64) -> (r: bool)
+  requires x <= a.len and n <= a.len - x and y <= b.len and n <= b.len - y
+  ensures r == forall i in 0..n: a[x + i] == b[y + i]
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: a[x + i] == b[y + i]
+    decreases n - k
+  {
+    if a[x + k] != b[y + k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// The same, and a large letter counts as the small one. Letters of ASCII only.
+fn same_letters(a: [u8], x: u64, b: [u8], y: u64, n: u64) -> (r: bool)
+  requires x <= a.len and n <= a.len - x and y <= b.len and n <= b.len - y
+  ensures r == forall i in 0..n: a[x + i] == b[y + i] or (65 <= a[x + i] and a[x + i] <= 90 and b[y + i] == a[x + i] + 32) or (65 <= b[y + i] and b[y + i] <= 90 and a[x + i] == b[y + i] + 32)
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: a[x + i] == b[y + i] or (65 <= a[x + i] and a[x + i] <= 90 and b[y + i] == a[x + i] + 32) or (65 <= b[y + i] and b[y + i] <= 90 and a[x + i] == b[y + i] + 32)
+    decreases n - k
+  {
+    if small_letter(a[x + k]) != small_letter(b[y + k]) { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// The first place from `from` on that has no digit, or `to`.
+fn digits_end(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures forall i in from..r: 48 <= t[i] and t[i] <= 57
+  ensures r < to implies not is_digit(t[r])
+{
+  let mut k = from;
+  while k < to and is_digit(t[k])
+    invariant from <= k and k <= to
+    invariant forall i in from..k: 48 <= t[i] and t[i] <= 57
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}

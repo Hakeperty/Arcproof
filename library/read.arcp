@@ -1,0 +1,200 @@
+// Numbers out of a text. The functions for every day say what is accepted, and of the number its sign. That it is the right number is proven
+// too, in read_digits and read_decimal, which they call. Those give a table `v` that shows it: v[0] is 0, v[1] is the first digit, v[2] the
+// number that the first two make, and so on: v[i + 1] == 10 * v[i] + digit i. So a contract needs no sum of 20 products.
+// A number can have at most 60 bytes.
+use "text.arcp";
+
+// Reads the digits from `from` up to `to` - 1 behind the number v[base], as far as it stays at most `most`. Gives how many digits it took:
+// m, and then the number is v[base + m]. When that is not all of them, one digit more would make it larger than `most`.
+fn read_digits(t: [u8], from: u64, to: u64, most: u64, mut v: [u64], base: u64) -> (m: u64)
+  requires from <= to and to <= t.len and base + (to - from) < v.len
+  requires v[base] <= most
+  requires forall i in from..to: 48 <= t[i] and t[i] <= 57
+  ensures m <= to - from
+  ensures v[base + m] <= most
+  ensures forall i in 0..m: v[base + i + 1] == 10 * v[base + i] + (t[from + i] - 48)
+  ensures m < to - from implies 10 * v[base + m] + (t[from + m] - 48) > most
+  ensures forall i in 0..base + 1: v[i] == old(v)[i]
+{
+  let mut m: u64 = 0;
+  while m < to - from
+    invariant m <= to - from
+    invariant v[base + m] <= most
+    invariant forall i in 0..m: v[base + i + 1] == 10 * v[base + i] + (t[from + i] - 48)
+    invariant forall i in 0..base + 1: v[i] == old(v)[i]
+    decreases to - from - m
+  {
+    let digit = t[from + m] as u64 - 48;
+    if v[base + m] > most / 10 or (v[base + m] == most / 10 and digit > most % 10) { return m; }
+    v[base + m + 1] = v[base + m] * 10 + digit;
+    m = m + 1;
+  }
+  return m;
+}
+
+// Writes `many` zeros behind the number v[base], and says whether it stays at most `most`.
+fn add_zeros(many: u64, most: u64, mut v: [u64], base: u64) -> (good: bool)
+  requires base + many < v.len and v[base] <= most
+  ensures good implies v[base + many] <= most
+  ensures good implies forall i in base..base + many: v[i + 1] == 10 * v[i]
+  ensures forall i in 0..base + 1: v[i] == old(v)[i]
+{
+  let mut m: u64 = 0;
+  while m < many
+    invariant m <= many and v[base + m] <= most
+    invariant forall i in base..base + m: v[i + 1] == 10 * v[i]
+    invariant forall i in 0..base + 1: v[i] == old(v)[i]
+    decreases many - m
+  {
+    if v[base + m] > most / 10 { return false; }
+    v[base + m + 1] = v[base + m] * 10;
+    m = m + 1;
+  }
+  return true;
+}
+
+// Reads the point at `point` and the digits behind it, at most `places`, to the number v[base], and zeros up to `places`. Without a point
+// (point == to) only the zeros.
+fn read_behind(t: [u8], point: u64, to: u64, places: u64, most: u64, mut v: [u64], base: u64) -> (good: bool)
+  requires point <= to and to <= t.len and to - point <= 60 and places <= 9 and base + 70 <= v.len and v[base] <= most
+  ensures (good and point < to) implies (t[point] == 46 and point + 1 < to and to - point - 1 <= places)
+  ensures (good and point < to) implies forall i in point + 1..to: 48 <= t[i] and t[i] <= 57
+  ensures good implies v[base + places] <= most
+  ensures (good and point < to) implies forall i in 0..to - point - 1: v[base + i + 1] == 10 * v[base + i] + (t[point + 1 + i] - 48)
+  ensures (good and point < to) implies forall i in base + (to - point - 1)..base + places: v[i + 1] == 10 * v[i]
+  ensures (good and point == to) implies forall i in base..base + places: v[i + 1] == 10 * v[i]
+  ensures forall i in 0..base + 1: v[i] == old(v)[i]
+{
+  if point == to { return add_zeros(places, most, mut v, base); }
+  if t[point] != 46 or point + 1 == to or to - point - 1 > places { return false; }
+  if digits_end(t, point + 1, to) != to { return false; }
+  let part = read_digits(t, point + 1, to, most, mut v, base);
+  if part < to - point - 1 { return false; }
+  return add_zeros(places - part, most, mut v, base + part);
+}
+
+// Reads a number without a sign, with at most `places` digits behind its point. `point` is where the digits in front of the point end. When
+// it is good, the number without its point and with zeros up to `places` is v[point - from + places]: `12.5` with 2 places is 1250.
+fn read_decimal(t: [u8], from: u64, point: u64, to: u64, places: u64, most: u64, mut v: [u64]) -> (good: bool)
+  requires from <= point and point <= to and to <= t.len and places <= 9 and v.len == 130
+  requires forall i in from..point: 48 <= t[i] and t[i] <= 57
+  ensures good implies (from < point and to - from <= 60)
+  ensures (good and point < to) implies (t[point] == 46 and point + 1 < to and to - point - 1 <= places)
+  ensures (good and point < to) implies forall i in point + 1..to: 48 <= t[i] and t[i] <= 57
+  ensures good implies (v[0] == 0 and v[point - from + places] <= most)
+  ensures good implies forall i in 0..point - from: v[i + 1] == 10 * v[i] + (t[from + i] - 48)
+  ensures (good and point < to) implies forall i in 0..to - point - 1: v[point - from + i + 1] == 10 * v[point - from + i] + (t[point + 1 + i] - 48)
+  ensures (good and point < to) implies forall i in to - 1 - from..point - from + places: v[i + 1] == 10 * v[i]
+  ensures (good and point == to) implies forall i in point - from..point - from + places: v[i + 1] == 10 * v[i]
+{
+  if from == point or to - from > 60 { return false; }
+  v[0] = 0;
+  let whole = read_digits(t, from, point, most, mut v, 0);
+  if whole < point - from { return false; }
+  return read_behind(t, point, to, places, most, mut v, point - from);
+}
+
+// Is the part a number with at most `places` digits behind its point: 12, -3.5, 0.25? There is a digit in front of a point and one behind it,
+// and the number without its point, with zeros up to `places`, fits in an i64. With `places` 0 no point is allowed.
+fn is_decimal(t: [u8], from: u64, to: u64, places: u64) -> (r: bool)
+  requires from <= to and to <= t.len and places <= 9
+  ensures r implies from < to
+  ensures (r and t[from] == 45) implies (from + 1 < to and 48 <= t[from + 1] and t[from + 1] <= 57)
+  ensures r implies (t[from] == 45 or (48 <= t[from] and t[from] <= 57))
+  ensures r implies (48 <= t[to - 1] and t[to - 1] <= 57)
+  ensures r implies forall i in from + 1..to: (48 <= t[i] and t[i] <= 57) or (t[i] == 46 and places > 0)
+{
+  if from == to { return false; }
+  let mut v = [0u64; 130];
+  if t[from] != 45 { let good = read_decimal(t, from, digits_end(t, from, to), to, places, 9223372036854775807, mut v); return good; }
+  let good = read_decimal(t, from + 1, digits_end(t, from + 1, to), to, places, 9223372036854775808, mut v);
+  return good;
+}
+
+// 0 - x, also for the lowest i64.
+fn below_0(x: u64) -> (r: i64)
+  requires x <= 9223372036854775808
+  ensures r == 0 - x
+{
+  if x == 0 { return 0; }
+  return 0 - (x - 1) as i64 - 1;
+}
+
+// decimal_of for the part behind the `-`, if there is one. When the result is not 0, `v` shows that it is the number with these digits.
+fn decimal_and(t: [u8], from: u64, point: u64, to: u64, places: u64, minus: bool, mut v: [u64]) -> (r: i64)
+  requires from <= point and point <= to and to <= t.len and places <= 9 and v.len == 130
+  requires forall i in from..point: 48 <= t[i] and t[i] <= 57
+  ensures (minus implies r <= 0) and (not minus implies r >= 0)
+  ensures r != 0 implies (from < point and to - from <= 60)
+  ensures r != 0 implies (v[0] == 0 and (r == v[point - from + places] or r == 0 - v[point - from + places]))
+  ensures r != 0 implies forall i in 0..point - from: v[i + 1] == 10 * v[i] + (t[from + i] - 48)
+  ensures (r != 0 and point < to) implies forall i in 0..to - point - 1: v[point - from + i + 1] == 10 * v[point - from + i] + (t[point + 1 + i] - 48)
+  ensures (r != 0 and point < to) implies forall i in to - 1 - from..point - from + places: v[i + 1] == 10 * v[i]
+  ensures (r != 0 and point == to) implies forall i in point - from..point - from + places: v[i + 1] == 10 * v[i]
+{
+  let most: u64 = if minus { 9223372036854775808 } else { 9223372036854775807 };
+  let good = read_decimal(t, from, point, to, places, most, mut v);
+  if not good { return 0; }
+  let size = v[point - from + places];
+  return if minus { below_0(size) } else { size as i64 };
+}
+
+// The number without its point: -3.5 with 2 places is -350. 0 when is_decimal says no.
+fn decimal_of(t: [u8], from: u64, to: u64, places: u64) -> (r: i64)
+  requires from <= to and to <= t.len and places <= 9
+  ensures (from < to and t[from] == 45) implies r <= 0
+  ensures (from < to and t[from] != 45) implies r >= 0
+  ensures from == to implies r == 0
+{
+  if from == to { return 0; }
+  let mut v = [0u64; 130];
+  let minus = t[from] == 45;
+  let begin = if minus { from + 1 } else { from };
+  return decimal_and(t, begin, digits_end(t, begin, to), to, places, minus, mut v);
+}
+
+// Is the part a whole number: a `-` or nothing, then only digits, and does it fit in an i64?
+fn is_whole(t: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= t.len
+  ensures r implies from < to
+  ensures (r and t[from] == 45) implies from + 1 < to
+  ensures r implies (t[from] == 45 or (48 <= t[from] and t[from] <= 57))
+  ensures r implies forall i in from + 1..to: 48 <= t[i] and t[i] <= 57
+{
+  return is_decimal(t, from, to, 0);
+}
+
+// Its value, or 0 when it is no such number.
+fn whole_of(t: [u8], from: u64, to: u64) -> (r: i64)
+  requires from <= to and to <= t.len
+  ensures (from < to and t[from] == 45) implies r <= 0
+  ensures (from < to and t[from] != 45) implies r >= 0
+  ensures from == to implies r == 0
+{
+  return decimal_of(t, from, to, 0);
+}
+
+// Is the part a number from 0 to 18446744073709551615, in digits only?
+fn is_u64(t: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= t.len
+  ensures r implies from < to
+  ensures r implies forall i in from..to: 48 <= t[i] and t[i] <= 57
+{
+  let mut v = [0u64; 130];
+  let point = digits_end(t, from, to);
+  if point < to { return false; }
+  let good = read_decimal(t, from, to, to, 0, 18446744073709551615, mut v);
+  return good;
+}
+
+// Its value, or 0 when it is no such number.
+fn u64_of(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from == to implies r == 0
+{
+  let mut v = [0u64; 130];
+  let point = digits_end(t, from, to);
+  if point < to { return 0; }
+  let good = read_decimal(t, from, to, to, 0, 18446744073709551615, mut v);
+  return if good { v[to - from] } else { 0 };
+}

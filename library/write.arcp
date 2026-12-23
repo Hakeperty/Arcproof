@@ -1,0 +1,282 @@
+// Writing into an array of bytes piece by piece, so that a program can print it at once or write it to a file:
+//   let mut end = put_text(mut line, 0, "total: ");   end = put_number(mut line, end, sum);   print(line[0..end]);
+// Every function gives the place behind what it wrote. When the array is full the rest is left out and that place is its length: a line
+// that must not be cut off is right when `end < line.len` at the end. What is in front of `at` stays as it was.
+// About a number the functions for every day say where it stands and that it is made of digits. That these are the digits of x is proven too,
+// in put_digits and put_decimal_and, which they call. Those give a table `v` that shows it: v[0] is 0, v[1] is the first digit, v[2] the
+// number that the first two make, and so on: v[i + 1] == 10 * v[i] + digit i. The last one is x. So a contract needs no sum of 20 products.
+
+fn put_byte(mut out: [u8], at: u64, c: u8) -> (end: u64)
+  requires at <= out.len
+  ensures at < out.len implies end == at + 1 and out[at] == c
+  ensures at == out.len implies end == at
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if at >= out.len { return at; }
+  out[at] = c;
+  return at + 1;
+}
+
+// `many` times the same byte.
+fn put_many(mut out: [u8], at: u64, c: u8, many: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at + many <= out.len implies end == at + many
+  ensures at + many > out.len implies end == out.len
+  ensures forall i in at..end: out[i] == c
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = at;
+  while k < out.len and k - at < many
+    invariant at <= k and k <= out.len and k <= at + many
+    invariant forall i in at..k: out[i] == c
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in k..out.len: out[i] == old(out)[i]
+    decreases out.len - k
+  {
+    out[k] = c;
+    k = k + 1;
+  }
+  return k;
+}
+
+// The bytes of `t` from `from` up to `to` - 1.
+fn put_part(mut out: [u8], at: u64, t: [u8], from: u64, to: u64) -> (end: u64)
+  requires at <= out.len and from <= to and to <= t.len
+  ensures at + (to - from) <= out.len implies end == at + (to - from)
+  ensures at + (to - from) > out.len implies end == out.len
+  ensures forall i in 0..end - at: out[at + i] == t[from + i]
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k: u64 = 0;
+  while k < to - from and at + k < out.len
+    invariant k <= to - from and at + k <= out.len
+    invariant forall i in 0..k: out[at + i] == t[from + i]
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in at + k..out.len: out[i] == old(out)[i]
+    decreases to - from - k
+  {
+    out[at + k] = t[from + k];
+    k = k + 1;
+  }
+  return at + k;
+}
+
+// All of the text `w`.
+fn put_text(mut out: [u8], at: u64, w: [u8]) -> (end: u64)
+  requires at <= out.len
+  ensures at + w.len <= out.len implies end == at + w.len
+  ensures at + w.len > out.len implies end == out.len
+  ensures forall i in 0..end - at: out[at + i] == w[i]
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_part(mut out, at, w, 0, w.len);
+}
+
+// Is x below 10 to the power `count`? From 20 on every u64 is.
+fn fits_in(x: u64, count: u64) -> (r: bool)
+  = if count == 0 { x == 0 } else if count == 1 { x < 10 } else if count == 2 { x < 100 } else if count == 3 { x < 1000 } else if count == 4 { x < 10000 } else if count == 5 { x < 100000 } else if count == 6 { x < 1000000 } else if count == 7 { x < 10000000 } else if count == 8 { x < 100000000 } else if count == 9 { x < 1000000000 } else if count == 10 { x < 10000000000 } else if count == 11 { x < 100000000000 } else if count == 12 { x < 1000000000000 } else if count == 13 { x < 10000000000000 } else if count == 14 { x < 100000000000000 } else if count == 15 { x < 1000000000000000 } else if count == 16 { x < 10000000000000000 } else if count == 17 { x < 100000000000000000 } else if count == 18 { x < 1000000000000000000 } else if count == 19 { x < 10000000000000000000 } else { true };
+
+// x without its last digit fits in one digit less.
+fn tenth(x: u64, count: u64) -> (r: u64)
+  requires fits_in(x, count)
+  ensures r == x / 10
+  ensures count > 0 implies fits_in(r, count - 1)
+  ensures count == 0 implies r == 0
+{
+  return x / 10;
+}
+
+// The numbers that the first digits of x make, from the end on: w[32] is x, w[31] is x without its last digit, and so on. Gives the place
+// with the 0 in front of the first digit, so that there are 32 - r digits: as few as possible, but at least `least`.
+fn cut_digits(x: u64, least: u64, mut w: [u64]) -> (r: u64)
+  requires w.len == 33 and 1 <= least and least <= 32
+  ensures r <= 32 - least
+  ensures w[32] == x and w[r] == 0
+  ensures forall i in r..32: 10 * w[i] <= w[i + 1] and w[i + 1] <= 10 * w[i] + 9
+  ensures r < 32 - least implies w[r + 1] != 0
+{
+  w[32] = x;
+  let mut k: u64 = 32;
+  while w[k] != 0 or k > 32 - least
+    invariant k <= 32 and w[32] == x
+    invariant k >= 12 or w[k] == 0
+    invariant k >= 12 implies fits_in(w[k], k - 12)
+    invariant forall i in k..32: 10 * w[i] <= w[i + 1] and w[i + 1] <= 10 * w[i] + 9
+    invariant k < 32 - least implies w[k + 1] != 0
+    decreases k
+  {
+    let one = tenth(w[k], if k >= 12 { k - 12 } else { 0 });
+    w[k - 1] = one;
+    k = k - 1;
+  }
+  return k;
+}
+
+// Writes x in digits, at least `least` of them, and shows in `v` that they are the digits of x.
+fn put_digits(mut out: [u8], at: u64, x: u64, least: u64, mut v: [u64]) -> (end: u64)
+  requires at <= out.len and 1 <= least and least <= 32 and v.len == 33
+  ensures at <= end and end <= out.len and end <= at + 32
+  ensures v[0] == 0
+  ensures forall i in 0..end - at: out[at + i] == 48 + v[i + 1] - 10 * v[i]
+  ensures forall i in 0..end - at: 48 <= out[at + i] and out[at + i] <= 57
+  ensures (end < out.len or at + 32 <= out.len) implies v[end - at] == x and end >= at + least
+  ensures (end < out.len and end > at + least) implies out[at] != 48
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut w = [0u64; 33];
+  let first = cut_digits(x, least, mut w);
+  v[0] = 0;
+  let mut k: u64 = 0;
+  while k < 32 - first and at + k < out.len
+    invariant k <= 32 - first and at + k <= out.len
+    invariant v[0] == 0 and v[k] == w[first + k]
+    invariant forall i in 0..k: out[at + i] == 48 + v[i + 1] - 10 * v[i]
+    invariant forall i in 0..k: 48 <= out[at + i] and out[at + i] <= 57
+    invariant k > 0 implies v[1] == w[first + 1]
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in at + k..out.len: out[i] == old(out)[i]
+    decreases 32 - k
+  {
+    v[k + 1] = w[first + k + 1];
+    out[at + k] = (48 + (w[first + k + 1] - 10 * w[first + k])) as u8;
+    k = k + 1;
+  }
+  return at + k;
+}
+
+// x in digits, at least `least` of them: put_least(mut line, end, 7, 2) writes 07.
+fn put_least(mut out: [u8], at: u64, x: u64, least: u64) -> (end: u64)
+  requires at <= out.len and 1 <= least and least <= 32
+  ensures at <= end and end <= out.len and end <= at + 32
+  ensures (end < out.len or at + 32 <= out.len) implies end >= at + least
+  ensures forall i in at..end: 48 <= out[i] and out[i] <= 57
+  ensures (end < out.len and end > at + least) implies out[at] != 48
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut v = [0u64; 33];
+  return put_digits(mut out, at, x, least, mut v);
+}
+
+// How far x is from 0, also for the lowest i64.
+fn far_from_0(x: i64) -> (r: u64)
+  ensures x >= 0 implies r == x
+  ensures x < 0 implies r == 0 - x
+{
+  return if x >= 0 { x as u64 } else { (0 - (x + 1)) as u64 + 1 };
+}
+
+// put_number, and shows in `v` that these are the digits of x, or behind a `-` those of -x.
+fn put_number_and(mut out: [u8], at: u64, x: i64, mut v: [u64]) -> (end: u64)
+  requires at <= out.len and v.len == 33
+  ensures at <= end and end <= out.len and end <= at + 33
+  ensures (end < out.len or at + 33 <= out.len) implies end > at
+  ensures (x < 0 and at < out.len) implies (end > at and out[at] == 45)
+  ensures x >= 0 implies end <= at + 32
+  ensures v[0] == 0
+  ensures x >= 0 implies forall i in 0..end - at: out[at + i] == 48 + v[i + 1] - 10 * v[i]
+  ensures x < 0 implies forall i in 0..end - at - 1: out[at + 1 + i] == 48 + v[i + 1] - 10 * v[i]
+  ensures (end < out.len and x >= 0) implies v[end - at] == x
+  ensures (end < out.len and x < 0) implies v[end - at - 1] == 0 - x
+  ensures (end < out.len and x >= 0 and end > at + 1) implies out[at] != 48
+  ensures (end < out.len and x < 0 and end > at + 2) implies out[at + 1] != 48
+  ensures x >= 0 implies forall i in at..end: 48 <= out[i] and out[i] <= 57
+  ensures forall i in at + 1..end: 48 <= out[i] and out[i] <= 57
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if x >= 0 { return put_digits(mut out, at, far_from_0(x), 1, mut v); }
+  let begin = put_byte(mut out, at, 45);
+  return put_digits(mut out, begin, far_from_0(x), 1, mut v);
+}
+
+// x in digits, with a `-` in front when it is below 0.
+fn put_number(mut out: [u8], at: u64, x: i64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len and end <= at + 33
+  ensures (end < out.len or at + 33 <= out.len) implies end > at
+  ensures (x < 0 and at < out.len) implies out[at] == 45
+  ensures x >= 0 implies forall i in at..end: 48 <= out[i] and out[i] <= 57
+  ensures forall i in at + 1..end: 48 <= out[i] and out[i] <= 57
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut v = [0u64; 33];
+  return put_number_and(mut out, at, x, mut v);
+}
+
+// Writes x with a point in front of its last `places` digits, and shows in `v` that these are the digits of x: all of them, as if there were no point.
+fn put_point(mut out: [u8], at: u64, x: u64, places: u64, mut v: [u64]) -> (end: u64)
+  requires at <= out.len and 1 <= places and places <= 9 and v.len == 33
+  ensures at <= end and end <= out.len and end <= at + 33
+  ensures end < out.len implies (end > at + places + 1 and out[end - places - 1] == 46)
+  ensures v[0] == 0
+  ensures end < out.len implies v[end - 1 - at] == x
+  ensures end < out.len implies forall i in at..end - places - 1: out[i] == 48 + v[i + 1 - at] - 10 * v[i - at] and 48 <= out[i] and out[i] <= 57
+  ensures end < out.len implies forall i in end - places..end: out[i] == 48 + v[i - at] - 10 * v[i - 1 - at] and 48 <= out[i] and out[i] <= 57
+  ensures end < out.len and end > at + places + 2 implies out[at] != 48
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut d = [0u8; 33];
+  let n = put_digits(mut d, 0, x, places + 1, mut v);
+  let point = put_part(mut out, at, d, 0, n - places);
+  let behind = put_byte(mut out, point, 46);
+  return put_part(mut out, behind, d, n - places, n);
+}
+
+// x with a point in front of its last `places` digits: -305 with 2 places is -3.05, and 5 is 0.05. With 0 places there is no point.
+fn put_decimal(mut out: [u8], at: u64, x: i64, places: u64) -> (end: u64)
+  requires at <= out.len and places <= 9
+  ensures at <= end and end <= out.len and end <= at + 34
+  ensures end < out.len implies end > at + places
+  ensures (x < 0 and at < out.len) implies out[at] == 45
+  ensures (end < out.len and places > 0) implies (end > at + places + 1 and out[end - places - 1] == 46)
+  ensures (end < out.len and places > 0) implies forall i in end - places..end: 48 <= out[i] and out[i] <= 57
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if places == 0 { return put_number(mut out, at, x); }
+  let mut v = [0u64; 33];
+  let mut begin = at;
+  if x < 0 { begin = put_byte(mut out, at, 45); }
+  return put_point(mut out, begin, far_from_0(x), places, mut v);
+}
+
+// The bytes of `t` from `from` up to `to` - 1, and then spaces until it is `width` wide. What is wider is written as it is.
+fn put_left(mut out: [u8], at: u64, t: [u8], from: u64, to: u64, width: u64) -> (end: u64)
+  requires at <= out.len and from <= to and to <= t.len
+  ensures (at + width <= out.len and to - from <= width) implies end == at + width
+  ensures (at + (to - from) <= out.len and to - from > width) implies end == at + (to - from)
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..to - from: at + i < out.len implies out[at + i] == t[from + i]
+  ensures forall i in at + (to - from)..end: out[i] == 32
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let written = put_part(mut out, at, t, from, to);
+  if to - from >= width { return written; }
+  return put_many(mut out, written, 32, width - (to - from));
+}
+
+// The same with the spaces in front, for columns of numbers:
+//   let n = put_number(mut small, 0, x);   end = put_right(mut line, end, small, 0, n, 10);
+fn put_right(mut out: [u8], at: u64, t: [u8], from: u64, to: u64, width: u64) -> (end: u64)
+  requires at <= out.len and from <= to and to <= t.len
+  ensures (at + width <= out.len and to - from <= width) implies end == at + width
+  ensures (at + (to - from) <= out.len and to - from > width) implies end == at + (to - from)
+  ensures at <= end and end <= out.len
+  ensures (at + width <= out.len and to - from <= width) implies forall i in at..at + width - (to - from): out[i] == 32
+  ensures (at + width <= out.len and to - from <= width) implies forall i in 0..to - from: out[at + width - (to - from) + i] == t[from + i]
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut begin = at;
+  if to - from < width { begin = put_many(mut out, at, 32, width - (to - from)); }
+  return put_part(mut out, begin, t, from, to);
+}

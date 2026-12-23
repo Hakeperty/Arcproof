@@ -1,0 +1,388 @@
+# The library
+
+Each file of `library/` is an ordinary ArcProof program without a `main`. Nothing in it is trusted: what a program uses is proven again with
+that program. `use "library/text.arcp";` makes its functions known. (`use text;` and `use math;` take the older ones that are inside the compiler.)
+
+A part of a text is always given as `t, from, to`: the bytes from `from` up to `to - 1`, as in `print(t[from..to])`. All of them require
+`from <= to <= t.len`. A place that is not found is `to`.
+
+What a contract cannot say today is said here, under **Tested, not proven**. Functions of the library that are not named here are helpers of the others.
+
+## How to use it
+
+Put the folder `library` beside your program; a program cannot use files in a folder above its own. Then:
+
+- Name every file whose functions you call. `read.arcp` uses `text.arcp`, but a program that calls `text_end` itself has to say `use "library/text.arcp";` too.
+- `use "library/text.arcp";` and `use text;` do not go together, and neither can a function of your own have a name from here (AP0102).
+- Places, counts and widths are `u64`, bytes are `u8`, texts are `[u8]`. A text that `main` got ends at its first 0: use `text_end`.
+- An array that is changed is made with `let mut` and given with `mut`. Such a call is a statement of its own: `end = put_text(mut line, end, "x");`, never inside
+  `print(...)` or a calculation.
+- A byte is written as its number: 10 end of a line, 32 space, 34 `"`, 44 comma, 45 `-`, 46 point, 48 to 57 the digits, 58 colon, 59 semicolon.
+- After a call only the `ensures` of the function are known. When a proof needs more, read its contract in the file: it stands above the code.
+
+A whole program: it reads lines of a name and an amount, sorts them and prints a table with the sum.
+
+```arcp file=table.arcp
+use "library/text.arcp";
+use "library/read.arcp";
+use "library/write.arcp";
+use "library/sort_i64.arcp";
+
+const LINES = "Rent,850.00\nFood,312.5\nBooks,24.90\n";
+const MOST = 10;
+
+fn main() {
+  let mut cents = [0i64; MOST];      // the amounts, as cents
+  let mut starts = [0u64; MOST];     // where the line of each one begins
+  let mut n: u64 = 0;
+  let mut sum: i64 = 0;
+  let mut from: u64 = 0;
+  while from < LINES.len and n < MOST
+    invariant n <= MOST and forall i in 0..MOST: starts[i] <= LINES.len
+    invariant -1_000_000_000 * n <= sum and sum <= 1_000_000_000 * n
+    decreases LINES.len - from
+  {
+    let to = find_byte(LINES, from, LINES.len, 10);
+    let comma = find_byte(LINES, from, to, 44);
+    if comma < to and is_decimal(LINES, comma + 1, to, 2) {
+      let value = decimal_of(LINES, comma + 1, to, 2);
+      if -1_000_000_000 <= value and value <= 1_000_000_000 {
+        cents[n] = value;
+        starts[n] = from;
+        sum += value;
+        n += 1;
+      }
+    }
+    from = to + 1;
+  }
+  let mut t = [0u64; 2 * MOST];
+  sort_i64(mut cents, n, mut t);     // t[k] tells which line the amount at k came from
+  let mut line = [0u8; 80];
+  let mut small = [0u8; 40];
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n and n <= MOST and forall i in 0..n: t[i] < n
+    invariant forall i in 0..MOST: starts[i] <= LINES.len
+    decreases n - k
+  {
+    let begin = starts[t[k]];
+    let comma = find_byte(LINES, begin, LINES.len, 44);
+    let mut end = put_left(mut line, 0, LINES, begin, comma, 10);
+    let digits = put_decimal(mut small, 0, cents[k], 2);
+    end = put_right(mut line, end, small, 0, digits, 10);
+    print(line[0..end]);
+    k += 1;
+  }
+  let digits = put_decimal(mut small, 0, sum, 2);
+  let mut end = put_text(mut line, 0, "sum       ");
+  end = put_right(mut line, end, small, 0, digits, 10);
+  print(line[0..end]);
+}
+```
+
+```text
+Books          24.90
+Food          312.50
+Rent          850.00
+sum          1187.40
+```
+
+## text: looking at texts
+
+| Function | What it gives |
+|---|---|
+| `text_end(t)` | the first place with a 0, or `t.len`: how long an input of `main` is |
+| `find_byte(t, from, to, c)` | the first place with the byte c |
+| `find_text(t, from, to, w)` | the first place where the text w stands |
+| `is_word(t, from, to, w)` | whether the part is exactly w |
+| `stands_at(t, at, to, w)` | whether w stands at the place `at` |
+| `same_bytes(a, b)` | whether two whole arrays are equal |
+| `same_part(a, x, b, y, n)` | whether n bytes from x and from y on are equal; a and b can be the same array |
+| `same_letters(a, x, b, y, n)` | the same, with large and small letters (A to Z) taken as equal |
+| `same_start(a, a_from, a_to, b, b_from, b_to)` | how many bytes are equal at the start. The next byte says which text comes first |
+| `skip_spaces(t, from, to)` | the first place that is no space, tab or end of a line |
+| `spaces_begin(t, from, to)` | where the spaces at the end begin |
+| `digits_end(t, from, to)` | the first place that is no digit |
+| `field_end(t, from, to, mark)` | the first `mark` that is not between quotes |
+| `make_small(mut t, from, to)` | makes the letters A to Z small |
+| `is_space(c)`, `is_digit(c)`, `is_letter(c)` | what kind of byte c is |
+| `small_letter(c)`, `large_letter(c)` | the letter in the other size |
+
+```arcp file=text.arcp
+use "library/text.arcp";
+
+fn main() {
+  let line = "  Anna, 27, \"Bonn, Rhein\"  ";
+  let n = line.len;
+  let first = skip_spaces(line, 0, n);
+  let last = spaces_begin(line, first, n);
+  print("skip_spaces and spaces_begin [", line[first..last], "]");
+  let comma = find_byte(line, first, last, 44);
+  print("find_byte ", comma);
+  print("find_text ", find_text(line, 0, n, "Bonn"), " and ", find_text(line, 0, n, "Rome"));
+  print("is_word ", is_word(line, first, comma, "Anna"), " ", is_word(line, first, comma, "Ann"));
+  print("stands_at ", stands_at(line, 8, n, "27"), " ", stands_at(line, 7, n, "27"));
+  print("digits_end ", digits_end(line, 8, n));
+  print("field_end ", field_end(line, 11, last, 44), " and ", find_byte(line, 11, last, 44));
+  print("same_bytes ", same_bytes("abc", "abc"), " ", same_bytes("abc", "abcd"));
+  print("same_part ", same_part("banana", 1, "banana", 3, 3), " ", same_part("banana", 0, "banana", 1, 3));
+  print("same_letters ", same_letters("ANNA", 0, line, 2, 4), " ", same_letters("A[", 0, "a{", 0, 2));
+  let same = same_start("carpet", 0, 6, "cart", 0, 4);
+  print("same_start ", same);
+  let mut name = "ANNA-B";
+  make_small(mut name, 0, 6);
+  print("make_small ", name[0..6]);
+  let mut data = [0u8; 10];
+  data[0] = 65;
+  print("text_end ", text_end(data));
+  print("is_space ", is_space(32), ", is_digit ", is_digit(53), ", is_letter ", is_letter(53));
+  print("small_letter ", small_letter(65), ", large_letter ", large_letter(97));
+}
+```
+
+```text
+skip_spaces and spaces_begin [Anna, 27, "Bonn, Rhein"]
+find_byte 6
+find_text 13 and 27
+is_word true false
+stands_at true false
+digits_end 10
+field_end 25 and 17
+same_bytes true false
+same_part true false
+same_letters true false
+same_start 3
+make_small anna-b
+text_end 1
+is_space true, is_digit true, is_letter false
+small_letter 97, large_letter 65
+```
+
+**Tested, not proven:** which `mark` `field_end` takes when there are quotes in front of it; without quotes it is proven. That `find_text` gives the *first*
+place is proven, but in its helper `find_text_and`, which says it about any one place that the caller chooses; `find_text` itself
+promises it only for `from`.
+
+## write: putting a line together
+
+Each function writes from the place `at` on and gives the place behind what it wrote. When the array is full, the rest is left out and that place is
+`out.len`. What is in front of `at` stays as it was. `at <= out.len` is all that is required.
+
+| Function | What it writes |
+|---|---|
+| `put_byte(mut out, at, c)` | one byte |
+| `put_many(mut out, at, c, many)` | the same byte many times |
+| `put_text(mut out, at, w)` | the text w |
+| `put_part(mut out, at, t, from, to)` | a part of t |
+| `put_left(mut out, at, t, from, to, width)` | a part of t, then spaces up to the width |
+| `put_right(mut out, at, t, from, to, width)` | spaces up to the width, then the part of t |
+| `put_number(mut out, at, x)` | an `i64` |
+| `put_least(mut out, at, x, least)` | a `u64` with at least so many digits (1 to 32), zeros in front |
+| `put_decimal(mut out, at, x, places)` | x with a point in front of its last `places` digits (0 to 9) |
+
+```arcp file=write.arcp
+use "library/write.arcp";
+
+fn main() {
+  let mut line = [0u8; 80];
+  let mut small = [0u8; 40];
+  let mut end = put_text(mut line, 0, "put_text");
+  end = put_byte(mut line, end, 32);
+  end = put_many(mut line, end, 45, 5);
+  end = put_part(mut line, end, "put_part", 3, 8);
+  print(line[0..end]);
+  let n = put_number(mut small, 0, -1234);
+  end = put_left(mut line, 0, "put_left", 0, 8, 12);
+  end = put_right(mut line, end, small, 0, n, 8);
+  end = put_byte(mut line, end, 124);
+  print(line[0..end]);
+  end = put_least(mut line, 0, 7, 2);
+  end = put_byte(mut line, end, 58);
+  end = put_least(mut line, end, 125, 2);
+  print("put_least ", line[0..end]);
+  end = put_decimal(mut line, 0, -305, 2);
+  end = put_byte(mut line, end, 32);
+  end = put_decimal(mut line, end, 5, 2);
+  print("put_decimal ", line[0..end]);
+  end = put_text(mut line, 75, "too long for it");
+  print("full: ", end, " ", line[75..end]);
+}
+```
+
+```text
+put_text -----_part
+put_left       -1234|
+put_least 07:125
+put_decimal -3.05 0.05
+full: 80 too l
+```
+
+That the digits are those of x is proven in the helpers `put_digits`, `put_number_and` and `put_point`. They fill a table `v` that shows it: v[0] is 0 and
+`v[i + 1] == 10 * v[i] + digit i`, so v[2] is the number that the first two digits make, and the last one is x (without its `-`). A program whose own proof needs the value calls
+those. The functions above promise only the place, the `-`, the point and that the rest are digits, which keeps the proof of a program that prints numbers short.
+
+## read: numbers out of a text
+
+| Function | What it gives |
+|---|---|
+| `is_whole(t, from, to)` | whether the part is a whole number that fits in an `i64`: `-` or nothing, then digits only |
+| `whole_of(t, from, to)` | that number, and 0 when it is none |
+| `is_decimal(t, from, to, places)` | whether it is a number with at most `places` digits behind its point: `12`, `-3.5`, but not `.5` and `5.` |
+| `decimal_of(t, from, to, places)` | the number without its point: `-3.5` with 2 places is -350, and 0 when it is none. So money is counted in cents and never rounded |
+| `is_u64(t, from, to)`, `u64_of(t, from, to)` | the same as the first two for a `u64`, in digits only |
+
+```arcp file=read.arcp
+use "library/read.arcp";
+
+fn main() {
+  print("is_whole ", is_whole("-12", 0, 3), " ", is_whole("1-2", 0, 3), " ", is_whole("9223372036854775808", 0, 19));
+  print("whole_of ", whole_of("sum -12;", 4, 7));
+  print("is_decimal ", is_decimal("12.50", 0, 5, 2), " ", is_decimal("12.505", 0, 6, 2), " ", is_decimal("12.", 0, 3, 2));
+  print("is_u64 ", is_u64("18446744073709551615", 0, 20), ", u64_of ", u64_of("18446744073709551615", 0, 20));
+  print("decimal_of ", decimal_of("-3.5", 0, 4, 2), " ", decimal_of("0.05", 0, 4, 2), " ", decimal_of("7", 0, 1, 3));
+}
+```
+
+```text
+is_whole true false false
+whole_of -12
+is_decimal true false false
+is_u64 true, u64_of 18446744073709551615
+decimal_of -350 5 7000
+```
+
+A number has at most 60 bytes. That it is the right one is proven in the helpers `read_digits`, `read_decimal` and `decimal_and`, with the same kind of table as in `write`.
+
+**Tested, not proven:** that every right number is accepted. Proven is that what is accepted is a number, and `read_digits` stops only where the number gets too large.
+
+## files: why it failed
+
+`error_text(code)` gives the reason in words, with zeros behind it, for a number below 0 from `read_file`, `write_file`, `replace_file` or `write_program`.
+
+```arcp file=files.arcp
+use "library/files.arcp";
+use "library/text.arcp";
+
+fn main() {
+  let mut data = [0u8; 100];
+  let mut size = 0;
+  data, size = read_file("/no/such/file");
+  let why = error_text(size);
+  print("error_text ", why[0..text_end(why)]);
+}
+```
+
+```text
+error_text there is no such file or folder
+```
+
+## sort: with the same elements
+
+`sort_i64(mut a, n, mut t)` brings the first n elements into order, the smallest first; equal ones keep their order. Each type has a
+file of its own: `sort_i32`, `sort_u64`, `sort_u32` and `sort_u8` are there too. It requires `n <= a.len` and `2 * n <= t.len`. What is in `t` before does not matter. After it:
+
+- `t[i]` is the place where the element at i was before, so names, prices and dates of a row can follow the number they belong to;
+- `t[n + j]` is the place where the element that was at j is now.
+
+The contract says that both halves undo each other, that `a[i]` is the old element at `t[i]`, and that everything is in order. So no element is lost, none
+is there twice, and only one result meets the contract. It takes about n * log n steps (heapsort, and then one pass that proves the order).
+
+```arcp file=sort.arcp
+use "library/sort_i64.arcp";
+
+const NAMES = "Anna Ben  CarlaDora ";
+
+fn main() {
+  let mut ages = [41, 27, 35, 27];
+  let mut t = [0u64; 8];
+  sort_i64(mut ages, 4, mut t);
+  let mut k: u64 = 0;
+  while k < 4
+    invariant forall i in 0..4: t[i] < 4
+    decreases 4 - k
+  {
+    print("sort_i64 ", ages[k], " ", NAMES[5 * t[k]..5 * t[k] + 5]);
+    k += 1;
+  }
+  print("Anna is now at ", t[4]);
+}
+```
+
+```text
+sort_i64 27 Ben  
+sort_i64 27 Dora 
+sort_i64 35 Carla
+sort_i64 41 Anna 
+Anna is now at 3
+```
+
+**Not proven:** how fast it is. If the heap were wrong, the last pass would still sort, in up to n * n steps.
+
+## search: in arrays of numbers
+
+For `i64`, `i32`, `u64`, `u32` and `u8`, always the first n elements, `n <= a.len`. Each contract allows one answer.
+
+| Function | What it gives |
+|---|---|
+| `find_i64(a, n, x)` | the first place with x, or n |
+| `place_i64(a, n, x)` | for elements in order (required): the first place that is not below x. Takes 20 steps for a million elements |
+| `in_order_i64(a, n)` | whether they are in order, which is what `place_i64` requires |
+| `smallest_i64(a, n)`, `largest_i64(a, n)` | the first place of the smallest or largest; requires `n > 0` |
+| `turn_i64(mut a, n)` | turns them around: the last one comes first |
+
+```arcp file=search.arcp
+use "library/search.arcp";
+
+fn main() {
+  let mut a = [2, 3, 5, 5, 8];
+  print("in_order_i64 ", in_order_i64(a, 5));
+  print("find_i64 ", find_i64(a, 5, 5), " ", find_i64(a, 5, 4));
+  if in_order_i64(a, 5) { print("place_i64 ", place_i64(a, 5, 5), " ", place_i64(a, 5, 4), " ", place_i64(a, 5, 9)); }
+  print("smallest_i64 ", smallest_i64(a, 5), ", largest_i64 ", largest_i64(a, 5));
+  turn_i64(mut a, 5);
+  print("turn_i64 ", a[0], " ", a[1], " ", a[2], " ", a[3], " ", a[4]);
+}
+```
+
+```text
+in_order_i64 true
+find_i64 2 5
+place_i64 2 2 5
+smallest_i64 0, largest_i64 4
+turn_i64 8 5 5 3 2
+```
+
+## math
+
+Every name ends in the type of its inputs and its result.
+
+| Function | For | What it gives |
+|---|---|---|
+| `min(a, b)`, `max(a, b)`, `clamp(x, low, high)` | all types | the smaller, the larger, the nearest from low to high |
+| `abs(x)`, `sign(x)` | `i8` to `i64` | how far from 0 (not for the lowest number of the type); -1, 0 or 1 |
+| `divide_up(a, b)` | `i32 i64 u32 u64` | a / b rounded up |
+| `root(x)` | `i32 i64 u32 u64` | the square root, rounded down |
+| `power(base, exponent)` | `i32 i64 u32 u64` | the power, or the highest number of the type when it does not fit |
+| `gcd(a, b)` | `i32 i64 u32 u64` | the greatest number that divides both |
+| `digit_sum(x)`, `digit_count(x)` | `i32 i64 u32 u64` | the digits added up; how many there are |
+
+```arcp file=math.arcp
+use "library/math.arcp";
+
+fn main() {
+  print("min ", min_i32(3, -4), ", max ", max_u8(3, 4), ", clamp ", clamp_i64(300, 0, 255));
+  print("abs ", abs_i64(-7), ", sign ", sign_i8(-7));
+  print("divide_up ", divide_up_u32(10, 4), ", root ", root_u64(99));
+  print("power ", power_u64(2, 10), " ", power_i32(10, 10));
+  print("gcd ", gcd_u32(12, 18), ", digit_sum ", digit_sum_u32(287), ", digit_count ", digit_count_u32(287));
+}
+```
+
+```text
+min -4, max 4, clamp 255
+abs 7, sign -1
+divide_up 3, root 9
+power 1024 2147483647
+gcd 6, digit_sum 17, digit_count 3
+```
+
+**Tested, not proven:** `power` for an exponent above 2, that `gcd` divides both and is the greatest, and which number `digit_sum` gives above 9.

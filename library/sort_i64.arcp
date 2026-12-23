@@ -1,0 +1,195 @@
+// Sorting. The contract says that the result is in order, and that it has the same elements: `t` tells where each one came from.
+//   t[i]     the place where the element that is now at i was before
+//   t[n + j] the place where the element that was at j is now
+// The two halves undo each other, so no element is lost and none is there twice. Equal elements keep their order, so the contract allows
+// one result only. The caller gives `t`, with room for 2 * n numbers; what was in it does not matter. `t` also sorts whatever else
+// belongs to the numbers: the name of row t[i] goes with the number that is now at i.
+use "places.arcp";
+
+// Changes the elements at x and y, and says so in `t`. `b` is the array as it was at the start.
+fn swap_i64(mut a: [i64], n: u64, mut t: [u64], b: [i64], x: u64, y: u64)
+  requires n <= a.len and n <= b.len and 2 * n <= t.len and x < n and y < n
+  requires forall i in 0..n: t[i] < n
+  requires forall j in 0..n: t[n + j] < n
+  requires forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  requires forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  requires forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures a[x] == old(a)[y] and a[y] == old(a)[x] and t[x] == old(t)[y] and t[y] == old(t)[x]
+  ensures forall i in 0..a.len: (i != x and i != y) implies a[i] == old(a)[i]
+  ensures forall i in 0..n: (i != x and i != y) implies t[i] == old(t)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+{
+  let ax = a[x];
+  let ay = a[y];
+  let tx = t[x];
+  let ty = t[y];
+  a[x] = ay;
+  a[y] = ax;
+  t[x] = ty;
+  t[y] = tx;
+  t[n + ty] = x;
+  t[n + tx] = y;
+}
+
+// Lets the element at `top` sink in the heap of the first `end` elements until no element below it is larger. Of the heap nothing is
+// said: sort_i64 does not count on it.
+fn sink_i64(mut a: [i64], n: u64, mut t: [u64], b: [i64], top: u64, end: u64)
+  requires n <= a.len and n <= b.len and 2 * n <= t.len and top < end and end <= n
+  requires forall i in 0..n: t[i] < n
+  requires forall j in 0..n: t[n + j] < n
+  requires forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  requires forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  requires forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+{
+  let mut k = top;
+  while 2 * k + 1 < end
+    invariant k < end
+    invariant forall i in 0..n: t[i] < n
+    invariant forall j in 0..n: t[n + j] < n
+    invariant forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+    invariant forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+    invariant forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    invariant forall i in 2 * n..t.len: t[i] == old(t)[i]
+    decreases end - k
+  {
+    let mut below = 2 * k + 1;
+    if below + 1 < end and (a[below + 1] > a[below] or (a[below + 1] == a[below] and t[below + 1] > t[below])) { below = below + 1; }
+    if a[below] > a[k] or (a[below] == a[k] and t[below] > t[k]) {
+      swap_i64(mut a, n, mut t, b, k, below);
+      k = below;
+    } else { k = end - 1; }
+  }
+}
+
+// Brings the elements into order in n * log n steps (heapsort). What is proven is only that they stay the same elements.
+fn heap_i64(mut a: [i64], n: u64, mut t: [u64], b: [i64])
+  requires n <= a.len and n <= b.len and 2 * n <= t.len
+  requires forall i in 0..n: t[i] < n
+  requires forall j in 0..n: t[n + j] < n
+  requires forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  requires forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  requires forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+{
+  let mut top = n / 2;
+  while top > 0
+    invariant top <= n / 2
+    invariant forall i in 0..n: t[i] < n
+    invariant forall j in 0..n: t[n + j] < n
+    invariant forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+    invariant forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+    invariant forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    invariant forall i in 2 * n..t.len: t[i] == old(t)[i]
+    decreases top
+  {
+    top = top - 1;
+    sink_i64(mut a, n, mut t, b, top, n);
+  }
+  let mut end = n;
+  while end > 1
+    invariant end <= n
+    invariant forall i in 0..n: t[i] < n
+    invariant forall j in 0..n: t[n + j] < n
+    invariant forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+    invariant forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+    invariant forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    invariant forall i in 2 * n..t.len: t[i] == old(t)[i]
+    decreases end
+  {
+    end = end - 1;
+    swap_i64(mut a, n, mut t, b, 0, end);
+    sink_i64(mut a, n, mut t, b, 0, end);
+  }
+}
+
+// Goes through the elements and moves each one down to its place. This is where the order is proven. After heap_i64 nothing has to move,
+// so it takes n steps; without it, it would take up to n * n.
+fn settle_i64(mut a: [i64], n: u64, mut t: [u64], b: [i64])
+  requires n <= a.len and n <= b.len and 2 * n <= t.len
+  requires forall i in 0..n: t[i] < n
+  requires forall j in 0..n: t[n + j] < n
+  requires forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  requires forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  requires forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in 0..n, j in i + 1..n: a[i] < a[j] or (a[i] == a[j] and t[i] < t[j])
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+{
+  let mut done: u64 = 0;
+  while done < n
+    invariant done <= n
+    invariant forall i in 0..n: t[i] < n
+    invariant forall j in 0..n: t[n + j] < n
+    invariant forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+    invariant forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+    invariant forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+    invariant forall i in 0..done, j in i + 1..done: a[i] < a[j] or (a[i] == a[j] and t[i] < t[j])
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    invariant forall i in 2 * n..t.len: t[i] == old(t)[i]
+    decreases n - done
+  {
+    let mut k = done;
+    while k > 0 and (a[k - 1] > a[k] or (a[k - 1] == a[k] and t[k - 1] >= t[k]))
+      invariant k <= done and done < n
+      invariant forall i in 0..n: t[i] < n
+      invariant forall j in 0..n: t[n + j] < n
+      invariant forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+      invariant forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+      invariant forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+      invariant forall i in 0..done + 1, j in i + 1..done + 1: j == k or a[i] < a[j] or (a[i] == a[j] and t[i] < t[j])
+      invariant forall i in n..a.len: a[i] == old(a)[i]
+      invariant forall i in 2 * n..t.len: t[i] == old(t)[i]
+      decreases k
+    {
+      let one = origin(t, n, k - 1);
+      let other = origin(t, n, k);
+      swap_i64(mut a, n, mut t, b, k - 1, k);
+      k = k - 1;
+    }
+    done = done + 1;
+  }
+}
+
+// Sorts the first n elements, the smallest first; equal ones keep their order. `t` tells where each one came from.
+fn sort_i64(mut a: [i64], n: u64, mut t: [u64])
+  requires n <= a.len and 2 * n <= t.len
+  ensures forall i in 0..n, j in i + 1..n: a[i] < a[j] or (a[i] == a[j] and t[i] < t[j])
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == old(a)[j]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+{
+  let b = a;
+  places_start(mut t, n);
+  heap_i64(mut a, n, mut t, b);
+  settle_i64(mut a, n, mut t, b);
+}

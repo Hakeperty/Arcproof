@@ -1,0 +1,40 @@
+// What a number below 0 from read_file, write_file, replace_file or write_program means, in words.
+
+fn padded(w: [u8]) -> (r: [u8; 48])
+  requires w.len <= 47
+  ensures r[47] == 0
+  ensures forall i in 0..w.len: r[i] == w[i]
+{
+  let mut r = [0u8; 48];
+  let mut k: u64 = 0;
+  while k < w.len
+    invariant k <= w.len
+    invariant r[47] == 0
+    invariant forall i in 0..k: r[i] == w[i]
+    decreases w.len - k
+  {
+    r[k] = w[k];
+    k = k + 1;
+  }
+  return r;
+}
+
+// The words, with zeros behind them: let why = error_text(size);  print_error("cannot read it: ", why[0..text_end(why)]);
+fn error_text(code: i64) -> (r: [u8; 48])
+  ensures r[47] == 0
+{
+  if code >= 0 { return padded("no error"); }
+  if code == -1 or code == -13 { return padded("this is not allowed"); }
+  if code == -2 { return padded("there is no such file or folder"); }
+  if code == -5 { return padded("the disk does not answer as it should"); }
+  if code == -17 { return padded("something with this name is there already"); }
+  if code == -20 { return padded("a part of the path is no folder"); }
+  if code == -21 { return padded("it is a folder"); }
+  if code == -27 { return padded("the file is too large"); }
+  if code == -28 { return padded("the disk is full"); }
+  if code == -30 { return padded("this disk can only be read"); }
+  if code == -36 { return padded("the path is too long"); }
+  if code == -40 { return padded("there are too many links in the path"); }
+  if code == -95 { return padded("it is no ordinary file"); }
+  return padded("the system refuses it");
+}

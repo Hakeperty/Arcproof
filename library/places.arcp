@@ -1,0 +1,32 @@
+// The table of places that all sorts use: see sort_i64.arcp.
+
+// Writes 0, 1, 2 ... into both halves: every element is where it was.
+fn places_start(mut t: [u64], n: u64)
+  requires 2 * n <= t.len
+  ensures forall i in 0..n: t[i] == i
+  ensures forall i in 0..n: t[n + i] == i
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: t[i] == i
+    invariant forall i in 0..k: t[n + i] == i
+    invariant forall i in 2 * n..t.len: t[i] == old(t)[i]
+    decreases n - k
+  {
+    t[k] = k;
+    t[n + k] = k;
+    k = k + 1;
+  }
+}
+
+// The place where the element at x came from. What is noted there leads back to x, so no other place has an element from there.
+fn origin(t: [u64], n: u64, x: u64) -> (r: u64)
+  requires 2 * n <= t.len and x < n
+  requires forall i in 0..n: t[i] < n
+  requires forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures r == t[x] and r < n and t[n + r] == x
+{
+  return t[x];
+}

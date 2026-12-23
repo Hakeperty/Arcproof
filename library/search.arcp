@@ -1,0 +1,590 @@
+// Searching in arrays of numbers. All of these look at the first n elements only. Each contract allows one answer.
+
+// The first place with x, or n when there is none. Looks at one element after the other.
+fn find_i64(a: [i64], n: u64, x: i64) -> (r: u64)
+  requires n <= a.len
+  ensures r <= n
+  ensures forall i in 0..r: a[i] != x
+  ensures r < n implies a[r] == x
+{
+  let mut k: u64 = 0;
+  while k < n and a[k] != x
+    invariant k <= n
+    invariant forall i in 0..k: a[i] != x
+    decreases n - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// Is every element at most as large as the ones behind it?
+fn in_order_i64(a: [i64], n: u64) -> (r: bool)
+  requires n <= a.len
+  ensures r == forall i in 0..n, j in i..n: a[i] <= a[j]
+{
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= k
+    invariant k <= n or n == 0
+    invariant forall i in 0..n, j in i..n: j < k implies a[i] <= a[j]
+    decreases n - k
+  {
+    if a[k - 1] > a[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// For elements that are in order: the first place where the element is not below x, or n. So x is there exactly when r < n and a[r] == x,
+// and otherwise r is the place where it belongs. Halves what is left each time: 20 steps for a million elements.
+fn place_i64(a: [i64], n: u64, x: i64) -> (r: u64)
+  requires n <= a.len
+  requires forall i in 0..n, j in i..n: a[i] <= a[j]
+  ensures r <= n
+  ensures forall i in 0..r: a[i] < x
+  ensures forall i in r..n: a[i] >= x
+{
+  let mut low: u64 = 0;
+  let mut high = n;
+  while low < high
+    invariant low <= high and high <= n
+    invariant forall i in 0..low: a[i] < x
+    invariant forall i in high..n: a[i] >= x
+    decreases high - low
+  {
+    let middle = low + (high - low) / 2;
+    if a[middle] < x { low = middle + 1; } else { high = middle; }
+  }
+  return low;
+}
+
+// The first place of the smallest element.
+fn smallest_i64(a: [i64], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] <= a[i]
+  ensures forall i in 0..r: a[r] < a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] <= a[i]
+    invariant forall i in 0..best: a[best] < a[i]
+    decreases n - k
+  {
+    if a[k] < a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+// The first place of the largest element.
+fn largest_i64(a: [i64], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] >= a[i]
+  ensures forall i in 0..r: a[r] > a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] >= a[i]
+    invariant forall i in 0..best: a[best] > a[i]
+    decreases n - k
+  {
+    if a[k] > a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+// Turns the first n elements around: the last one comes first.
+fn turn_i64(mut a: [i64], n: u64)
+  requires n <= a.len
+  ensures forall i in 0..n: a[i] == old(a)[n - 1 - i]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+{
+  let mut k: u64 = 0;
+  while k < n / 2
+    invariant k <= n / 2
+    invariant forall i in 0..k: a[i] == old(a)[n - 1 - i]
+    invariant forall i in n - k..n: a[i] == old(a)[n - 1 - i]
+    invariant forall i in k..n - k: a[i] == old(a)[i]
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    decreases n - k
+  {
+    let x = a[k];
+    a[k] = a[n - 1 - k];
+    a[n - 1 - k] = x;
+    k = k + 1;
+  }
+}
+
+// ---- made by widths.py from the functions for i64, do not change here ----
+
+fn find_i32(a: [i32], n: u64, x: i32) -> (r: u64)
+  requires n <= a.len
+  ensures r <= n
+  ensures forall i in 0..r: a[i] != x
+  ensures r < n implies a[r] == x
+{
+  let mut k: u64 = 0;
+  while k < n and a[k] != x
+    invariant k <= n
+    invariant forall i in 0..k: a[i] != x
+    decreases n - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn in_order_i32(a: [i32], n: u64) -> (r: bool)
+  requires n <= a.len
+  ensures r == forall i in 0..n, j in i..n: a[i] <= a[j]
+{
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= k
+    invariant k <= n or n == 0
+    invariant forall i in 0..n, j in i..n: j < k implies a[i] <= a[j]
+    decreases n - k
+  {
+    if a[k - 1] > a[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+fn place_i32(a: [i32], n: u64, x: i32) -> (r: u64)
+  requires n <= a.len
+  requires forall i in 0..n, j in i..n: a[i] <= a[j]
+  ensures r <= n
+  ensures forall i in 0..r: a[i] < x
+  ensures forall i in r..n: a[i] >= x
+{
+  let mut low: u64 = 0;
+  let mut high = n;
+  while low < high
+    invariant low <= high and high <= n
+    invariant forall i in 0..low: a[i] < x
+    invariant forall i in high..n: a[i] >= x
+    decreases high - low
+  {
+    let middle = low + (high - low) / 2;
+    if a[middle] < x { low = middle + 1; } else { high = middle; }
+  }
+  return low;
+}
+
+fn smallest_i32(a: [i32], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] <= a[i]
+  ensures forall i in 0..r: a[r] < a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] <= a[i]
+    invariant forall i in 0..best: a[best] < a[i]
+    decreases n - k
+  {
+    if a[k] < a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn largest_i32(a: [i32], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] >= a[i]
+  ensures forall i in 0..r: a[r] > a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] >= a[i]
+    invariant forall i in 0..best: a[best] > a[i]
+    decreases n - k
+  {
+    if a[k] > a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn turn_i32(mut a: [i32], n: u64)
+  requires n <= a.len
+  ensures forall i in 0..n: a[i] == old(a)[n - 1 - i]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+{
+  let mut k: u64 = 0;
+  while k < n / 2
+    invariant k <= n / 2
+    invariant forall i in 0..k: a[i] == old(a)[n - 1 - i]
+    invariant forall i in n - k..n: a[i] == old(a)[n - 1 - i]
+    invariant forall i in k..n - k: a[i] == old(a)[i]
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    decreases n - k
+  {
+    let x = a[k];
+    a[k] = a[n - 1 - k];
+    a[n - 1 - k] = x;
+    k = k + 1;
+  }
+}
+
+fn find_u64(a: [u64], n: u64, x: u64) -> (r: u64)
+  requires n <= a.len
+  ensures r <= n
+  ensures forall i in 0..r: a[i] != x
+  ensures r < n implies a[r] == x
+{
+  let mut k: u64 = 0;
+  while k < n and a[k] != x
+    invariant k <= n
+    invariant forall i in 0..k: a[i] != x
+    decreases n - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn in_order_u64(a: [u64], n: u64) -> (r: bool)
+  requires n <= a.len
+  ensures r == forall i in 0..n, j in i..n: a[i] <= a[j]
+{
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= k
+    invariant k <= n or n == 0
+    invariant forall i in 0..n, j in i..n: j < k implies a[i] <= a[j]
+    decreases n - k
+  {
+    if a[k - 1] > a[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+fn place_u64(a: [u64], n: u64, x: u64) -> (r: u64)
+  requires n <= a.len
+  requires forall i in 0..n, j in i..n: a[i] <= a[j]
+  ensures r <= n
+  ensures forall i in 0..r: a[i] < x
+  ensures forall i in r..n: a[i] >= x
+{
+  let mut low: u64 = 0;
+  let mut high = n;
+  while low < high
+    invariant low <= high and high <= n
+    invariant forall i in 0..low: a[i] < x
+    invariant forall i in high..n: a[i] >= x
+    decreases high - low
+  {
+    let middle = low + (high - low) / 2;
+    if a[middle] < x { low = middle + 1; } else { high = middle; }
+  }
+  return low;
+}
+
+fn smallest_u64(a: [u64], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] <= a[i]
+  ensures forall i in 0..r: a[r] < a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] <= a[i]
+    invariant forall i in 0..best: a[best] < a[i]
+    decreases n - k
+  {
+    if a[k] < a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn largest_u64(a: [u64], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] >= a[i]
+  ensures forall i in 0..r: a[r] > a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] >= a[i]
+    invariant forall i in 0..best: a[best] > a[i]
+    decreases n - k
+  {
+    if a[k] > a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn turn_u64(mut a: [u64], n: u64)
+  requires n <= a.len
+  ensures forall i in 0..n: a[i] == old(a)[n - 1 - i]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+{
+  let mut k: u64 = 0;
+  while k < n / 2
+    invariant k <= n / 2
+    invariant forall i in 0..k: a[i] == old(a)[n - 1 - i]
+    invariant forall i in n - k..n: a[i] == old(a)[n - 1 - i]
+    invariant forall i in k..n - k: a[i] == old(a)[i]
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    decreases n - k
+  {
+    let x = a[k];
+    a[k] = a[n - 1 - k];
+    a[n - 1 - k] = x;
+    k = k + 1;
+  }
+}
+
+fn find_u32(a: [u32], n: u64, x: u32) -> (r: u64)
+  requires n <= a.len
+  ensures r <= n
+  ensures forall i in 0..r: a[i] != x
+  ensures r < n implies a[r] == x
+{
+  let mut k: u64 = 0;
+  while k < n and a[k] != x
+    invariant k <= n
+    invariant forall i in 0..k: a[i] != x
+    decreases n - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn in_order_u32(a: [u32], n: u64) -> (r: bool)
+  requires n <= a.len
+  ensures r == forall i in 0..n, j in i..n: a[i] <= a[j]
+{
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= k
+    invariant k <= n or n == 0
+    invariant forall i in 0..n, j in i..n: j < k implies a[i] <= a[j]
+    decreases n - k
+  {
+    if a[k - 1] > a[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+fn place_u32(a: [u32], n: u64, x: u32) -> (r: u64)
+  requires n <= a.len
+  requires forall i in 0..n, j in i..n: a[i] <= a[j]
+  ensures r <= n
+  ensures forall i in 0..r: a[i] < x
+  ensures forall i in r..n: a[i] >= x
+{
+  let mut low: u64 = 0;
+  let mut high = n;
+  while low < high
+    invariant low <= high and high <= n
+    invariant forall i in 0..low: a[i] < x
+    invariant forall i in high..n: a[i] >= x
+    decreases high - low
+  {
+    let middle = low + (high - low) / 2;
+    if a[middle] < x { low = middle + 1; } else { high = middle; }
+  }
+  return low;
+}
+
+fn smallest_u32(a: [u32], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] <= a[i]
+  ensures forall i in 0..r: a[r] < a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] <= a[i]
+    invariant forall i in 0..best: a[best] < a[i]
+    decreases n - k
+  {
+    if a[k] < a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn largest_u32(a: [u32], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] >= a[i]
+  ensures forall i in 0..r: a[r] > a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] >= a[i]
+    invariant forall i in 0..best: a[best] > a[i]
+    decreases n - k
+  {
+    if a[k] > a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn turn_u32(mut a: [u32], n: u64)
+  requires n <= a.len
+  ensures forall i in 0..n: a[i] == old(a)[n - 1 - i]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+{
+  let mut k: u64 = 0;
+  while k < n / 2
+    invariant k <= n / 2
+    invariant forall i in 0..k: a[i] == old(a)[n - 1 - i]
+    invariant forall i in n - k..n: a[i] == old(a)[n - 1 - i]
+    invariant forall i in k..n - k: a[i] == old(a)[i]
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    decreases n - k
+  {
+    let x = a[k];
+    a[k] = a[n - 1 - k];
+    a[n - 1 - k] = x;
+    k = k + 1;
+  }
+}
+
+fn find_u8(a: [u8], n: u64, x: u8) -> (r: u64)
+  requires n <= a.len
+  ensures r <= n
+  ensures forall i in 0..r: a[i] != x
+  ensures r < n implies a[r] == x
+{
+  let mut k: u64 = 0;
+  while k < n and a[k] != x
+    invariant k <= n
+    invariant forall i in 0..k: a[i] != x
+    decreases n - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn in_order_u8(a: [u8], n: u64) -> (r: bool)
+  requires n <= a.len
+  ensures r == forall i in 0..n, j in i..n: a[i] <= a[j]
+{
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= k
+    invariant k <= n or n == 0
+    invariant forall i in 0..n, j in i..n: j < k implies a[i] <= a[j]
+    decreases n - k
+  {
+    if a[k - 1] > a[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+fn place_u8(a: [u8], n: u64, x: u8) -> (r: u64)
+  requires n <= a.len
+  requires forall i in 0..n, j in i..n: a[i] <= a[j]
+  ensures r <= n
+  ensures forall i in 0..r: a[i] < x
+  ensures forall i in r..n: a[i] >= x
+{
+  let mut low: u64 = 0;
+  let mut high = n;
+  while low < high
+    invariant low <= high and high <= n
+    invariant forall i in 0..low: a[i] < x
+    invariant forall i in high..n: a[i] >= x
+    decreases high - low
+  {
+    let middle = low + (high - low) / 2;
+    if a[middle] < x { low = middle + 1; } else { high = middle; }
+  }
+  return low;
+}
+
+fn smallest_u8(a: [u8], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] <= a[i]
+  ensures forall i in 0..r: a[r] < a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] <= a[i]
+    invariant forall i in 0..best: a[best] < a[i]
+    decreases n - k
+  {
+    if a[k] < a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn largest_u8(a: [u8], n: u64) -> (r: u64)
+  requires 0 < n and n <= a.len
+  ensures r < n
+  ensures forall i in 0..n: a[r] >= a[i]
+  ensures forall i in 0..r: a[r] > a[i]
+{
+  let mut best: u64 = 0;
+  let mut k: u64 = 1;
+  while k < n
+    invariant best < k and k <= n
+    invariant forall i in 0..k: a[best] >= a[i]
+    invariant forall i in 0..best: a[best] > a[i]
+    decreases n - k
+  {
+    if a[k] > a[best] { best = k; }
+    k = k + 1;
+  }
+  return best;
+}
+
+fn turn_u8(mut a: [u8], n: u64)
+  requires n <= a.len
+  ensures forall i in 0..n: a[i] == old(a)[n - 1 - i]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+{
+  let mut k: u64 = 0;
+  while k < n / 2
+    invariant k <= n / 2
+    invariant forall i in 0..k: a[i] == old(a)[n - 1 - i]
+    invariant forall i in n - k..n: a[i] == old(a)[n - 1 - i]
+    invariant forall i in k..n - k: a[i] == old(a)[i]
+    invariant forall i in n..a.len: a[i] == old(a)[i]
+    decreases n - k
+  {
+    let x = a[k];
+    a[k] = a[n - 1 - k];
+    a[n - 1 - k] = x;
+    k = k + 1;
+  }
+}
