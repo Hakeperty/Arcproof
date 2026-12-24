@@ -1,0 +1,2119 @@
+// Building conditions, and products of variables.
+//
+// The conditions know only sums, so a product is a variable of its own, and this file says what is known about it.
+//
+// A question comes in the form of checker/checker.arcp, and behind it its products: how many, then for each the sums value, x and y:
+//
+//   sum = how-many k { variable factor }
+//
+// This file does not call the prover. It says what to ask, and goes on when it is told the answer:
+//
+//   s = a_pr_begin_to(s, data, start, end);
+//   while s[A_PR_STATE] != 0 { data = a_pr_question(data, s); ...prove and check it...; s = a_pr_next(s, answer); }
+//
+// answer: 1 the checker accepted a proof, 2 it refused one, 3 the values at A_PV_MODEL (one long number for each variable) break it,
+// 4 the prover gave up. At the end A_PR_RESULT has the result, with 3 the values are at A_PV_MODEL.
+//
+// Trusted: a_pr_corner, a_pr_pair, a_pr_real, a_pr_refuted and what is asked in a_pr_case and a_pr_inside. All the rest only picks numbers and
+// products to use them with, and any of them are right.
+// When something is full or a number is too long, A_S_FINE becomes 0, and the result is "gave up".
+
+use "places.arcp";
+use "long.arcp";
+
+// ---- places ----
+
+fn a_pr_get(a: [i64; A_S_SIZE], p: i64) -> (v: i64)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  -A_UNIT < v and v < A_UNIT
+  ensures  0 <= p and p < A_S_SIZE implies v == a[p]
+{
+  if p < 0 or p >= A_S_SIZE { return 0; }
+  return a[p];
+}
+
+fn a_pr_set(a: [i64; A_S_SIZE], p: i64, v: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+  ensures  A_PR <= p and p < A_S_SIZE and -A_UNIT < v and v < A_UNIT implies s[p] == v
+  ensures  forall i in 0..A_S_SIZE: i != p and i != A_S_FINE implies s[i] == a[i]
+{
+  let mut s = a;
+  if p < A_PR or p >= A_S_SIZE or v <= -A_UNIT or v >= A_UNIT { s[A_S_FINE] = 0; return s; }
+  s[p] = v;
+  return s;
+}
+
+// One more number on the heap.
+fn a_pr_put(a: [i64; A_S_SIZE], v: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let at = s[A_PR_END];
+  if at < A_PH_HEAP or at >= A_S_SIZE or v <= -A_UNIT or v >= A_UNIT { s[A_S_FINE] = 0; return s; }
+  s[at] = v;
+  s[A_PR_END] = at + 1;
+  return s;
+}
+
+// A variable that stands in a sum. a_pr_walk has looked at all of them.
+fn a_pr_var(a: [i64; A_S_SIZE], p: i64) -> (v: i64)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  0 <= v and v < A_PV_MOST
+{
+  let v = a_pr_get(a, p);
+  if v < 0 or v >= A_PV_MOST { return 0; }
+  return v;
+}
+
+// Where term i of a sum is.
+fn a_pr_term(sum: i64, i: i64) -> (p: i64)
+  requires -A_FAR < sum and sum < A_FAR and 0 <= i and i <= A_UNIT
+  = sum + 1 + A_PR_W + i * A_PR_TERM;
+
+// ---- numbers ----
+
+// A_PR_W digits at p as a long number.
+fn a_pr_read(a: [i64; A_S_SIZE], p: i64, to: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_FAR < p and p < A_FAR
+  requires 0 <= to and to + A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let mut n = 0;
+  let mut j = 0;
+  while j < A_PR_W
+    invariant 0 <= j and j <= A_PR_W and 0 <= n and n <= j
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases A_PR_W - j
+  {
+    let d = a_pr_get(s, p + j);
+    s[to + 1 + j] = d;
+    j = j + 1;
+    if d != 0 { n = j; }
+  }
+  s[to] = n;
+  s = a_long_tidy(s, to);
+  return s;
+}
+
+// A long number, tidy, as A_PR_W digits on the heap.
+fn a_pr_write(a: [i64; A_S_SIZE], from: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 0 <= from and from + A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = s[from];
+  if n < 0 or n > A_PR_W { return a_fail(s); }
+  let mut j = 0;
+  while j < A_PR_W
+    invariant 0 <= j and j <= A_PR_W
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases A_PR_W - j
+  {
+    let d = if j < n { s[from + 1 + j] } else { 0 };
+    s = a_pr_put(s, d);
+    j = j + 1;
+  }
+  return s;
+}
+
+// to = to + by * x, tidy.
+fn a_pr_more(a: [i64; A_S_SIZE], to: i64, by: i64, x: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 0 <= to and to + A_S_LONG <= A_S_SIZE and 0 <= by and by + A_S_LONG <= A_S_SIZE and 0 <= x and x + A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_long_add_product(s, to, by, x);
+  s = a_long_tidy(s, to);
+  return s;
+}
+
+// to = the largest whole number that is not above x / y. y is not 0.
+fn a_pr_floor(a: [i64; A_S_SIZE], x: i64, y: i64, to: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 0 <= x and x + A_S_LONG <= A_S_SIZE and 0 <= y and y + A_S_LONG <= A_S_SIZE and 0 <= to and to + A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let above = a_long_sign(s, x);
+  let under = a_long_sign(s, y);
+  if under == 0 { return a_fail(s); }
+  s = a_long_copy(s, x, A_PN_P);
+  if above < 0 { s = a_long_negate(s, A_PN_P); }
+  s = a_long_copy(s, y, A_PN_Q);
+  if under < 0 { s = a_long_negate(s, A_PN_Q); }
+  s = a_long_divide(s, A_PN_P, A_PN_Q, to);
+  if above * under < 0 {
+    if a_long_sign(s, A_PN_P) != 0 { s = a_pr_more(s, to, A_PN_ONE, A_PN_ONE); }
+    s = a_long_negate(s, to);
+  }
+  return s;
+}
+
+// ---- sums ----
+
+// The sum that is only the long number at `from`. It starts where the heap ended.
+fn a_pr_sum_num(a: [i64; A_S_SIZE], from: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 0 <= from and from + A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_put(s, 0);
+  s = a_pr_write(s, from);
+  return s;
+}
+
+fn a_pr_sum_var(a: [i64; A_S_SIZE], v: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_put(s, 1);
+  s = a_long_set(s, A_PN_G, 0);
+  s = a_pr_write(s, A_PN_G);
+  s = a_pr_put(s, v);
+  s = a_pr_write(s, A_PN_ONE);
+  return s;
+}
+
+// The sum x + by * y, with a long number `by`, on the heap.
+fn a_pr_plus(a: [i64; A_S_SIZE], x: i64, by: i64, y: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < x and x < A_UNIT and -A_UNIT < y and y < A_UNIT
+  requires 0 <= by and by + A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let at = s[A_PR_END];
+  let nx = a_pr_get(s, x);
+  let ny = a_pr_get(s, y);
+  if nx < 0 or ny < 0 { return a_fail(s); }
+  s = a_pr_put(s, 0);
+  s = a_pr_read(s, x + 1, A_PN_G);
+  s = a_pr_read(s, y + 1, A_PN_H);
+  s = a_pr_more(s, A_PN_G, by, A_PN_H);
+  s = a_pr_write(s, A_PN_G);
+  let mut i = 0;
+  let mut j = 0;
+  let mut n = 0;
+  while i < nx or j < ny
+    invariant 0 <= i and i <= nx and 0 <= j and j <= ny and 0 <= n and n <= i + j
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases nx - i + ny - j
+  {
+    let p = a_pr_term(x, i);
+    let q = a_pr_term(y, j);
+    let v = if i < nx { a_pr_get(s, p) } else { A_UNIT };
+    let w = if j < ny { a_pr_get(s, q) } else { A_UNIT };
+    s = a_long_set(s, A_PN_G, 0);
+    if v <= w and i < nx { s = a_pr_read(s, p + 1, A_PN_G); }
+    if w <= v and j < ny {
+      s = a_pr_read(s, q + 1, A_PN_H);
+      s = a_pr_more(s, A_PN_G, by, A_PN_H);
+    }
+    if a_long_sign(s, A_PN_G) != 0 {
+      s = a_pr_put(s, if v <= w { v } else { w });
+      s = a_pr_write(s, A_PN_G);
+      n = n + 1;
+    }
+    let left = i < nx and v <= w;
+    let right = j < ny and w <= v;
+    if left { i = i + 1; }
+    if right or not left { j = j + 1; }
+  }
+  s = a_pr_set(s, at, n);
+  return s;
+}
+
+// Are n numbers from x on the same as those from y on?
+fn a_pr_equal(a: [i64; A_S_SIZE], x: i64, y: i64, n: i64) -> (r: bool)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_FAR < x and x < A_FAR and -A_FAR < y and y < A_FAR and -A_FAR < n and n < A_FAR
+{
+  let mut j = 0;
+  while j < n
+    invariant 0 <= j and (j <= n or n < 0)
+    decreases n - j
+  {
+    if a_pr_get(a, x + j) != a_pr_get(a, y + j) { return false; }
+    j = j + 1;
+  }
+  return true;
+}
+
+fn a_pr_same_sum(a: [i64; A_S_SIZE], x: i64, y: i64) -> (r: bool)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < x and x < A_UNIT and -A_UNIT < y and y < A_UNIT
+{
+  let n = a_pr_get(a, x);
+  if n < 0 or n != a_pr_get(a, y) { return false; }
+  return a_pr_equal(a, x, y, 1 + A_PR_W + n * A_PR_TERM);
+}
+
+// The value of a sum, with the variables at `values`, one long number each.
+fn a_pr_value(a: [i64; A_S_SIZE], sum: i64, values: i64, to: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+  requires 0 <= to and to + A_S_LONG <= A_S_SIZE
+  requires 0 <= values and values + A_PV_MOST * A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = a_pr_get(s, sum);
+  s = a_pr_read(s, sum + 1, to);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let p = a_pr_term(sum, i);
+    let v = a_pr_var(s, p);
+    s = a_pr_read(s, p + 1, A_PN_F);
+    s = a_pr_more(s, to, A_PN_F, values + A_S_LONG * v);
+    i = i + 1;
+  }
+  return s;
+}
+
+// ---- formulas ----
+
+// x <= y, as the sum x - y.
+fn a_pr_le(a: [i64; A_S_SIZE], x: i64, y: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < x and x < A_UNIT and -A_UNIT < y and y < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_put(s, 2);
+  s = a_pr_plus(s, x, A_PN_MINUS, y);
+  return s;
+}
+
+// x == y.
+fn a_pr_eq(a: [i64; A_S_SIZE], x: i64, y: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < x and x < A_UNIT and -A_UNIT < y and y < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_put(s, 5);
+  s = a_pr_put(s, 2);
+  s = a_pr_le(s, x, y);
+  s = a_pr_le(s, y, x);
+  return s;
+}
+
+// The start of "all of n formulas together imply another one": the n formulas come next, and then that one.
+fn a_pr_when(a: [i64; A_S_SIZE], n: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_put(s, 6);
+  s = a_pr_put(s, 2);
+  s = a_pr_put(s, 4);
+  s = a_pr_put(s, 5);
+  s = a_pr_put(s, n);
+  return s;
+}
+
+// Goes over one formula. A_PR_NEXT is where it ends then. With `keep` its comparisons go on the list A_PA_AT.
+fn a_pr_walk(a: [i64; A_S_SIZE], from: i64, keep: bool) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < from and from < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let mut p = from;
+  let mut open = 1;
+  while open > 0 and p < A_S_SIZE
+    invariant 0 <= open and open <= A_FAR
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases A_S_SIZE - p
+  {
+    if p < 0 { return a_fail(s); }
+    let tag = s[p];
+    let n = a_pr_get(s, p + 1);
+    if tag < 0 or tag > 6 or n < 0 { return a_fail(s); }
+    if tag <= 1 { p = p + 1; open = open - 1; }
+    else if tag == 2 {
+      let end = a_pr_term(p + 1, n);
+      if end > A_S_SIZE { return a_fail(s); }
+      if keep {
+        let k = s[A_PR_ATOMS];
+        if k < 0 or k >= A_PA_MOST { return a_fail(s); }
+        s[A_PA_AT + k] = p + 1;
+        s[A_PR_ATOMS] = k + 1;
+      }
+      let vars = s[A_PR_VARS];
+      let mut q = p + 2 + A_PR_W;
+      while q < end
+        invariant 0 <= q
+        invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+        decreases end - q
+      {
+        let v = a_pr_get(s, q);
+        if v < 0 or v >= vars { return a_fail(s); }
+        q = q + A_PR_TERM;
+      }
+      p = end;
+      open = open - 1;
+    }
+    else if tag == 3 {
+      if n >= s[A_PR_VARS] { return a_fail(s); }
+      p = p + 2;
+      open = open - 1;
+    }
+    else if tag == 4 { p = p + 1; }
+    else { p = p + 2; open = open - 1 + n; if open > A_FAR { return a_fail(s); } }
+  }
+  if open > 0 or p < 0 or p >= A_UNIT { return a_fail(s); }
+  s[A_PR_NEXT] = p;
+  return s;
+}
+
+// Is a formula true for the values at `values`? The answer goes to A_PR_YES. Yes/no variables are 0 or something else.
+fn a_pr_holds(a: [i64; A_S_SIZE], from: i64, values: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < from and from < A_UNIT
+  requires 0 <= values and values + A_PV_MOST * A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_PR_YES] = 0;
+  let mut p = from;
+  let mut deep = 0;
+  let mut end = false;
+  while not end and p < A_S_SIZE
+    invariant 0 <= deep and deep <= A_PS_DEEP and from <= p
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases (if end { 0 } else { A_S_SIZE - p })
+  {
+    if p < 0 { return a_fail(s); }
+    let tag = s[p];
+    let n = a_pr_get(s, p + 1);
+    if n < 0 { return a_fail(s); }
+    let mut known = true;
+    let mut yes = tag == 0;
+    if tag == 0 or tag == 1 { p = p + 1; }
+    else if tag == 2 {
+      s = a_pr_value(s, p + 1, values, A_PN_S);
+      yes = a_long_sign(s, A_PN_S) <= 0;
+      p = a_pr_term(p + 1, n);
+    }
+    else if tag == 3 {
+      if n >= A_PV_MOST { return a_fail(s); }
+      yes = a_long_sign(s, values + A_S_LONG * n) != 0;
+      p = p + 2;
+    }
+    else if tag >= 4 and tag <= 6 {
+      if deep >= A_PS_DEEP { return a_fail(s); }
+      yes = tag == 5;
+      let many = if tag == 4 { 1 } else { n };
+      if many > 0 {
+        known = false;
+        let t = A_PS_AT + 3 * deep;
+        s[t] = tag;
+        s[t + 1] = many;
+        s[t + 2] = if yes { 1 } else { 0 };
+        deep = deep + 1;
+      }
+      p = if tag == 4 { p + 1 } else { p + 2 };
+    }
+    else { return a_fail(s); }
+    // Hand the answer on to the formulas around it.
+    while known and deep > 0
+      invariant 0 <= deep and deep <= A_PS_DEEP
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases (if known { deep + 1 } else { 0 })
+    {
+      let t2 = A_PS_AT + 3 * deep - 3;
+      let around = s[t2];
+      let left = s[t2 + 1] - 1;
+      let so_far = s[t2 + 2] != 0;
+      if around == 4 { yes = not yes; }
+      else if around == 5 { yes = yes and so_far; }
+      else { yes = yes or so_far; }
+      if left > 0 {
+        s[t2 + 1] = left;
+        s[t2 + 2] = if yes { 1 } else { 0 };
+        known = false;
+      } else { deep = deep - 1; }
+    }
+    if known {
+      s[A_PR_YES] = if yes { 1 } else { 0 };
+      end = true;
+    }
+  }
+  if not end { return a_fail(s); }
+  return s;
+}
+
+// ---- the question ----
+
+// Long numbers for low and high of a variable, wherever they are.
+fn a_pr_copy_limits(a: [i64; A_S_SIZE], from_low: i64, from_high: i64, to_low: i64, to_high: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 0 <= from_low and from_low + A_S_LONG <= A_S_SIZE and 0 <= from_high and from_high + A_S_LONG <= A_S_SIZE and 0 <= to_low and to_low + A_S_LONG <= A_S_SIZE and 0 <= to_high and to_high + A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_long_copy(s, from_low, to_low);
+  s = a_long_copy(s, from_high, to_high);
+  return s;
+}
+
+// Puts the data from `start` to `end` on the heap.
+fn a_pr_take(a: [i64; A_S_SIZE], data: [i64], start: i64, end: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 0 <= start and start <= end and end <= data.len
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let mut p = start;
+  while p < end
+    invariant 0 <= p and p <= end and end <= data.len
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases end - p
+  {
+    let d = data[p];
+    s = a_pr_put(s, d);
+    p = p + 1;
+  }
+  return s;
+}
+
+// Reads the variables at A_PR_SPEC.
+fn a_pr_read_variables(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let mut p = s[A_PR_SPEC];
+  let vars = a_pr_get(s, p);
+  p = p + 1;
+  s[A_PR_VARS] = vars;
+  if vars < 0 or vars > A_PV_MOST { s[A_PR_VARS] = 0; return a_fail(s); }
+  let mut v = 0;
+  while v < vars
+    invariant 0 <= v and vars <= A_PV_MOST and -A_UNIT < p and p <= A_UNIT + v * (1 + 2 * A_PR_W)
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases vars - v
+  {
+    let k = a_pr_get(s, p);
+    let low = A_PV_LOW + A_S_LONG * v;
+    let high = A_PV_HIGH + A_S_LONG * v;
+    s[A_PV_KIND + v] = k;
+    s[A_PV_USED + v] = 0;
+    s = a_long_set(s, A_PV_MODEL + A_S_LONG * v, 0);
+    if k == 1 {
+      s = a_pr_read(s, p + 1, low);
+      s = a_pr_read(s, p + 1 + A_PR_W, high);
+      p = p + 1 + 2 * A_PR_W;
+    } else if k == 0 {
+      s = a_long_set(s, low, 0);
+      s = a_long_set(s, high, 1);
+      p = p + 1;
+    } else { return a_fail(s); }
+    s = a_pr_copy_limits(s, low, high, A_PV_RLOW + A_S_LONG * v, A_PV_RHIGH + A_S_LONG * v);
+    v = v + 1;
+  }
+  if p >= A_UNIT { return a_fail(s); }
+  s[A_PR_SPEC_END] = p;
+  return s;
+}
+
+// Reads the facts and the goal, which come next.
+fn a_pr_read_facts(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = a_pr_get(s, s[A_PR_SPEC_END]);
+  if n < 0 or n > A_PF_MOST { return a_fail(s); }
+  s[A_PR_ATOMS] = 0;
+  s[A_PR_NEXT] = s[A_PR_SPEC_END];
+  let first = s[A_PR_NEXT] + 1;
+  if first >= A_UNIT { return a_fail(s); }
+  s[A_PR_NEXT] = first;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and n <= A_PF_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - k
+  {
+    let p = s[A_PR_NEXT];
+    s = a_pr_walk(s, p, true);
+    s[A_PF_AT + k] = p;
+    let long = s[A_PR_NEXT] - p;
+    s = a_pr_set(s, A_PF_LONG + k, long);
+    k = k + 1;
+  }
+  s[A_PR_FACTS] = n;
+  s[A_PR_OWN] = n;
+  let goal = s[A_PR_NEXT];
+  s[A_PR_GOAL] = goal;
+  s = a_pr_walk(s, goal, true);
+  return s;
+}
+
+// Reads the products, which come behind the goal.
+fn a_pr_read_products(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let mut p = s[A_PR_NEXT];
+  let n = a_pr_get(s, p);
+  if n < 0 or n > A_PP_MOST { return a_fail(s); }
+  p = p + 1;
+  let vars = s[A_PR_VARS];
+  let mut k = 0;
+  while k < 3 * n
+    invariant 0 <= k and n <= A_PP_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases 3 * n - k
+  {
+    if p < 0 or p >= A_S_SIZE { return a_fail(s); }
+    s[A_PP_AT + k] = p;
+    let terms = s[p];
+    if terms < 0 or a_pr_term(p, terms) > A_S_SIZE { return a_fail(s); }
+    let mut i = 0;
+    while i < terms
+      invariant 0 <= i and 0 <= p and p < A_S_SIZE
+      decreases terms - i
+    {
+      let v = a_pr_get(s, a_pr_term(p, i));
+      if v < 0 or v >= vars { return a_fail(s); }
+      i = i + 1;
+    }
+    p = a_pr_term(p, terms);
+    if k % 3 == 0 { s[A_PP_TAKEN + k / 3] = 0; }
+    k = k + 1;
+  }
+  s[A_PR_PRODUCTS] = n;
+  if p < 0 or p >= A_UNIT { return a_fail(s); }
+  s[A_PR_NEXT] = p;
+  return s;
+}
+
+// ---- what matters ----
+
+// Marks the variables of a sum as used.
+fn a_pr_use(a: [i64; A_S_SIZE], sum: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = a_pr_get(s, sum);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    s[A_PV_USED + a_pr_var(s, a_pr_term(sum, i))] = 1;
+    i = i + 1;
+  }
+  return s;
+}
+
+// Has every variable of the sum a mark on the list at `marks`?
+fn a_pr_all_marked(a: [i64; A_S_SIZE], sum: i64, marks: i64) -> (r: bool)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+  requires 0 <= marks and marks + A_PV_MOST <= A_S_SIZE
+{
+  let n = a_pr_get(a, sum);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    if a[marks + a_pr_var(a, a_pr_term(sum, i))] != 1 { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+// Where a sum of product i is: 0 the value, 1 x, 2 y.
+fn a_pr_part(a: [i64; A_S_SIZE], i: i64, which: i64) -> (sum: i64)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_FAR < i and i < A_FAR and 0 <= which and which <= 2
+  ensures  -A_UNIT < sum and sum < A_UNIT
+{
+  if i < 0 or i >= A_PP_MOST { return 0; }
+  return a[A_PP_MINE + 3 * i + which];
+}
+
+fn a_pr_add_product(a: [i64; A_S_SIZE], value: i64, x: i64, y: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < value and value < A_UNIT and -A_UNIT < x and x < A_UNIT and -A_UNIT < y and y < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let k = s[A_PR_MINE];
+  if k < 0 or k >= A_PP_MOST { return a_fail(s); }
+  s[A_PP_MINE + 3 * k] = value;
+  s[A_PP_MINE + 3 * k + 1] = x;
+  s[A_PP_MINE + 3 * k + 2] = y;
+  s[A_PR_MINE] = k + 1;
+  return s;
+}
+
+// Only the products that matter here, with those inside others.
+fn a_pr_choose(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_PR_MINE] = 0;
+  let atoms = s[A_PR_ATOMS];
+  let mut k = 0;
+  while k < atoms and k < A_PA_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases atoms - k
+  {
+    let sum = s[A_PA_AT + k];
+    s = a_pr_use(s, sum);
+    k = k + 1;
+  }
+  let n = s[A_PR_PRODUCTS];
+  if n < 0 or n > A_PP_MOST { return a_fail(s); }
+  let mut rounds = A_PP_MOST + 1;
+  let mut more = true;
+  while more and rounds > 0
+    invariant n <= A_PP_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases rounds
+  {
+    rounds = rounds - 1;
+    more = false;
+    let mut i = 0;
+    while i < n
+      invariant 0 <= i and n <= A_PP_MOST
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases n - i
+    {
+      let value = s[A_PP_AT + 3 * i];
+      if s[A_PP_TAKEN + i] == 0 and a_pr_all_marked(s, value, A_PV_USED) {
+        let x = s[A_PP_AT + 3 * i + 1];
+        let y = s[A_PP_AT + 3 * i + 2];
+        s = a_pr_use(s, x);
+        s = a_pr_use(s, y);
+        s[A_PP_TAKEN + i] = 1;
+        s = a_pr_add_product(s, value, x, y);
+        more = true;
+      }
+      i = i + 1;
+    }
+  }
+  return s;
+}
+
+fn a_pr_has_product(a: [i64; A_S_SIZE], value: i64, x: i64, y: i64) -> (r: bool)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < value and value < A_UNIT and -A_UNIT < x and x < A_UNIT and -A_UNIT < y and y < A_UNIT
+{
+  let n = a[A_PR_MINE];
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  {
+    if a_pr_same_sum(a, a_pr_part(a, i, 0), value) and a_pr_same_sum(a, a_pr_part(a, i, 1), x) and a_pr_same_sum(a, a_pr_part(a, i, 2), y) { return true; }
+    i = i + 1;
+  }
+  return false;
+}
+
+// a * c and b * c: what is known about (a - b) * c says which of them is larger. For products i and j, when they have a side in common.
+fn a_pr_difference(a: [i64; A_S_SIZE], i: i64, j: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < i and i < A_UNIT and -A_UNIT < j and j < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let mut way = 0;
+  while way < 4
+    invariant 0 <= way
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases 4 - way
+  {
+    let p = a_pr_part(s, i, if way < 2 { 1 } else { 2 });
+    let common = a_pr_part(s, i, if way < 2 { 2 } else { 1 });
+    let q = a_pr_part(s, j, if way % 2 == 0 { 1 } else { 2 });
+    let other = a_pr_part(s, j, if way % 2 == 0 { 2 } else { 1 });
+    if a_pr_same_sum(s, common, other) and not a_pr_same_sum(s, p, q) {
+      let value = s[A_PR_END];
+      let given1 = a_pr_part(s, i, 0); let given2 = a_pr_part(s, j, 0); s = a_pr_plus(s, given1, A_PN_MINUS, given2);
+      let x = s[A_PR_END];
+      s = a_pr_plus(s, p, A_PN_MINUS, q);
+      if a_pr_get(s, x) == 0 or a_pr_has_product(s, value, x, common) { s[A_PR_END] = value; }
+      else { s = a_pr_add_product(s, value, x, common); }
+      return s;
+    }
+    way = way + 1;
+  }
+  return s;
+}
+
+fn a_pr_differences(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = s[A_PR_MINE];
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let mut j = 0;
+    while j < i and s[A_PR_MINE] < n + 12
+      invariant 0 <= j and 0 <= i and i < n and n < A_UNIT
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases i - j
+    {
+      s = a_pr_difference(s, i, j);
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return s;
+}
+
+// ---- how large ----
+
+// Lowest and highest value of a sum without the variable `skip` (-1: with all), as far as the facts say: A_PN_LO and A_PN_HI.
+fn a_pr_range(a: [i64; A_S_SIZE], sum: i64, skip: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = a_pr_get(s, sum);
+  s = a_pr_read(s, sum + 1, A_PN_LO);
+  s = a_long_copy(s, A_PN_LO, A_PN_HI);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let p = a_pr_term(sum, i);
+    let v = a_pr_var(s, p);
+    if v != skip {
+      s = a_pr_read(s, p + 1, A_PN_F);
+      let up = a_long_sign(s, A_PN_F) > 0;
+      let low = A_PV_RLOW + A_S_LONG * v;
+      let high = A_PV_RHIGH + A_S_LONG * v;
+      s = a_pr_more(s, A_PN_LO, A_PN_F, if up { low } else { high });
+      s = a_pr_more(s, A_PN_HI, A_PN_F, if up { high } else { low });
+    }
+    i = i + 1;
+  }
+  return s;
+}
+
+// The comparisons in the facts that are true in any case: A_PA_SURE.
+fn a_pr_sures(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_PR_SURES] = 0;
+  let facts = s[A_PR_OWN];
+  let mut k = 0;
+  while k < facts and k < A_PF_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases facts - k
+  {
+    let mut p = s[A_PF_AT + k];
+    let mut open = 1;
+    while open > 0 and p < A_S_SIZE
+      invariant 0 <= open and open <= A_FAR
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases A_S_SIZE - p
+    {
+      if p < 0 { return a_fail(s); }
+      let tag = s[p];
+      if tag == 5 {
+        let n = a_pr_get(s, p + 1);
+        if n < 0 { return a_fail(s); }
+        open = open - 1 + n;
+        if open > A_FAR { return a_fail(s); }
+        p = p + 2;
+      } else {
+        if tag == 2 {
+          let c = s[A_PR_SURES];
+          if c < 0 or c >= A_PA_MOST { return a_fail(s); }
+          s[A_PA_SURE + c] = p + 1;
+          s[A_PR_SURES] = c + 1;
+        }
+        s = a_pr_walk(s, p, false);
+        let next = s[A_PR_NEXT];
+        if next <= p { return a_fail(s); }
+        p = next;
+        open = open - 1;
+      }
+    }
+    k = k + 1;
+  }
+  return s;
+}
+
+// What "the sum is at most 0" says about each of its variables. The rest of the sum is at least `low`, so by * v is at most -low.
+fn a_pr_narrow(a: [i64; A_S_SIZE], sum: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = a_pr_get(s, sum);
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let p = a_pr_term(sum, i);
+    let v = a_pr_var(s, p);
+    s = a_pr_range(s, sum, v);
+    s = a_long_negate(s, A_PN_LO);
+    s = a_pr_read(s, p + 1, A_PN_A);
+    if a_long_sign(s, A_PN_A) > 0 {
+      s = a_pr_floor(s, A_PN_LO, A_PN_A, A_PN_B);
+      if a_long_compare(s, A_PN_B, A_PV_RHIGH + A_S_LONG * v) < 0 { s = a_long_copy(s, A_PN_B, A_PV_RHIGH + A_S_LONG * v); }
+    } else {
+      s = a_long_negate(s, A_PN_A);
+      s = a_pr_floor(s, A_PN_LO, A_PN_A, A_PN_B);
+      s = a_long_negate(s, A_PN_B);
+      if a_long_compare(s, A_PN_B, A_PV_RLOW + A_S_LONG * v) > 0 { s = a_long_copy(s, A_PN_B, A_PV_RLOW + A_S_LONG * v); }
+    }
+    i = i + 1;
+  }
+  return s;
+}
+
+fn a_pr_ranges(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_sures(s);
+  let n = s[A_PR_SURES];
+  let mut round = 0;
+  while round < 4
+    invariant 0 <= round
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases 4 - round
+  {
+    let mut k = 0;
+    while k < n and k < A_PA_MOST
+      invariant 0 <= k
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases n - k
+    {
+      let sum = s[A_PA_SURE + k];
+      s = a_pr_narrow(s, sum);
+      k = k + 1;
+    }
+    round = round + 1;
+  }
+  return s;
+}
+
+// ---- numbers worth trying ----
+
+// Puts the number at `from` on a list of the lowest A_PX_MOST numbers, going up, when it is from `low` to `high` and not there yet.
+fn a_pr_try(a: [i64; A_S_SIZE], list: i64, count: i64, from: i64, low: i64, high: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 0 <= from and from + A_S_LONG <= A_S_SIZE and 0 <= low and low + A_S_LONG <= A_S_SIZE and 0 <= high and high + A_S_LONG <= A_S_SIZE
+  requires A_PR <= count and count < A_PH_HEAP and 0 <= list and list + 9 * A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  if a_long_compare(s, from, low) < 0 or a_long_compare(s, from, high) > 0 { return s; }
+  let n = s[count];
+  if n < 0 or n > A_PX_MOST { return a_fail(s); }
+  let mut at = 0;
+  while at < n and a_long_compare(s, list + A_S_LONG * at, from) < 0
+    invariant 0 <= at and at <= n and n <= A_PX_MOST
+    decreases n - at
+  { at = at + 1; }
+  if at >= A_PX_MOST { return s; }
+  if at < n and a_long_compare(s, list + A_S_LONG * at, from) == 0 { return s; }
+  let mut j = n;
+  while j > at
+    invariant at <= j and 0 <= at and j <= A_PX_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases j
+  {
+    s = a_long_copy(s, list + A_S_LONG * (j - 1), list + A_S_LONG * j);
+    j = j - 1;
+  }
+  s = a_long_copy(s, from, list + A_S_LONG * at);
+  s[count] = if n < A_PX_MOST { n + 1 } else { n };
+  return s;
+}
+
+// Numbers for one side of a product: its limits (at `low` and `high` then), 0, and what the condition compares it with.
+fn a_pr_numbers(a: [i64; A_S_SIZE], sum: i64, list: i64, count: i64, low: i64, high: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+  requires 0 <= low and low + A_S_LONG <= A_S_SIZE and 0 <= high and high + A_S_LONG <= A_S_SIZE
+  requires A_PR <= count and count < A_PH_HEAP and 0 <= list and list + 9 * A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_range(s, sum, -1);
+  s = a_pr_copy_limits(s, A_PN_LO, A_PN_HI, low, high);
+  s[count] = 0;
+  s = a_pr_try(s, list, count, low, low, high);
+  s = a_pr_try(s, list, count, high, low, high);
+  s = a_long_set(s, A_PN_A, 0);
+  s = a_pr_try(s, list, count, A_PN_A, low, high);
+  if a_pr_get(s, sum) != 1 { return s; }
+  let v = a_pr_get(s, a_pr_term(sum, 0));
+  let atoms = s[A_PR_ATOMS];
+  let mut k = 0;
+  while k < atoms and k < A_PA_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases atoms - k
+  {
+    let c = s[A_PA_AT + k];
+    if a_pr_get(s, c) == 1 and a_pr_get(s, a_pr_term(c, 0)) == v {
+      s = a_pr_read(s, c + 1, A_PN_A);
+      s = a_long_negate(s, A_PN_A);
+      s = a_pr_read(s, a_pr_term(c, 0) + 1, A_PN_B);
+      s = a_pr_floor(s, A_PN_A, A_PN_B, A_PN_C);
+      s = a_pr_read(s, a_pr_term(sum, 0) + 1, A_PN_B);
+      s = a_pr_read(s, sum + 1, A_PN_D);
+      s = a_pr_more(s, A_PN_D, A_PN_B, A_PN_C);
+      s = a_pr_try(s, list, count, A_PN_D, low, high);
+      s = a_pr_more(s, A_PN_D, A_PN_B, A_PN_ONE);
+      s = a_pr_try(s, list, count, A_PN_D, low, high);
+    }
+    k = k + 1;
+  }
+  return s;
+}
+
+// ---- what is known about products ----
+
+// The formula from `from` to the end of the heap becomes a fact, unless it is one already.
+fn a_pr_learn(a: [i64; A_S_SIZE], from: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < from and from < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let long = s[A_PR_END] - from;
+  let n = s[A_PR_FACTS];
+  if long <= 0 or n < 0 or n >= A_PF_MOST { return a_fail(s); }
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and n < A_PF_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - k
+  {
+    if s[A_PF_LONG + k] == long and a_pr_equal(s, s[A_PF_AT + k], from, long) { s[A_PR_END] = from; return s; }
+    k = k + 1;
+  }
+  s[A_PF_AT + n] = from;
+  s = a_pr_set(s, A_PF_LONG + n, long);
+  s[A_PR_FACTS] = n + 1;
+  return s;
+}
+
+// The sums for a_pr_corner: c, d and x*y - d*x - c*y + c*d, with c at A_PN_X and d at A_PN_Y.
+fn a_pr_corner_sums(a: [i64; A_S_SIZE], i: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < i and i < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_PR_C] = s[A_PR_END];
+  s = a_pr_sum_num(s, A_PN_X);
+  s[A_PR_D] = s[A_PR_END];
+  s = a_pr_sum_num(s, A_PN_Y);
+  s = a_long_copy(s, A_PN_X, A_PN_A);
+  s = a_long_negate(s, A_PN_A);
+  s = a_long_copy(s, A_PN_Y, A_PN_B);
+  s = a_long_negate(s, A_PN_B);
+  let first = s[A_PR_END];
+  let given3 = a_pr_part(s, i, 0); let given4 = a_pr_part(s, i, 1); s = a_pr_plus(s, given3, A_PN_B, given4);
+  let second = s[A_PR_END];
+  let given5 = a_pr_part(s, i, 2); s = a_pr_plus(s, first, A_PN_A, given5);
+  s = a_long_set(s, A_PN_C, 0);
+  s = a_pr_more(s, A_PN_C, A_PN_X, A_PN_Y);
+  let product = s[A_PR_END];
+  s = a_pr_sum_num(s, A_PN_C);
+  s[A_PR_E] = s[A_PR_END];
+  s = a_pr_plus(s, second, A_PN_ONE, product);
+  return s;
+}
+
+// (x - c) * (y - d) is at least 0 when x and y are on the same side of c and d, and at most 0 when they are not.
+// Written out it is x*y - d*x - c*y + c*d, which is a sum when x*y is a variable. This is true for every c and d.
+// Side 0: both above, 1: both below, 2: x above and y below, 3: x below and y above.
+fn a_pr_corner(a: [i64; A_S_SIZE], i: i64, side: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < i and i < A_UNIT
+  requires 0 <= side and side < 4
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let x = a_pr_part(s, i, 1);
+  let y = a_pr_part(s, i, 2);
+  let x_above = side == 0 or side == 2;
+  let y_above = side == 0 or side == 3;
+  s = a_pr_when(s, 2);
+  if x_above { let given6 = s[A_PR_C]; s = a_pr_le(s, given6, x); } else { let given7 = s[A_PR_C]; s = a_pr_le(s, x, given7); }
+  if y_above { let given8 = s[A_PR_D]; s = a_pr_le(s, given8, y); } else { let given9 = s[A_PR_D]; s = a_pr_le(s, y, given9); }
+  if side < 2 { let given10 = s[A_PR_ZERO]; let given11 = s[A_PR_E]; s = a_pr_le(s, given10, given11); } else { let given12 = s[A_PR_E]; let given13 = s[A_PR_ZERO]; s = a_pr_le(s, given12, given13); }
+  return s;
+}
+
+// All corners at the numbers A_PN_X and A_PN_Y, without the sides that hold nothing but the limit itself.
+fn a_pr_corners(a: [i64; A_S_SIZE], i: i64, x_low: bool, x_high: bool, y_low: bool, y_high: bool) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < i and i < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let before = s[A_PR_END];
+  let facts = s[A_PR_FACTS];
+  s = a_pr_corner_sums(s, i);
+  let mut side = 0;
+  while side < 4
+    invariant 0 <= side
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases 4 - side
+  {
+    let x_none = if side == 0 or side == 2 { x_high } else { x_low };
+    let y_none = if side == 0 or side == 3 { y_high } else { y_low };
+    if not x_none and not y_none {
+      let from = s[A_PR_END];
+      s = a_pr_corner(s, i, side);
+      s = a_pr_learn(s, from);
+    }
+    side = side + 1;
+  }
+  if s[A_PR_FACTS] == facts { s[A_PR_END] = before; }
+  return s;
+}
+
+// Two products side by side. Equal factors give equal products, for all numbers (rule 0). And with factors from 0 up, larger factors
+// do not give a smaller product: 0 <= a <= c and 0 <= b <= d gives a*b <= c*b <= c*d (rule 1). `turned`: with x and y of the first
+// one the other way round.
+fn a_pr_pair(a: [i64; A_S_SIZE], i: i64, j: i64, turned: bool, rule: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < i and i < A_UNIT and -A_UNIT < j and j < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let value = a_pr_part(s, i, 0);
+  let x = a_pr_part(s, i, if turned { 2 } else { 1 });
+  let y = a_pr_part(s, i, if turned { 1 } else { 2 });
+  let value2 = a_pr_part(s, j, 0);
+  let x2 = a_pr_part(s, j, 1);
+  let y2 = a_pr_part(s, j, 2);
+  let zero = s[A_PR_ZERO];
+  if rule == 0 {
+    s = a_pr_when(s, 2);
+    s = a_pr_eq(s, x, x2);
+    s = a_pr_eq(s, y, y2);
+    s = a_pr_eq(s, value, value2);
+  } else {
+    s = a_pr_when(s, 4);
+    s = a_pr_le(s, zero, x);
+    s = a_pr_le(s, x, x2);
+    s = a_pr_le(s, zero, y);
+    s = a_pr_le(s, y, y2);
+    s = a_pr_le(s, value, value2);
+  }
+  return s;
+}
+
+// Is product i really the product, for the values at `values`? The answer goes to A_PR_YES.
+fn a_pr_is_real(a: [i64; A_S_SIZE], i: i64, values: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < i and i < A_UNIT
+  requires 0 <= values and values + A_PV_MOST * A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let given14 = a_pr_part(s, i, 0); s = a_pr_value(s, given14, values, A_PN_A);
+  let given15 = a_pr_part(s, i, 1); s = a_pr_value(s, given15, values, A_PN_X);
+  let given16 = a_pr_part(s, i, 2); s = a_pr_value(s, given16, values, A_PN_Y);
+  s = a_long_set(s, A_PN_B, 0);
+  s = a_pr_more(s, A_PN_B, A_PN_X, A_PN_Y);
+  s[A_PR_YES] = if a_long_compare(s, A_PN_A, A_PN_B) == 0 { 1 } else { 0 };
+  return s;
+}
+
+// Is every product in the values at A_PV_MODEL really the product?
+fn a_pr_real(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = s[A_PR_MINE];
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    s = a_pr_is_real(s, i, A_PV_MODEL);
+    if s[A_PR_YES] != 1 { return s; }
+    i = i + 1;
+  }
+  s[A_PR_YES] = 1;
+  return s;
+}
+
+// Do the values at A_PV_MODEL show that the goal does not follow from the facts that the question had itself?
+fn a_pr_refuted(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_PR_YES] = 0;
+  let vars = s[A_PR_VARS];
+  let mut v = 0;
+  while v < vars and v < A_PV_MOST
+    invariant 0 <= v
+    decreases vars - v
+  {
+    if s[A_PV_KIND + v] == 1 {
+      let p = A_PV_MODEL + A_S_LONG * v;
+      if a_long_compare(s, A_PV_LOW + A_S_LONG * v, p) > 0 or a_long_compare(s, p, A_PV_HIGH + A_S_LONG * v) > 0 { return s; }
+    }
+    v = v + 1;
+  }
+  let facts = s[A_PR_OWN];
+  if facts > A_PF_MOST { return a_fail(s); }
+  let mut k = 0;
+  while k < facts
+    invariant 0 <= k and facts <= A_PF_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases facts - k
+  {
+    let at = s[A_PF_AT + k];
+    s = a_pr_holds(s, at, A_PV_MODEL);
+    if s[A_PR_YES] != 1 { s[A_PR_YES] = 0; return s; }
+    k = k + 1;
+  }
+  let goal = s[A_PR_GOAL];
+  s = a_pr_holds(s, goal, A_PV_MODEL);
+  s[A_PR_YES] = if s[A_PR_YES] == 0 { 1 } else { 0 };
+  return s;
+}
+
+// ---- what to ask ----
+
+// One more fact for the next question.
+fn a_pr_ask_fact(a: [i64; A_S_SIZE], from: i64, long: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let k = s[A_PR_ASKS];
+  if k < 0 or k >= A_PF_MOST or long <= 0 or long >= A_UNIT or from <= -A_UNIT or from >= A_UNIT { return a_fail(s); }
+  s[A_PF_ASK + k] = from;
+  s[A_PF_ASK_LONG + k] = long;
+  s[A_PR_ASKS] = k + 1;
+  let given17 = s[A_PR_LONG] + long; s = a_pr_set(s, A_PR_LONG, given17);
+  return s;
+}
+
+// The formula from `from` to the end of the heap is one more fact for the next question.
+fn a_pr_ask_new(a: [i64; A_S_SIZE], from: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < from and from < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let given18 = s[A_PR_END] - from; s = a_pr_ask_fact(s, from, given18);
+  return s;
+}
+
+// The first n facts.
+fn a_pr_ask_facts(a: [i64; A_S_SIZE], n: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let mut k = 0;
+  while k < n and k < A_PF_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - k
+  {
+    let from = s[A_PF_AT + k];
+    let long = s[A_PF_LONG + k];
+    s = a_pr_ask_fact(s, from, long);
+    k = k + 1;
+  }
+  if n > A_PF_MOST { return a_fail(s); }
+  return s;
+}
+
+// A new question, with no facts yet. What it needs on the heap is dropped after the answer.
+fn a_pr_ask(a: [i64; A_S_SIZE], state: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 1 <= state and state <= 5
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_PR_STATE] = state;
+  s[A_PR_MARK] = s[A_PR_END];
+  s[A_PR_ASKS] = 0;
+  let goal = s[A_PR_GOAL];
+  s[A_PR_ASK_GOAL] = goal;
+  s = a_pr_walk(s, goal, false);
+  // The number of digits, the variables, how many facts, and the goal.
+  let given19 = 2 + s[A_PR_SPEC_END] - s[A_PR_SPEC] + s[A_PR_NEXT] - goal; s = a_pr_set(s, A_PR_LONG, given19);
+  return s;
+}
+
+// The whole question with all that is known now.
+fn a_pr_ask_all(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_ask(s, 1);
+  let given20 = s[A_PR_FACTS]; s = a_pr_ask_facts(s, given20);
+  return s;
+}
+
+// The question with one side of each product held at the value that it has at A_PV_KEPT: then the products are sums.
+fn a_pr_ask_near(a: [i64; A_S_SIZE], left: bool) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_ask(s, if left { 2 } else { 3 });
+  let given21 = s[A_PR_FACTS]; s = a_pr_ask_facts(s, given21);
+  let n = s[A_PR_MINE];
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let held = a_pr_part(s, i, if left { 1 } else { 2 });
+    let free = a_pr_part(s, i, if left { 2 } else { 1 });
+    s = a_pr_value(s, held, A_PV_KEPT, A_PN_X);
+    let number = s[A_PR_END];
+    s = a_pr_sum_num(s, A_PN_X);
+    let first = s[A_PR_END];
+    s = a_pr_eq(s, held, number);
+    s = a_pr_ask_new(s, first);
+    let times = s[A_PR_END];
+    let given22 = s[A_PR_ZERO]; s = a_pr_plus(s, given22, A_PN_X, free);
+    let second = s[A_PR_END];
+    let given23 = a_pr_part(s, i, 0); s = a_pr_eq(s, given23, times);
+    s = a_pr_ask_new(s, second);
+    i = i + 1;
+  }
+  return s;
+}
+
+fn a_pr_end(a: [i64; A_S_SIZE], result: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 1 <= result and result <= 5
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_PR_STATE] = 0;
+  s[A_PR_RESULT] = result;
+  return s;
+}
+
+// Sums can always be settled, given the time. Products cannot, so there it is not only the time.
+fn a_pr_end_late(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let given24 = if s[A_PR_MINE] > 0 { 5 } else { 4 }; s = a_pr_end(s, given24);
+  return s;
+}
+
+// Is a sum one variable and nothing else?
+fn a_pr_plain(a: [i64; A_S_SIZE], sum: i64) -> (r: bool)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+{
+  if a_pr_get(a, sum) != 1 { return false; }
+  let mut j = 0;
+  while j < A_PR_W
+    invariant 0 <= j
+    decreases A_PR_W - j
+  {
+    if a_pr_get(a, sum + 1 + j) != 0 { return false; }
+    if a_pr_get(a, a_pr_term(sum, 0) + 1 + j) != (if j == 0 { 1 } else { 0 }) { return false; }
+    j = j + 1;
+  }
+  return true;
+}
+
+// The end with real values. Products that do not matter can have any value in the answer, so they get the right one.
+fn a_pr_end_real(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = s[A_PR_PRODUCTS];
+  let mut i = 0;
+  while i < n and i < A_PP_MOST
+    invariant 0 <= i
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let value = s[A_PP_AT + 3 * i];
+    let v = a_pr_var(s, a_pr_term(value, 0));
+    if s[A_PV_USED + v] != 1 and a_pr_plain(s, value) {
+      let given25 = s[A_PP_AT + 3 * i + 1]; s = a_pr_value(s, given25, A_PV_MODEL, A_PN_X);
+      let given26 = s[A_PP_AT + 3 * i + 2]; s = a_pr_value(s, given26, A_PV_MODEL, A_PN_Y);
+      s = a_long_set(s, A_PN_A, 0);
+      s = a_pr_more(s, A_PN_A, A_PN_X, A_PN_Y);
+      s = a_long_copy(s, A_PN_A, A_PV_MODEL + A_S_LONG * v);
+    }
+    i = i + 1;
+  }
+  s = a_pr_end(s, 3);
+  return s;
+}
+
+// ---- one value at a time ----
+
+fn a_pr_clear(a: [i64; A_S_SIZE], from: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires A_PR <= from and from + A_PV_MOST <= A_PH_HEAP
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let mut v = 0;
+  while v < A_PV_MOST
+    invariant 0 <= v
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases A_PV_MOST - v
+  {
+    s[from + v] = 0;
+    v = v + 1;
+  }
+  return s;
+}
+
+// The products that are one variable: A_PP_SINGLE.
+fn a_pr_singles(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_clear(s, A_PV_PRODUCT);
+  let n = s[A_PR_MINE];
+  let mut count = 0;
+  let mut i = 0;
+  while i < n and i < A_PP_MOST
+    invariant 0 <= count and count <= i and i <= A_PP_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let value = a_pr_part(s, i, 0);
+    if a_pr_get(s, value) == 1 {
+      s[A_PP_SINGLE + count] = i;
+      count = count + 1;
+      let v = a_pr_var(s, a_pr_term(value, 0));
+      s[A_PV_PRODUCT + v] = 1;
+    }
+    i = i + 1;
+  }
+  s[A_PR_SINGLES] = count;
+  return s;
+}
+
+// Marks what has only one value left when the variables on the list are fixed: A_PV_FIXED.
+fn a_pr_fix(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_clear(s, A_PV_FIXED);
+  let h = s[A_PR_HELDS];
+  let mut k = 0;
+  while k < h and k < A_PV_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases h - k
+  {
+    let v = a_pr_var(s, A_PH_VAR + k);
+    s[A_PV_FIXED + v] = 1;
+    k = k + 1;
+  }
+  let n = s[A_PR_SINGLES];
+  let mut rounds = A_PP_MOST + 1;
+  let mut more = true;
+  while more and rounds > 0
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases rounds
+  {
+    rounds = rounds - 1;
+    more = false;
+    let mut i = 0;
+    while i < n and i < A_PP_MOST
+      invariant 0 <= i
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases n - i
+    {
+      let p = s[A_PP_SINGLE + i];
+      let w = a_pr_var(s, a_pr_term(a_pr_part(s, p, 0), 0));
+      if s[A_PV_FIXED + w] != 1 and a_pr_all_marked(s, a_pr_part(s, p, 1), A_PV_FIXED) and a_pr_all_marked(s, a_pr_part(s, p, 2), A_PV_FIXED) {
+        s[A_PV_FIXED + w] = 1;
+        more = true;
+      }
+      i = i + 1;
+    }
+  }
+  return s;
+}
+
+// to = how many values a variable has, without one.
+fn a_pr_size(a: [i64; A_S_SIZE], v: i64, to: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires 0 <= to and to + A_S_LONG <= A_S_SIZE
+  requires 0 <= v and v < A_PV_MOST
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_long_copy(s, A_PV_RHIGH + A_S_LONG * v, to);
+  s = a_pr_more(s, to, A_PN_MINUS, A_PV_RLOW + A_S_LONG * v);
+  return s;
+}
+
+// The variable of a sum with the fewest values that is not fixed yet and not a product: A_PR_YES, or -1. A_PN_A has its size.
+fn a_pr_own(a: [i64; A_S_SIZE], sum: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = a_pr_get(s, sum);
+  let mut best = -1;
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and -1 <= best and best < A_PV_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let v = a_pr_var(s, a_pr_term(sum, i));
+    if s[A_PV_IS_HELD + v] != 1 and s[A_PV_PRODUCT + v] != 1 {
+      s = a_pr_size(s, v, A_PN_B);
+      if best == -1 or a_long_compare(s, A_PN_B, A_PN_A) < 0 {
+        best = v;
+        s = a_long_copy(s, A_PN_B, A_PN_A);
+      }
+    }
+    i = i + 1;
+  }
+  s[A_PR_YES] = best;
+  return s;
+}
+
+// The first product with two sides that are not fixed, or -1.
+fn a_pr_open_product(a: [i64; A_S_SIZE]) -> (p: i64)
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  -1 <= p and p < A_UNIT
+{
+  let n = a[A_PR_SINGLES];
+  let mut i = 0;
+  while i < n and i < A_PP_MOST
+    invariant 0 <= i
+    decreases n - i
+  {
+    let p = a[A_PP_SINGLE + i];
+    if p >= 0 and not a_pr_all_marked(a, a_pr_part(a, p, 1), A_PV_FIXED) and not a_pr_all_marked(a, a_pr_part(a, p, 2), A_PV_FIXED) { return p; }
+    i = i + 1;
+  }
+  return -1;
+}
+
+// Chooses variables so that with those fixed no product of two variables is left: A_PH_VAR. A_PR_YES is 1 when that can be done.
+fn a_pr_hold(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_singles(s);
+  s = a_pr_clear(s, A_PV_IS_HELD);
+  s[A_PR_HELDS] = 0;
+  let mut h = 0;
+  while h < A_PV_MOST
+    invariant 0 <= h
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases A_PV_MOST - h
+  {
+    s = a_pr_fix(s);
+    let p = a_pr_open_product(s);
+    if p < 0 { s[A_PR_YES] = if h > 0 { 1 } else { 0 }; return s; }
+    let given27 = a_pr_part(s, p, 1); s = a_pr_own(s, given27);
+    let x = s[A_PR_YES];
+    s = a_long_copy(s, A_PN_A, A_PN_C);
+    let given28 = a_pr_part(s, p, 2); s = a_pr_own(s, given28);
+    let y = s[A_PR_YES];
+    let v = if x < 0 or (y >= 0 and a_long_compare(s, A_PN_A, A_PN_C) < 0) { y } else { x };
+    if v < 0 or v >= A_PV_MOST { s[A_PR_YES] = 0; return s; }
+    s[A_PH_VAR + h] = v;
+    s[A_PV_IS_HELD + v] = 1;
+    h = h + 1;
+    s[A_PR_HELDS] = h;
+  }
+  s[A_PR_YES] = 0;
+  return s;
+}
+
+// How many cases to go through when variables are fixed one value at a time.
+const A_PR_CASES = 2000;
+
+// Every variable that is fixed starts at its lowest value. A_PR_ALL becomes 1 when there are no more than A_PR_CASES cases, and A_PR_YES 0
+// when one of them has no value.
+fn a_pr_count(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let h = s[A_PR_HELDS];
+  let mut few = true;
+  let mut some = true;
+  s = a_long_set(s, A_PN_C, 1);
+  s = a_long_set(s, A_PN_D, A_PR_CASES);
+  let mut k = 0;
+  while k < h and k < A_PV_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases h - k
+  {
+    let v = a_pr_var(s, A_PH_VAR + k);
+    s = a_long_copy(s, A_PV_RLOW + A_S_LONG * v, A_PH_AT + A_S_LONG * k);
+    s = a_pr_size(s, v, A_PN_B);
+    if a_long_sign(s, A_PN_B) < 0 { some = false; }
+    if few {
+      s = a_pr_more(s, A_PN_B, A_PN_ONE, A_PN_ONE);
+      s = a_long_set(s, A_PN_A, 0);
+      s = a_pr_more(s, A_PN_A, A_PN_B, A_PN_C);
+      s = a_long_copy(s, A_PN_A, A_PN_C);
+      if a_long_compare(s, A_PN_C, A_PN_D) > 0 { few = false; }
+    }
+    k = k + 1;
+  }
+  s[A_PR_ALL] = if few { 1 } else { 0 };
+  s[A_PR_YES] = if some { 1 } else { 0 };
+  s[A_PR_CASE] = 0;
+  return s;
+}
+
+// Asks whether the variables that are fixed are really inside the limits that the cases go through.
+fn a_pr_inside(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_ask(s, 4);
+  let h = s[A_PR_HELDS];
+  if h < 0 or h > A_PV_MOST { return a_fail(s); }
+  // The sums first, then the goal in one piece: "and" of two comparisons for each variable.
+  let first = s[A_PR_END];
+  let mut k = 0;
+  while k < h
+    invariant 0 <= k and h <= A_PV_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases h - k
+  {
+    let v = a_pr_var(s, A_PH_VAR + k);
+    s = a_pr_sum_num(s, A_PV_RLOW + A_S_LONG * v);
+    s = a_pr_sum_num(s, A_PV_RHIGH + A_S_LONG * v);
+    s = a_pr_sum_var(s, v);
+    k = k + 1;
+  }
+  let goal = s[A_PR_END];
+  s = a_pr_put(s, 5);
+  s = a_pr_put(s, 2 * h);
+  let mut i = 0;
+  while i < h
+    invariant 0 <= i and h <= A_PV_MOST
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases h - i
+  {
+    let low = first + i * (3 * (1 + A_PR_W) + A_PR_TERM);
+    let high = low + 1 + A_PR_W;
+    let own = high + 1 + A_PR_W;
+    if own >= A_UNIT { return a_fail(s); }
+    s = a_pr_le(s, low, own);
+    s = a_pr_le(s, own, high);
+    i = i + 1;
+  }
+  let old = s[A_PR_GOAL];
+  let before = s[A_PR_LONG];
+  s = a_pr_walk(s, old, false);
+  let less = s[A_PR_NEXT] - old;
+  s[A_PR_ASK_GOAL] = goal;
+  let given29 = before - less + s[A_PR_END] - goal; s = a_pr_set(s, A_PR_LONG, given29);
+  let given30 = s[A_PR_OWN]; s = a_pr_ask_facts(s, given30);
+  return s;
+}
+
+// The value of a sum when all its variables are known: `to`. A_PR_YES is 1 when they are.
+fn a_pr_known(a: [i64; A_S_SIZE], sum: i64, to: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < sum and sum < A_UNIT
+  requires 0 <= to and to + A_S_LONG <= A_S_SIZE
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  if a_pr_all_marked(s, sum, A_PV_KNOWN) {
+    s = a_pr_value(s, sum, A_PV_VALUE, to);
+    s[A_PR_YES] = 1;
+  } else { s[A_PR_YES] = 0; }
+  return s;
+}
+
+// Product p when one side is known: then it is a sum, and the next question gets that as a fact. A_PR_YES is 1 when that was done.
+fn a_pr_case_product(a: [i64; A_S_SIZE], p: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < p and p < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let value = a_pr_part(s, p, 0);
+  let x = a_pr_part(s, p, 1);
+  let y = a_pr_part(s, p, 2);
+  s = a_pr_known(s, x, A_PN_X);
+  let has_x = s[A_PR_YES] == 1;
+  s = a_pr_known(s, y, A_PN_Y);
+  let has_y = s[A_PR_YES] == 1;
+  if not has_x and not has_y { s[A_PR_YES] = 0; return s; }
+  let times = s[A_PR_END];
+  if has_x { let given31 = s[A_PR_ZERO]; s = a_pr_plus(s, given31, A_PN_X, y); } else { let given32 = s[A_PR_ZERO]; s = a_pr_plus(s, given32, A_PN_Y, x); }
+  let from = s[A_PR_END];
+  s = a_pr_eq(s, value, times);
+  s = a_pr_ask_new(s, from);
+  let v = a_pr_var(s, a_pr_term(value, 0));
+  if has_x and has_y and s[A_PV_KNOWN + v] != 1 and a_pr_plain(s, value) {
+    s = a_long_set(s, A_PN_A, 0);
+    s = a_pr_more(s, A_PN_A, A_PN_X, A_PN_Y);
+    s = a_long_copy(s, A_PN_A, A_PV_VALUE + A_S_LONG * v);
+    s[A_PV_KNOWN + v] = 1;
+  }
+  s[A_PR_YES] = 1;
+  return s;
+}
+
+// Asks about one case: the variables that are fixed have the values at A_PH_AT.
+fn a_pr_case(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_ask(s, 5);
+  s = a_pr_clear(s, A_PV_KNOWN);
+  let h = s[A_PR_HELDS];
+  let mut k = 0;
+  while k < h and k < A_PV_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases h - k
+  {
+    let v = a_pr_var(s, A_PH_VAR + k);
+    let own = s[A_PR_END];
+    s = a_pr_sum_var(s, v);
+    let number = s[A_PR_END];
+    s = a_pr_sum_num(s, A_PH_AT + A_S_LONG * k);
+    let from = s[A_PR_END];
+    s = a_pr_eq(s, own, number);
+    s = a_pr_ask_new(s, from);
+    s = a_long_copy(s, A_PH_AT + A_S_LONG * k, A_PV_VALUE + A_S_LONG * v);
+    s[A_PV_KNOWN + v] = 1;
+    k = k + 1;
+  }
+  let given33 = s[A_PR_OWN]; s = a_pr_ask_facts(s, given33);
+  // A product inside another one comes first on the list or later, so go through it until nothing new is found.
+  let n = s[A_PR_SINGLES];
+  let mut j = 0;
+  while j < n and j < A_PP_MOST
+    invariant 0 <= j
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - j
+  {
+    s[A_PP_DONE + j] = 0;
+    j = j + 1;
+  }
+  let mut rounds = A_PP_MOST + 1;
+  let mut more = true;
+  while more and rounds > 0
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases rounds
+  {
+    rounds = rounds - 1;
+    more = false;
+    let mut i = 0;
+    while i < n and i < A_PP_MOST
+      invariant 0 <= i
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases n - i
+    {
+      if s[A_PP_DONE + i] == 0 {
+        let p = s[A_PP_SINGLE + i];
+        s = a_pr_case_product(s, p);
+        if s[A_PR_YES] == 1 { s[A_PP_DONE + i] = 1; more = true; }
+      }
+      i = i + 1;
+    }
+  }
+  return s;
+}
+
+// The next values, like the digits of a number. A_PR_YES is 0 when there are no more.
+fn a_pr_advance(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let h = s[A_PR_HELDS];
+  let mut k = 0;
+  while k < h and k < A_PV_MOST
+    invariant 0 <= k
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases h - k
+  {
+    let v = a_pr_var(s, A_PH_VAR + k);
+    let at = A_PH_AT + A_S_LONG * k;
+    s = a_pr_more(s, at, A_PN_ONE, A_PN_ONE);
+    if a_long_compare(s, at, A_PV_RHIGH + A_S_LONG * v) <= 0 { s[A_PR_YES] = 1; return s; }
+    s = a_long_copy(s, A_PV_RLOW + A_S_LONG * v, at);
+    k = k + 1;
+  }
+  s[A_PR_YES] = 0;
+  return s;
+}
+
+// ---- the whole search ----
+
+// How many times to look again at the values where a proof failed.
+const A_PR_ROUNDS = 24;
+
+// Asks about the whole question again, or goes through the values of a few variables.
+fn a_pr_round(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let round = s[A_PR_ROUND];
+  if round >= A_PR_ROUNDS { s = a_pr_end(s, 5); return s; }
+  if round == 2 {
+    s = a_pr_hold(s);
+    if s[A_PR_YES] == 1 {
+      s = a_pr_count(s);
+      if s[A_PR_YES] == 1 {
+        if s[A_PR_ALL] == 1 { s = a_pr_inside(s); } else { s = a_pr_case(s); }
+        return s;
+      }
+    }
+  }
+  s = a_pr_ask_all(s);
+  return s;
+}
+
+// Rules out the values at A_PV_KEPT: all that is known about products and is not true for them becomes a fact.
+fn a_pr_rule_out(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let n = s[A_PR_MINE];
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and n < A_UNIT
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - i
+  {
+    let mut j = 0;
+    while j < 4 * n
+      invariant 0 <= j and 0 <= i and i < n and n < A_UNIT
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases 4 * n - j
+    {
+      if j / 4 != i {
+        let from = s[A_PR_END];
+        s = a_pr_pair(s, i, j / 4, j / 2 % 2 == 1, j % 2);
+        s = a_pr_holds(s, from, A_PV_KEPT);
+        if s[A_PR_YES] == 1 { s[A_PR_END] = from; } else { s = a_pr_learn(s, from); }
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and n < A_UNIT
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases n - k
+  {
+    s = a_pr_is_real(s, k, A_PV_KEPT);
+    if s[A_PR_YES] != 1 { s = a_pr_corners(s, k, false, false, false, false); }
+    k = k + 1;
+  }
+  return s;
+}
+
+// What is known about product i at the numbers worth trying.
+fn a_pr_first_corners(a: [i64; A_S_SIZE], i: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < i and i < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let given34 = a_pr_part(s, i, 1); s = a_pr_numbers(s, given34, A_PX_X, A_PR_XS, A_PN_XLO, A_PN_XHI);
+  let given35 = a_pr_part(s, i, 2); s = a_pr_numbers(s, given35, A_PX_Y, A_PR_YS, A_PN_YLO, A_PN_YHI);
+  let xs = s[A_PR_XS];
+  let ys = s[A_PR_YS];
+  let mut j = 0;
+  while j < xs and j < A_PX_MOST
+    invariant 0 <= j
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases xs - j
+  {
+    s = a_long_copy(s, A_PX_X + A_S_LONG * j, A_PN_X);
+    let x_low = a_long_compare(s, A_PN_X, A_PN_XLO) == 0;
+    let x_high = a_long_compare(s, A_PN_X, A_PN_XHI) == 0;
+    let mut k = 0;
+    while k < ys and k < A_PX_MOST
+      invariant 0 <= k
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases ys - k
+    {
+      s = a_long_copy(s, A_PX_Y + A_S_LONG * k, A_PN_Y);
+      let y_low = a_long_compare(s, A_PN_Y, A_PN_YLO) == 0;
+      let y_high = a_long_compare(s, A_PN_Y, A_PN_YHI) == 0;
+      s = a_pr_corners(s, i, x_low, x_high, y_low, y_high);
+      k = k + 1;
+    }
+    j = j + 1;
+  }
+  return s;
+}
+
+// Reads a question with its products at `start`, and says what to ask first.
+fn a_pr_begin_to(a: [i64; A_S_SIZE], data: [i64], start: i64, end: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_S_FINE] = 1;
+  s[A_PR_END] = A_PH_HEAP;
+  s[A_PR_ROUND] = 0;
+  s = a_long_set(s, A_PN_ONE, 1);
+  s = a_long_set(s, A_PN_MINUS, -1);
+  if start < 0 or start >= end or end > data.len as i64 { s = a_pr_end(s, 4); return s; }
+  if data[start] != A_PR_W { s = a_pr_end(s, 4); return s; }
+  s = a_long_set(s, A_PN_A, 0);
+  s[A_PR_ZERO] = s[A_PR_END];
+  s = a_pr_sum_num(s, A_PN_A);
+  s[A_PR_SPEC] = s[A_PR_END];
+  s = a_pr_take(s, data, start + 1, end);
+  let last = s[A_PR_END];
+  s = a_pr_read_variables(s);
+  if s[A_S_FINE] == 1 { s = a_pr_read_facts(s); }
+  if s[A_S_FINE] == 1 { s = a_pr_read_products(s); }
+  // It has to end where it was said to end: behind that stands something else.
+  if s[A_S_FINE] == 1 and s[A_PR_NEXT] > last { s = a_fail(s); }
+  if s[A_S_FINE] == 1 {
+    s = a_pr_choose(s);
+    s = a_pr_differences(s);
+    let n = s[A_PR_MINE];
+    if n > 0 { s = a_pr_ranges(s); }
+    let mut i = 0;
+    while i < n
+      invariant 0 <= i
+      invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+      decreases n - i
+    {
+      s = a_pr_first_corners(s, i);
+      i = i + 1;
+    }
+    s = a_pr_round(s);
+  }
+  if s[A_S_FINE] != 1 { s = a_pr_end(s, 4); }
+  return s;
+}
+
+// The same for a question that ends where the data ends.
+fn a_pr_begin(a: [i64; A_S_SIZE], data: [i64], start: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_begin_to(s, data, start, data.len as i64);
+  return s;
+}
+
+// The answer to the whole question was values that break it.
+fn a_pr_after_all(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s = a_pr_real(s);
+  if s[A_PR_YES] == 1 { s = a_pr_end_real(s); return s; }
+  let vars = s[A_PR_VARS];
+  let mut v = 0;
+  while v < vars and v < A_PV_MOST
+    invariant 0 <= v
+    invariant forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+    decreases vars - v
+  {
+    s = a_long_copy(s, A_PV_MODEL + A_S_LONG * v, A_PV_KEPT + A_S_LONG * v);
+    v = v + 1;
+  }
+  s = a_pr_ask_near(s, true);
+  return s;
+}
+
+// The question with one side held is answered. `broken`: with values that break it.
+fn a_pr_after_near(a: [i64; A_S_SIZE], broken: bool) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  let state = s[A_PR_STATE];
+  s[A_PR_END] = s[A_PR_MARK];
+  if broken {
+    s = a_pr_real(s);
+    if s[A_PR_YES] == 1 { s = a_pr_end_real(s); return s; }
+  }
+  if state == 2 { s = a_pr_ask_near(s, false); return s; }
+  s = a_pr_rule_out(s);
+  let given36 = s[A_PR_ROUND] + 1; s = a_pr_set(s, A_PR_ROUND, given36);
+  s = a_pr_round(s);
+  return s;
+}
+
+// One case is answered, with `answer` 1 or 3.
+fn a_pr_after_case(a: [i64; A_S_SIZE], answer: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  if answer == 3 {
+    s = a_pr_real(s);
+    if s[A_PR_YES] == 1 { s = a_pr_end_real(s); } else { s = a_pr_ask_all(s); }
+    return s;
+  }
+  s = a_pr_advance(s);
+  let done = s[A_PR_CASE] + 1;
+  if s[A_PR_YES] == 0 {
+    if s[A_PR_ALL] == 1 { s = a_pr_end(s, 1); } else { s = a_pr_ask_all(s); }
+    return s;
+  }
+  if done >= A_PR_CASES { s = a_pr_ask_all(s); return s; }
+  s = a_pr_set(s, A_PR_CASE, done);
+  s = a_pr_case(s);
+  return s;
+}
+
+// The question is answered. Says what to ask next, or ends.
+fn a_pr_next(a: [i64; A_S_SIZE], answer: i64) -> (s: [i64; A_S_SIZE])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
+{
+  let mut s = a;
+  s[A_S_FINE] = 1;
+  let state = s[A_PR_STATE];
+  if state < 1 or state > 5 { return s; }
+  // Only values that really break the question count.
+  let mut now = answer;
+  if now == 3 {
+    s = a_pr_refuted(s);
+    if s[A_PR_YES] != 1 { now = 2; }
+  }
+  s[A_PR_END] = s[A_PR_MARK];
+  if state == 2 or state == 3 { s = a_pr_after_near(s, now == 3); }
+  else if state == 4 { if now == 1 { s = a_pr_case(s); } else { s = a_pr_ask_all(s); } }
+  else if now == 1 and state == 1 { s = a_pr_end(s, 1); }
+  else if now == 2 { s = a_pr_end(s, 2); }
+  else if now != 1 and now != 3 { s = a_pr_end_late(s); }
+  else if state == 1 { s = a_pr_after_all(s); }
+  else { s = a_pr_after_case(s, now); }
+  if s[A_S_FINE] != 1 { s = a_pr_end(s, 4); }
+  return s;
+}
+
+// ---- the next question, written out ----
+
+// Copies n numbers from s to the data. The caller has made sure of the places.
+fn a_pr_copy_out(old: [i64], a: [i64; A_S_SIZE], from: i64, at: i64, n: i64) -> (data: [i64; old.len])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+  requires -A_UNIT < from and from < A_UNIT
+  requires 0 <= at and 0 <= n and at + n <= old.len
+  ensures  forall i in 0..old.len: i < at or at + n <= i implies data[i] == old[i]
+{
+  let mut data = old;
+  let mut j = 0;
+  while j < n
+    invariant 0 <= j and j <= n
+    invariant forall i in 0..old.len: i < at or at + n <= i implies data[i] == old[i]
+    decreases n - j
+  {
+    data[at + j] = a_pr_get(a, from + j);
+    j = j + 1;
+  }
+  return data;
+}
+
+// Writes the next question from data[0] on, A_PR_LONG numbers. When there is no room, data[0] is 0, which no question starts with.
+fn a_pr_question(old: [i64], a: [i64; A_S_SIZE]) -> (data: [i64; old.len])
+  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
+{
+  let mut data = old;
+  if data.len == 0 { return data; }
+  data[0] = 0;
+  let spec = a[A_PR_SPEC];
+  let head = a[A_PR_SPEC_END] - spec;
+  let n = a[A_PR_ASKS];
+  let all = a[A_PR_LONG];
+  if head < 0 or n < 0 or n > A_PF_MOST or all > data.len as i64 or head + 2 > all { return data; }
+  data = a_pr_copy_out(data, a, spec, 1, head);
+  data[head + 1] = n;
+  let mut p = head + 2;
+  let mut k = 0;
+  while k < n
+    invariant 0 <= k and n <= A_PF_MOST and 0 < p and p <= all and all <= data.len
+    decreases n - k
+  {
+    let long = a[A_PF_ASK_LONG + k];
+    if long < 0 or p + long > all { data[0] = 0; return data; }
+    data = a_pr_copy_out(data, a, a[A_PF_ASK + k], p, long);
+    p = p + long;
+    k = k + 1;
+  }
+  data = a_pr_copy_out(data, a, a[A_PR_ASK_GOAL], p, all - p);
+  data[0] = A_PR_W;
+  return data;
+}

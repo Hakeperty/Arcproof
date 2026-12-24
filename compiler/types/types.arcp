@@ -12,7 +12,7 @@
 
 // How much there is room for. A file has at most 1 MB.
 const T_TOKENS = 600000;
-const T_NODES = 1000000;
+const T_NODES = 688128;
 const T_DEEP = 4096;
 const T_LOGS = 524288;
 const T_OPENS = 262144;

@@ -130,12 +130,12 @@ const S_L_USED = S_L_WHY + S_LEMMA_MOST;
 // A step of the proof. S_P_KIND: 0 fact S_P_A is false; 1 facts S_P_A and S_P_B are opposites; 2 a sum: S_P_B facts, from place S_P_A on (in
 // S_TIMES), each as: fact, long number; 3 fact S_P_A is an "or", with the branches from S_P_B on; 4 lit S_P_A or its opposite, with two
 // branches from S_P_B on (as it is first); 5 lemma S_P_A says that it cannot be.
-const S_STEP_MOST = 400_000;
+const S_STEP_MOST = 200_000;
 const S_P_KIND = S_L_USED + S_LEMMA_MOST;
 const S_P_A = S_P_KIND + S_STEP_MOST;
 const S_P_B = S_P_A + S_STEP_MOST;
 // A branch: the number of its first own fact, its step, and the next branch: 1 + branch, or 0. S_P_B is 1 + the first branch.
-const S_BRANCH_MOST = 400_000;
+const S_BRANCH_MOST = 200_000;
 const S_B_FIRST = S_P_B + S_STEP_MOST;
 const S_B_STEP = S_B_FIRST + S_BRANCH_MOST;
 const S_B_NEXT = S_B_STEP + S_BRANCH_MOST;
@@ -147,105 +147,11 @@ const S_STACK_1 = S_TIMES + S_TIMES_MOST;
 const S_STACK_2 = S_STACK_1 + S_STACK_MOST;
 const S_STACK_3 = S_STACK_2 + S_STACK_MOST;
 const S_PROVER_END = S_STACK_3 + 5 * S_STACK_MOST;
-// Behind them the equations of prover/sums.arcp, only while `s_whole_sum` works. Others may use those places at any other time.
-const S_PR = S_PROVER_END;
-
-// ---- logic and products (prover/products.arcp), in the same array, behind the rest ----
-// Numbers of a question have S_PR_W digits as in checker/checker.arcp; while they are calculated with they are long numbers (prover/long.arcp).
-const S_FAR = 1099511627776;
-const S_PR_W = 14;
-const S_PR_TERM = S_PR_W + 1;     // a variable and its factor
-const S_PR_STATE = S_PR;          // what was asked: 1 the whole question, 2 and 3 with one side of the products held, 4 the limits, 5 one case; 0 at the end
-const S_PR_RESULT = S_PR + 1;     // at the end: 1 proven, 2 a wrong proof, 3 real values that break it, 4 gave up, 5 cannot be settled
-const S_PR_END = S_PR + 2;        // the end of the heap
-const S_PR_FACTS = S_PR + 3;      // how many facts now
-const S_PR_OWN = S_PR + 4;        // how many of them the question had itself
-const S_PR_GOAL = S_PR + 5;       // where the goal is
-const S_PR_PRODUCTS = S_PR + 6;   // how many products came with the question
-const S_PR_MINE = S_PR + 7;       // how many of them, and of differences of them, matter here
-const S_PR_ATOMS = S_PR + 8;      // how many comparisons the question has
-const S_PR_ASKS = S_PR + 9;       // the question to answer next: how many facts,
-const S_PR_ASK_GOAL = S_PR + 10;  // its goal,
-const S_PR_LONG = S_PR + 11;      // and how many numbers it has when it is written
-const S_PR_ROUND = S_PR + 12;
-const S_PR_HELDS = S_PR + 13;     // how many variables are fixed one value at a time
-const S_PR_ALL = S_PR + 14;       // 1 when all their values will be looked at
-const S_PR_CASE = S_PR + 15;      // cases so far
-const S_PR_YES = S_PR + 16;       // the answer of a test
-const S_PR_NEXT = S_PR + 17;      // where a formula ends
-const S_PR_ZERO = S_PR + 18;      // where the sum 0 is
-const S_PR_C = S_PR + 19;         // sums for `corner`
-const S_PR_D = S_PR + 20;
-const S_PR_E = S_PR + 21;
-const S_PR_VARS = S_PR + 22;      // how many variables
-const S_PR_SPEC = S_PR + 23;      // where they are, as they are written
-const S_PR_SPEC_END = S_PR + 24;
-const S_PR_MARK = S_PR + 25;      // the end of the heap without what is only for one question
-const S_PR_SURES = S_PR + 26;     // how many comparisons are true in any case
-const S_PR_XS = S_PR + 27;        // how many numbers are worth trying
-const S_PR_YS = S_PR + 28;
-const S_PR_SINGLES = S_PR + 29;   // how many products are one variable
-// Long numbers for a moment.
-const S_PN = S_PR + 64;
-const S_PN_ONE = S_PN;                 // always 1
-const S_PN_MINUS = S_PN + S_LONG;      // always -1
-const S_PN_F = S_PN + 2 * S_LONG;      // `s_pr_value`, `s_pr_range`
-const S_PN_G = S_PN + 3 * S_LONG;      // `s_pr_plus`
-const S_PN_H = S_PN + 4 * S_LONG;
-const S_PN_P = S_PN + 5 * S_LONG;      // `s_pr_floor`
-const S_PN_Q = S_PN + 6 * S_LONG;
-const S_PN_LO = S_PN + 7 * S_LONG;     // what `s_pr_range` finds
-const S_PN_HI = S_PN + 8 * S_LONG;
-const S_PN_A = S_PN + 9 * S_LONG;      // everybody else
-const S_PN_B = S_PN + 10 * S_LONG;
-const S_PN_C = S_PN + 11 * S_LONG;
-const S_PN_D = S_PN + 12 * S_LONG;
-const S_PN_X = S_PN + 13 * S_LONG;
-const S_PN_Y = S_PN + 14 * S_LONG;
-const S_PN_S = S_PN + 15 * S_LONG;
-const S_PN_T = S_PN + 16 * S_LONG;
-const S_PN_XLO = S_PN + 17 * S_LONG;
-const S_PN_XHI = S_PN + 18 * S_LONG;
-const S_PN_YLO = S_PN + 19 * S_LONG;
-const S_PN_YHI = S_PN + 20 * S_LONG;
-// The variables.
+// Behind them the equations of prover/sums.arcp, only while `s_whole_sum` works. At any other time they hold what comes from and goes to products/products.arcp:
+// which variables are numbers, and the values that were found.
+const S_PR_W = 14;               // digits of a number in a question
+const S_PR_VARS = S_PROVER_END;    // how many variables
 const S_PV_MOST = 2000;
-const S_PV_KIND = S_PN + 21 * S_LONG;  // 1 a number, 0 yes or no
-const S_PV_USED = S_PV_KIND + S_PV_MOST;
-const S_PV_IS_HELD = S_PV_USED + S_PV_MOST;
-const S_PV_FIXED = S_PV_IS_HELD + S_PV_MOST;
-const S_PV_PRODUCT = S_PV_FIXED + S_PV_MOST;  // 1 when it stands for a product
-const S_PV_KNOWN = S_PV_PRODUCT + S_PV_MOST;
-const S_PV_VALUE = S_PV_KNOWN + S_PV_MOST;    // its value when it is known
-const S_PV_LOW = S_PV_VALUE + S_PV_MOST * S_LONG;     // its limits
-const S_PV_HIGH = S_PV_LOW + S_PV_MOST * S_LONG;
-const S_PV_RLOW = S_PV_HIGH + S_PV_MOST * S_LONG;     // and as far as the facts say more
-const S_PV_RHIGH = S_PV_RLOW + S_PV_MOST * S_LONG;
-const S_PV_MODEL = S_PV_RHIGH + S_PV_MOST * S_LONG;   // the values that the prover found
-const S_PV_KEPT = S_PV_MODEL + S_PV_MOST * S_LONG;    // those for the whole question
-const S_PH_VAR = S_PV_KEPT + S_PV_MOST * S_LONG;      // the variables that are fixed one value at a time
-const S_PH_AT = S_PH_VAR + S_PV_MOST;                 // and the values
-// Facts: where they are and how many numbers they have.
-const S_PF_MOST = 60_000;
-const S_PF_AT = S_PH_AT + S_PV_MOST * S_LONG;
-const S_PF_LONG = S_PF_AT + S_PF_MOST;
-const S_PF_ASK = S_PF_LONG + S_PF_MOST;        // the same for the question to answer next
-const S_PF_ASK_LONG = S_PF_ASK + S_PF_MOST;
-// Products: where the sums are, three for each: value, x, y.
-const S_PP_MOST = 2000;
-const S_PP_AT = S_PF_ASK_LONG + S_PF_MOST;
-const S_PP_TAKEN = S_PP_AT + 3 * S_PP_MOST;
-const S_PP_MINE = S_PP_TAKEN + S_PP_MOST;
-const S_PP_SINGLE = S_PP_MINE + 3 * S_PP_MOST;
-const S_PP_DONE = S_PP_SINGLE + S_PP_MOST;
-const S_PA_MOST = 200_000;
-const S_PA_AT = S_PP_DONE + S_PP_MOST;
-const S_PA_SURE = S_PA_AT + S_PA_MOST;
-// Numbers worth trying, going up. One place more than are kept.
-const S_PX_MOST = 8;
-const S_PX_X = S_PA_SURE + S_PA_MOST;
-const S_PX_Y = S_PX_X + 9 * S_LONG;
-const S_PS_DEEP = 1000;
-const S_PS_AT = S_PX_Y + 9 * S_LONG;                // open formulas: which kind, how many are left, the answer so far
-const S_PH_HEAP = S_PS_AT + 3 * S_PS_DEEP;
-const S_SIZE = S_PH_HEAP + 1_800_000;
+const S_PV_KIND = S_PR_VARS + 1;   // 1 a number, 0 yes or no
+const S_PV_MODEL = S_PV_KIND + S_PV_MOST;
+const S_SIZE = S_PROVER_END + 5_000_000;

@@ -22,7 +22,7 @@ use "calls.arcp";
 use "arrays.arcp";
 use "known.arcp";
 
-const C_LOOK0 = 4600000;
+const C_LOOK0 = C_HEAP_END + 600000;
 const C_LOOK_NEXT = C_LOOK0;
 const C_LOOK_ROUND = C_LOOK0 + 1;    // how many times it has looked at this question
 const C_LOOK_ADDED = C_LOOK0 + 2;    // 1 when a fact was added this time

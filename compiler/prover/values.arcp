@@ -1,4 +1,4 @@
-// Settles questions with products: prover/products.arcp says what to ask, prover/prover.arcp answers, and checker/checker.arcp checks every proof.
+// Settles questions with products: products/products.arcp says what to ask, prover/prover.arcp answers, and checker/checker.arcp checks every proof.
 
 use "places.arcp";
 use "long.arcp";
@@ -11,7 +11,7 @@ use "search.arcp";
 use "ahead.arcp";
 use "prover.arcp";
 
-// The values that the prover found, for prover/products.arcp: one whole number for each variable, 1 or 0 for yes/no variables.
+// The values that the prover found, for products/products.arcp: one whole number for each variable, 1 or 0 for yes/no variables.
 fn s_pr_values(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
   requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
   ensures  forall at0 in 0..S_SIZE: -S_UNIT < s[at0] and s[at0] < S_UNIT

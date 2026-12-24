@@ -298,27 +298,14 @@ fn w_calculate(c: [u64], what: u8) -> (r: [u64; c.len])
   return r;
 }
 
-// leave; ret 8 * inputs: back to the caller, without the inputs that it has put on the stack
-fn w_leave(c: [u64], inputs: u64) -> (r: [u64; c.len])
+// leave; ret: back to the caller, who has put the inputs on the stack and takes them away when it has to. `ret` could do that too, but
+// it is slow then.
+fn w_leave(c: [u64]) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
-  if inputs == 0 {
-    r = w_put2(r, 201, 195);
-  } else if inputs <= 8191 {
-    r = w_put2(r, 201, 194);
-    r = w_put_low(r, 8 * inputs, 2);
-  } else if inputs <= 1000000 {
-    // `ret` cannot take so many: pop rcx, add rsp, n, jmp rcx.
-    r = w_put4(r, 201, 89, 72, 129);
-    r = w_put1(r, 196);
-    r = w_put32(r, (8 * inputs) as i32);
-    r = w_put2(r, 255, 225);
-  } else {
-    r = w_wrong(r, 6);
-    return r;
-  }
+  r = w_put2(r, 201, 195);
   r = w_trap(r);
   return r;
 }

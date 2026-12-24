@@ -1,0 +1,168 @@
+// Looks at what format/layout.arcp made. The file is only written when all of this is true. There is no room for the tables of both texts at
+// once, so what has to be known of the old one is kept in `f_marks` and `kept`, and then its tables are used again for the new one.
+
+use "../command/out.arcp";
+use "../command/letters.arcp";
+use "layout.arcp";
+
+fn f_is_space(c: u64) -> (r: bool) = c == 32 or c == 9 or c == 10 or c == 13 or c == 12;
+
+// The text of f_align without its head, and spaces behind it.
+fn f_without_head(o: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let end = e_used(o);
+  let mut k: u64 = 0;
+  while k < r.len
+    decreases r.len - k
+  {
+    r[k] = if E_HEAD <= end and k < end - E_HEAD and k < r.len - (if r.len >= E_HEAD { E_HEAD } else { 0 }) { r[k + E_HEAD] } else { 32 };
+    k += 1;
+  }
+  return r;
+}
+
+// The same letters in the same order, when spaces and line ends do not count? So also every comment is still there.
+fn f_same_letters(a: [u8], b: [u8]) -> (r: bool) {
+  let mut i: u64 = 0;
+  let mut j: u64 = 0;
+  let mut left: u64 = 4000000000;
+  while left > 0
+    decreases left
+  {
+    left -= 1;
+    if i < a.len and f_is_space(e_byte_at(a, i)) {
+      i += 1;
+    } else if j < b.len and f_is_space(e_byte_at(b, j)) {
+      j += 1;
+    } else if i >= a.len or j >= b.len {
+      return i >= a.len and j >= b.len;
+    } else if a[i] != b[j] {
+      return false;
+    } else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return false;
+}
+
+// Where the next token can start: behind spaces and comments.
+fn f_behind_gap(t: [u8], from: u64) -> (r: u64) {
+  let mut k = from;
+  let mut comment = false;
+  while k < t.len
+    decreases t.len - k
+  {
+    let c = e_byte_at(t, k);
+    if comment {
+      if c == 10 { comment = false; }
+    } else if c == 47 and k < 4000000000 and e_byte_at(t, k + 1) == 47 {
+      comment = true;
+    } else if not f_is_space(c) {
+      return k;
+    }
+    k += 1;
+  }
+  return k;
+}
+
+// Marks in the new text b the places of the tokens of a: 4 * kind + 1 where one starts, and 2 more where one ends. The last mark is 1
+// only when all tokens are there, byte for byte, with nothing but spaces and comments between them.
+fn f_marks(old: [u8], a: [u8], toks: [u64], last: u64, b: [u8]) -> (r: [u8; old.len]) {
+  let mut r = old;
+  let mut p: u64 = 0;
+  let mut i: u64 = 0;
+  while i < last and i < 100000000
+    decreases 100000000 - i
+  {
+    let kind = f_at(toks, 3 * i);
+    let from = f_start(toks, i);
+    let end = f_end(toks, i);
+    p = f_behind_gap(b, p);
+    if kind > 60 or end <= from or end > a.len or p >= b.len or b.len > r.len { return r; }
+    if end - from > b.len - p { return r; }
+    if r[p] > 2 { return r; }
+    r[p] = (r[p] as u64 + 4 * kind + 1) as u8;
+    let mut k: u64 = 0;
+    while k < end - from
+      invariant from < end and end <= a.len and p < b.len and end - from <= b.len - p and k <= end - from
+      decreases end - from - k
+    {
+      if a[from + k] != b[p + k] { return r; }
+      k += 1;
+    }
+    p += end - from;
+    if p < r.len { r[p] = 2; }
+    i += 1;
+  }
+  if i == last and f_behind_gap(b, p) >= b.len and r.len > b.len { r[r.len - 1] = 1; }
+  return r;
+}
+
+// Has the new text its tokens exactly at these places? As many as before, each one behind the other, and each at a mark.
+fn f_same_tokens(marks: [u8], toks: [u64], last: u64, now: u64) -> (r: bool) {
+  if marks.len == 0 or last != now { return false; }
+  if marks[marks.len - 1] != 1 { return false; }
+  let mut behind: u64 = 0;
+  let mut i: u64 = 0;
+  while i < last and i < 100000000
+    decreases 100000000 - i
+  {
+    let kind = f_at(toks, 3 * i);
+    let from = f_start(toks, i);
+    let end = f_end(toks, i);
+    if kind > 60 or from < behind or end <= from or end >= marks.len { return false; }
+    let mark = marks[from] as u64;
+    if mark % 2 != 1 or mark / 4 != kind or marks[end] / 2 % 2 != 1 { return false; }
+    behind = end;
+    i += 1;
+  }
+  return i == last;
+}
+
+// Keeps the tree of the parser. The first number is 0 when that is not possible. Number 3 is no part of it, but the place of an error.
+fn f_keep(old: [u32], n: [u64]) -> (r: [u32; old.len]) {
+  let mut r = old;
+  if r.len < n.len or n.len < 4 { return r; }
+  let mut k: u64 = 0;
+  while k < n.len and k < r.len
+    decreases n.len - k
+  {
+    if n[k] <= 4294967295 {
+      r[k] = n[k] as u32;
+    } else if k != 3 {
+      r[0] = 0;
+      return r;
+    }
+    k += 1;
+  }
+  return r;
+}
+
+// The same tree?
+fn f_same_tree(kept: [u32], n: [u64]) -> (r: bool) {
+  if kept.len < n.len or n.len < 4 { return false; }
+  if kept[0] == 0 or kept[0] as u64 != n[0] or n[1] != 0 or kept[2] as u64 != n[2] or n[0] > n.len / 4 { return false; }
+  let mut k: u64 = 4;
+  while k < 4 * n[0] and k < n.len and k < kept.len
+    decreases n.len - k
+  {
+    if kept[k] as u64 != n[k] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+// Is the file already so?
+fn f_same_file(file: [u8], long: u64, t: [u8], made: u64) -> (r: bool) {
+  if long != made or long > file.len or made > t.len { return false; }
+  let mut k: u64 = 0;
+  while k < long
+    invariant long <= file.len and long <= t.len
+    decreases long - k
+  {
+    if file[k] != t[k] { return false; }
+    k += 1;
+  }
+  return true;
+}

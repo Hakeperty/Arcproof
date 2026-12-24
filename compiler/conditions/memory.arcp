@@ -93,9 +93,9 @@ const C_VAL_END = C_VAL0 + 100000;
 const C_WORK0 = C_VAL_END;
 const C_WORK_END = C_WORK0 + 100000;
 const C_HEAP0 = C_WORK_END;
-const C_HEAP_END = 4000000;
+const C_HEAP_END = 3200000;
 const C_OUT0 = C_HEAP_END;
-const C_SIZE = 6000000;
+const C_SIZE = C_HEAP_END + 2000000;
 
 fn c_rd(m: [i64; C_SIZE], i: i64) -> (v: i64)
   ensures -C_BASE < v and v < C_BASE

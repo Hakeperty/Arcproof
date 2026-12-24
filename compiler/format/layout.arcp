@@ -1,0 +1,453 @@
+// The layout of `arcproof fmt`. It works on the tokens of a program that the parser has accepted, and changes only what is
+// between them. Nothing here has to be right for the program to stay the same: format/check.arcp looks at the result.
+
+use "../parser/codes.arcp";
+use "../parser/words.arcp";
+use "../command/out.arcp";
+use "../command/letters.arcp";
+use "../command/place.arcp";
+
+const F_WIDE = 120;
+// Stands in front of a comment behind code until f_align. No text of UTF-8 has this byte.
+const F_MARK = 255;
+
+fn f_at(a: [u64], i: u64) -> (r: u64) {
+  if i < a.len { return a[i]; }
+  return 0;
+}
+
+fn f_put(a: [u64], i: u64, v: u64) -> (r: [u64; a.len]) {
+  let mut r = a;
+  if i < r.len { r[i] = v; }
+  return r;
+}
+
+// Counting that stops at a million, so that it needs no conditions. A program that deep has been refused long before.
+fn f_more(n: u64, by: u64) -> (r: u64) = if n < 1000000 and by < 1000000 { n + by } else { n };
+fn f_less(n: u64, by: u64) -> (r: u64) = if n > by { n - by } else { 0 };
+
+// The code of token i, and whether a line ends before it.
+fn f_code(w: [u64], i: u64) -> (r: u64)
+  ensures r < 128
+{ return f_at(w, i) / 2 % 128; }
+
+fn f_breaks(w: [u64], i: u64) -> (r: bool) { return f_at(w, i) % 2 == 1; }
+
+fn f_start(toks: [u64], i: u64) -> (r: u64) {
+  if i > 100000000 { return 0; }
+  return f_at(toks, 3 * i + 1);
+}
+
+fn f_end(toks: [u64], i: u64) -> (r: u64) {
+  if i > 100000000 { return 0; }
+  return f_at(toks, 3 * i + 2);
+}
+
+fn f_is_clause(k: u64) -> (r: bool) = k == P_K_REQUIRES or k == P_K_ENSURES or k == P_K_INVARIANT or k == P_K_DECREASES;
+fn f_is_name(k: u64) -> (r: bool) = k >= P_K_NAME and k != P_K_IN;
+
+// Can a value end with this token? Then a `-` behind it takes away.
+fn f_ends_value(k: u64) -> (r: bool) =
+    f_is_name(k) or k == P_K_NUM or k == P_K_TEXT or k == P_K_TEXT0 or k == P_K_RPAREN or k == P_K_RBRACK or k == P_K_RBRACE
+    or k == P_K_TRUE or k == P_K_FALSE or k == P_K_TYPENAME;
+
+// Is there a space between two tokens on one line?
+fn f_space(before: u64, k: u64) -> (r: bool) {
+  if before == P_K_LPAREN or before == P_K_LBRACK or before == P_K_DOT or before == P_K_DOTDOT { return false; }
+  if k == P_K_RPAREN or k == P_K_RBRACK or k == P_K_COMMA or k == P_K_SEMI or k == P_K_COLON or k == P_K_DOT or k == P_K_DOTDOT {
+    return false;
+  }
+  if before == P_K_LBRACE and k == P_K_RBRACE { return false; }
+  if k == P_K_LPAREN { return not (f_is_name(before) or before == P_K_PRINT); }
+  if k == P_K_LBRACK { return not (f_is_name(before) or before == P_K_RPAREN or before == P_K_RBRACK); }
+  return true;
+}
+
+// Can the function, `if` or block that starts at token `first` stand on one line? It has to be on one line already, fit when it
+// starts at column `indent`, have at most two statements in a block, and none of them with a block of its own.
+fn f_flat(toks: [u64], w: [u64], first: u64, last: u64, indent: u64) -> (r: bool) {
+  let unit = f_code(w, first);
+  let mut wide = indent;
+  let mut nest: u64 = 0;     // open brackets, and open braces of an `if` that gives a value
+  let mut waiting: u64 = 0;  // `if` and `else` that give a value and still wait for their `{`
+  let mut inside = false;    // in a block of statements
+  let mut fresh = true;      // a statement can start here
+  let mut many: u64 = 0;
+  let mut before: u64 = 0;
+  let mut minus = false;  // the token before is a `-` that belongs to the next one
+  let mut i = first;
+  while i < last
+    decreases last - i
+  {
+    let k = f_code(w, i);
+    if i > first and f_breaks(w, i) and not (before == P_K_LBRACE and k == P_K_RBRACE) { return false; }
+    if i > first and not minus and f_space(before, k) { wide = f_more(wide, 1); }
+    wide = f_more(wide, f_less(f_end(toks, i), f_start(toks, i)));
+    if wide > F_WIDE or f_is_clause(k) or k == P_K_WHILE { return false; }
+    let started = fresh;
+    fresh = false;
+    minus = k == P_K_MINUS and not f_ends_value(before);
+    if k == P_K_IF {
+      if started and inside { return false; }
+      if not started { waiting = f_more(waiting, 1); }
+    } else if k == P_K_ELSE {
+      // The `else` of a statement is settled at the `}` before it.
+      if f_code(w, f_more(i, 1)) == P_K_LBRACE { waiting = f_more(waiting, 1); }
+    } else if k == P_K_LPAREN or k == P_K_LBRACK {
+      nest = f_more(nest, 1);
+    } else if k == P_K_RPAREN or k == P_K_RBRACK {
+      nest = f_less(nest, 1);
+    } else if k == P_K_LBRACE {
+      if waiting > 0 {
+        waiting = f_less(waiting, 1);
+        nest = f_more(nest, 1);
+      } else {
+        inside = true;
+        fresh = true;
+        many = 0;
+      }
+    } else if k == P_K_RBRACE {
+      if nest > 0 {
+        nest = f_less(nest, 1);
+      } else {
+        inside = false;
+        if unit != P_K_IF or f_code(w, f_more(i, 1)) != P_K_ELSE { return true; }
+        // Over the `else`; an `if` behind it starts like the first one.
+        i = f_more(i, 1);
+        if i >= last { return false; }
+        if f_breaks(w, i) { return false; }
+        wide = f_more(wide, 5);
+        before = P_K_ELSE;
+        fresh = true;
+      }
+    } else if k == P_K_SEMI and nest == 0 {
+      if not inside { return true; }
+      fresh = true;
+      many = f_more(many, 1);
+      if many > 2 { return false; }
+    }
+    if not (fresh and k == P_K_RBRACE) { before = k; }
+    if i < last { i += 1; }
+  }
+  return false;
+}
+
+// The first comment from k on, or `to`: between two tokens is nothing but spaces and comments.
+fn f_comment(t: [u8], from: u64, to: u64) -> (r: u64) {
+  let mut k = from;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    if t[k] == 47 { return k; }
+    k += 1;
+  }
+  return to;
+}
+
+// Is there an empty line in t[from..to]?
+fn f_empty_line(t: [u8], from: u64, to: u64) -> (r: bool) {
+  let mut lines: u64 = 0;
+  let mut k = from;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    if t[k] == 10 {
+      if lines > 0 { return true; }
+      lines = 1;
+    }
+    k += 1;
+  }
+  return false;
+}
+
+// Is there an empty line anywhere between two tokens, also between comments?
+fn f_empty_between(t: [u8], from: u64, to: u64) -> (r: bool) {
+  let mut lines = false;
+  let mut k = from;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    let c = t[k];
+    if c == 10 {
+      if lines { return true; }
+      lines = true;
+    } else if c != 32 and c != 9 and c != 13 and c != 12 {
+      lines = false;
+    }
+    k += 1;
+  }
+  return false;
+}
+
+// Where the comment that starts at k ends, without the spaces behind it.
+fn f_comment_end(t: [u8], from: u64, to: u64) -> (r: u64) {
+  let mut k = from;
+  let mut end = from;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    let c = t[k];
+    if c == 10 { return end; }
+    k += 1;
+    if c != 32 and c != 9 and c != 13 and c != 12 { end = k; }
+  }
+  return end;
+}
+
+fn f_column(t: [u8], place: u64) -> (r: u64) { return e_count_letters(t, e_line_start(t, 0, place), place); }
+
+fn f_new_line(o: [u8], empty: bool, indent: u64) -> (r: [u8; o.len]) {
+  let mut r = o;
+  if e_used(r) > E_HEAD {
+    r = e_add_byte(r, 10);
+    if empty { r = e_add_byte(r, 10); }
+  }
+  r = e_add_many(r, 32, indent);
+  return r;
+}
+
+// Writes the program. In front of a comment behind code stands F_MARK: f_align makes spaces of it.
+fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], shut: [u64]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let mut was = saved;   // for each open bracket: where lines went on before it
+  let mut close = shut;  // and where a line that starts with its other half stands
+  let mut nest: u64 = 0;
+  let mut waiting: u64 = 0;
+  let mut level: u64 = 0;  // open blocks
+  let mut on: u64 = 0;     // where the next line of the same statement stands
+  let mut line: u64 = 0;   // where this line stands
+  let mut fresh = true;
+  let mut chain = false;    // the token before was the `else` of a statement, or this is that `else`
+  let mut clauses = false;  // this function or loop has a contract
+  let mut function = false;
+  let mut flat = false;
+  let mut flat_level: u64 = 0;
+  let mut large = false;  // the function before takes more than one line
+  let mut minus = false;
+  let mut before: u64 = 0;
+  let mut behind: u64 = 0;  // where the token before ends
+  let mut i: u64 = 0;
+  while i <= last and i < 1000000000
+    decreases 1000000000 - i
+  {
+    let k = f_code(w, i);
+    let from = f_start(toks, i);
+    let end = f_end(toks, i);
+    let base = f_more(level, level);
+    let next = f_code(w, i + 1);
+    let started = fresh and k != P_K_RBRACE and i < last;
+    let block = k == P_K_LBRACE and waiting == 0;
+    // Where it goes.
+    let mut breaks = false;
+    let mut indent = on;
+    let mut large_now = false;
+    if i == last {
+      breaks = true;
+      indent = 0;
+    } else if fresh {
+      breaks = not flat;
+      indent = if k == P_K_RBRACE { f_less(base, 2) } else { base };
+      if before == P_K_LBRACE and k == P_K_RBRACE { breaks = false; }
+      if started {
+        clauses = false;
+        function = k == P_K_FN;
+        on = f_more(base, if function or k == P_K_IF or k == P_K_WHILE { 4 } else { 2 });
+        if function or k == P_K_IF {
+          flat = f_flat(toks, w, i, last, base);
+          flat_level = level;
+          large_now = function and not flat;
+        }
+      }
+    } else if nest == 0 and f_is_clause(k) {
+      breaks = true;
+      indent = f_more(base, 2);
+      on = f_more(base, 4);
+      clauses = true;
+    } else if block {
+      breaks = clauses;
+      indent = base;
+      if clauses and function {
+        flat = f_flat(toks, w, i, last, base);
+        flat_level = level;
+      }
+    } else if chain {
+      indent = base;
+    } else if k == P_K_ASSIGN and nest == 0 and function and clauses {
+      breaks = true;
+      indent = f_more(base, 2);
+    } else {
+      breaks = f_breaks(w, i) and not flat and k != P_K_SEMI and k != P_K_COMMA;
+      if nest > 0 and (k == P_K_RPAREN or k == P_K_RBRACK or k == P_K_RBRACE) { indent = f_at(close, nest - 1); }
+    }
+    // The comments before it.
+    let apart = fresh and level == 0 and i > 0 and i < last and (large or large_now) and not f_empty_between(t, behind, from);
+    let mut needed = apart;
+    let mut at = behind;
+    let mut trailing = false;
+    let mut column: u64 = 0;
+    let mut first = before == P_K_LBRACE;
+    let mut left = t.len;
+    while at < from and left > 0
+      decreases left
+    {
+      left -= 1;
+      let c = f_comment(t, at, from);
+      if c >= from {
+        left = 0;
+      } else {
+        let stop = f_comment_end(t, c, from);
+        let same = i > 0 and at == behind and not f_has_line_end(t, at, c);
+        // A comment where a line of its own would stand is one, also when the comment above it stands in the same column.
+        let own = if fresh and k == P_K_RBRACE { base } else { indent };
+        let goes_on = trailing and not f_empty_line(t, at, c) and f_column(t, c) == column and column != own;
+        if same {
+          r = e_add_byte(r, F_MARK);
+          trailing = true;
+          column = f_column(t, c);
+        } else if goes_on {
+          r = e_add_byte(r, 10);
+          r = e_add_byte(r, F_MARK);
+        } else {
+          r = f_new_line(r, needed or fresh and not first and f_empty_line(t, at, c), own);
+          needed = false;
+          trailing = false;
+        }
+        first = false;
+        r = e_add_part(r, t, c, stop);
+        breaks = true;
+        at = if stop > at { stop } else { from };
+      }
+    }
+    // The token.
+    if i < last {
+      if breaks {
+        r = f_new_line(r, needed or started and not first and f_empty_line(t, at, from), indent);
+        line = indent;
+      } else if i > 0 and not minus and f_space(before, k) {
+        r = e_add_byte(r, 32);
+      }
+      r = e_add_part(r, t, from, end);
+    }
+    // What follows.
+    if started and level == 0 { large = large_now; }
+    let was_chain = chain;
+    fresh = false;
+    chain = false;
+    minus = k == P_K_MINUS and not f_ends_value(before);
+    let opens = k == P_K_LPAREN or k == P_K_LBRACK or k == P_K_LBRACE and not block;
+    if k == P_K_IF and not started and not was_chain { waiting = f_more(waiting, 1); }
+    if k == P_K_ELSE {
+      if was_chain { chain = true; } else if next == P_K_LBRACE { waiting = f_more(waiting, 1); }
+    }
+    if opens {
+      if k == P_K_LBRACE { waiting = f_less(waiting, 1); }
+      was = f_put(was, nest, on);
+      if f_breaks(w, i + 1) {
+        close = f_put(close, nest, line);
+        on = f_more(line, 2);
+      } else {
+        close = f_put(close, nest, on);
+      }
+      nest = f_more(nest, 1);
+    } else if nest > 0 and (k == P_K_RPAREN or k == P_K_RBRACK or k == P_K_RBRACE) {
+      nest = f_less(nest, 1);
+      on = f_at(was, nest);
+    } else if block {
+      level = f_more(level, 1);
+      fresh = true;
+      clauses = false;
+    } else if k == P_K_RBRACE {
+      level = f_less(level, 1);
+      chain = next == P_K_ELSE;
+      fresh = not chain;
+      if fresh and level == flat_level { flat = false; }
+    } else if k == P_K_SEMI and nest == 0 {
+      fresh = true;
+      if level == flat_level { flat = false; }
+    }
+    before = k;
+    behind = end;
+    i += 1;
+  }
+  if e_used(r) > E_HEAD { r = e_add_byte(r, 10); }
+  return r;
+}
+
+fn f_has_line_end(t: [u8], from: u64, to: u64) -> (r: bool) {
+  let mut k = from;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    if t[k] == 10 { return true; }
+    k += 1;
+  }
+  return false;
+}
+
+// Where the mark of the line that starts at k is, or its end when it has none.
+fn f_mark(t: [u8], from: u64, to: u64) -> (r: u64) {
+  let mut k = from;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    if t[k] == 10 or t[k] == F_MARK { return k; }
+    k += 1;
+  }
+  return to;
+}
+
+// The column for the comments of the lines from k on, as long as each line has one: behind the longest line. Lines that differ too
+// much in length do not get one column, and then this is 0.
+fn f_comment_column(t: [u8], from: u64, to: u64) -> (r: u64) {
+  let mut k = from;
+  let mut most: u64 = 0;
+  let mut least: u64 = 1000000;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    let m = f_mark(t, k, to);
+    if m >= to or m < k or e_byte_at(t, m) != F_MARK {
+      k = to;
+    } else {
+      let n = e_count_letters(t, k, m);
+      if n > most { most = n; }
+      if n > 0 and n < least { least = n; }
+      let end = e_line_end(t, m, to);
+      k = if end >= k and end < t.len { end + 1 } else { to };
+    }
+  }
+  if f_more(least, 30) < most { return 0; }
+  return f_more(most, 2);
+}
+
+// Copies the text of f_layout, with the comments of neighbouring lines below each other.
+fn f_align(o: [u8], t: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let to = e_used(t);
+  let mut k: u64 = E_HEAD;
+  let mut column: u64 = 0;
+  let mut own: u64 = 0;
+  let mut in_row = false;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    let m = f_mark(t, k, to);
+    let end = e_line_end(t, m, to);
+    r = e_add_part(r, t, k, m);
+    if m < to and e_byte_at(t, m) == F_MARK {
+      if not in_row { column = f_comment_column(t, k, to); }
+      in_row = true;
+      let n = e_count_letters(t, k, m);
+      if n > 0 or own == 0 { own = if column > n { column } else { f_more(n, 2) }; }
+      r = e_add_many(r, 32, f_less(own, n));
+      r = e_add_part(r, t, f_more_place(m), end);
+    } else {
+      in_row = false;
+    }
+    r = e_add_byte(r, 10);
+    k = if end >= k and end < t.len { end + 1 } else { to };
+  }
+  return r;
+}
+
+fn f_more_place(n: u64) -> (r: u64) = if n < 1000000000 { n + 1 } else { n };

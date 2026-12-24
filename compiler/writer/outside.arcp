@@ -87,7 +87,7 @@ fn w_talking(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
     r = w_put32(r, if way == 4 { 0 } else { 1 });  // mov r8d, n
     r = w_call(r, W_TALK);
   }
-  r = w_leave(r, if way == 4 { 4 } else if way == 5 { 2 } else { 1 });
+  r = w_leave(r);
   return r;
 }
 
@@ -110,7 +110,7 @@ fn w_given(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
   r = w_put2(r, 65, 184);
   r = w_put32(r, way as i32);  // mov r8d, n
   r = w_call(r, W_WRITE_FILE);
-  r = w_leave(r, 3);
+  r = w_leave(r);
   return r;
 }
 
@@ -130,7 +130,7 @@ fn w_given_start(c: [u64], most: u64) -> (r: [u64; c.len])
   r = w_jump_if(r, 135, W_STOP);  // ja
   r = w_put4(r, 72, 139, 85, 32);  // mov rdx, [rbp + 32]: from which of our texts on
   r = w_call(r, W_START_PROGRAM);
-  r = w_leave(r, 3);
+  r = w_leave(r);
   return r;
 }
 

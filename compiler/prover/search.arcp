@@ -11,7 +11,7 @@ use "system.arcp";
 use "more.arcp";
 use "nodes.arcp";
 
-const S_STAMP = 20;       // goes up by one for each new set of facts, see S_F_MARK
+const S_STAMP = 20;       // goes up by one for each new set of facts, see F_MARK
 const S_CONTRADICTIONS = 21;
 const S_DEEP = 22;        // how many frames
 const S_CORES_END = 23;

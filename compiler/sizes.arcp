@@ -25,7 +25,9 @@ use "checker/question.arcp";
 use "prover/search.arcp";
 use "prover/prover.arcp";
 use "prover/proof.arcp";
-use "prover/products.arcp";
+use "products/places.arcp";
+use "products/long.arcp";
+use "products/products.arcp";
 use "prover/values.arcp";
 use "writer/code.arcp";
 use "writer/elf.arcp";
@@ -34,6 +36,8 @@ use "writer/given.arcp";
 use "writer/usage.arcp";
 use "command/order.arcp";
 use "command/progress.arcp";
+use "format/layout.arcp";
+use "format/check.arcp";
 use "messages/tell.arcp";
 use "messages/guess.arcp";
 use "messages/wrong.arcp";
@@ -41,8 +45,8 @@ use "messages/syntax.arcp";
 use "command/start.arcp";
 use "command/ask.arcp";
 
-const TEXT = 1500000;    // bytes of all files, with remarks; a larger program is refused (AP0002)
-const NODES = 1835008;   // 4 numbers for each node
+const TEXT = 2200000;    // bytes of all files, with remarks; a larger program is refused (AP0002)
+const NODES = 2752512;   // 4 numbers for each node
 const CODES = W_CODE + 4063232;
 const OUT = 4194304;
 const ROOM = 1000000;    // numbers of a question
@@ -58,25 +62,25 @@ fn cell_byte(n: [u64], toks: [u64], cell: u64, last: u64) -> (r: u64) {
   return toks[3 * t + 1];
 }
 
-const VALUES = S_PR_W * S_PV_MOST;
+const VALUES = A_PR_W * A_PV_MOST;
 
 // The values that the prover found, in the form that c_look reads. A value that is too long is cut: c_look only chooses facts, and says
 // whether values are a real example, so that can make a message wrong but never a proof.
-fn values_of(old: [i64; VALUES], s: [i64; S_SIZE]) -> (r: [i64; VALUES])
+fn values_of(old: [i64; VALUES], s: [i64; A_S_SIZE]) -> (r: [i64; VALUES])
 {
   let mut r = old;
   let mut v = 0;
-  while v < S_PV_MOST
-    invariant 0 <= v and v <= S_PV_MOST
-    decreases S_PV_MOST - v
+  while v < A_PV_MOST
+    invariant 0 <= v and v <= A_PV_MOST
+    decreases A_PV_MOST - v
   {
-    let p = S_PV_MODEL + S_LONG * v;
+    let p = A_PV_MODEL + A_S_LONG * v;
     let mut j = 0;
-    while j < S_PR_W
-      invariant 0 <= j and j <= S_PR_W and 0 <= v and v < S_PV_MOST and p == S_PV_MODEL + S_LONG * v
-      decreases S_PR_W - j
+    while j < A_PR_W
+      invariant 0 <= j and j <= A_PR_W and 0 <= v and v < A_PV_MOST and p == A_PV_MODEL + A_S_LONG * v
+      decreases A_PR_W - j
     {
-      r[S_PR_W * v + j] = if v < s[S_PR_VARS] and j < s[p] { s[p + 1 + j] } else { 0 };
+      r[A_PR_W * v + j] = if v < s[A_PR_VARS] and j < s[p] { s[p + 1 + j] } else { 0 };
       j += 1;
     }
     v += 1;
@@ -86,13 +90,13 @@ fn values_of(old: [i64; VALUES], s: [i64; S_SIZE]) -> (r: [i64; VALUES])
 
 // The prover has an array of its own, `s`, and what is asked stands in another one, `t`, so that a mistake of the prover can never change
 // a question. Only these two go across: which variables are numbers, and the values that were found. Both are looked at where they arrive.
-fn take_kinds(old: [i64; S_SIZE], t: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
+fn take_kinds(old: [i64; S_SIZE], t: [i64; A_S_SIZE]) -> (s: [i64; S_SIZE])
   requires forall x in 0..S_SIZE: -S_UNIT < old[x] and old[x] < S_UNIT
-  requires forall x in 0..S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
+  requires forall x in 0..A_S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
   ensures  forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
 {
   let mut s = old;
-  let n = t[S_PR_VARS];
+  let n = t[A_PR_VARS];
   s[S_PR_VARS] = n;
   let mut v = 0;
   while v < n and v < S_PV_MOST
@@ -100,27 +104,27 @@ fn take_kinds(old: [i64; S_SIZE], t: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
     invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
     decreases S_PV_MOST - v
   {
-    s[S_PV_KIND + v] = t[S_PV_KIND + v];
+    s[S_PV_KIND + v] = t[A_PV_KIND + v];
     v += 1;
   }
   return s;
 }
 
-fn take_values(old: [i64; S_SIZE], s: [i64; S_SIZE]) -> (t: [i64; S_SIZE])
-  requires forall x in 0..S_SIZE: -S_UNIT < old[x] and old[x] < S_UNIT
+fn take_values(old: [i64; A_S_SIZE], s: [i64; S_SIZE]) -> (t: [i64; A_S_SIZE])
+  requires forall x in 0..A_S_SIZE: -S_UNIT < old[x] and old[x] < S_UNIT
   requires forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
-  ensures  forall x in 0..S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
+  ensures  forall x in 0..A_S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
 {
   let mut t = old;
-  let vars = t[S_PR_VARS];
+  let vars = t[A_PR_VARS];
   let n = if vars < 0 { 0 } else if vars > S_PV_MOST { S_LONG * S_PV_MOST } else { S_LONG * vars };
   let mut i = 0;
   while i < n
     invariant 0 <= i and n <= S_LONG * S_PV_MOST
-    invariant forall x in 0..S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
+    invariant forall x in 0..A_S_SIZE: -S_UNIT < t[x] and t[x] < S_UNIT
     decreases n - i
   {
-    t[S_PV_MODEL + i] = s[S_PV_MODEL + i];
+    t[A_PV_MODEL + i] = s[S_PV_MODEL + i];
     i += 1;
   }
   return t;

@@ -290,7 +290,6 @@ fn q_value(o: [u8], w: [u64], toks: [u64], t: [u8], k: u64, code: u64) -> (r: [u
   let mut r = o;
   let c = q_k(w, k);
   if code == 112 { r = j_both(r, "an empty text is no array, because an array has at least 1 element", "treat it apart, for example with a length of 0"); return r; }
-  if c == P_K_BANG { r = j_both(r, "expected `not`, found `!`", "write `not`"); return r; }
   if c == P_K_READFILE { r = j_both(r, "`read_file` gives two results, so it is a statement of its own", "write `text, size = read_file(path);`, where `text` and `size` were made with `let mut`"); return r; }
   if c == P_K_PRINTERR { r = j_both(r, "`print_error` gives no value", "write it as a statement of its own in `main`: `print_error(...);`"); return r; }
   r = q_wrong(r, w, toks, t, k, "a value");
@@ -377,6 +376,13 @@ fn q_no_store(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], k: u64, e: u64)
     r = e_add_text(r, " = ");
     r = j_value(r, n, toks, t, e, 0);
     if c == P_K_DIVEQ { r = e_add_text(r, " / ...;`"); } else { r = e_add_text(r, " % ...;`"); }
+    return r;
+  }
+  let word = j_word_of(n, e);
+  if kind == 4 and (j_is(toks, t, word, "break") or j_is(toks, t, word, "continue")) {
+    r = q_found(r, w, toks, t, k, "`=`");
+    r = j_hint(r);
+    r = q_instead(r, toks, t, word);
     return r;
   }
   r = q_wrong(r, w, toks, t, k, "`=`");
@@ -773,7 +779,7 @@ fn q_operator(o: [u8], w: [u64], toks: [u64], t: [u8], k: u64, code: u64, ft: u6
   if c == P_K_ANDAND { r = q_wrong(r, w, toks, t, k, "`and`"); return r; }
   if c == P_K_OROR { r = q_wrong(r, w, toks, t, k, "`or`"); return r; }
   if c == P_K_FATARROW { r = q_wrong(r, w, toks, t, k, "`implies`"); return r; }
-  if p_frame_level(ft) == 5 and ft != P_X_AND2 and (c == P_K_ASSIGN or P_K_EQ <= c and c <= P_K_GE) {
+  if p_frame_level(ft) == 5 and ft != P_X_AND2 and P_K_EQ <= c and c <= P_K_GE {
     r = j_both(r, "these comparisons cannot follow each other", "only `<` with `<=`, or `>` with `>=`, as in `0 <= x < 10`. Write `a == b and b == c` for others");
     return r;
   }
@@ -803,6 +809,7 @@ fn q_parser(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], parts: [u64], bad
   if st == 126 { r = j_both(r, "too many comparisons follow each other or stand inside each other", "give parts a name with `let`"); return r; }
   if st == 127 { r = j_both(r, "more than 100 levels inside each other", "give parts a name with `let`, or move them to a function"); return r; }
   if st == P_S_CHAIN2 { r = j_both(r, "too many comparisons follow each other or stand inside each other", "give parts a name with `let`"); return r; }
+  if c == P_K_BANG and side == 0 and (st == P_S_NEG or st == P_S_RETX) { r = j_both(r, "expected `not`, found `!`", "write `not`"); return r; }
   if st == P_S_NEG or st == P_S_UN or st == P_S_CMPR { r = q_value(r, w, toks, t, k, code); return r; }
   if st == P_S_RETX {
     if c == P_K_RETURN { r = j_both(r, "this `if` gives a value, and `return` cannot stand in it", "leave the `return` out, or put it in front of the `if`"); return r; }

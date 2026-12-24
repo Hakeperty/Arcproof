@@ -63,6 +63,13 @@ const W_TO_RIGHT = 42;      // mov rcx, rax
 const W_DO_TEST = 43;       // x: a yes or no, y: where to go, as `w_target` keeps it
 const W_END_TEST = 44;      // the same, for a comparison that is done
 
+const W_END_BODY = 60;      // of a loop. x: `unused` where the body started
+const W_ASK = 61;           // here the condition of a loop starts: its calls take their inputs away at once
+const W_END_ASK = 62;
+
+// So many bytes of inputs that nobody needs any more can stay on the stack in one function.
+const W_UNUSED = 1024;
+
 // The stack of things to do: st[0] is how many, st[1] is 1 when one did not fit, and thing j is at 2 + 3 * j.
 fn w_push(st: [u64], what: u64, x: u64, y: u64) -> (r: [u64; st.len])
   requires st.len >= 2
@@ -521,6 +528,10 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
   let mut lets: u64 = 0;
   let mut gives = false;
   let mut frame: u64 = 0;
+  // How many values were pushed and are still needed, one more where a loop asks whether it goes on.
+  let mut waiting: u64 = 0;
+  // How many bytes of inputs of earlier calls can lie on the stack that nobody needs any more. `w_leave` takes them away.
+  let mut unused: u64 = 0;
   let mut now: u64 = 0;
   let mut whole: u64 = 0;
   // Does the program need the routines for files?
@@ -539,7 +550,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
   while w_top(st, 0) != 0 and left > 0 and r[3] == 0
     invariant c[3] != 0 implies r[3] == c[3]
     invariant f <= 1000000 and params <= 1000000 and taken <= 1000000 and lets <= 1000000
-    invariant frame <= 1000000
+    invariant frame <= 1000000 and waiting <= 1000000 and unused <= W_UNUSED
     decreases left
   {
     left = left - 1;
@@ -550,6 +561,19 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
     let a = w_of(n, x, 2);
     let b = w_of(n, x, 3);
     let ty = w_of(s, x, 0);
+    if what == W_DO_PUSH or what == W_PUSH_VALUE or what == W_PUSH_ARRAY or what == W_ASK {
+      if waiting < 1000000 {
+        waiting = waiting + 1;
+      } else {
+        r = w_wrong(r, 6);
+      }
+    } else if what == W_END_RIGHT or what == W_PART_INSIDE or what == W_END_ASK or (what == W_END_PUT and y == 0) {
+      if waiting > 0 {
+        waiting = waiting - 1;
+      } else {
+        r = w_wrong(r, 14);
+      }
+    }
     if what == W_DO_FILE {
       if x != 0 {
         st = w_push(st, W_DO_FILE, b, 0);
@@ -567,6 +591,8 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       body = 0;
       r = w_here(r, W_FIRST + f);
       frame = w_lets_of(n, x);
+      waiting = 0;
+      unused = 0;
       r = w_enter(r, (8 * frame) as i32);
       if f < 1000000 {
         f = f + 1;
@@ -623,10 +649,10 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       }
     } else if what == W_END_FUNCTION {
       if not gives {
-        r = w_leave(r, params);
+        r = w_leave(r);
       }
       // Each `let` has a place of its own, also when a block that has ended had the same name.
-      if lets != frame {
+      if lets != frame or waiting != 0 {
         r = w_wrong(r, 14);
       }
     } else if what == W_DO_BLOCK {
@@ -728,8 +754,11 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         r = w_here(r, again);
         st = w_push(st, W_END_LOOP, if once { 1 } else { 0 }, 0);
         once = false;
+        st = w_push(st, W_END_ASK, 0, 0);
         st = w_push(st, W_DO_TEST, a, w_target(again, true));
+        st = w_push(st, W_ASK, 0, 0);
         st = w_push(st, W_DO_HERE, w_start, 0);
+        st = w_push(st, W_END_BODY, unused, 0);
         st = w_push(st, W_DO_BLOCK, inside_it, 0);
       } else if stmt == 44 {
         st = w_push(st, W_DO_LEAVE, 0, 0);
@@ -943,6 +972,22 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         r = w_wrong(r, 17);
       } else {
         r = w_call(r, W_FIRST + callee);
+        let inputs = w_list_length(n, b);
+        if waiting < inputs {
+          r = w_wrong(r, 14);
+        } else {
+          waiting = waiting - inputs;
+          if waiting == 0 and unused + 8 * inputs <= W_UNUSED {
+            // They can stay where they are, because nothing below them is waiting.
+            unused = unused + 8 * inputs;
+          } else if inputs > 0 {
+            r = w_with_number(r, 0, 4, (8 * inputs) as i32);  // add rsp, n
+          }
+        }
+      }
+    } else if what == W_END_BODY {
+      if unused != x {
+        r = w_with_place(r, 141, 4, w_place_of(0, frame, false));  // lea rsp, [rbp - n]: each pass starts with the same stack
       }
     } else if what == W_DO_HERE {
       r = w_here(r, x);
@@ -967,7 +1012,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       r = w_use_place(r, 2, kept);
       r = w_rax_has(r, kept);
     } else if what == W_DO_LEAVE {
-      r = w_leave(r, params);
+      r = w_leave(r);
     } else if what == W_END_READ {
       let name = w_of(n, a, 2);
       r = w_read(r, w_of(s, b, 1), w_of(p, w_of(s, name, 3), 0), w_of(s, name, 1), w_of(p, w_of(s, w_of(n, a, 3), 3), 0));
@@ -1098,7 +1143,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         }
         r = w_put_element(r, n, s, p, x);
       }
-    } else {
+    } else if what != W_ASK and what != W_END_ASK {
       r = w_wrong(r, 15);
     }
   }

@@ -1,0 +1,106 @@
+// Where everything of products/products.arcp is, in an array of its own, so that a mistake of the prover can never change a question.
+
+const A_S_FINE = 0;       // 1, or 0 when a number got too long or something is full
+const A_S_LEFT = 1;       // what is left after a division by one digit
+const A_S_LONG = 32;      // places for one long number: the count and up to 31 digits, as many as the checker takes
+const A_PR = 8;
+
+// ---- logic and products (products/products.arcp) ----
+// Numbers of a question have A_PR_W digits as in checker/checker.arcp; while they are calculated with they are long numbers (products/long.arcp).
+const A_FAR = 1099511627776;
+const A_PR_W = 14;
+const A_PR_TERM = A_PR_W + 1;     // a variable and its factor
+const A_PR_STATE = A_PR;          // what was asked: 1 the whole question, 2 and 3 with one side of the products held, 4 the limits, 5 one case; 0 at the end
+const A_PR_RESULT = A_PR + 1;     // at the end: 1 proven, 2 a wrong proof, 3 real values that break it, 4 gave up, 5 cannot be settled
+const A_PR_END = A_PR + 2;        // the end of the heap
+const A_PR_FACTS = A_PR + 3;      // how many facts now
+const A_PR_OWN = A_PR + 4;        // how many of them the question had itself
+const A_PR_GOAL = A_PR + 5;       // where the goal is
+const A_PR_PRODUCTS = A_PR + 6;   // how many products came with the question
+const A_PR_MINE = A_PR + 7;       // how many of them, and of differences of them, matter here
+const A_PR_ATOMS = A_PR + 8;      // how many comparisons the question has
+const A_PR_ASKS = A_PR + 9;       // the question to answer next: how many facts,
+const A_PR_ASK_GOAL = A_PR + 10;  // its goal,
+const A_PR_LONG = A_PR + 11;      // and how many numbers it has when it is written
+const A_PR_ROUND = A_PR + 12;
+const A_PR_HELDS = A_PR + 13;     // how many variables are fixed one value at a time
+const A_PR_ALL = A_PR + 14;       // 1 when all their values will be looked at
+const A_PR_CASE = A_PR + 15;      // cases so far
+const A_PR_YES = A_PR + 16;       // the answer of a test
+const A_PR_NEXT = A_PR + 17;      // where a formula ends
+const A_PR_ZERO = A_PR + 18;      // where the sum 0 is
+const A_PR_C = A_PR + 19;         // sums for `corner`
+const A_PR_D = A_PR + 20;
+const A_PR_E = A_PR + 21;
+const A_PR_VARS = A_PR + 22;      // how many variables
+const A_PR_SPEC = A_PR + 23;      // where they are, as they are written
+const A_PR_SPEC_END = A_PR + 24;
+const A_PR_MARK = A_PR + 25;      // the end of the heap without what is only for one question
+const A_PR_SURES = A_PR + 26;     // how many comparisons are true in any case
+const A_PR_XS = A_PR + 27;        // how many numbers are worth trying
+const A_PR_YS = A_PR + 28;
+const A_PR_SINGLES = A_PR + 29;   // how many products are one variable
+// Long numbers for a moment.
+const A_PN = A_PR + 64;
+const A_PN_ONE = A_PN;                 // always 1
+const A_PN_MINUS = A_PN + A_S_LONG;      // always -1
+const A_PN_F = A_PN + 2 * A_S_LONG;      // `a_pr_value`, `a_pr_range`
+const A_PN_G = A_PN + 3 * A_S_LONG;      // `a_pr_plus`
+const A_PN_H = A_PN + 4 * A_S_LONG;
+const A_PN_P = A_PN + 5 * A_S_LONG;      // `a_pr_floor`
+const A_PN_Q = A_PN + 6 * A_S_LONG;
+const A_PN_LO = A_PN + 7 * A_S_LONG;     // what `a_pr_range` finds
+const A_PN_HI = A_PN + 8 * A_S_LONG;
+const A_PN_A = A_PN + 9 * A_S_LONG;      // everybody else
+const A_PN_B = A_PN + 10 * A_S_LONG;
+const A_PN_C = A_PN + 11 * A_S_LONG;
+const A_PN_D = A_PN + 12 * A_S_LONG;
+const A_PN_X = A_PN + 13 * A_S_LONG;
+const A_PN_Y = A_PN + 14 * A_S_LONG;
+const A_PN_S = A_PN + 15 * A_S_LONG;
+const A_PN_T = A_PN + 16 * A_S_LONG;
+const A_PN_XLO = A_PN + 17 * A_S_LONG;
+const A_PN_XHI = A_PN + 18 * A_S_LONG;
+const A_PN_YLO = A_PN + 19 * A_S_LONG;
+const A_PN_YHI = A_PN + 20 * A_S_LONG;
+// The variables.
+const A_PV_MOST = 2000;
+const A_PV_KIND = A_PN + 21 * A_S_LONG;  // 1 a number, 0 yes or no
+const A_PV_USED = A_PV_KIND + A_PV_MOST;
+const A_PV_IS_HELD = A_PV_USED + A_PV_MOST;
+const A_PV_FIXED = A_PV_IS_HELD + A_PV_MOST;
+const A_PV_PRODUCT = A_PV_FIXED + A_PV_MOST;  // 1 when it stands for a product
+const A_PV_KNOWN = A_PV_PRODUCT + A_PV_MOST;
+const A_PV_VALUE = A_PV_KNOWN + A_PV_MOST;    // its value when it is known
+const A_PV_LOW = A_PV_VALUE + A_PV_MOST * A_S_LONG;     // its limits
+const A_PV_HIGH = A_PV_LOW + A_PV_MOST * A_S_LONG;
+const A_PV_RLOW = A_PV_HIGH + A_PV_MOST * A_S_LONG;     // and as far as the facts say more
+const A_PV_RHIGH = A_PV_RLOW + A_PV_MOST * A_S_LONG;
+const A_PV_MODEL = A_PV_RHIGH + A_PV_MOST * A_S_LONG;   // the values that the prover found
+const A_PV_KEPT = A_PV_MODEL + A_PV_MOST * A_S_LONG;    // those for the whole question
+const A_PH_VAR = A_PV_KEPT + A_PV_MOST * A_S_LONG;      // the variables that are fixed one value at a time
+const A_PH_AT = A_PH_VAR + A_PV_MOST;                 // and the values
+// Facts: where they are and how many numbers they have.
+const A_PF_MOST = 60_000;
+const A_PF_AT = A_PH_AT + A_PV_MOST * A_S_LONG;
+const A_PF_LONG = A_PF_AT + A_PF_MOST;
+const A_PF_ASK = A_PF_LONG + A_PF_MOST;        // the same for the question to answer next
+const A_PF_ASK_LONG = A_PF_ASK + A_PF_MOST;
+// Products: where the sums are, three for each: value, x, y.
+const A_PP_MOST = 2000;
+const A_PP_AT = A_PF_ASK_LONG + A_PF_MOST;
+const A_PP_TAKEN = A_PP_AT + 3 * A_PP_MOST;
+const A_PP_MINE = A_PP_TAKEN + A_PP_MOST;
+const A_PP_SINGLE = A_PP_MINE + 3 * A_PP_MOST;
+const A_PP_DONE = A_PP_SINGLE + A_PP_MOST;
+const A_PA_MOST = 200_000;
+const A_PA_AT = A_PP_DONE + A_PP_MOST;
+const A_PA_SURE = A_PA_AT + A_PA_MOST;
+// Numbers worth trying, going up. One place more than are kept.
+const A_PX_MOST = 8;
+const A_PX_X = A_PA_SURE + A_PA_MOST;
+const A_PX_Y = A_PX_X + 9 * A_S_LONG;
+const A_PS_DEEP = 1000;
+const A_PS_AT = A_PX_Y + 9 * A_S_LONG;                // open formulas: which kind, how many are left, the answer so far
+const A_PH_HEAP = A_PS_AT + 3 * A_PS_DEEP;
+const A_S_SIZE = A_PH_HEAP + 3_800_000;

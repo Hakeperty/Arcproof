@@ -16,7 +16,7 @@ use "walk.arcp";
 use "arrays.arcp";
 use "known.arcp";
 
-const C_EX0 = 4600000;
+const C_EX0 = C_HEAP_END + 600000;
 const C_EX_BOXES = C_EX0;            // how many parts of a `forall` are still to look at
 const C_EX_ONE = C_EX0 + 64;         // long numbers, 16 places for each
 const C_EX_LO = C_EX0 + 80;          // c_ex_ends
@@ -172,8 +172,7 @@ fn c_ex_nearest(k: [i64; C_SIZE], id: i64, at: i64) -> (i: i64)
   return best;
 }
 
-// What the array of this record has at the places from C_EX_AT to C_EX_AT2, at C_EX_X and C_EX_X2. C_RET 0: that is not known, or not the same
-// at all of them.
+// Between which numbers is what the array of this record has at the places from C_EX_AT to C_EX_AT2: at C_EX_X and C_EX_X2. C_RET 0: not known.
 fn c_ex_element(k: [i64; C_SIZE], record: i64) -> (r: [i64; C_SIZE])
   requires -C_BASE < record and record < C_BASE
 {
@@ -193,14 +192,26 @@ fn c_ex_element(k: [i64; C_SIZE], record: i64) -> (r: [i64; C_SIZE])
     let c = c_rd(r, rec + C_A_C);
     if made == 0 {
       let id = c_rd(r, rec);
-      let i = c_ex_nearest(r, id, C_EX_AT);
-      if i != c_ex_nearest(r, id, C_EX_AT2) { r = c_wr(r, C_RET, 0); return r; }
+      let mut i = c_ex_nearest(r, id, C_EX_AT);
+      let last = c_ex_nearest(r, id, C_EX_AT2);
       if i <= 0 { r = c_big3(r, C_EX_X, 0, 0, 0); r = c_big3(r, C_EX_X2, 0, 0, 0); r = c_wr(r, C_RET, 1); return r; }
-      let v = c_rd(r, c_known_read(r, i - 1) + 2);
-      if v < 0 or v >= C_VARS or c_rd(r, C_EX_OPEN + v) != 0 { r = c_wr(r, C_RET, 0); return r; }
-      r = c_big_copy(r, C_EX_VAL + C_W * v, C_EX_X, false);
-      r = c_big_copy(r, C_EX_TOP + C_W * v, C_EX_X2, false);
-      r = c_wr(r, C_RET, 1);
+      // The lowest and the highest of all that was read from the one to the other.
+      let mut first = true;
+      let mut left = C_EX_READ_MOST;
+      while left > 0
+        invariant -C_BASE < i and i < C_BASE
+        decreases left
+      {
+        left = left - 1;
+        let v = c_rd(r, c_known_read(r, i - 1) + 2);
+        if i <= 0 or v < 0 or v >= C_VARS or c_rd(r, C_EX_OPEN + v) != 0 { r = c_wr(r, C_RET, 0); return r; }
+        if first or c_big_cmp(r, C_EX_VAL + C_W * v, C_EX_X) < 0 { r = c_big_copy(r, C_EX_VAL + C_W * v, C_EX_X, false); }
+        if first or c_big_cmp(r, C_EX_TOP + C_W * v, C_EX_X2) > 0 { r = c_big_copy(r, C_EX_TOP + C_W * v, C_EX_X2, false); }
+        first = false;
+        if i == last { r = c_wr(r, C_RET, 1); return r; }
+        i = c_rd(r, C_EX_NEXT + i - 1);
+      }
+      r = c_wr(r, C_RET, 0);
       return r;
     } else if made == 1 {
       // The array a with c at the place b.

@@ -46,7 +46,7 @@ const K_WALK_END = K_WALK + 400;
 const K_OPEN = K_WALK_END;
 const K_OPEN_END = K_OPEN + 1_000_000;
 const K_SUMS = K_OPEN_END;
-const K_LONG = K_SUMS + 4_000_000;
+const K_LONG = K_SUMS + 2_500_000;
 const K_SIZE = K_LONG + 3 * K_STRIDE;
 // Three long numbers, for a common divisor with more than one digit.
 const K_G = K_LONG;

@@ -32,8 +32,8 @@ const W_RDI: u8 = 7;
 // How deep a tree can be for `w_search`: things that are still to be looked at.
 const W_ROOM = 20000;
 
-// For this many functions is known whether they run once at most. More do not fit in a program of 1,500,000 bytes.
-const W_FUNCTIONS = 200000;
+// For this many functions is known whether they run once at most. More do not fit in the tree of a program.
+const W_FUNCTIONS = 240000;
 
 fn w_is_array(ty: u64) -> (r: bool) = ty >= 1000;
 
@@ -295,6 +295,10 @@ fn w_body_of(n: [u64], function: u64) -> (r: u64)
   return 0;
 }
 
+// Is this node code without other code in it: a number, a name, a text, a length? For `w_only_calls`, which may not pass over a kind that
+// is new in the language: a call in it would not be counted. 115 is only for the proof.
+fn w_has_no_code(e: u64) -> (r: bool) = (e >= 1 and e <= 6) or e == 9 or e == 28 or e == 60 or e == 115;
+
 // Where the calls of each function stand, not those in contracts. For function f: 0 no call, 1 several or not known, or else the only one is
 // in function g: 2 + 2 * g, and 1 more when it stands in a loop.
 fn w_only_calls(n: [u64], s: [u64], main: u64, w: [u64]) -> (r: [u64; w.len])
@@ -340,8 +344,8 @@ fn w_only_calls(n: [u64], s: [u64], main: u64, w: [u64]) -> (r: [u64; w.len])
       let which = if x == 0 { 0 } else if e == 42 and w_kind(n, w_of(n, x, 2)) != 27 { 2 } else { w_sides(e) };
       let first = if which % 2 == 1 { w_of(n, x, 2) } else { 0 };
       let second = if which >= 2 { w_of(n, x, 3) } else { 0 };
-      if many + 2 > W_ROOM or first > 1000000000 or second > 1000000000 {
-        // Too deep: then nothing is known of any function.
+      if many + 2 > W_ROOM or first > 1000000000 or second > 1000000000 or (x != 0 and which == 0 and not w_has_no_code(e)) {
+        // Too deep, or a kind that is not known here: then nothing is known of any function.
         left = 0;
         w_parts = 1;
       } else {

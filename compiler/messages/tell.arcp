@@ -782,16 +782,16 @@ fn x_help(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], c
 //
 // `k` is the array of the part that chooses facts (c_8-look): after an example it holds a value for every variable, and nothing trusts
 // it either. The question itself is read in `g`. The written question in `k` is not needed any more, so its place is used here.
-const X_TEXT = 4000000;       // how many bytes were written, and behind it the bytes
+const X_TEXT = C_HEAP_END;       // how many bytes were written, and behind it the bytes
 const X_TEXT_MOST = 200000;
-const X_STACK = 4210000;
+const X_STACK = C_HEAP_END + 210000;
 const X_STACK_MOST = 50000;
-const X_CORNER = 4270000;     // how many places of an array are shown, and those, going up
+const X_CORNER = C_HEAP_END + 270000;     // how many places of an array are shown, and those, going up
 const X_CORNER_MOST = 1000;
-const X_F = 4280000;          // long numbers
-const X_V = 4280016;
-const X_P = 4280032;
-const X_Z = 4280048;
+const X_F = C_HEAP_END + 280000;          // long numbers
+const X_V = C_HEAP_END + 280016;
+const X_P = C_HEAP_END + 280032;
+const X_Z = C_HEAP_END + 280048;
 
 fn x_sign(k: [i64; C_SIZE], b: i64) -> (r: [i64; C_SIZE])
 {
@@ -914,7 +914,7 @@ fn x_holds(k: [i64; C_SIZE], g: [i64; C_SIZE], f: i64) -> (r: [i64; C_SIZE])
     let h = r[X_STACK + n];
     r[X_STACK] = n - 2;
     let a = c_rd(g, h);
-    let b = c_rd(g, if h < 4000000 { h + 1 } else { 0 });
+    let b = c_rd(g, if h < C_HEAP_END { h + 1 } else { 0 });
     if what == 1 { yes = if yes == 1 { 0 } else { 1 }; }
     else if what == 2 or what == 3 {
       if h != 0 and (yes == 1) == (what == 2) { r = x_later(r, what, b); r = x_later(r, 0, a); }
@@ -1198,10 +1198,10 @@ fn x_take(o: [u8], k: [i64; C_SIZE]) -> (r: [u8; o.len])
 // ---- why: which part of a `requires` is broken, and what is not known of a call ----
 //
 // `k` still has the values of the example, and `g` the names of the function that is called.
-const X_SEEN = 4300000;       // 1 for a variable that the question is about
-const X_OPS = 4330000;        // nodes to work out; 0 - node when both sides are ready
+const X_SEEN = C_HEAP_END + 300000;       // 1 for a variable that the question is about
+const X_OPS = C_HEAP_END + 330000;        // nodes to work out; 0 - node when both sides are ready
 const X_OPS_MOST = 2000;
-const X_NUMS = 4340000;       // the values so far: each a long number, or 1 and 0 for true and false
+const X_NUMS = C_HEAP_END + 340000;       // the values so far: each a long number, or 1 and 0 for true and false
 const X_NUMS_MOST = 500;
 
 fn x_op(k: [i64; C_SIZE], what: i64) -> (r: [i64; C_SIZE])
@@ -1361,7 +1361,7 @@ fn x_variables(old: [i64; C_SIZE], g: [i64; C_SIZE], f: i64, mark: bool) -> (r: 
     let h = r[X_STACK + n];
     r[X_STACK] = n - 2;
     let a = c_rd(g, h);
-    let b = c_rd(g, if h < 4000000 { h + 1 } else { 0 });
+    let b = c_rd(g, if h < C_HEAP_END { h + 1 } else { 0 });
     if list { if h != 0 { r = x_later(r, 2, b); r = x_later(r, 0, a); } }
     else if a == 2 and -C_BASE < b {
       let many = c_rd(g, b);
@@ -1383,7 +1383,7 @@ fn x_variables(old: [i64; C_SIZE], g: [i64; C_SIZE], f: i64, mark: bool) -> (r: 
   return r;
 }
 
-const X_CALLED = 4320000;     // how many calls the question is about, and those, the last one first
+const X_CALLED = C_HEAP_END + 320000;     // how many calls the question is about, and those, the last one first
 const X_CALLED_MOST = 100;
 
 // The called functions whose result this question is about, directly or through what is known about other values, as Question::relies_on.

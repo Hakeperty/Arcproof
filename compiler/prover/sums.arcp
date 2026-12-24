@@ -11,7 +11,7 @@ use "system.arcp";
 const S_TIGHT = 93;     // how many columns sit on a limit; their numbers are in S_STACK_2
 const S_ONE_VALUE = 94; // how many of them, the first ones, have only one value
 
-const S_Z = 6;
+const S_Z = 10;
 const S_G_FINE = S_PROVER_END + 0;
 const S_G_LEFT = S_PROVER_END + 1;     // 1 when a division left something
 const S_G_VARS = S_PROVER_END + 2;     // how many variables
