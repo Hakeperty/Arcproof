@@ -1,0 +1,42 @@
+// expect: proven
+const YES: bool = true;
+const NO: bool = false;
+const SMALL: i64 = 7;
+fn known(a: i64) -> (r: bool)
+  ensures r == (a > 3)
+{
+  if NO { return YES; }
+  let y = YES;
+  return y and a > 3 or NO;
+}
+fn bools(a: i64, mut b: [bool; 4], n: u64) -> (r: bool)
+  requires n < 4
+{
+  b[n] = a > 1;
+  b[1] = a > 2 and a < 9;
+  let c = [a > 3; 3];
+  let d = [a > 4, a > 5, not b[2]];
+  let e = [d[1] or c[n % 3]; 2];
+  b[0] = b[1] == c[1];
+  return b[n] or d[0] or e[1];
+}
+fn choose(a: i64, x: [i64; 3], y: [i64; 3]) -> (r: i64)
+{
+  let z = if a > 3 { x } else { y };
+  let w = if YES { x } else { y };
+  let v = if 2 < 1 { x } else { y };
+  let u = if NO { z } else { x };
+  let c = if a > 3 { z[1] > 2 } else { w[0] > v[1] };
+  return if c { z[0] } else { u[2] };
+}
+fn chooser(a: i64, x: [i64; 3], y: [i64; 3]) -> (r: i64)
+{
+  let mut z = x;
+  let mut same = y;
+  let mut w = 0;
+  if a > 3 { z = y; w = 1; } else { same = y; }
+  if YES { z = same; } else { w = 2; }
+  if a > w { same = z; } else { same = z; }
+  return z[0] / 2 + same[1] / 2;
+}
+fn main() { print(known(3)); }

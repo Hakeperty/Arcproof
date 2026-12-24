@@ -1,0 +1,6 @@
+// expect: refused AP0205 AP0206
+fn all3(a: [i64; 3], x: i64) -> (r: bool) = forall i in 0..3: a[i] > x;
+fn deep(a: [i64; 3], b: [i64; 6]) -> (r: i64)
+  requires forall j in 0..6: all3(a, b[j]) or b[j] / 2 > 1
+{ return 1; }
+fn main() { print(1); }

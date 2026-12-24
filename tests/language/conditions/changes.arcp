@@ -1,0 +1,98 @@
+// expect: refused AP0303 AP0311
+// Calls that change an array in a loop, in every form of a statement. What is not marked as changed there would keep its old value.
+const LESS: i64 = -4;
+fn put(mut a: [i64; 4], v: i64) -> (r: i64)
+  ensures a[0] == v and r == v
+{
+  a[0] = v;
+  return v;
+}
+fn new_name(mut a: [i64; 4], n: u64) -> (r: i64)
+  ensures r == 1
+{
+  a[0] = 1;
+  let mut i = 0;
+  while i < n
+    invariant i <= n
+    decreases n - i
+  {
+    let mut x = put(mut a, 2);
+    x = 3;
+    i = i + 1;
+  }
+  return a[0];
+}
+fn fixed_name(mut a: [i64; 4], n: u64) -> (r: i64)
+  ensures r == 1
+{
+  a[0] = 1;
+  let mut i = 0;
+  while i < n
+    invariant i <= n
+    decreases n - i
+  {
+    let x = put(mut a, 2);
+    i = i + 1;
+  }
+  return a[0];
+}
+fn old_name(mut a: [i64; 4], n: u64) -> (r: i64)
+  ensures r == 1
+{
+  a[0] = 1;
+  let mut i = 0;
+  let mut x = 0;
+  while i < n
+    invariant i <= n
+    decreases n - i
+  {
+    x = put(mut a, 2);
+    i = i + 1;
+  }
+  return a[0];
+}
+fn at_return(mut a: [i64; 4], n: u64) -> (r: i64)
+  ensures r == 1
+{
+  a[0] = 1;
+  let mut i = 0;
+  while i < n
+    invariant i <= n
+    decreases n - i
+  {
+    if a[1] > 3 { return put(mut a, 2); }
+    i = i + 1;
+  }
+  return a[0];
+}
+fn deeper(mut a: [i64; 4], n: u64) -> (r: i64)
+  ensures r == 1
+{
+  a[0] = 1;
+  let mut i = 0;
+  while i < n
+    invariant i <= n
+    decreases n - i
+  {
+    let mut j = 0;
+    while j < i
+      invariant j <= i
+      decreases i - j
+    {
+      if a[1] > 3 { let x = 1; } else { let mut x = put(mut a, 2); x = x / 2; }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return a[0];
+}
+fn terms(a: [i8; 17], x: i64, y: i64) -> (r: i64)
+  requires x > -9 and x < 9
+{
+  let s = a[0] as i64 + a[1] as i64 + a[2] as i64 + a[3] as i64 + a[4] as i64 + a[5] as i64 + a[6] as i64 + a[7] as i64
+    + a[8] as i64 + a[9] as i64 + a[10] as i64 + a[11] as i64 + a[12] as i64 + a[13] as i64 + a[14] as i64 + a[15] as i64;
+  let t = s + a[16] as i64;
+  let c = [1, 2, 3];
+  return s * x + x * s + t * x + x * t + y / LESS + y % (LESS - 1) + c[3];
+}
+fn main() { print(1); }

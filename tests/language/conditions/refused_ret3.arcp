@@ -1,0 +1,2 @@
+// expect: refused AP0109
+fn main(x: i64) { if x > 3 { return 1; } print(1); }

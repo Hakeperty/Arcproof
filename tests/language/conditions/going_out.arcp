@@ -1,0 +1,25 @@
+// expect: refused AP0301 AP0302 AP0305 AP0311
+// Calculations inside of what goes out of the program: they have to fit like all others.
+fn name(n: i32) -> (r: [u8; 4096])
+  requires n > 0
+{
+  let mut a = [0u8; 4096];
+  a[0] = 97;
+  return a;
+}
+fn by(x: i64, a: [i64; 5], u: u8) -> (r: i64)
+{
+  return x / (a.len as i64) + x % (4u8 as i64) + x / (-(a.len as i64) - 1) / 9;
+}
+fn main(text: [u8; 9], n: u64, k: i32)
+{
+  print(text[n + 1..n * 2]);
+  print("a", text[n - 1..n + 2], k + 1, "b", text[0..n]);
+  print_error(text[n - 4..n + 5]);
+  let mut d = [0u8; 9000];
+  let mut size = 0;
+  d, size = read_file(name(k + 1));
+  let ok = write_file(name(k - 1), d, n - 3);
+  let more = write_file(name(k * k), d, size as u64);
+  print(ok, more, by(n as i64, [1, 2, 3, 4, 5], 1));
+}

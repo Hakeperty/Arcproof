@@ -1,0 +1,90 @@
+// expect: refused AP0301 AP0303 AP0304
+// What the comparison did not see when it was left out or turned round.
+fn half(x: i64) -> (r: i64) = x / 2;
+fn both(a: [i64; 3], b: [i64; 3]) -> (r: i64) = a[0] - b[2] * 2;
+fn last(k: i64, b: [i64]) -> (r: i64) requires b.len > 2 = b[2] + k;
+// A place that is what is left of a division, and one that is a division.
+fn inside(a: [i64; 9], b: [i64; 9]) -> (r: i64)
+  requires forall i in 0..9: a[i / 2] > 3 and b[i % 4] / 3 > a[i / 2] / 5
+  ensures  forall i in 0..9: a[i % 4] > 3
+  ensures  forall i in 0..9: a[i / 2] > 3
+  ensures  forall i in 0..9: b[i / 2] > 3
+{ return 1; }
+// The same but for the divisor, or for what is divided.
+fn divisor(a: [i64; 9], b: [i64; 9]) -> (r: i64)
+  requires forall i in 0..9: a[i] / 2 == 9
+  ensures  forall i in 0..9: a[i] / 3 == 9
+{ return 1; }
+fn divided(a: [i64; 9], b: [i64; 9]) -> (r: i64)
+  requires forall i in 0..9: a[i] / 2 == 9
+  ensures  forall i in 0..9: (a[i] + 1) / 2 == 9
+{ return 1; }
+fn rest(a: [i64; 9]) -> (r: i64)
+  requires forall i in 0..9: a[i] / 2 == 1
+  ensures  forall i in 0..9: a[i] % 2 == 1
+{ return 1; }
+// Divisions of what does not depend on the name, and in the range of a second name.
+fn apart(a: [i64; 9], x: i64, n: u64) -> (r: i64)
+  requires n < 9
+  requires forall i in 0..9: a[i] > x / 2 and a[i] / 3 > x % 5
+  ensures  forall i in 0..9: a[i] > x / 2
+  ensures  forall i in n / 2..9: a[i] > x / 2 + x / 3
+{ return x / 2; }
+fn range(a: [i64; 9]) -> (r: i64)
+  requires forall i in 0..9, j in i / 2..9: a[i] < a[j]
+  ensures  forall i in 0..9, j in i / 2..i + 1: a[i] < a[j]
+{ return 1; }
+fn mixed(a: [i64; 9], b: [i64; 9], c: [i64; 9]) -> (r: i64)
+  requires forall i in 0..9: a[i] / 2 + b[i] + c[i] / 7 > a[i] % 3 + c[8 - i]
+  requires forall i in 0..9: b[i] + a[i] / 2 + c[i] / 7 > a[i] % 3 + c[8 - i]
+  ensures  forall i in 0..9: c[8 - i] + a[i] % 3 < b[i] + c[i] / 7 + a[i] / 2
+{ return 1; }
+// Fixed numbers of every form as what is divided by.
+const SIX: i64 = 6;
+fn fixed(x: i64, a: [i64; 3], u: u64, b: [i64]) -> (r: i64)
+  requires b.len > 3 and b.len < 9
+{
+  let p = x / (7 % 4) + x % (9 / 2) / 5 + x / (SIX - 2) / 9;
+  let q = u / a.len + u % (a.len + 1);
+  let s = u / b.len + u % (b.len - 1);
+  let t = (x / SIX) / (2 * 3 + 1);
+  return p / 4 + (q / 4) as i64 / 9 + (s % 9) as i64 + t / 9;
+}
+// 16 products of two are written out, 17 and more are not.
+fn terms(a: i16, b: i16, c: i16, d: i16, e: i16, f: i16, g: i16, h: i16, i: i16) -> (r: i64)
+{
+  let s = a as i64 + b as i64 + c as i64 + d as i64;
+  let t = e as i64 + f as i64 + g as i64 + h as i64;
+  let u = t + i as i64;
+  let v = s + t;
+  return s * t + s * u + v * (a as i64 + b as i64) + u * (a as i64) + v * s;
+}
+fn long(a: [i8; 17]) -> (r: i64)
+{
+  let s = a[0] as i64 + a[1] as i64 + a[2] as i64 + a[3] as i64 + a[4] as i64 + a[5] as i64 + a[6] as i64 + a[7] as i64
+    + a[8] as i64 + a[9] as i64 + a[10] as i64 + a[11] as i64 + a[12] as i64 + a[13] as i64 + a[14] as i64 + a[15] as i64;
+  let x = a[16] as i64;
+  return s * x + x * s + (s + x) * x + x * (s + x);
+}
+// Lists in contracts whose numbers go down with a name, and places at the edge of a list.
+fn signs(x: i64, y: i64, a: [i64; 3]) -> (r: i64)
+  requires x > -99 and x < 99 and y > -99 and y < 99
+  requires both([0 - x, 2 * y - 3 * x, 5], [y - x, -y, x + y]) < 90
+  requires both([-x; 3], [x - 2 * y; 3]) < 80
+  requires both(a, [1, 2, -7]) < 80 or both([-1, -2, -3], a) > 7
+  ensures  both([r - x, r, 0 - r], [3 - r; 3]) < 99 or r > 4
+{ return 5; }
+// The length of a result goes with an input that is not the first.
+fn second(k: i64, z: [i64], b: [i64]) -> (r: [i64; b.len])
+  requires b.len > 2
+  ensures  r[1] == b[1]
+{ return b; }
+fn use2(z: [i64], b: [i64], n: u64) -> (r: i64)
+  requires b.len > 4 and n < b.len
+{
+  let c = second(3, z, b);
+  let d = second(4, c, c);
+  let w = second(4, d, [1, 2, 3]);
+  return c[n] / 2 + d[n] / 2 + w[2] + last(n as i64 / 4, d) / 7;
+}
+fn main() { print(1); }

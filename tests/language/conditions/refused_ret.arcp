@@ -1,0 +1,8 @@
+// expect: refused AP0001
+fn zero(mut a: [i64; 3], x: i64)
+  ensures a[0] == 0
+{
+  if x > 3 { return; }
+  a[0] = 0;
+}
+fn main() { print(1); }

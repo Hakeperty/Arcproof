@@ -1,0 +1,6 @@
+// expect: refused AP0206
+fn pick(x: i64) -> (r: i64) = if x > 3 { x / 2 } else { 1 };
+fn deep(b: [i64; 6]) -> (r: i64)
+  requires forall j in 0..6: pick(b[j]) > 1
+{ return 1; }
+fn main() { print(1); }

@@ -1,0 +1,22 @@
+// expect: refused AP0303
+fn half(x: i32) -> (r: i32) = x / 2;
+fn even(x: i32) -> (r: bool) = x % 2 == 0;
+fn both(a: bool, b: bool) -> (r: bool) = a and b or not a and not b;
+fn small(x: i64) -> (r: i32) requires x > -100 and x < 100 = x as i32 + 1;
+fn third(x: i32, y: i32) -> (r: i32) requires y > 0 ensures r <= x or x < 0 = if x > 5 { x / 3 } else { half(x) };
+fn turn(x: i32) -> (r: i32) requires x > -1000 = -(x - 1);
+
+fn use_all(a: i32, b: i32, c: bool) -> (r: bool)
+  requires b > 0 and a > -50 and a < 50 and even(b)
+  ensures  r == both(c, even(a)) or half(a) == half(half(b))
+{
+  let x = half(a);
+  let y = half(a);
+  let z = small(a as i64);
+  let mut w = third(a, b);
+  if even(z) and x == y { w = turn(a); } else { let q = both(c, even(a + 1)); if q { return both(c, even(a)); } }
+  if w > x + 3 { return even(w) == even(a); }
+  return both(c, even(a));
+}
+
+fn main() { print("a ", 3 + 4, " ", use_all(4, 2, true)); print(half(-7)); }

@@ -1,0 +1,60 @@
+// expect: refused AP0304
+fn pairs(a: [i64; 6], b: [i64; 6], c: [bool; 6], f: bool, g: bool, x: i64, y: i64, n: u64, m: u64, p: [u64; 6])
+  -> (r: i64)
+  requires n <= 6 and m <= 6
+  requires forall i in 0..6: f == (a[i] > 3)
+  requires forall i in 0..6: g == (a[i] > 3)
+  requires forall j in 0..6: f == (a[j] > 3)
+  requires forall i in 0..6: a[i] > 8
+  requires forall i in 0..6, j in 0..6: a[i] > 8
+  requires forall i in 0..6: a[i] > 8 or true
+  requires forall i in 0..6: true
+  requires forall i in 0..6: a[i] > 8 or b[i] > 1 or true
+  requires forall i in 0..6: a[i] > x
+  requires forall i in 0..6: a[i] > y
+  requires forall i in 0..6: a[i] > x and a[i] > y
+  requires forall i in 0..6: a[i] > x or a[i] > y
+  requires forall i in 0..6: (a[i] > x or a[i] > y) or x > y
+  requires forall i in 0..6: a[i] > x or a[i] > y or a[i] == 3
+  requires forall i in 0..6: not c[i]
+  requires forall i in 0..6: c[i]
+  requires forall i in 0..6: i < 3 or a[i] > 0
+  requires forall i in 0..6, j in 0..6: a[i] > 3
+  requires forall i in 0..6, j in 0..6: a[i] > 3 and a[j] > 4
+  requires forall i in 0..6: a[i] > 3
+  requires forall i in 0..n: a[i] > 3
+  requires forall i in 0..m: a[i] > 3
+  requires forall i in 0..6: a[i] > 3 or b[i] > 3
+  requires forall i in 0..6: b[i] > 3
+  requires forall i in 0..6, j in i..6: a[i] <= a[j]
+  requires forall i in 0..6, j in 0..6: a[i] <= a[j]
+  ensures  forall i in 0..6: a[i] / 2 + b[i] / 3 + a[i] % 2 >= 0 or a[i] / 2 == 9
+  ensures  forall i in 0..6: a[i] / 2 == 9
+  ensures  forall i in 0..6: a[i] / 2 == 9 and a[i] / 3 > 2
+  ensures  forall i in 0..6: b[i] % 3 + a[i] / 7 + (a[i] + b[i]) / 5 + b[i] / 3 + a[i] % 7 >= 0
+  ensures  forall i in 0..6: a[i] / 2 >= 0 and f
+  ensures  forall i in 0..6: a[i] / 2 >= 0 and g
+  ensures  forall i in 0..6: x > y
+  ensures  forall i in 0..6: y > x
+  ensures  forall i in 0..6: true
+  ensures  forall i in 0..6: false
+{
+  let mut k = 0;
+  let u = a[n % 6];
+  while k < 3
+    invariant 0 <= k and k <= 3 and forall i in 0..6: a[i] > x
+    invariant forall i in 0..k: a[i] > y or a[i] / 2 > k
+    decreases 3 - k
+  { k = k + 1; }
+  return u;
+}
+fn nested(a: [i64; 6], p: [u64; 6], n: u64) -> (r: i64)
+  requires forall i in 0..6: p[i] < 6
+  requires forall i in 0..6: p[i] % 4 < 4 and p[i] / 2 < 4
+  requires forall i in 0..6: a[5 - i] > 0 and a[i] > a[5 - i]
+  requires n < 6
+  ensures  forall i in 0..6: a[p[n]] <= r or a[i] > 0
+{
+  return a[p[n]];
+}
+fn main() { print(1); }

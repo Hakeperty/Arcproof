@@ -1,0 +1,9 @@
+// expect: refused AP0204
+fn down(x: i64) -> (r: i64)
+  requires x >= 0
+  ensures r == 0
+{
+  if x == 0 { return 0; }
+  return down(x - 1);
+}
+fn main() { print(down(3)); }

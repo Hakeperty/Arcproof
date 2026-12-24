@@ -1,0 +1,6 @@
+// expect: refused AP0206
+fn inside(a: [i64; 9], p: [u64; 9]) -> (r: i64)
+  requires forall i in 0..9: p[i] < 9
+  requires forall i in 0..9: a[p[i]] > 3
+{ return 1; }
+fn main() { print(1); }

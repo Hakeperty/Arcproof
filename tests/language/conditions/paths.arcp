@@ -1,0 +1,28 @@
+// expect: refused AP0301 AP0307 AP0392
+fn sides(a: i32, b: bool, d: i32) -> (r: i32)
+  requires a > -1000 and a < 1000 and d != 0 and d > -1000
+  ensures  r > -2000 and (b == (a > 3) or true)
+{
+  let mut x = a;
+  let mut f = b;
+  let mut n = 0;
+  if a > 0 { if b { return a; } else { return 0; } } else { x = -a; }
+  if f { f = false; return x; }
+  if x > 7 { f = x == 9; } else if x > 3 { n = 1; f = not f; } else { return x; }
+  while n < 5 and f
+    invariant 0 <= n and n <= 5
+    invariant x >= 0 and x < 1000
+    decreases 5 - n
+  {
+    if n == 3 { return a; }
+    let mut k = 0;
+    while k < 2 invariant 0 <= k and k <= 2 decreases 2 - k { k = k + 1; x = x / 2; f = f == (k > 0); }
+    n = n + 1;
+  }
+  while n > 0 invariant n >= 0 decreases n { return if f { 1 } else { x % d }; }
+  let g = f != b;
+  let h = if g { x > 3 } else { f };
+  let p = a * d + (a + d) * (a - d) + (x + 1) * a * d;
+  if p == a / d { return p % 1000; }
+  return if h { n } else { -n };
+}

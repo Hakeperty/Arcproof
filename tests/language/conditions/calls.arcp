@@ -1,0 +1,63 @@
+// expect: refused AP0302
+fn low(x: i32, y: bool) -> (r: i32)
+  requires x >= 0 and (y or x < 1000)
+  ensures r >= 0 and r <= x and (r == 0 or not y)
+  ensures not (r > x) or y == (x > 3)
+{
+  return 0;
+}
+fn down(x: i32, y: bool) -> (r: i32)
+  requires x >= 0 and (y or x < 1000)
+  ensures r >= 0 and r <= x and (r == 0 or not y)
+  ensures not (r > x) or y == (x > 3)
+{
+  if x == 0 { return 0; }
+  let a = low(x - 1, x > 4);
+  let b = low(x - 1, y);
+  let c = low(x - 1, x > 4);
+  if a > 0 and b > 0 and x > a and y == false { return a + x - x; }
+  return if b < c { 0 } else { 0 };
+}
+fn keeps(x: i32) -> (r: i32)
+  requires x > 2 and x < 90
+  ensures r > x and (r == x + 1 or r == x + 2) and not (r == 4)
+{
+  if x == 3 { return 5; }
+  return x + 1;
+}
+fn twice(x: i32, y: i32, f: bool) -> (r: i32)
+  requires x > 2 and x < 50 and y > 2 and y < 40
+{
+  let mut a = 0;
+  if f { a = keeps(x); } else { if y > 5 { a = keeps(y); } else { a = keeps(x) + 1; } }
+  let b = keeps(x);
+  let c = keeps(y);
+  let d = keeps(x);
+  if b == d { return a; }
+  return c;
+}
+fn fill(mut a: [i64], b: [i64], n: u64)
+  requires a.len <= b.len and n < a.len
+  ensures a[n] == b[n] and old(a).len == a.len
+{
+  let old_len = a.len;
+  a[n] = b[n];
+  if old_len > 4 and b[0] > 3 { a[n] = b[n]; } else { a[n] = b[n]; }
+}
+fn uses(n: u64, mut a: [i64], m: u64, b: [i64], c: [i64; 5])
+  requires n < a.len and m < b.len and a.len < 1000 and b.len > 5
+{
+  if a.len <= b.len { fill(mut a, b, n); }
+  let mut d = c;
+  fill(mut d, b, 2);
+  a[n] = b[m] / 2 + d[1] / 2;
+  let mut i = 0;
+  while i < a.len invariant i <= a.len decreases a.len - i {
+    let mut k = i;
+    a[i] = 1 + n as i64 % 7;
+    fill(mut a, c, 0) ;
+    k = 0;
+    i = i + 1;
+  }
+}
+fn main() { print(1); }

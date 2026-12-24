@@ -1,0 +1,24 @@
+// expect: refused AP0303
+// Two `forall` whose tests are the same sum, but which read another number of elements; and one with one name, one with two, of
+// which the second can have no value at all.
+fn more(a: [i64; 6], b: [i64; 6]) -> (r: i64)
+  requires forall i in 0..6: a[i] > 3
+  requires forall i in 0..6: a[i] + b[i] - b[i] > 3
+  ensures  forall i in 0..6: a[i] > 3
+  ensures  forall i in 0..6: a[i] + b[i] / 2 - b[i] / 2 > 3
+{ return 1; }
+fn fewer(a: [i64; 6], b: [i64; 6]) -> (r: i64)
+  requires forall i in 0..6: a[i] + b[i] - b[i] > 3
+  ensures  forall i in 0..6: a[i] > 3
+{ return 1; }
+fn empty(a: [i64; 6], n: u64) -> (r: i64)
+  requires n <= 6
+  requires forall i in 0..6, j in 0..n: a[i] > 8
+  ensures  forall i in 0..6: a[i] > 8
+{ return 1; }
+fn second(a: [i64; 6], n: u64) -> (r: i64)
+  requires n <= 6
+  requires forall i in 0..6: a[i] > 8
+  ensures  forall i in 0..6, j in 0..n: a[i] > 8
+{ return 1; }
+fn main() { print(1); }

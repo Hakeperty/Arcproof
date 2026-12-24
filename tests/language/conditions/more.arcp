@@ -1,0 +1,81 @@
+// expect: refused AP0302 AP0303 AP0304 AP0311
+fn holds(a: [i64; 3]) -> (r: bool) = a[0] > 1;
+fn yes(x: i64) -> (r: bool) = x > 1;
+fn neg(a: [i64], n: u64) -> (r: i64) requires -a[n] < 5 { return 1; }
+fn row(a: [i64], n: u64) -> (r: i64) requires holds([a[n]; 3]) { return 1; }
+fn arg(a: [i64], n: u64) -> (r: i64) requires yes(a[n]) { return 1; }
+fn sub(a: [i64], n: u64, x: i64) -> (r: i64) requires x - a[n] > 0 { return 1; }
+fn lhs(a: [i64], n: u64) -> (r: i64) requires a[n] > 0 { return 1; }
+fn rhs(a: [i64], n: u64) -> (r: i64) requires 0 < a[n] { return 1; }
+fn list(a: [i64], n: u64) -> (r: i64) requires holds([1, a[n], 2]) { return 1; }
+fn nots(a: [i64], n: u64) -> (r: i64) requires not (a[n] > 2) { return 1; }
+fn eneg(a: [i64], n: u64) -> (r: i64) ensures -a[n] < r { return 1; }
+fn earg(a: [i64], n: u64) -> (r: i64) ensures yes(a[n]) or r > 0 { return 1; }
+fn erow(a: [i64], n: u64) -> (r: i64) ensures holds([a[n]; 3]) { return 1; }
+
+fn order(x: i32, y: i32) -> (r: i64)
+  requires x > 0 and x < 50 and y > 0 and y < 50
+{
+  let a = x as i64; let b = y as i64;
+  let p = (a + 5) * (a + b + 1);
+  let q = (a + b + 1) * (a + 5);
+  let s = (a + 5) * (a + b + 9);
+  let t = (a + b + 9) * (a + 5);
+  return p + q + s + t;
+}
+fn below(a: i32, b: i32) -> (r: i32)
+  requires b > 0 and b < 9 and a > -1000 and a < 1000
+{
+  return a / -b + a % -b + a / (-(b + 1)) + a / (-3) + a / -(2 + 1);
+}
+fn three(x: i64) -> (r: i64) ensures r > x or r > 5 ensures r > x or r > 5 or r < 0 { return 7; }
+fn both(x: i64) -> (r: i64) ensures r > 6 or r > x and r > 5 ensures r > 6 or (r > x or r > 5) { return 7; }
+fn long(x: i64) -> (r: i64) ensures r > x or r > 5 or r < 0 ensures r > x or r > 5 { return 7; }
+fn no(x: i64) -> (r: bool) ensures not r or x > 2 ensures r or x < 90 { return false; }
+fn never(x: i64) -> (r: bool) ensures not r { return false; }
+fn nor(x: i64, f: bool, g: bool) -> (r: bool) ensures not f or not r ensures not g or not r ensures f == g or not r { return false; }
+fn known(x: i64, f: bool, g: bool) -> (r: i64)
+{
+  let mut y = 0;
+  if f { y = three(x); if long(x) > 3 { y = both(x); } } else { y = long(x); if both(x) > 3 { y = three(x); } }
+  let a = three(x);
+  let b = both(x);
+  let c = long(x);
+  let d = no(x);
+  let e = never(x);
+  let h = never(y);
+  let i = nor(x, f, g);
+  let j = nor(x, g, f);
+  let k = nor(x, d, e);
+  let l = never(x) or never(y) or no(y);
+  let n = nor(x, f, g);
+  if a > b and c > 2 and l and d { return y; }
+  if e or h or i or j or k or n { return 3; }
+  return if no(x) { 1 } else { 0 };
+}
+fn many(n0: i64, n1: i64, n2: i64, n3: i64, n4: i64, n5: i64, n6: i64, n7: i64, n8: i64, n9: i64, na: i64, nb: i64, nc: i64, nd: i64, a: [i64], b: [i64], ne: i64, nf: i64, c: [i64], d: [i64; 3]) -> (r: i64)
+  requires a.len > 3 and b.len > a.len and c.len > b.len and n0 == 0
+{
+  let x = [n1; 3];
+  if a.len == 9 { return a[2]; }
+  if b.len > 77 { return b[8] / 2 + c[77] / 2; }
+  return if x[1] > 0 { d[2] } else { 0 };
+}
+fn callmany(a: [i64; 9], b: [i64], c: [i64]) -> (r: i64)
+  requires b.len > 9
+{
+  return many(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, a, b, 14, 15, c, [1, 2, 3]);
+}
+fn size3(a: [i64; 3]) -> (r: bool) = a.len > 1;
+fn only1(a: [i64], n: u64) -> (r: i64) requires size3([a[n]; 3]) { return 1; }
+fn only2(a: [i64], n: u64) -> (r: i64) requires size3([1, 2, a[n]]) { return 1; }
+fn only3(a: [i64], n: u64) -> (r: i64) requires size3([a[n], 2, 3]) { return 1; }
+fn and1(x: i64) -> (r: i64) requires x > 6 ensures x > 1 or x > 3 and x > 5 { return 1; }
+fn or1(x: i64) -> (r: i64) requires x > 6 ensures x > 1 or (x > 3 or x > 5) { return 1; }
+fn n1(x: i64, f: bool) -> (r: i64) requires x > 6 ensures x > 1 or not f ensures not (x < 1) or f { return 1; }
+fn n2(x: i64, f: bool) -> (r: i64) requires x > 6 ensures x > 1 or f { return 1; }
+fn n3(x: i64, f: bool) -> (r: i64) requires not f ensures not f { return 1; }
+fn n4(x: i64, f: bool) -> (r: i64) ensures not f or f ensures (f == f) and not (f and not f) { return 1; }
+fn call1(x: i64, f: bool, g: bool) -> (r: i64) requires x > 9 and not f and not g { let a = and1(x); let b = or1(x); let c = n1(x, f); let d = n1(x, g); let e = n2(x, f); let h = n2(x, g); let i = n3(x, f); let j = n3(x, g); let k = n4(x, g); let l = n4(x, f); return if a > b { c } else { d }; }
+fn call2(x: i64, f: bool, g: bool) -> (r: i64) requires x > 9 and not g and not f { let b = or1(x); let a = and1(x); let e = n2(x, f); let c = n1(x, f); let h = n2(x, g); let d = n1(x, g); let j = n3(x, g); let i = n3(x, f); return if a > b { c } else { d }; }
+fn main() { print(1); }

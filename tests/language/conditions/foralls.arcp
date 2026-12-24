@@ -1,0 +1,34 @@
+// expect: refused AP0301 AP0303
+const TAB: [i64; 4] = [1, 2, 3, 4];
+fn pos(x: i64) -> (r: bool) = x > 0;
+fn half(x: i64) -> (r: i64) = x / 2;
+fn ones(a: [i64; 6]) -> (r: bool) = a[2] != 7 and a[0] > a[1] or not (a[5] == 1);
+fn all(a: [i64; 6], b: [bool; 6], c: [i64; 6], t: i64) -> (r: i64)
+  requires forall i in 0..6: a[i] > 0 and a[i] < 100
+  requires forall i in 0..6: b[i] == (a[i] > 3)
+  requires forall i in 0..6, j in i..6: a[i] <= a[j]
+  requires forall i in 0..6: a[i] % 5 < 5 and a[i] + 1 > 0 and (a[i] / 2 >= 0 or b[i])
+  ensures  r > 0 or ones(a) 
+{
+  let f = t > 3;
+  let k = [a[1]; 6];
+  while f and t > 99
+    invariant forall i in 0..6: b[i] == (a[i] > 3) or f
+    decreases 0
+  { return 1; }
+  return a[2];
+}
+fn first(a: [i64; 3]) -> (r: i64) = a[0] / 2 + a[1] / 3;
+fn wide(x: i64) -> (r: i64)
+  requires first([x + 1; 3]) > x and first([x + 5, x * 2, 0]) > 0
+  ensures  first([r + 1; 3]) > r or first([r + 5, x + 9, 1]) < 0
+{
+  return x / 2 + first([x / 2; 3]) / 3;
+}
+fn left(a: [i64; 3], n: u64) -> (r: i64)
+  requires n < 3 and a[n] > 1 and 1 < a[n] and -a[n] < 5 and not (a[n] == 3)
+  ensures r > 0 and r >= TAB[0] and r + 1 > -a[n]
+{
+  return a[n] + TAB[n] - TAB[n];
+}
+fn main() { print(1); }
