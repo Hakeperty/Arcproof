@@ -1,0 +1,65 @@
+// expect: proven
+struct P { x: i32, y: i32 }
+fn same(a: [P; 4], b: [P; 4]) -> (r: bool)
+  requires forall i in 0..4: a[i] == b[i]
+  ensures r
+{
+  return a[2] == b[2] and a[1].y == b[1].y;
+}
+struct Q { id: u64, at: P, on: bool }
+
+fn sum(a: [P; 4]) -> (r: i64)
+{
+  let mut i: u64 = 0;
+  let mut s: i64 = 0;
+  while i < a.len
+    invariant i <= a.len and s <= 4294967296 * i and s >= -4294967296 * i
+    decreases a.len - i
+  {
+    s = s + a[i].x as i64 + a[i].y as i64;
+    i = i + 1;
+  }
+  return s;
+}
+
+fn move_all(mut a: [Q], dx: i32)
+  requires -100 <= dx and dx <= 100
+  requires forall i in 0..a.len: -1000 <= a[i].at.x and a[i].at.x <= 1000
+  ensures forall i in 0..a.len: a[i].at.x == old(a)[i].at.x + dx
+  ensures forall i in 0..a.len: a[i].id == old(a)[i].id
+{
+  let mut i: u64 = 0;
+  while i < a.len
+    invariant i <= a.len
+    invariant forall k in 0..a.len: -1000 <= old(a)[k].at.x and old(a)[k].at.x <= 1000
+    invariant forall k in 0..i: a[k].at.x == old(a)[k].at.x + dx
+    invariant forall k in i..a.len: a[k].at.x == old(a)[k].at.x
+    invariant forall k in 0..a.len: a[k].id == old(a)[k].id
+    decreases a.len - i
+  {
+    a[i].at.x += dx;
+    i = i + 1;
+  }
+}
+
+fn swap(p: P) -> (r: P) = P { x: p.y, y: p.x };
+
+fn main() {
+  let mut a = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, swap(P { x: 5, y: 6 }), P { y: 7, x: 8 }];
+  a[1] = P { x: a[0].y, y: a[0].x };
+  a[2] = a[3];
+  a[0].y = 40;
+  let p = a[2];
+  print(sum(a), " ", p.x, " ", p.y, " ", a[1].x, " ", a[1].y, " ", a.len);
+  let mut q = [Q { id: 7, at: P { x: 1, y: 1 }, on: true }; 3];
+  q[1].at = P { x: 5, y: 6 };
+  q[2].id = 9;
+  move_all(mut q, -3);
+  let b = q;
+  q[0] = b[1];
+  if b[0].at == P { x: -2, y: 1 } { print("yes"); }
+  print(q[0].at.x, " ", q[0].at.y, " ", q[1].at.x, " ", b[2].id, " ", q[2].on);
+  let c = if p.x > 3 { b } else { q };
+  print(c[0].at.x);
+}
+

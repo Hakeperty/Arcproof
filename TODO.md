@@ -66,7 +66,8 @@ useful for more programs.
 - [x] Talking to other programs of the same computer (`connect`, `send_bytes`, `receive_bytes`), and a clock (`wait_until`)
 - [x] Starting another program (`start_program`)
 - [x] Structs, enums, `match`
-- [ ] Arrays of structs, and structs with arrays in them
+- [x] Arrays of structs of numbers and `bool`
+- [ ] Arrays of enums and of structs with an `invariant`, functions that give an array of structs, structs with arrays in them
 - [ ] Operations on bits
 - [ ] 128-bit numbers
 - [ ] Recursion with `decreases`

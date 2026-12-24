@@ -1,0 +1,7 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Item { id: u64, at: Point, on: bool }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Holder { r: Range }
+enum Token { Number(i64), Plus }
+fn f(a: [Point]) -> (r: u64) ensures r == a.len { let mut i: u64 = 0; while i < a.len invariant i <= a.len decreases a.len - i { i += 1; } return i; }

@@ -3,7 +3,7 @@
 A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page defines the language and what
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
-Not in the language yet: arrays of structs, structs with arrays in them, recursion, operations on single bits, 128-bit numbers, numbers with a fraction.
+Not in the language yet: arrays of enums, structs with arrays in them, recursion, operations on single bits, 128-bit numbers, numbers with a fraction.
 Not in this compiler yet: the remarks AP0401 to AP0404.
 
 ```arcp
@@ -597,8 +597,11 @@ fn value(t: Token) -> (r: i64)
   part of the `match` for that case, and there is no other way to read them. They are copies, so they stay the same when the value that was looked
   at changes. `_` is for a field that is not used. Another case can use the same names again.
 - A `match` that is a statement has a block after each `=>`. One that gives a value has a value and a comma.
-- There are no arrays of structs or enums yet, and no struct holds an array (AP0112): write one array for each field, `xs: [i32; 10]` and
-  `ys: [i32; 10]`, and use the same place in all of them. `main` takes no structs, because its inputs are numbers, `bool`s and texts (AP0109).
+- An array can hold structs: `let mut a = [Point { x: 1, y: 2 }; 10];`, `a[i].x += 1;`, `a[i] = p;`, and in a contract
+  `forall i in 0..a.len: a[i].x >= 0`. Each field becomes an array of its own, so every question about places in an array is asked as for
+  numbers. The struct can hold numbers, `bool` and structs of those. Not there yet (AP0112): arrays of enums and of structs with an
+  `invariant`, a function that gives back an array of structs (change it in place with `mut`), and a struct that holds an array.
+- `main` takes no structs, because its inputs are numbers, `bool`s and texts (AP0109).
 - A type is known in the whole file, also above the line where it stands, and in files that `use` this one. Its name belongs to it alone in the whole program, and a
   field cannot have the name of a constant that stands above it (AP0102). A field can be called like an input or another name.
 - A type cannot hold itself. A value has at most 64 numbers and yes/no values in all, with those of every case, and an enum at most 100 cases.

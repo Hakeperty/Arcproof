@@ -1,4 +1,4 @@
-// expect: refused AP0112
+// expect: proven
 struct P { x: i32, y: i32 }
 struct R { low: i32, high: i32 } invariant low <= high
 struct Pos { v: i32 } invariant v > 0

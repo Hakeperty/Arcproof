@@ -1033,7 +1033,6 @@ fn t_array_type(m: [u32], x: u64) -> (r: [u32; m.len])
   let mut r = m;
   let of = t_nget(r, T_A, x);
   if t_nget(r, T_KIND, of) == 38 { let v1 = (t_nget(r, T_TOKEN, of) + T_WORD - 1) % T_WORD; return t_slip(r, 112, v1, x); }
-  if t_nget(r, T_KIND, of) == 85 { let v5 = t_nget(r, T_TOKEN, of); return t_slip(r, 112, v5, x); }
   let v2 = t_nget(r, T_FLAT, of);
   r = t_nput(r, T_FLAT, x, v2);
   let b = t_nget(r, T_B, x);
@@ -1335,6 +1334,23 @@ fn t_read_node(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   if kind == 57 { return t_put(r, T_USES, 1); }
   if kind >= 71 and kind <= 85 { return t_read_made(r, t, x, kind); }
   return r;
+}
+
+// What stands in front of the fields: the `a[i]` of `a[i].x.y`, or the `p` of `p.x`.
+fn t_place_base(m: [u32], a: u64) -> (r: u64)
+  requires a <= 4294967295
+  ensures r <= 4294967295
+{
+  let mut x = a;
+  let mut left: u64 = 1000;
+  while left > 0 and (t_nget(m, T_KIND, x) == 28 or t_nget(m, T_KIND, x) == 81)
+    invariant x <= 4294967295
+    decreases left
+  {
+    x = t_nget(m, T_B, x);
+    left -= 1;
+  }
+  return x;
 }
 
 // The name at the start of `a`, `a[i]` or `a.x.y`, where a value is stored. (28 is `a.len`, which can be a field too.)
@@ -1643,6 +1659,7 @@ fn t_look_in_forall(m: [u32], x: u64) -> (r: [u32; m.len]) {
     if fb % 4 == 3 or t_has(fb, 4) { return t_put_flags(r, x, f, here); }
     return t_put_flags(r, x, f, rb);
   }
+  if (kind == 28 or kind == 81) and t_nget(r, T_KIND, t_place_base(r, b)) == 27 { return t_put_flags(r, x, t_both_flags(fb, 0), rb); }
   if kind == 28 { return t_put_flags(r, x, t_both_flags(fb, 0), here); }
   if kind == 29 or kind == 30 { let v1 = t_flags_in_list(r, b); return t_put_flags(r, x, v1, here); }
   if kind == 31 or kind == 26 { return t_put_flags(r, x, t_both_flags(fa, 0), here); }
@@ -2106,7 +2123,8 @@ fn t_list_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   }
   let cell = t_top(r, 2);
   let e = t_plain(r, t_nget(r, T_A, cell));
-  if t_is_array(t_type_at(r, e)) or t_is_made(t_type_at(r, e)) { return t_fail_at(r, 112, e); }
+  r = t_held(r, e);
+  if t_get(r, T_FAIL) != 0 { return r; }
   let start = t_plain(r, t_nget(r, T_A, first));
   if cell != first {
     let v2 = t_type_of(r, start);
@@ -2128,7 +2146,8 @@ fn t_filled(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let a = t_left_of(r, x);
   if t_step == 0 { return t_then(r, 1, a); }
   let ty = t_type_at(r, a);
-  if t_is_array(ty) or t_is_made(ty) { return t_fail_at(r, 112, a); }
+  r = t_held(r, a);
+  if t_get(r, T_FAIL) != 0 { return r; }
   let v1 = ty % T_WORD + t_nget(r, T_OWN, x) * T_WORD;
   r = t_done(r, x, v1);
   return r;
@@ -2212,7 +2231,7 @@ fn t_stands_alone(m: [u32], x: u64) -> (r: bool) {
   let s = t_get(m, T_STACK_AT + 5 * (sp - 2));
   let kind = t_nget(m, T_KIND, s);
   if t_nget(m, T_B, s) != x { return false; }
-  return kind == 68 or kind == 40 or kind == 41 or kind == 44 or kind == 54 or (kind == 42 and t_nget(m, T_KIND, t_nget(m, T_A, s)) != 27);
+  return kind == 68 or kind == 40 or kind == 41 or kind == 44 or kind == 54 or (kind == 42 and t_nget(m, T_KIND, t_place_base(m, t_nget(m, T_A, s))) != 27);
 }
 
 fn t_call_starts(m: [u32], x: u64) -> (r: [u32; m.len]) {
@@ -2432,6 +2451,52 @@ fn t_all_types(m: [u32]) -> (r: [u32; m.len]) {
     x += 1;
   }
   return r;
+}
+
+// Can an array not hold values of this type? 1: no, 2: there is an error in the type, which is told already. What is true of every value of
+// a struct with an `invariant` or of an enum would have to be said of all elements.
+fn t_not_held(m: [u32], ty: u64) -> (r: u64) {
+  if t_is_lost(m, ty) { return 2; }
+  if not t_is_made(ty) { return 0; }
+  let mut todo: [u64; 64] = [0; 64];
+  todo[0] = ty - T_HALF;
+  let mut many: u64 = 1;
+  let mut left: u64 = 4096;
+  while many > 0 and left > 0
+    invariant many <= 64
+    decreases left
+  {
+    left -= 1;
+    many -= 1;
+    let s = todo[many];
+    if t_nget(m, T_KIND, s) != 71 { return 1; }
+    let mut c = t_nget(m, T_B, s);
+    while c > 0
+      invariant many <= 64
+      decreases c
+    {
+      let f = t_part_at(m, c);
+      let of = t_type_of(m, f);
+      if t_nget(m, T_KIND, f) == 73 { return 1; }
+      if t_is_lost(m, of) { return 2; }
+      if t_is_made(of) {
+        if many >= 64 { return 1; }
+        todo[many] = of - T_HALF;
+        many += 1;
+      }
+      c = t_rest(m, c);
+    }
+  }
+  return if many > 0 { 1 } else { 0 };
+}
+
+// The value x stands in an array.
+fn t_held(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let ty = t_type_at(r, x);
+  let no = t_not_held(r, ty);
+  if no == 0 and not t_is_array(ty) { return r; }
+  return t_fail_at(r, if no == 2 { 0 } else { 112 }, x);
 }
 
 // The type that the word at node x names. T_REF gets the node that declares it, or 1 when there is none: `t_sizes` says so, when it is known in
@@ -3153,6 +3218,9 @@ fn t_store(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let in_array = t_nget(r, T_KIND, a) == 27;
   let to = t_place_name(r, a);
   let token = t_nget(r, T_TOKEN, to);
+  // The element of `a[i].x = value;`.
+  let base = t_place_base(r, a);
+  let in_element = base != a and t_nget(r, T_KIND, base) == 27;
   if t_step == 0 {
     r = t_part(r);
     let i = t_find(r, t_tget(r, T_NAME, token));
@@ -3166,6 +3234,12 @@ fn t_store(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
     let v1 = t_get(r, T_SEEN_AT + 5 * (i - 1) + 4);
     r = t_nput(r, T_REF, to, v1);
     r = t_put_type(r, to, ty);
+    if in_element {
+      if not t_is_array(ty) { r = t_about(r, 3, to, 0, ty); return t_give_up(r, 103, token, false); }
+      r = t_put_type(r, base, ty % T_WORD);
+      let v8 = t_nget(r, T_B, base);
+      return t_then(r, 1, v8);
+    }
     if not in_array and to != a {
       r = t_path(r, a, token);
       if t_get(r, T_FAIL) != 0 { return t_statement_ends(r, false); }
@@ -3180,8 +3254,12 @@ fn t_store(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   }
   if t_get(r, T_FAIL) != 0 { return t_statement_ends(r, false); }
   if t_step == 1 {
-    let v3 = t_nget(r, T_B, a);
+    let v3 = t_nget(r, T_B, base);
     r = t_number(r, v3);
+    if t_get(r, T_FAIL) == 0 and in_element {
+      r = t_path(r, a, token);
+      if t_get(r, T_FAIL) == 0 { let v9 = t_nget(r, T_FLAT, a); r = t_set_top(r, 2, v9); }
+    }
     if t_get(r, T_FAIL) == 0 { return t_then(r, 2, e); }
   } else {
     let v4 = t_top(r, 2) + T_WORD * t_top(r, 3);
@@ -3190,7 +3268,7 @@ fn t_store(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
     // What is stored, and the array that it goes into, get their type at the end of the function like every value.
     if t_get(r, T_FAIL) == 0 {
       r = t_note(r, a, v4);
-      if in_array { let v6 = t_type_of(r, to); r = t_note(r, to, v6); }
+      if in_array or in_element { let v6 = t_type_of(r, to); r = t_note(r, to, v6); }
     }
   }
   if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
@@ -3624,6 +3702,19 @@ fn t_inputs(m: [u32], parts: u64) -> (r: [u32; m.len])
   {
     let x = t_part_at(r, c);
     let kind = t_nget(r, T_KIND, x);
+    if (kind == 50 or kind == 69) and t_is_array(t_type_of(r, x)) {
+      let no = t_not_held(r, t_type_of(r, x) % T_WORD);
+      if no != 0 { let v4 = t_nget(r, T_TOKEN, t_nget(r, T_A, x)); r = t_say(r, if no == 2 { 0 } else { 112 }, v4); }
+    }
+    c = t_rest(r, c);
+  }
+  c = parts;
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let x = t_part_at(r, c);
+    let kind = t_nget(r, T_KIND, x);
     if kind == 50 or kind == 69 {
       let a = t_nget(r, T_A, x);
       let v1 = t_name_of(r, a);
@@ -3771,6 +3862,7 @@ fn t_function(m: [u32], x: u64) -> (r: [u32; m.len])
   if changes and (main or value != 0) { return t_say(r, 118, token); }
   if main and t_array_input(r, parts) != 0 { let v1 = t_nget(r, T_TOKEN, t_nget(r, T_A, t_array_input(r, parts))); return t_say(r, 109, v1); }
   if main and t_made_input(r, parts) != 0 { let v12 = t_nget(r, T_TOKEN, t_nget(r, T_A, t_made_input(r, parts))); return t_say(r, 109, v12); }
+  if result != 0 and t_is_array(t_type_of(r, result)) and t_is_made(t_type_of(r, result) % T_WORD) { let v13 = t_nget(r, T_TOKEN, t_nget(r, T_A, result)); return t_say(r, 112, v13); }
   let v2 = t_get(r, T_EDGE);
   r = t_nput(r, T_EDGE_FROM, x, v2);
   r = t_put(r, T_SP, 0);

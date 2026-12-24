@@ -554,8 +554,44 @@ $ ./shape
 4 0
 ```
 
-Both are values: giving one to a function makes a copy, and `==` compares them as a whole. There are no arrays of structs yet, and no
-arrays in a struct: write one array for each field.
+Both are values: giving one to a function makes a copy, and `==` compares them as a whole. An array can hold structs, and
+a contract can speak of a field of all of them:
+
+```arcp file=points.arcp
+struct Point { x: i32, y: i32 }
+
+fn to_the_right(mut points: [Point])
+  requires forall i in 0..points.len: points[i].x <= 1000
+  ensures  forall i in 0..points.len: points[i].x == old(points)[i].x + 1 and points[i].y == old(points)[i].y
+{
+  let mut i = 0;
+  while i < points.len
+    invariant i <= points.len
+    invariant forall k in 0..i: points[k].x == old(points)[k].x + 1
+    invariant forall k in i..points.len: points[k].x == old(points)[k].x
+    invariant forall k in 0..points.len: points[k].y == old(points)[k].y
+    decreases points.len - i
+  {
+    points[i].x += 1;
+    i += 1;
+  }
+}
+
+fn main() {
+  let mut a = [Point { x: 1, y: 2 }; 3];
+  a[1].x = 20;
+  to_the_right(mut a);
+  print(a[0].x, " ", a[1].x, " ", a[1].y);
+}
+```
+
+```console
+$ arcproof run points.arcp
+2 21 2
+```
+
+Such a struct has only numbers, `bool`s and structs of those in it, and no `invariant`. There are no arrays of enums yet, and no arrays in a
+struct: write one array for each field there.
 
 ## 11. When a proof does not work
 

@@ -918,13 +918,15 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   if z[0] != 0 { print_error("no room to write functions where they are called: ", z[0]); return 3; }
   n = i_new_tree(n, z);
   v = i_new_known(v, z);
-  let mut made = [0u64; CODES];
+  let start = z[I_MAIN];
+  // The machine code is made in the same array: it has more room than the largest program needs.
+  z = i_cleared(z);
   if says[W_USAGE_WRONG] != 0 { print_error("cannot write what `main` requires yet"); return 3; }
-  made = w_program(made, n, v, toks, text, z[I_MAIN], [0; 300002], n, says, w_usage_long(says), not fast);
-  made = w_close(made);
-  if made[3] != 0 { print_error("the program cannot be written: ", made[3]); return 3; }
-  let head = w_elf_head(made, [0; 232]);
-  let long = w_file_size(made);
+  z = w_program(z, n, v, toks, text, start, [0; 300002], n, says, w_usage_long(says), not fast);
+  z = w_close(z);
+  if z[3] != 0 { print_error("the program cannot be written: ", z[3]); return 3; }
+  let head = w_elf_head(z, [0; 232]);
+  let long = w_file_size(z);
   if long > OUT { print_error("the program is too large"); return 3; }
   let mut bin = [0u8; OUT];
   let mut i: u64 = 0;
@@ -932,7 +934,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     invariant i <= long and long <= OUT
     decreases long - i
   {
-    bin[i] = w_file_byte(made, head, i);
+    bin[i] = w_file_byte(z, head, i);
     i += 1;
   }
   if what == E_C_RUN {

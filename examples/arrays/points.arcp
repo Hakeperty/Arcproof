@@ -1,0 +1,46 @@
+// Moves all points, and finds the one that is furthest to the right.
+struct Point { x: i32, y: i32 }
+
+fn move_all(mut points: [Point], dx: i32) -> (n: u64)
+  requires -1000 <= dx and dx <= 1000
+  requires forall i in 0..points.len: -1000000 <= points[i].x and points[i].x <= 1000000
+  ensures  forall i in 0..points.len: points[i].x == old(points)[i].x + dx and points[i].y == old(points)[i].y
+  ensures  n == points.len
+{
+  let mut i = 0;
+  while i < points.len
+    invariant i <= points.len
+    invariant forall k in 0..i: points[k].x == old(points)[k].x + dx
+    invariant forall k in i..points.len: points[k].x == old(points)[k].x
+    invariant forall k in 0..points.len: points[k].y == old(points)[k].y
+    decreases points.len - i
+  {
+    points[i].x += dx;
+    i += 1;
+  }
+  return i;
+}
+
+fn furthest(points: [Point]) -> (at: u64)
+  requires points.len > 0
+  ensures at < points.len and forall i in 0..points.len: points[i].x <= points[at].x
+{
+  let mut at = 0;
+  let mut i = 1;
+  while i < points.len
+    invariant 1 <= i and i <= points.len and at < i
+    invariant forall k in 0..i: points[k].x <= points[at].x
+    decreases points.len - i
+  {
+    if points[i].x > points[at].x { at = i; }
+    i += 1;
+  }
+  return at;
+}
+
+fn main() {
+  let mut points = [Point { x: 3, y: 1 }, Point { x: 9, y: 2 }, Point { x: 4, y: 7 }];
+  let n = move_all(mut points, 10);
+  let far = furthest(points);
+  print(n, " points, the furthest is ", points[far].x, ", ", points[far].y);
+}

@@ -78,6 +78,19 @@ fn i_empty(w: [u64]) -> (r: [u64; w.len]) {
   return r;
 }
 
+// Nothing is in it any more, so that something else can use it. Memory that nobody has written yet stays so.
+fn i_cleared(w: [u64]) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let mut i: u64 = 0;
+  while i < r.len
+    decreases r.len - i
+  {
+    if r[i] != 0 { r[i] = 0; }
+    i += 1;
+  }
+  return r;
+}
+
 fn i_full(w: [u64], why: u64) -> (r: [u64; w.len]) {
   let mut r = w;
   if i_at(r, 0) == 0 { r = i_put(r, 0, why); }

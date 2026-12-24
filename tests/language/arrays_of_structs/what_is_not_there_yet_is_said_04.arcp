@@ -1,0 +1,7 @@
+// expect: refused AP0112
+struct Point { x: i32, y: i32 }
+struct Item { id: u64, at: Point, on: bool }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Holder { r: Range }
+enum Token { Number(i64), Plus }
+fn main() { let a = [Token::Plus; 3]; }

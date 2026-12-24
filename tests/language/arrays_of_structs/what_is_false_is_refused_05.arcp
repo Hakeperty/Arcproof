@@ -1,0 +1,7 @@
+// expect: refused AP0301
+struct Point { x: i32, y: i32 }
+struct Item { id: u64, at: Point, on: bool }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Holder { r: Range }
+enum Token { Number(i64), Plus }
+fn f(mut a: [Point], i: u64) requires i < a.len { a[i].x += 1; }

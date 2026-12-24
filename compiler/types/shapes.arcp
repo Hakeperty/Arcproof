@@ -1,7 +1,8 @@
 // Takes structs and enums apart, so that conditions, prover, lengths and writer only see numbers and yes/no values.
 //
 // A struct becomes its fields, one after the other. An enum becomes the number of its case and the fields of all its cases; the fields
-// of the cases that it is not are always 0 or false, so two values are equal exactly when all their parts are. What is true of every
+// of the cases that it is not are always 0 or false, so two values are equal exactly when all their parts are. An array of structs becomes
+// one array for each field: `a[i].x` is `a.x[i]`. What is true of every
 // value of a type (its rules) becomes a `requires` for each input, an `ensures` for each result and an `invariant` for each name that
 // a loop changes. So it is asked wherever a value goes into a function, comes out of one, or goes around in a loop, and never believed.
 //
@@ -266,6 +267,9 @@ fn h_ref_at(y: [u64], x: u64) -> (v: u64)
 
 fn h_is_made(ty: u64) -> (r: bool) = ty >= H_MADE and ty < H_ARRAY;
 
+// A struct, an enum or an array of these: it has parts.
+fn h_holds(ty: u64) -> (r: bool) = ty % H_ARRAY >= H_MADE;
+
 // Is the text of these two tokens the same?
 fn h_same_text(toks: [u64], text: [u8], s: u64, t: u64) -> (r: bool)
   requires s < H_FAR and t < H_FAR
@@ -293,27 +297,31 @@ fn h_same_text(toks: [u64], text: [u8], s: u64, t: u64) -> (r: bool)
 fn h_count_of(z: [u64; H_SIZE], ty: u64) -> (c: u64)
   ensures c < H_LIM
 {
-  if not h_is_made(ty) { return 1; }
-  let x = ty - H_MADE;
+  if not h_holds(ty) { return 1; }
+  let x = ty % H_ARRAY - H_MADE;
   if x >= H_MAPS { return 0; }
   return h_rd(z, h_rd(z, H_MAP0 + x));
 }
 
-// The type of part i.
+// The type of part i. That of an array of structs is an array that is as long.
 fn h_part_type(z: [u64; H_SIZE], ty: u64, i: u64) -> (t: u64)
   requires i < H_FAR
 {
-  if not h_is_made(ty) { return ty; }
-  let x = ty - H_MADE;
+  if not h_holds(ty) { return ty; }
+  let x = ty % H_ARRAY - H_MADE;
   if x >= H_MAPS { return 0; }
-  return h_raw(z, h_rd(z, H_MAP0 + x) + 1 + i);
+  let one = h_raw(z, h_rd(z, H_MAP0 + x) + 1 + i);
+  if ty < H_ARRAY { return one; }
+  if one >= H_MADE { return 0; }
+  let all = h_moved(z, ty);
+  return all / H_ARRAY * H_ARRAY + one;
 }
 
 fn h_has_parts(z: [u64; H_SIZE], ty: u64) -> (r: bool)
 {
-  if not h_is_made(ty) { return true; }
-  if ty - H_MADE >= H_MAPS { return false; }
-  return h_rd(z, H_MAP0 + (ty - H_MADE)) != 0;
+  if not h_holds(ty) { return true; }
+  if ty % H_ARRAY - H_MADE >= H_MAPS { return false; }
+  return h_rd(z, H_MAP0 + (ty % H_ARRAY - H_MADE)) != 0;
 }
 
 fn h_flat_add(z: [u64; H_SIZE], v: u64) -> (r: [u64; H_SIZE])
@@ -743,10 +751,22 @@ fn h_number(z: [u64; H_SIZE], tok: u64, v: u64, ty: u64) -> (r: [u64; H_SIZE])
   return r;
 }
 
+// `[v; n]`. How long it is says its type; what stands for n is not read any more.
+fn h_fill(z: [u64; H_SIZE], tok: u64, v: u64, ty: u64) -> (r: [u64; H_SIZE])
+{
+  let mut r = z;
+  r = h_number(r, tok, 0, 9);
+  let long = h_rd(r, H_RET);
+  r = h_node(r, 31, tok, v, long, ty, 0, 0, 0);
+  return r;
+}
+
 fn h_zero(z: [u64; H_SIZE], tok: u64, ty: u64) -> (r: [u64; H_SIZE])
 {
   let mut r = z;
-  if ty == 1 { r = h_node(r, 3, tok, 0, 0, 1, 0, 3, 0); } else { r = h_number(r, tok, 0, ty); }
+  let one = ty % H_ARRAY;
+  if one == 1 { r = h_node(r, 3, tok, 0, 0, 1, 0, 3, 0); } else { r = h_number(r, tok, 0, one); }
+  if ty >= H_ARRAY { let v = h_rd(r, H_RET); r = h_fill(r, tok, v, ty); }
   return r;
 }
 
@@ -897,6 +917,13 @@ fn h_let_of(z: [u64; H_SIZE], h_kind: u64, v: u64) -> (r: [u64; H_SIZE])
   return r;
 }
 
+// In a contract nothing is worked out. A field of an element stays as it is there, so that a `forall` can say it of all.
+fn h_in_place(z: [u64; H_SIZE], x: u64) -> (r: bool)
+  requires x < H_FAR
+{
+  return h_rd(z, H_CON) == 1 and h_new_kind(z, x) == 27 and h_raw(z, H_Y0 + 4 * x + 3) == 1;
+}
+
 // The values from place `from` to `to`, but calculated only once, whether they are used many times or never.
 fn h_once(z: [u64; H_SIZE], from: u64, to: u64, but_numbers: bool) -> (r: [u64; H_SIZE])
   requires from < H_FAR and to < H_FAR
@@ -908,7 +935,7 @@ fn h_once(z: [u64; H_SIZE], from: u64, to: u64, but_numbers: bool) -> (r: [u64; 
   {
     let v = h_rd(r, p);
     let k = h_new_kind(r, v);
-    let stays = if but_numbers { k <= 3 or k == 9 } else { h_simple(r, v) };
+    let stays = if but_numbers { k <= 3 or k == 9 } else { h_simple(r, v) or h_in_place(r, v) };
     if not stays {
       r = h_let_of(r, 40, v);
       let name = h_rd(r, H_RET);
@@ -1017,6 +1044,10 @@ const H_DO_RANGE = 25;      // x
 const H_DO_FORALL = 26;     // x, base
 const H_DO_PIECES = 27;     // a cell
 const H_DO_PIECE = 28;      // x
+const H_DO_ELEMENT = 29;    // x, base
+const H_DO_LISTS = 30;      // x, base
+const H_DO_FILL = 31;       // x, base
+const H_DO_LEN = 32;        // x, base
 
 const H_DO_RULES = 40;      // x: a node with the type, the parts, 1 for all that is always true
 const H_DO_FIELDS = 41;     // a cell, the parts, 1 for all
@@ -1048,6 +1079,7 @@ const H_DO_MATCH = 73;      // x, base
 const H_DO_MATCH_ARM = 74;  // x, the parts, number, base
 const H_DO_LINE = 75;       // x
 const H_DO_READ = 76;       // x
+const H_DO_STORE = 77;      // x, base
 
 const H_FN_CLAIMS = 80;     // a cell, 52 or 53
 const H_FN_CLAIM = 81;      // x
@@ -1066,7 +1098,7 @@ const H_DO_BARE = 90;
 fn h_is_type(n: [u64], y: [u64], x: u64) -> (r: bool)
   requires x < H_FAR
 {
-  return h_is_made(h_type_at(n, y, x));
+  return h_holds(h_type_at(n, y, x));
 }
 
 // `v.x`. A field can also be called `len`: then the parser made a length of it (28), but of a struct there is none.
@@ -1162,6 +1194,9 @@ fn h_single(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64) -> (r: [u64; H_SIZE])
     r = h_node(r, k, h_token(n, x), 0, name, ty, to, 0, 0);
     let v = h_rd(r, H_RET);
     r = h_push(r, v);
+  } else if k == 28 and h_is_type(n, y, b) {
+    r = h_task(r, H_DO_LEN, x, base, 0, 0);
+    r = h_task(r, H_DO_PARTS, b, 0, 0, 0);
   } else if k == 10 or k == 11 or k == 28 {
     r = h_task(r, H_DO_COPY, x, 1, 0, 0);
     r = h_task(r, H_DO_ONE, b, 0, 0, 0);
@@ -1224,6 +1259,27 @@ fn h_do_parts(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64) -> (r: [u64; H_SIZE]
     let count = h_count_of(r, h_type_at(n, y, x));
     let at = h_parts_of(r, h_ref_at(y, x));
     r = h_push_uses(r, at, count, h_token(n, x));
+  } else if h_is_element(n, y, x) {
+    let root = h_root_of(n, y, x);
+    r = h_task(r, H_DO_ELEMENT, x, base, 0, 0);
+    // In a contract nothing is worked out, so there the place can stand in each part.
+    let mut left = if h_rd(r, H_CON) == 1 { h_count_of(r, h_type_at(n, y, x)) } else { 1 };
+    while left > 0 and r[H_ERR] == 0
+      decreases left
+    {
+      r = h_task(r, H_DO_ONE, h_kb(n, root), 0, 0, 0);
+      left -= 1;
+    }
+    r = h_task(r, H_DO_ONCE, base, 0, 0, 0);
+    r = h_task(r, H_DO_PARTS, h_ka(n, root), 0, 0, 0);
+  } else if (k == 66 or k == 67) and h_is_type(n, y, x) {
+    r = h_do_word(r, n, y, x);
+  } else if k == 30 and h_is_type(n, y, x) {
+    r = h_task(r, H_DO_LISTS, x, base, 0, 0);
+    r = h_task(r, H_DO_INPUTS, b, base, 0, 0);
+  } else if k == 31 and h_is_type(n, y, x) {
+    r = h_task(r, H_DO_FILL, x, base, 0, 0);
+    r = h_task(r, H_DO_INPUT, h_ka(n, x), base, 0, 0);
   } else if h_is_field(n, y, x) {
     r = h_task(r, H_DO_FIELD, x, base, 0, 0);
     r = h_task(r, H_DO_ONCE, base, 0, 0, 0);
@@ -1247,6 +1303,178 @@ fn h_do_parts(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64) -> (r: [u64; H_SIZE]
   } else {
     r = h_single(r, n, y, x);
   }
+  return r;
+}
+
+// ---- arrays of structs ----
+
+// `a[i]` or a field of it, where `a` is an array of structs.
+fn h_is_element(n: [u64], y: [u64], x: u64) -> (r: bool)
+  requires x < H_FAR
+{
+  let root = h_root_of(n, y, x);
+  return h_kind(n, root) == 27 and h_is_type(n, y, root);
+}
+
+// `mut a` and `old(a)`: one of these for each part.
+fn h_do_word(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64) -> (r: [u64; H_SIZE])
+  requires x < H_FAR
+{
+  let mut r = z;
+  let at = h_parts_of(r, h_ref_at(y, x));
+  if at == 0 { r = h_fail(r, 2); return r; }
+  let count = h_count_of(r, h_type_at(n, y, x));
+  let tok = h_token(n, x);
+  let mut i: u64 = 0;
+  while i < count and r[H_ERR] == 0
+    decreases count - i
+  {
+    let part = h_rd(r, at + i);
+    r = h_again(r, part, h_token(n, h_kb(n, x)));
+    let name = h_rd(r, H_RET);
+    let ty = h_new_type(r, name);
+    let to = h_raw(r, H_Y0 + 4 * name + 1);
+    r = h_node(r, h_kind(n, x), tok, 0, name, ty, to, 0, 0);
+    let v = h_rd(r, H_RET);
+    r = h_push(r, v);
+    i += 1;
+  }
+  return r;
+}
+
+// These parts of an element, when the arrays and the place are known. Each asks by itself whether the place is in the array.
+fn h_do_element(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u64; H_SIZE])
+  requires x < H_FAR and base < H_FAR
+{
+  let mut r = z;
+  let at = h_place_in(r, n, y, x);
+  let count = h_count_of(r, h_type_at(n, y, x));
+  let all = h_count_of(r, h_type_at(n, y, h_ka(n, h_root_of(n, y, x))));
+  let each = h_rd(r, H_CON) == 1;
+  let end = h_rd(r, H_VP);
+  if at + count > all or end != base + all + (if each { count } else { 1 }) { r = h_fail(r, 2); return r; }
+  if not each and count > 1 { r = h_once(r, end - 1, end, false); }
+  let mut i: u64 = 0;
+  while i < count and r[H_ERR] == 0
+    decreases count - i
+  {
+    let array = h_rd(r, base + at + i);
+    let mut place = h_rd(r, base + all + (if each { i } else { 0 }));
+    if not each and i > 0 { r = h_again(r, place, h_token(n, x)); place = h_rd(r, H_RET); }
+    let ty = h_new_type(r, array) % H_ARRAY;
+    r = h_node(r, 27, h_token(n, x), array, place, ty, 0, 0, 1);
+    let v = h_rd(r, H_RET);
+    r = h_wr(r, base + i, v);
+    i += 1;
+  }
+  r = h_wr(r, H_VP, base + count);
+  return r;
+}
+
+// `[p, q]`, when all parts of all elements are known: a list for each part.
+fn h_do_lists(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u64; H_SIZE])
+  requires x < H_FAR and base < H_FAR
+{
+  let mut r = z;
+  let ty = h_type_at(n, y, x);
+  let count = h_count_of(r, ty);
+  let end = h_rd(r, H_VP);
+  let given = if end > base { end - base } else { 0 };
+  r = h_keep(r, given);
+  let at = h_rd(r, H_RET);
+  let mut i: u64 = 0;
+  while i < count and r[H_ERR] == 0
+    decreases count - i
+  {
+    let here = h_rd(r, H_VP);
+    let mut j = i;
+    while j < given and r[H_ERR] == 0
+      decreases given - j
+    {
+      let v = h_rd(r, at + j);
+      r = h_push(r, v);
+      j += if count > 0 { count } else { 1 };
+    }
+    r = h_tree_list(r, here);
+    let list = h_rd(r, H_RET);
+    let part = h_part_type(r, ty, i);
+    r = h_node(r, 30, h_token(n, x), 0, list, part, 0, 0, 0);
+    let v = h_rd(r, H_RET);
+    r = h_push(r, v);
+    i += 1;
+  }
+  return r;
+}
+
+// `[p; n]`, when the parts of p are known.
+fn h_do_fill(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u64; H_SIZE])
+  requires x < H_FAR and base < H_FAR
+{
+  let mut r = z;
+  let ty = h_type_at(n, y, x);
+  let end = h_rd(r, H_VP);
+  let count = h_count_of(r, ty);
+  if end != base + count { r = h_fail(r, 2); return r; }
+  let mut i: u64 = 0;
+  while i < count and r[H_ERR] == 0
+    decreases count - i
+  {
+    let v = h_rd(r, base + i);
+    let part = h_part_type(r, ty, i);
+    r = h_fill(r, h_token(n, x), v, part);
+    let new = h_rd(r, H_RET);
+    r = h_wr(r, base + i, new);
+    i += 1;
+  }
+  return r;
+}
+
+// `a.len`: that of its first part. All are as long.
+fn h_do_len(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u64; H_SIZE])
+  requires x < H_FAR and base < H_FAR
+{
+  let mut r = z;
+  let first = h_rd(r, base);
+  r = h_same_node(r, n, y, x, 0, first);
+  let v = h_rd(r, H_RET);
+  r = h_wr(r, H_VP, base);
+  r = h_push(r, v);
+  return r;
+}
+
+// `a[i] = p;` and `a[i].x = v;`, when the place and the value are known. All is worked out before anything changes.
+fn h_do_store(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u64; H_SIZE])
+  requires x < H_FAR and base < H_FAR
+{
+  let mut r = z;
+  let a = h_ka(n, x);
+  let root = h_root_of(n, y, a);
+  let name = h_ka(n, root);
+  let arrays = h_parts_of(r, h_ref_at(y, name));
+  let at = h_place_in(r, n, y, a);
+  let count = h_count_of(r, h_type_at(n, y, a));
+  let end = h_rd(r, H_VP);
+  if arrays == 0 or end != base + 1 + count { r = h_fail(r, 2); return r; }
+  if count > 1 { r = h_once(r, base, end, false); }
+  let mut i: u64 = 0;
+  while i < count and r[H_ERR] == 0
+    decreases count - i
+  {
+    let part = h_rd(r, arrays + at + i);
+    r = h_again(r, part, h_token(n, name));
+    let array = h_rd(r, H_RET);
+    let mut place = h_rd(r, base);
+    if i > 0 { r = h_again(r, place, h_token(n, root)); place = h_rd(r, H_RET); }
+    let ty = h_new_type(r, array) % H_ARRAY;
+    r = h_node(r, 27, h_token(n, root), array, place, ty, 0, 0, 0);
+    let to = h_rd(r, H_RET);
+    let v = h_rd(r, base + 1 + i);
+    r = h_node(r, 42, h_token(n, x), to, v, 0, 0, 0, 0);
+    let set = h_rd(r, H_RET);
+    r = h_say(r, set);
+    i += 1;
+  }
+  r = h_wr(r, H_VP, base);
   return r;
 }
 
@@ -2246,7 +2474,7 @@ fn h_do_all_of(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [
   return r;
 }
 
-fn h_do_stmt(z: [u64; H_SIZE], n: [u64], x: u64, next: u64) -> (r: [u64; H_SIZE])
+fn h_do_stmt(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, next: u64) -> (r: [u64; H_SIZE])
   requires x < H_FAR
 {
   let mut r = z;
@@ -2257,6 +2485,10 @@ fn h_do_stmt(z: [u64; H_SIZE], n: [u64], x: u64, next: u64) -> (r: [u64; H_SIZE]
   if k == 40 or k == 41 {
     r = h_task(r, H_DO_LET, x, base, 0, 0);
     r = h_task(r, H_DO_ALL_OF, b, base, 0, 0);
+  } else if k == 42 and h_is_element(n, y, a) {
+    r = h_task(r, H_DO_STORE, x, base, 0, 0);
+    r = h_task(r, H_DO_INPUT, b, base, 0, 0);
+    r = h_task(r, H_DO_INPUT, h_kb(n, h_root_of(n, y, a)), base, 0, 0);
   } else if k == 42 and h_kind(n, a) == 27 {
     r = h_task(r, H_DO_PUT, x, 0, 0, 0);
     r = h_task(r, H_DO_INPUT, b, base, 0, 0);
@@ -2316,7 +2548,7 @@ fn h_do_line(z: [u64; H_SIZE], none: u64) -> (r: [u64; H_SIZE])
 }
 
 // Uses of the new names of the values from `base` on, which become `let`s of this kind.
-// `word` is the token of the name: the machine code looks for arrays by their names.
+// `word` is the token of the name.
 fn h_declare(z: [u64; H_SIZE], made: u64, h_kind: u64, tok: u64, word: u64, base: u64) -> (r: [u64; H_SIZE])
   requires base < H_FAR
 {
@@ -2357,12 +2589,13 @@ fn h_do_let(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u64
     r = h_wr(r, H_Y0 + 4 * v, ty);
   }
   let mut word = h_token(n, x);
-  if not h_is_type(n, y, x) {
+  let array = h_type_at(n, y, x) >= H_ARRAY;
+  if not h_is_type(n, y, x) or array {
     let name = h_ka(n, x);
     word = h_token(n, if h_kind(n, name) == 39 { h_ka(n, name) } else { name });
   }
   r = h_declare(r, x, h_kind(n, x), h_token(n, x), word, base);
-  if h_kind(n, x) == 41 and h_is_type(n, y, x) {
+  if h_kind(n, x) == 41 and h_is_type(n, y, x) and not array {
     let i = h_rd(r, H_NAMES);
     if i >= 4 * H_NAMEMOST { r = h_fail(r, 1); return r; }
     r = h_wr(r, H_NAME0 + i, x);
@@ -2444,15 +2677,18 @@ fn h_do_set(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64, next: u64) 
   // All get their new values at once: a value may still need the old ones.
   if end > base + 1 {
     let mut fixed = true;
+    // Another array of structs has no part of this one, so its parts can go one by one.
+    let mut arrays = true;
     let mut p = base;
     while p < end
       decreases end - p
     {
       let k = h_new_kind(r, h_rd(r, p));
       if k != 1 and k != 2 and k != 3 and k != 9 { fixed = false; }
+      if k != 4 or h_new_type(r, h_rd(r, p)) < H_ARRAY { arrays = false; }
       p += 1;
     }
-    if not fixed { r = h_once(r, base, end, true); }
+    if not fixed and not arrays { r = h_once(r, base, end, true); }
   }
   let mut i: u64 = 0;
   while i < end - base and r[H_ERR] == 0
@@ -3050,6 +3286,10 @@ fn h_exec_rules(z: [u64; H_SIZE], n: [u64], y: [u64], op: u64, a: u64, b: u64, c
 {
   let mut r = z;
   if op == H_DO_RULES { r = h_do_rules(r, n, y, a, b, c); }
+  else if op == H_DO_ELEMENT { r = h_do_element(r, n, y, a, b); }
+  else if op == H_DO_LISTS { r = h_do_lists(r, n, y, a, b); }
+  else if op == H_DO_FILL { r = h_do_fill(r, n, y, a, b); }
+  else if op == H_DO_LEN { r = h_do_len(r, n, y, a, b); }
   else if op == H_DO_FIELDS { r = h_do_fields(r, n, y, a, b, c); }
   else if op == H_DO_OWN { r = h_do_own(r, n, y, a, b); }
   else if op == H_DO_OWN_RULES { r = h_do_own_rules(r, n, a); }
@@ -3069,13 +3309,14 @@ fn h_exec_stmts(z: [u64; H_SIZE], n: [u64], y: [u64], toks: [u64], text: [u8], o
 {
   let mut r = z;
   if op == H_DO_STMTS { r = h_do_stmts(r, n, a); }
-  else if op == H_DO_STMT { r = h_do_stmt(r, n, a, b); }
+  else if op == H_DO_STMT { r = h_do_stmt(r, n, y, a, b); }
   else if op == H_DO_BLOCK { r = h_do_block(r, n, a, b); }
   else if op == H_END_BLOCK { r = h_end_block(r, n, a, b, c, d); }
   else if op == H_DO_ALL_OF { r = h_do_all_of(r, n, y, a, b); }
   else if op == H_DO_LET { r = h_do_let(r, n, y, a, b); }
   else if op == H_DO_SET { r = h_do_set(r, n, y, a, b, c); }
   else if op == H_DO_PUT { r = h_do_put(r, n, y, a); }
+  else if op == H_DO_STORE { r = h_do_store(r, n, y, a, b); }
   else if op == H_DO_RETURN { r = h_do_return(r, n, a, b); }
   else if op == H_DO_SIDES { r = h_do_sides(r, n, a); }
   else if op == H_DO_LOOP_RULES { r = h_do_loop_rules(r, n, a); }

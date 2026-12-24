@@ -101,8 +101,8 @@ This is an early version.
 
 | | |
 |---|---|
-| Works | `check`, `build`, `run` and `contract`, for programs of one or more files; `fmt`, `explain`, `library`; whole numbers up to 64 bits, `bool`, `if`, `while`, functions, contracts, constants, structs with rules, enums and `match`, arrays (also changed in place), texts, reading and writing files, starting other programs and talking to those of the same computer, a clock, inputs and an exit number for `main`, and a library for texts, numbers, sorting and searching |
-| Not there yet | arrays of structs, recursion, operations on bits, 128-bit numbers; remarks about weak contracts |
+| Works | `check`, `build`, `run` and `contract`, for programs of one or more files; `fmt`, `explain`, `library`; whole numbers up to 64 bits, `bool`, `if`, `while`, functions, contracts, constants, structs with rules, enums and `match`, arrays (also of structs, and changed in place), texts, reading and writing files, starting other programs and talking to those of the same computer, a clock, inputs and an exit number for `main`, and a library for texts, numbers, sorting and searching |
+| Not there yet | arrays of enums, structs with arrays in them, recursion, operations on bits, 128-bit numbers; remarks about weak contracts |
 | Limits | 2,200,000 bytes for all files of a program together; 1 GB for all its arrays together; Linux on x86-64 only |
 | Slow | Most small programs are proven in less than a second. Some questions with products or `forall` take much longer |
 

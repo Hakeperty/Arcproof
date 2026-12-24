@@ -1,6 +1,6 @@
-// expect: refused AP0112
+// expect: proven
 struct Point { x: i32, y: i32 }
 struct Range { low: i32, high: i32 } invariant low <= high
 enum Token { Number(i64), Plus, Minus }
 enum Maybe { None, Some(Range) }
-fn f(a: [Point]) -> (r: i32) { return 1; }
+fn f(a: [Point; 3]) -> (r: i32) { return 1; }

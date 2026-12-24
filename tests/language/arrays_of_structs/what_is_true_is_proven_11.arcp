@@ -1,0 +1,8 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Item { id: u64, at: Point, on: bool }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Holder { r: Range }
+enum Token { Number(i64), Plus }
+fn g(mut a: [Point; 4]) ensures forall k in 0..4: a[k].x == 0 { a = [Point { x: 0, y: 1 }; 4]; }
+         fn f() -> (r: i32) ensures r == 0 { let mut a = [Point { x: 5, y: 5 }; 4]; g(mut a); return a[2].x; }

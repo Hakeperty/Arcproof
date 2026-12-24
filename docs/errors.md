@@ -244,7 +244,7 @@ fn f(n: u8) -> (r: u8) ensures r == n { let mut k: u8 = 0; while k < n invariant
 
 ### AP0112
 
-**An array has a length or elements that it cannot have.** An array has 1 to 1073741824 elements, which are numbers or `bool`. `[i32]`, without a length, is only for inputs: everything else says how long it is, as in `[i32; a.len]`.
+**An array has a length or elements that it cannot have.** An array has 1 to 1073741824 elements, which are numbers, `bool`, or structs made of those without an `invariant`. `[i32]`, without a length, is only for inputs: everything else says how long it is, as in `[i32; a.len]`.
 
 ```arcp refused AP0112
 fn f(a: [i32]) -> (r: [i32]) { return a; }

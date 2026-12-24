@@ -1,0 +1,7 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Item { id: u64, at: Point, on: bool }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Holder { r: Range }
+enum Token { Number(i64), Plus }
+fn f(p: Item) -> (r: Item) ensures r.id == p.id and r.at == Point { x: 1, y: 2 } and r.on == p.on { let mut a = [p; 2]; a[0].at = Point { x: 1, y: 2 }; return a[0]; }

@@ -1,0 +1,8 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Item { id: u64, at: Point, on: bool }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Holder { r: Range }
+enum Token { Number(i64), Plus }
+fn f(a: [Point], b: [u8; a.len], i: u64) -> (r: u8) requires i < a.len { return b[i]; }
+         fn g() -> (r: u8) { return f([Point { x: 1, y: 2 }; 3], [1, 2, 3], 2); }

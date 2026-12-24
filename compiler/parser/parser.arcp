@@ -551,7 +551,7 @@ fn p_made_done(k: u64, k1: u64, ft: u64, vk: u64) -> (r: u64)
     if e == P_WRONG { return e; }
     return P_NODE * P_N_ARM + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + e + P_S_ARMV;
   }
-  if ft == P_X_CSTRAY { if k == P_K_SEMI or k == P_K_RBRACE { return P_FAIL + 3 * P_NOTE; } return P_WRONG; }
+  if ft == P_X_CSTRAY { if k == P_K_SEMI or k == P_K_RBRACE { return 3 * P_NOTE + P_NODE * P_N_DO + P_FRAME + P_POP + (if k == P_K_SEMI { P_ADV } else { 0 }) + P_S_STMTEND; } return P_WRONG; }
   return P_FAIL + 7 * P_NOTE;
 }
 
@@ -669,7 +669,8 @@ fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (
       if ft == P_X_CPUT { return P_FAIL + 4 * P_NOTE + 3 * P_CODE; }
       return P_NODE * P_N_AT + P_FRAME + P_POP + P_ADV + P_S_STOREP;
     }
-    return P_NODE * P_N_AT + P_FRAME + P_POP + P_ADV + P_S_POST;
+    // `a[i].x`: a store or a value, P_S_PLD sees which.
+    return P_NODE * P_N_AT + P_FRAME + P_POP + P_ADV + (if k1 == P_K_DOT { P_S_PLD } else { P_S_POST });
   }
   if ft == P_X_SETADD { return P_NODE * P_N_ADD + P_FRAME + P_KEEP + P_PUSH * P_X_SET + P_S_KEPT; }
   if ft == P_X_SETSUB { return P_NODE * P_N_SUB + P_FRAME + P_KEEP + P_PUSH * P_X_SET + P_S_KEPT; }
@@ -707,7 +708,7 @@ fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (
   if ft == P_X_FILL { if k == P_K_RBRACK { return P_NODE * P_N_FILL + P_FRAME + P_POP + P_ADV + P_S_POST; } return P_WRONG; }
   if ft == P_X_LISTO { return P_NODE * P_N_LIST + P_FRAME + P_POP + P_S_POST; }
   if ft == P_X_ARRT or ft == P_X_PARRT {
-    if vk == P_N_ARR or vk == P_N_TNAME { return P_FAIL + 3 * P_NOTE + 5 * P_CODE; }
+    if vk == P_N_ARR { return P_FAIL + 3 * P_NOTE + 5 * P_CODE; }
     if k == P_K_SEMI { return P_RETAG + P_PUSH * P_X_ARRLEN + P_ADV + P_S_UN; }
     if k == P_K_RBRACK and ft == P_X_PARRT { return P_RETAG + P_PUSH * P_X_ARRLEN + P_ZERO + P_S_DONE; }
     if k == P_K_RBRACK { return P_WRONG + 5 * P_CODE; }
@@ -832,7 +833,7 @@ fn p_statement(k: u64, k1: u64, k2: u64, k3: u64, c0: bool) -> (r: u64)
       return P_PUSH * (if c0 { P_X_CSTRAY } else { P_X_STRAY }) + P_EMPTY + P_DEEP + P_NODE * (if c0 { P_N_CREF } else { P_N_NAME }) + P_ADV + P_S_PLD;
     }
     if k == P_K_READFILE { return P_WRONG; }
-    if k1 == P_K_LBRACK { return P_PUSH * P_X_STRAY + P_EMPTY + P_S_PLACE; }
+    if k1 == P_K_LBRACK { return P_PUSH * (if c0 { P_X_CSTRAY } else { P_X_STRAY }) + P_EMPTY + P_S_PLACE; }
     if k1 == P_K_MINUS and k2 == P_K_MINUS and k3 == P_K_SEMI {
       if c0 or p_is_given(k) { return p_no_name(true); }
       return P_FAIL + 5 * P_NOTE;
