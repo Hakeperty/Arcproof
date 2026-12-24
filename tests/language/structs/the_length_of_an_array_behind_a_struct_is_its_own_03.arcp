@@ -1,0 +1,3 @@
+// expect: refused AP0311
+struct P { x: i32, y: i32 }
+fn f(p: P, a: [u8], q: P, b: [u8]) -> (r: u8) requires a.len > 3 { return b[3]; }

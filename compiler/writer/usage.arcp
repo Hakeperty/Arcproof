@@ -142,7 +142,20 @@ fn w_usage_mark(u: [u8; W_USAGE_SIZE], what: u64) -> (r: [u8; W_USAGE_SIZE])
   if what == 31 { return w_usage_put(u, "..", 0, 2); }
   if what == 32 { return w_usage_put(u, ": ", 0, 2); }
   if what == 33 { return w_usage_put(u, " as ", 0, 4); }
+  if what == 34 { return w_usage_put(u, " is ", 0, 4); }
+  if what == 35 { return w_usage_put(u, " => ", 0, 4); }
+  if what == 36 { return w_usage_put(u, "match ", 0, 6); }
   return w_usage_put(u, "?", 1, 0);
+}
+
+// The case of an enum that is named at token k, as in `T::A`.
+fn w_usage_case(u: [u8; W_USAGE_SIZE], toks: [u64], t: [u8], k: u64) -> (r: [u8; W_USAGE_SIZE])
+{
+  let mut r = u;
+  r = w_usage_word(r, toks, t, k);
+  r = w_usage_put(r, "::", 0, 2);
+  if k > 1000000000 { return r; }
+  return w_usage_word(r, toks, t, k + 2);
 }
 
 // How tightly an expression of this kind holds together, as in the grammar: a part of something tighter needs parentheses.
@@ -153,7 +166,7 @@ fn w_usage_level(w_kind: u64) -> (r: u64)
   if w_kind == 24 { return 2; }
   if w_kind == 23 { return 3; }
   if w_kind == 11 { return 4; }
-  if 17 <= w_kind and w_kind <= 22 { return 5; }
+  if 17 <= w_kind and w_kind <= 22 or w_kind == 80 { return 5; }
   if w_kind == 12 or w_kind == 13 { return 6; }
   if 14 <= w_kind and w_kind <= 16 { return 7; }
   if w_kind == 26 { return 8; }
@@ -214,6 +227,10 @@ fn w_usage_expression(u: [u8; W_USAGE_SIZE], n: [u64], y: [u64], toks: [u64], t:
     s[0] = s[0] - 1;
     if what < 1000 {
       r = w_usage_mark(r, what);
+    } else if what >= 2000001000 {
+      // The name of a field.
+      r = w_usage_put(r, ".", 0, 1);
+      r = w_usage_word(r, toks, t, what - 2000001000);
     } else {
       let e = what - 1000;
       let w_kind = w_usage_of(n, e, 0) % 128;
@@ -300,6 +317,45 @@ fn w_usage_expression(u: [u8; W_USAGE_SIZE], n: [u64], y: [u64], toks: [u64], t:
         s = w_usage_part(s, n, w_usage_of(n, a, 3), 0);
         s = w_usage_push(s, 30);
         s = w_usage_part(s, n, w_usage_of(n, a, 2), 0);
+      } else if w_kind == 76 {
+        r = w_usage_word(r, toks, t, w_word);
+        s = w_usage_push(s, 9);
+        s = w_usage_list(s, n, b);
+        s = w_usage_push(s, 8);
+      } else if w_kind == 77 {
+        r = w_usage_word(r, toks, t, w_word);
+        s = w_usage_part(s, n, b, 0);
+        s = w_usage_push(s, 32);
+      } else if w_kind == 78 or w_kind == 79 {
+        r = w_usage_case(r, toks, t, w_word);
+        if b != 0 {
+          s = w_usage_push(s, 2);
+          s = w_usage_list(s, n, b);
+          s = w_usage_push(s, 1);
+        }
+      } else if w_kind == 80 {
+        s = w_usage_part(s, n, b, 0);
+        s = w_usage_push(s, 34);
+        s = w_usage_part(s, n, a, 6);
+      } else if w_kind == 81 {
+        // The point and the name behind it are written behind the value: 2000001000 and more is a word, and no node.
+        if w_word > 1000000000 { r[W_USAGE_WRONG] = 1; } else { s = w_usage_push(s, 2000001001 + w_word); }
+        s = w_usage_part(s, n, b, 10);
+      } else if w_kind == 82 {
+        r = w_usage_case(r, toks, t, w_word);
+        s = w_usage_part(s, n, b, 0);
+        s = w_usage_push(s, 35);
+        if a != 0 {
+          s = w_usage_push(s, 2);
+          s = w_usage_list(s, n, a);
+          s = w_usage_push(s, 1);
+        }
+      } else if w_kind == 83 {
+        s = w_usage_push(s, 9);
+        s = w_usage_list(s, n, b);
+        s = w_usage_push(s, 8);
+        s = w_usage_part(s, n, a, 0);
+        s = w_usage_push(s, 36);
       } else {
         r[W_USAGE_WRONG] = 1;
       }

@@ -1,0 +1,9 @@
+// expect: refused AP0301
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Wide { r: Range, by: i32 } invariant r.low <= by and by <= r.high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(a: i32) -> (r: bool)  {
+return Token::Number((a + 1) as i64) is Token::Plus;
+}

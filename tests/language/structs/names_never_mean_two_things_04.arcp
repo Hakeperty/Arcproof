@@ -1,0 +1,6 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(p: Point) -> (r: Point) ensures r == p { let r = p.x; let x = Point { x: r, y: p.y }; return x; }

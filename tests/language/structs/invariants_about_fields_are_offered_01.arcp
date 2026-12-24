@@ -1,0 +1,13 @@
+// expect: refused AP0301 AP0303
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Wide { r: Range, by: i32 } invariant r.low <= by and by <= r.high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(n: i32) -> (r: Point) requires 0 <= n and n < 1000 ensures r.x == n and r.y == 2 * n {
+let mut p = Point { x: 0, y: 0 };
+while p.x < n
+decreases n - p.x
+{ p.x = p.x + 1; p.y = p.y + 2; }
+return p;
+}

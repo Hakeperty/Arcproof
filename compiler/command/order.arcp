@@ -13,6 +13,8 @@ const E_N_FUNCTION = 55;
 const E_N_CONSTANT = 56;
 const E_N_USE = 57;
 const E_N_TYPED = 39;
+const E_N_STRUCT = 71;
+const E_N_ENUM = 74;
 
 fn e_of(n: [u64], i: u64, j: u64) -> (r: u64) {
   if i >= 1000000000 or j > 3 or 4 * i + j >= n.len { return 0; }
@@ -20,6 +22,9 @@ fn e_of(n: [u64], i: u64, j: u64) -> (r: u64) {
 }
 
 fn e_kind_of(n: [u64], i: u64) -> (r: u64) { return e_of(n, i, 0) % 128; }
+
+// Is this one of the things that a file consists of?
+fn e_is_item(kind: u64) -> (r: bool) = kind == E_N_FUNCTION or kind == E_N_CONSTANT or kind == E_N_USE or kind == E_N_STRUCT or kind == E_N_ENUM;
 
 // The token with the name of the constant that this node makes.
 fn e_constant_name(n: [u64], one: u64) -> (r: u64) {
@@ -69,7 +74,7 @@ fn e_constants_first(n: [u64], w: [u64], room: [u64]) -> (r: [u64; n.len]) {
   while i < many invariant many <= room.len and pairs <= room.len decreases many - i {
     // The nodes of a constant stand in front of its own, back to those of the item before it.
     let mut x = constants[i];
-    while x > 1 and e_kind_of(r, x - 1) != E_N_FUNCTION and e_kind_of(r, x - 1) != E_N_CONSTANT and e_kind_of(r, x - 1) != E_N_USE invariant pairs <= room.len decreases x {
+    while x > 1 and not e_is_item(e_kind_of(r, x - 1)) invariant pairs <= room.len decreases x {
       x -= 1;
       if (e_kind_of(r, x) == E_N_NAME or e_kind_of(r, x) == E_N_CAPITAL) and e_of(r, x, 1) != e_constant_name(r, constants[i]) {
         let y = e_name_number(w, e_of(r, x, 1));
@@ -144,7 +149,7 @@ fn e_text_order(n: [u64]) -> (r: [u64; n.len]) {
   let mut i: u64 = 1;
   while i < count and i < 1000000000 and 4 * i < r.len decreases r.len - i {
     let kind = r[4 * i] % 128;
-    if (kind == E_N_FUNCTION or kind == E_N_CONSTANT or kind == E_N_USE) and at != 0 and at < 1000000000 {
+    if e_is_item(kind) and at != 0 and at < 1000000000 {
       if 4 * at + 3 < r.len {
         r[4 * at + 2] = i;
         at = r[4 * at + 3];

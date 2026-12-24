@@ -7,6 +7,7 @@ use "parser/parser.arcp";
 use "types/types.arcp";
 use "types/bridge.arcp";
 use "conditions/tree.arcp";
+use "types/shapes.arcp";
 use "conditions/memory.arcp";
 use "conditions/divide.arcp";
 use "conditions/walk.arcp";
@@ -357,24 +358,25 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
   }
   let mut w = [0u64; TEXT + 1];
   w = p_words(text, toks, w, [0; 1000003]);
-  let slip = p_first_slip(text, toks, last + 1);
   let mut n = [0u64; NODES];
   let marks_room = [0u8; TEXT + 1];  // p_parse only asks how long it is
   n = p_parse(w, last, n, [0; 200000], marks_room);
   if n[1] % 16 >= 2 { print_error("the parser has no room"); return 3; }
   // How many functions the text has, whatever happens to the list of the file later. All of them have to be proven.
-  let must = function_nodes(n);
+  // The rules of a struct are a function too, made in the step that takes structs apart.
+  let must = function_nodes(n) + ruled_structs(n);
   let mut wrong: u64 = 0;
   let mut place: u64 = TEXT;
-  if n[1] != 0 {
-    wrong = n[1] / 16 % 4096;
-    let t = n[3] / 2;
-    if t <= last { place = if n[3] % 2 == 0 { toks[3 * t + 1] } else { toks[3 * t + 2] }; }
+  // All slips against the grammar, sorted, one for each line: place, code and token of each.
+  let slips = p_all_slips(text, toks, last + 1, n, if whole > 0 { whole - 1 } else { 0 });
+  if slips[1] != 0 {
+    wrong = slips[1] % 65536;
+    place = slips[0];
   }
-  if slip <= TEXT and slip <= place { wrong = 1; place = slip; }
+  if wrong == 0 and (slips[1] != 0 or n[1] != 0) { wrong = 1; }
   // Where the words of the error are in `names`, see messages/syntax.arcp.
   let words_from = e_used(names);
-  if wrong != 0 { names = q_say(names, w, n, toks, text, parts, last, if slip <= place { slip } else { TEXT }); }
+  if wrong != 0 { names = q_say(names, w, n, toks, text, parts, last, [slips[0], slips[1], slips[2]]); }
   // ---- `arcproof fmt`: the same tokens and comments in the one layout there is ----
   let mut m = [0u32; T_SIZE];
   if what == E_C_FMT and wrong == 0 {
@@ -457,6 +459,19 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
         }
       }
     }
+    // The other slips against the grammar.
+    let mut next: u64 = 1;
+    while next < P_MOST and slips[3 * next + 1] != 0
+      decreases P_MOST - next
+    {
+      let told_from = e_used(names);
+      names = q_say(names, w, n, toks, text, parts, last, [slips[3 * next], slips[3 * next + 1], slips[3 * next + 2]]);
+      let told_to = e_used(names);
+      let code = slips[3 * next + 1] % 65536;
+      let where = slips[3 * next];
+      errors = e_add_error(errors, [if code == 0 { 1 } else { code }, if where < whole { where } else { whole }, if told_to > told_from { E_TOLD } else { 0 }, if told_to > told_from { E_NAMED + told_from } else { 0 }, if told_to > told_from { E_NAMED + told_to } else { 0 }, 0, 0, 0]);
+      next += 1;
+    }
   }
   if e_cell(errors, 0, 0) > 0 {
     let ended = e_exit_number(errors);
@@ -466,7 +481,7 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
     return ended;
   }
   if parts[0] > 1 { n = e_text_order(n); }
-  let main = main_node(m);
+  let mut main = main_node(m);
   let mut y = [0u64; NODES];
   y = known(m, n, y);
   // What the writer reads comes first, because the conditions get a few nodes more behind the tree. Each of n, y and v is there only once.
@@ -474,7 +489,42 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
   v = for_writer(n, y, v);
   let says = w_usage(n, y, toks, text, main);
   y = conditions_known(y, m, n, toks, main);
+  // For messages: the tree as it was written, behind the new one. Only there when the program has structs or enums.
+  let parted = h_any_made(n);
+  let mut old_n = [0u64; NODES];
+  let mut old_y = [0u64; NODES];
+  if parted {
+    old_n = n;
+    old_y = y;
+    // Structs and enums are taken apart: from here on there are only numbers and yes/no values.
+    let mut z = [0u64; H_SIZE];
+    z = h_shapes(z, n, y, toks, text, main);
+    if z[H_ERR] == 3 {
+      let f = z[H_INPUTS];
+      let t = if f < NODES / 4 { n[4 * f + 1] } else { 0 };
+      errors = e_add_error(errors, [2, if t <= last { toks[3 * t + 1] } else { 0 }, 0, 0, 0, 0, 0, 0]);
+    } else if z[H_ERR] != 0 { print_error("no room to take structs and enums apart: ", z[H_ERR]); return 3; }
+    main = z[H_RET];
+    n = h_table_of(n, z, H_N0);
+    y = h_table_of(y, z, H_Y0);
+    v = for_writer(n, known_plain(y, n), v);
+    y = known_behind(y, n, toks);
+  }
+  if e_cell(errors, 0, 0) > 0 {
+    let ended = e_exit_number(errors);
+    if what >= E_JSON { o = e_add_answer_json(o, errors, [0u64; 8], parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    let end = e_used(o);
+    if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
+    return ended;
+  }
   n = conditions_tree(n);
+  // Whether old_n and old_y hold the tree for messages. Without structs it is the tree itself, copied for the first message.
+  let mut written = parted;
+  if parted {
+    let many = old_n[0];
+    old_y = x_with_old(old_y, y, n[0], many, true);
+    old_n = x_with_old(old_n, n, n[0], many, false);
+  }
 
   // Where it can start another program, for the remark.
   let starts = e_start_at(text, toks, last);
@@ -513,6 +563,7 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
   let mut again_one: u64 = 0;
   let mut told_again: u64 = 0;
   let mut guesses = [0i64; Z_SIZE];
+  let mut rules = true;      // still at the rules of structs, which come first
   while (cell != 0 or again_one != 0) and cell < NODES / 4 and functions < NODES
     invariant forall x in 0..S_SIZE: -S_UNIT < s[x] and s[x] < S_UNIT
     invariant forall x in 0..A_S_SIZE: -S_UNIT < asking[x] and asking[x] < S_UNIT
@@ -528,6 +579,21 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
     let mut only_loops = true;    // each error could be one that an invariant rules out
     if one < NODES / 4 {
       if n[4 * one] % 128 == 55 {
+        // A struct that nobody can make, or whose rules read outside an array, needs no more questions.
+        let own = n[4 * one + 2] == 1;
+        if rules and not own {
+          rules = false;
+          if false_ones or unknown {
+            if e_cell(errors, 0, 0) > 0 {
+    let ended = e_exit_number(errors);
+    if what >= E_JSON { o = e_add_answer_json(o, errors, [0u64; 8], parts, all, names); } else { o = e_add_errors(o, errors, parts, all, names); }
+    let end = e_used(o);
+    if end > 4 { if what >= E_JSON { print(o[4..end - 1]); } else { print_error(o[4..end - 1]); } }
+    return ended;
+  }
+            return 3;
+          }
+        }
         g = c_start(g, n, y, one as i64);
         let mut going = true;
         let mut done = false;
@@ -673,7 +739,8 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
                     values = values_of(values, asking);
                     looker = x_values(looker, g, values);
                   }
-                  looker = x_example(looker, g, n, toks, text, code as u64, has);
+                  if not written { old_n = x_copied(n, old_n, n[0]); old_y = x_copied(y, old_y, n[0]); written = true; }
+                  looker = x_example(looker, g, old_n, old_y, toks, text, code as u64, has);
                   names = x_take(names, looker);
                 } else { promise = 0; }
               }
@@ -698,18 +765,19 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
                 row[3] = E_NAMED + e_used(names);
                 if told == 0 { told = row[3]; }
                 let how = if answer == 1 { 3 } else { answer };
-                names = x_say(names, g, n, y, toks, text, code as u64, node as u64, how);
+                if not written { old_n = x_copied(n, old_n, n[0]); old_y = x_copied(y, old_y, n[0]); written = true; }
+                names = x_say(names, g, old_n, old_y, toks, text, code as u64, node as u64, how);
                 names = x_field(names);
                 if answer == 3 {
                   if not has {
                     values = values_of(values, asking);
                     looker = x_values(looker, g, values);
                   }
-                  looker = x_example(looker, g, n, toks, text, code as u64, has);
+                  looker = x_example(looker, g, old_n, old_y, toks, text, code as u64, has);
                   names = x_take(names, looker);
-                  looker = x_why(looker, g, n, y, toks, text, code as u64, node as u64);
+                  looker = x_why(looker, g, old_n, old_y, toks, text, code as u64, node as u64);
                 } else { names = x_field(names); names = x_field(names); }
-                names = x_help(names, g, n, y, toks, text, code as u64, node as u64, how, looker, parts);
+                names = x_help(names, g, old_n, old_y, toks, text, code as u64, node as u64, how, looker, parts);
                 names = x_field(names);
                 let certain = x_certain(n, one, node as u64, code as u64);
                 if certain { only_loops = false; }
@@ -723,7 +791,7 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
                 errors = e_add_error(errors, row);
               } else {
                 false_ones = true;
-                if code >= 0 { row[0] = code as u64; }
+                if code >= 0 { row[0] = if code == 304 and own { 321 } else { code as u64 }; }
                 errors = e_add_error(errors, row);
                 if code == 304 { going = false; done = true; }
               }
@@ -737,6 +805,7 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
             n = z_link(n, guesses, false);
             if guesses[Z_PHASE] == 4 {
               let from = e_used(names);
+              if parted { n = z_named(n, guesses, y, toks, text); }
               names = z_found(names, guesses, n, y, toks, text);
               errors = z_attach(errors, told_again, E_NAMED + from, E_NAMED + e_used(names));
             }

@@ -56,6 +56,9 @@ const W_PART_INSIDE = 40;   // x: the text in `text[from..to]`
 const W_PRINT_TO = 41;      // x: 1 the output, 2 the error output
 const W_PUSH_VALUE = 45;    // x: a number or a name, straight to the stack
 const W_PUSH_ARRAY = 46;    // the address of the array at y
+const W_DO_TAKE = 47;       // x: what is left of the names that get the results of a call
+const W_DO_RESULTS = 48;    // x: what is left of the results, y: how many are done
+const W_END_RESULT = 49;    // x: which result it is
 const W_END_LOOP = 57;      // x: 1 when the code after the loop runs once at most
 const W_DO_REPLACE = 38;    // x: an expression for the place y where `one` and `w_two` are
 
@@ -109,24 +112,25 @@ fn w_pop(st: [u64]) -> (r: [u64; st.len])
   return r;
 }
 
-// How many `let` stand in the function with node x. Its nodes come right before it, and before those is another function.
-fn w_lets_of(n: [u64], x: u64) -> (r: u64)
+// How many places below rbp the code of a function needs, from its parts: one for each name that is no array. Those of its contracts have no code, except what `main` requires.
+fn w_lets_of(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64], w_parts: u64, is_main: bool) -> (r: u64)
   ensures r <= 1000000
 {
   let mut many: u64 = 0;
-  let mut k: u64 = if x > 0 { x - 1 } else { 0 };
-  while k > 0
+  let mut cell = w_parts;
+  let mut left: u64 = 1000000;
+  while cell != 0 and left > 0
     invariant many <= 1000000
-    decreases k
+    decreases left
   {
-    let what = w_kind(n, k);
-    if what == 55 {
-      return many;
+    left = left - 1;
+    let w_part = w_of(n, cell, 2);
+    let what = w_kind(n, w_part);
+    if what == 49 or what == 54 or what == 52 and is_main {
+      let more = w_search(n, s, k, t, p, if what == 52 { w_of(n, w_part, 3) } else { w_part }, W_LETS, 0);
+      many = if more <= 1000000 - many { many + more } else { 1000000 };
     }
-    if (what == 40 or what == 41) and many < 1000000 {
-      many = many + 1;
-    }
-    k = k - 1;
+    cell = w_of(n, cell, 3);
   }
   return many;
 }
@@ -525,7 +529,6 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
   let mut once = false;
   let mut params: u64 = 0;
   let mut taken: u64 = 0;
-  let mut lets: u64 = 0;
   let mut gives = false;
   let mut frame: u64 = 0;
   // How many values were pushed and are still needed, one more where a loop asks whether it goes on.
@@ -549,7 +552,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
   let mut left: u64 = if n.len > 1000000000 { 0 } else { 4096 * n.len + 1000 };
   while w_top(st, 0) != 0 and left > 0 and r[3] == 0
     invariant c[3] != 0 implies r[3] == c[3]
-    invariant f <= 1000000 and params <= 1000000 and taken <= 1000000 and lets <= 1000000
+    invariant f <= 1000000 and params <= 1000000 and taken <= 1000000
     invariant frame <= 1000000 and waiting <= 1000000 and unused <= W_UNUSED
     decreases left
   {
@@ -584,13 +587,12 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       once = w_runs_once(only, f, main);
       params = 0;
       taken = 0;
-      lets = 0;
       gives = false;
       now = f;
       whole = x;
       body = 0;
       r = w_here(r, W_FIRST + f);
-      frame = w_lets_of(n, x);
+      frame = w_lets_of(n, s, k, t, p, b, is_main);
       waiting = 0;
       unused = 0;
       r = w_enter(r, (8 * frame) as i32);
@@ -652,7 +654,8 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         r = w_leave(r);
       }
       // Each `let` has a place of its own, also when a block that has ended had the same name.
-      if lets != frame or waiting != 0 {
+      // Fewer when an array that nobody looks at is not made: what stood in it was counted too.
+      if taken > frame or waiting != 0 {
         r = w_wrong(r, 14);
       }
     } else if what == W_DO_BLOCK {
@@ -670,11 +673,6 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
     } else if what == W_DO_STATEMENT {
       let stmt = w_kind(n, x);
       if stmt == 40 or stmt == 41 {
-        if lets < 1000000 {
-          lets = lets + 1;
-        } else {
-          r = w_wrong(r, 6);
-        }
         if not w_is_array(w_of(s, b, 0)) {
           st = w_push(st, W_END_LET, x, 0);
           st = w_push(st, W_DO_VALUE, b, 0);
@@ -721,6 +719,20 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
             st = w_push(st, W_DO_ARRAY, b, 0);
           }
         }
+      } else if stmt == 113 {
+        // The results lie above the inputs, the first one lowest.
+        r = w_make_room(r, (8 * w_list_length(n, a)) as i32);
+        // They wait, so the inputs above them are taken away at once.
+        let results = w_list_length(n, a);
+        if results <= 1000000 - waiting { waiting = waiting + results; } else { r = w_wrong(r, 6); }
+        st = w_push(st, W_DO_TAKE, a, 0);
+        st = w_push(st, W_DO_VALUE, b, 0);
+      } else if stmt == 114 {
+        st = w_push(st, W_DO_LEAVE, 0, 0);
+        st = w_push(st, W_DO_RESULTS, b, 0);
+      } else if stmt == 115 {
+        // This was proven. The program does nothing for it.
+        st = w_push(st, W_DO_BLOCK, 0, 0);
       } else if stmt == 68 {
         st = w_push(st, W_DO_VALUE, b, 0);
       } else if stmt == 64 {
@@ -847,6 +859,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
           st = w_push(st, W_DO_IF_YES, end, 0);
         }
         st = w_push(st, W_DO_VALUE, a, 0);
+      } else if e == 112 {
+        st = w_push(st, W_DO_VALUE, b, y);
+        st = w_push(st, W_DO_BLOCK, a, 0);
       } else if e >= 12 and e <= 22 {
         st = w_push(st, W_END_TWO, x, 0);
         st = w_before_two(st, n, s, x);
@@ -997,6 +1012,26 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       r = w_test(r, false, x);
     } else if what == W_DO_IF_YES {
       r = w_test(r, true, x);
+    } else if what == W_DO_TAKE {
+      if x != 0 {
+        st = w_push(st, W_DO_TAKE, b, 0);
+        st = w_push(st, W_END_LET, a, 0);
+        r = w_pop_reg(r, 0);
+        if waiting > 0 { waiting = waiting - 1; } else { r = w_wrong(r, 14); }
+      }
+    } else if what == W_DO_RESULTS {
+      if x != 0 {
+        let next = if y < 1000000 { y + 1 } else { y };
+        st = w_push(st, W_DO_RESULTS, b, next);
+        st = w_push(st, W_END_RESULT, y, 0);
+        st = w_push(st, W_DO_VALUE, a, 0);
+      }
+    } else if what == W_END_RESULT {
+      if x > 1000000 - params {
+        r = w_wrong(r, 6);
+      } else {
+        r = w_use_place(r, 2, w_place_of(params + x, 0, true));
+      }
     } else if what == W_END_LET {
       if taken < 1000000 {
         taken = taken + 1;
@@ -1089,6 +1124,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         st = w_push(st, W_DO_JUMP, end, 0);
         st = w_push(st, W_DO_INTO, w_of(n, b, 2), y);
         st = w_push(st, W_DO_TEST, a, w_target(no, false));
+      } else if e == 112 {
+        st = w_push(st, W_DO_INTO, b, y);
+        st = w_push(st, W_DO_BLOCK, a, 0);
       } else if e == 29 {
         if w_changed_by(s, p, x) == 0 {
           st = w_push(st, W_DO_COPY, w_array_bytes(s, x), w_to);

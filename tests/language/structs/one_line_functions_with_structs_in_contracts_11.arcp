@@ -1,0 +1,7 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn wrap(a: i32) -> (r: Point) = Point { x: a, y: a };
+         fn f(a: [i32], i: u64) -> (r: Point) ensures r == if i < a.len { wrap(a[i]) } else { wrap(0) } { if i < a.len { return wrap(a[i]); } return wrap(0); }

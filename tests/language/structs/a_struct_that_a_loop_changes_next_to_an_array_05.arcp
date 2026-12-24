@@ -1,0 +1,6 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn swap(a: [u8; 4], p: Point) -> (r: [u8; 4]) requires 0 <= p.x and p.x < 4 and 0 <= p.y and p.y < 4 ensures r[p.x] == a[p.y] and r[p.y] == a[p.x] { let mut b = a; b[p.x] = a[p.y]; b[p.y] = a[p.x]; return b; }

@@ -1,0 +1,9 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(a: [i32; 8]) -> (r: [i32; 8]) ensures forall i in 0..8: r[i] == i and a[0] == a[0] {
+           let mut b = a; let mut p = Point { x: 0, y: 0 };
+           while p.x < 8 invariant 0 <= p.x and p.x <= 8 and p.y == p.x invariant forall i in 0..p.x: b[i] == i decreases 8 - p.x { b[p.x] = p.y; p.x += 1; p.y += 1; }
+           return b; }

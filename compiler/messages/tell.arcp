@@ -43,7 +43,9 @@ fn x_push(s: [u64; X_DEEP], what: u64) -> (r: [u64; X_DEEP])
 }
 
 const X_PIECES = 100;
+const X_DOT = 60;
 const X_LIST_OF = 90;
+const X_WORD_OF = 91;
 
 // `wide`: 0, or the type in which it has to be calculated: then `as` is written behind it where that is needed.
 fn x_node(s: [u64; X_DEEP], node: u64, level: u64, wide: u64) -> (r: [u64; X_DEEP])
@@ -66,7 +68,7 @@ fn x_level(kind: u64) -> (r: u64)
   if kind == 24 { return 2; }
   if kind == 23 { return 3; }
   if kind == 11 { return 4; }
-  if 17 <= kind and kind <= 22 { return 5; }
+  if 17 <= kind and kind <= 22 or kind == 80 { return 5; }
   if kind == 12 or kind == 13 { return 6; }
   if 14 <= kind and kind <= 16 { return 7; }
   if kind == 26 { return 8; }
@@ -115,8 +117,222 @@ fn x_piece(o: [u8], what: u64) -> (r: [u8; o.len])
   else if what == 34 { r = e_add_text(r, "old("); }
   else if what == 35 { r = e_add_text(r, "..."); }
   else if what == 36 { r = e_add_text(r, " as "); }
+  else if what == 37 { r = e_add_text(r, "match "); }
+  else if what == 38 { r = e_add_text(r, " => "); }
+  else if what == 39 { r = e_add_text(r, " is "); }
+  else if what == X_DOT { r = e_add_text(r, "."); }
   else if 40 <= what and what < 56 { r = e_add_text(r, " as "); r = x_type(r, what - 40); }
   return r;
+}
+
+// ---- structs and enums ----
+//
+// Before the questions are asked, h_shapes takes structs and enums apart, and what is left are numbers and yes/no values. A message
+// talks about the program as it was written. So for messages the tree from before stands behind the new one, and node 0 says where:
+// its cells 1 and 3 hold X_WAS + the end and X_WAS + the start. What asks and what proves never sees this table.
+const X_WAS = 7000000000000000;
+const X_MADE = 2147483648;    // the type of a struct or enum is this + its node
+const X_ARRAY = 4294967296;
+
+fn x_base(n: [u64]) -> (r: u64)
+  ensures r <= 1000000000
+{
+  let v = w_usage_get(n, 3);
+  if v < X_WAS or v > X_WAS + 1000000000 { return 0; }
+  return v - X_WAS;
+}
+
+fn x_end(n: [u64]) -> (r: u64)
+  ensures r <= 1000000000
+{
+  let v = w_usage_get(n, 1);
+  if v < X_WAS or v > X_WAS + 1000000000 { return 0; }
+  return v - X_WAS;
+}
+
+// `old` moves behind the `count` nodes of `new`: the tree, or with `types` what is known about its nodes. All in the place of `old`.
+fn x_with_old(old: [u64], new: [u64], count: u64, many: u64, types: bool) -> (r: [u64; old.len])
+{
+  let mut r = old;
+  if count == 0 or count > 200000000 or many > 200000000 or 4 * (count + many) > r.len { return r; }
+  // From the end on, so that nothing is lost that has to move later.
+  let mut i = many;
+  while i > 1
+    invariant i <= many
+    invariant 4 * (count + many) <= r.len
+    decreases i
+  {
+    i -= 1;
+    let c0 = r[4 * i];
+    let c1 = r[4 * i + 1];
+    let c2 = r[4 * i + 2];
+    let c3 = r[4 * i + 3];
+    let to = 4 * (count + i);
+    if types {
+      r[to] = if X_MADE <= c0 and c0 < X_ARRAY { c0 + count } else { c0 };
+      r[to + 1] = if 0 < c1 and c1 < many { c1 + count } else { c1 };
+      r[to + 2] = c2;
+      r[to + 3] = c3;
+    } else {
+      r[to] = c0;
+      r[to + 1] = c1;
+      r[to + 2] = if 0 < c2 and c2 < many { c2 + count } else { c2 };
+      r[to + 3] = if 0 < c3 and c3 < many { c3 + count } else { c3 };
+    }
+  }
+  r = x_copied(new, r, count);
+  // The first node of `old` means nothing.
+  let mut j: u64 = 0;
+  while j < 4 and 4 * count + j < r.len
+    decreases 4 - j
+  {
+    r[4 * count + j] = 0;
+    j += 1;
+  }
+  if not types and r.len >= 4 {
+    r[1] = X_WAS + count + many;
+    r[3] = X_WAS + count;
+  }
+  return r;
+}
+
+// `to` with the first `count` nodes of `from`.
+fn x_copied(from: [u64], to: [u64], count: u64) -> (r: [u64; to.len])
+{
+  let mut r = to;
+  if count > 200000000 { return r; }
+  let mut i: u64 = 0;
+  while i < 4 * count and i < r.len and i < from.len
+    decreases 4 * count - i
+  {
+    r[i] = from[i];
+    i += 1;
+  }
+  return r;
+}
+
+fn x_is_value(kind: u64) -> (r: bool) =
+  kind == 1 or kind == 4 or kind == 5 or 9 <= kind and kind <= 34 or kind == 60 or kind == 66 or kind == 67 or kind == 76 or kind == 78 or kind == 80 or kind == 81 or kind == 83;
+
+// The name that the `let` with this token makes, in the old tree: its node or 0.
+fn x_let_name(n: [u64], k: u64) -> (r: u64)
+{
+  let end = x_end(n);
+  let mut i = x_base(n);
+  if i == 0 { return 0; }
+  while i < end
+    decreases end - i
+  {
+    let kind = w_usage_of(n, i, 0) % 128;
+    if (kind == 40 or kind == 41) and w_usage_of(n, i, 1) == k {
+      let e = w_usage_of(n, i, 2);
+      return if w_usage_of(n, e, 0) % 128 == 39 { w_usage_of(n, e, 2) } else { e };
+    }
+    i += 1;
+  }
+  return 0;
+}
+
+// What this value was before structs and enums were taken apart: the same token, and the same kind when there is one.
+fn x_was(n: [u64], node: u64) -> (r: u64)
+{
+  let base = x_base(n);
+  if base == 0 or node == 0 or node >= base { return node; }
+  let k = w_usage_of(n, node, 1);
+  let kind = w_usage_of(n, node, 0) % 128;
+  if k == 0 or k >= 1000000000 or not (x_is_value(kind) or kind >= 112) { return node; }
+  let end = x_end(n);
+  let mut same: u64 = 0;
+  let mut other: u64 = 0;
+  let mut i = base;
+  while i < end
+    decreases end - i
+  {
+    if w_usage_of(n, i, 1) == k {
+      let have = w_usage_of(n, i, 0) % 128;
+      if have == kind { same = i; } else if x_is_value(have) { other = i; }
+    }
+    i += 1;
+  }
+  if same != 0 { return same; }
+  if other != 0 { return other; }
+  let named = x_let_name(n, k);
+  return if named != 0 { named } else { node };
+}
+
+// `Token::Number`: the token of `Token`, and the case is two further.
+fn x_case(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if k >= 1000000000 { return r; }
+  r = x_word(r, toks, t, k);
+  r = e_add_text(r, "::");
+  r = x_word(r, toks, t, k + 2);
+  return r;
+}
+
+// The name whose field the statement with this token changes, `p.x = 1;`: its node in the old tree, or 0.
+fn x_set_at(n: [u64], k: u64) -> (r: u64)
+{
+  let end = x_end(n);
+  let mut i = x_base(n);
+  while i < end
+    decreases end - i
+  {
+    if w_usage_of(n, i, 0) % 128 == 42 {
+      let mut e = w_usage_of(n, i, 2);
+      let part = w_usage_of(n, e, 0) % 128 == 81;
+      let mut left: u64 = 100;
+      while left > 0 and w_usage_of(n, e, 0) % 128 == 81
+        decreases left
+      {
+        left -= 1;
+        e = w_usage_of(n, e, 3);
+      }
+      if w_usage_of(n, i, 1) == k { return if part { e } else { 0 }; }
+      if part and w_usage_of(n, e, 1) == k { return e; }
+    }
+    i += 1;
+  }
+  return 0;
+}
+
+// The struct whose `invariant` has this value of the old tree in it, or 0: the list of the struct is read before the struct.
+fn x_struct_of(n: [u64], value: u64) -> (r: u64)
+{
+  let end = x_end(n);
+  let mut i = value;
+  while i < end
+    decreases end - i
+  {
+    if w_usage_of(n, i, 0) % 128 == 71 { return i; }
+    i += 1;
+  }
+  return 0;
+}
+
+// The type of the name with this token, when that is a struct or enum: its node in the old tree, or 0.
+fn x_made_type(n: [u64], y: [u64], word: u64) -> (r: u64)
+{
+  let end = x_end(n);
+  let mut i = x_base(n);
+  if i == 0 { return 0; }
+  while i < end
+    decreases end - i
+  {
+    let ty = w_usage_of(y, i, 0);
+    if X_MADE < ty and ty < X_ARRAY {
+      let kind = w_usage_of(n, i, 0) % 128;
+      if kind == 4 and w_usage_of(n, i, 1) == word { return ty - X_MADE; }
+      if kind == 40 or kind == 41 or 50 <= kind and kind <= 51 {
+        let mut e = w_usage_of(n, i, 2);
+        if w_usage_of(n, e, 0) % 128 == 39 { e = w_usage_of(n, e, 2); }
+        if w_usage_of(n, e, 1) == word { return ty - X_MADE; }
+      }
+    }
+    i += 1;
+  }
+  return 0;
 }
 
 fn x_type(o: [u8], ty: u64) -> (r: [u8; o.len])
@@ -141,6 +357,27 @@ fn x_type(o: [u8], ty: u64) -> (r: [u8; o.len])
 }
 
 // The word that token k is.
+fn x_is_dot(toks: [u64], t: [u8], k: u64) -> (r: bool)
+{
+  if k > 1000000000 { return false; }
+  let at = w_usage_get(toks, 3 * k + 1);
+  return at < 1000000000 and w_usage_get(toks, 3 * k + 2) == at + 1 and e_byte_at(t, at) == 46;
+}
+
+// The name of a part of a struct, `p.at.x`, when its token is the last dot: the token where it begins. Of every other token itself.
+fn x_path_from(toks: [u64], t: [u8], k: u64) -> (r: u64)
+  ensures r <= k
+{
+  let mut r = k;
+  while r >= 2 and k <= 1000000000 and x_is_dot(toks, t, r)
+    invariant r <= k
+    decreases r
+  {
+    r -= 2;
+  }
+  return if r < k { r + 1 } else { k };
+}
+
 fn x_word(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
 {
   let mut r = o;
@@ -278,10 +515,12 @@ fn x_expression(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], node: u64, le
       let rest = w_usage_of(n, e, 3);
       if rest != 0 { s = x_list_of(s, rest); s = x_push(s, 3); }
       s = x_node(s, w_usage_of(n, e, 2), 0, 0);
-    } else if how >= X_PIECES {
+    } else if how == X_WORD_OF { r = x_word(r, toks, t, e); }
+    else if how >= X_PIECES {
       let least = (how - X_PIECES) % 16;
       let to = (how - X_PIECES) / 16 % 16;
       if to != 0 { e = x_narrow(n, y, e, to); }
+      e = x_was(n, e);
       let kind = x_kind(n, e);
       if to != 0 and kind != 1 and kind != 9 and w_usage_of(y, e, 0) != to {
         if least > 8 { r = x_piece(r, 1); s = x_push(s, 2); }
@@ -300,6 +539,17 @@ fn x_expression(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], node: u64, le
           if kind == 9 { r = x_piece(r, 26); r = x_digits_of(r, toks, t, w_usage_of(n, b, 1)); } else { r = x_word(r, toks, t, word); }
         }
       } else if kind == 4 and word == 0 { r = x_library_name(r, y, e); }
+      else if kind == 4 {
+        let mut at = if word < 1000000000 { x_path_from(toks, t, word) } else { word };
+        while at < word
+          decreases word - at
+        {
+          r = x_word(r, toks, t, at);
+          at += 1;
+        }
+        r = x_word(r, toks, t, word);
+        if word < 1000000000 and x_path_from(toks, t, word) != word { r = x_word(r, toks, t, word + 1); }
+      }
       else if 2 <= kind and kind <= 7 or kind == 60 { r = x_word(r, toks, t, word); }
       else if kind == 10 { s = x_node(s, b, 9, 0); r = x_piece(r, 26); }
       else if kind == 11 { s = x_node(s, b, 4, 0); r = x_piece(r, 27); }
@@ -345,6 +595,21 @@ fn x_expression(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], node: u64, le
       }
       else if kind == 49 or kind == 54 { s = x_node(s, b, 0, 0); }
       else if kind == 66 { r = x_piece(r, 28); s = x_node(s, b, 0, 0); }
+      else if kind == 76 { r = x_word(r, toks, t, word); r = x_piece(r, 8); s = x_push(s, 9); s = x_list_of(s, b); }
+      else if kind == 77 { r = x_word(r, toks, t, word); r = x_piece(r, 32); s = x_node(s, b, 0, 0); }
+      else if kind == 78 or kind == 79 {
+        r = x_case(r, toks, t, word);
+        if kind == 78 and b != 0 { r = x_piece(r, 1); s = x_push(s, 2); s = x_list_of(s, b); }
+      }
+      else if kind == 80 { s = x_node(s, b, 0, 0); s = x_push(s, 39); s = x_node(s, a, 6, 0); }
+      else if kind == 81 { s = x_push(s, (word % 1000000000 + 1) * 1000 + X_WORD_OF); s = x_push(s, X_DOT); s = x_node(s, b, 10, 0); }
+      else if kind == 82 {
+        r = x_case(r, toks, t, word);
+        s = x_node(s, b, 0, 0);
+        s = x_push(s, 38);
+        if a != 0 { r = x_piece(r, 1); s = x_push(s, 2); s = x_list_of(s, a); }
+      }
+      else if kind == 83 or kind == 84 { r = x_piece(r, 37); s = x_push(s, 9); s = x_list_of(s, b); s = x_push(s, 8); s = x_node(s, a, 0, 0); }
       else if kind == 67 { r = x_piece(r, 34); s = x_push(s, 2); s = x_node(s, b, 0, 0); }
       else { r = x_word(r, toks, t, word); }
     }
@@ -624,6 +889,23 @@ fn x_part_of(n: [u64], f: u64, kind: u64) -> (r: u64)
   return 0;
 }
 
+fn x_count_of(n: [u64], f: u64, kind: u64) -> (r: i64)
+  ensures 1 <= r and r <= 100
+{
+  let mut p = w_usage_of(n, f, 3);
+  let mut left: u64 = 100000;
+  let mut count: i64 = 0;
+  while p != 0 and left > 0 and count < 100
+    invariant 0 <= count and count <= 100
+    decreases left
+  {
+    left -= 1;
+    if x_kind(n, w_usage_of(n, p, 2)) == kind { count += 1; }
+    p = w_usage_of(n, p, 3);
+  }
+  return if count == 0 { 1 } else { count };
+}
+
 // "`a` has 4 elements, so its places are 0 to 3" or "its places are 0 to `a.len` - 1"
 fn x_places(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], array: u64) -> (r: [u8; o.len])
 {
@@ -649,6 +931,26 @@ fn x_about(g: [i64; C_SIZE], n: [u64], code: u64, asked: u64) -> (r: u64)
 {
   if code == 311 and x_kind(n, asked) < 6 { return x_above(n, asked, x_index(c_rd(g, C_FN))); }
   return asked;
+}
+
+// The element `a[i]` in the function that this call calls, when it has only one: its node, else 0.
+fn x_only_place(n: [u64], y: [u64], call: u64) -> (r: u64)
+{
+  let f = w_usage_of(y, call, 1);
+  if f >= 100000000 or x_kind(n, f) != 55 { return 0; }
+  let mut found: u64 = 0;
+  let mut i = f;
+  while i > 1 and (i == f or x_kind(n, i) != 55)
+    invariant i <= f
+    decreases i
+  {
+    i -= 1;
+    if x_kind(n, i) == 27 {
+      if found != 0 { return 0; }
+      found = i;
+    }
+  }
+  return found;
 }
 
 // The text of what was asked with this code about this node.
@@ -685,6 +987,21 @@ fn x_say(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], co
       r = e_add_text(r, " == ");
       r = x_expression(r, n, y, toks, t, w_usage_of(n, x_part_of(n, f, 54), 3), 6, 0);
     }
+  } else if code == 320 {
+    let rule = x_was(n, b);
+    let set = x_set_at(n, w_usage_of(n, node, 1));
+    if set != 0 {
+      r = e_add_text(r, "after this change `");
+      r = x_word(r, toks, t, w_usage_of(n, set, 1));
+      r = e_add_text(r, "` may break the invariant of `");
+    } else { r = e_add_text(r, "this value may break the invariant of `"); }
+    r = x_word(r, toks, t, w_usage_of(n, x_struct_of(n, rule), 1));
+    r = e_add_text(r, "`: ");
+    r = x_expression(r, n, y, toks, t, rule, 0, 0);
+  } else if code == 304 and w_usage_of(n, f, 2) == 1 {
+    r = e_add_text(r, "no `");
+    r = x_word(r, toks, t, w_usage_of(n, f, 1));
+    r = e_add_text(r, "` can meet its `invariant`, so none could ever be made");
   } else if code == 304 {
     let main = c_fn_flags(y, c_rd(g, C_FN)) % 2 == 1;
     r = e_add_text(r, "no input can meet the `requires` of `");
@@ -706,7 +1023,15 @@ fn x_say(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], co
   } else if code == 311 and through {
     r = e_add_text(r, "in `");
     r = x_word(r, toks, t, w_usage_of(n, node, 1));
-    r = e_add_text(r, "`, which this contract calls, a place may be outside its array");
+    r = e_add_text(r, "`, which this contract calls, ");
+    let place = x_only_place(n, y, node);
+    if place != 0 {
+      r = e_add_text(r, "`");
+      r = x_expression(r, n, y, toks, t, w_usage_of(n, place, 3), 0, 0);
+      r = e_add_text(r, "` may be outside `");
+      r = x_expression(r, n, y, toks, t, w_usage_of(n, place, 2), 0, 0);
+      r = e_add_text(r, "`");
+    } else { r = e_add_text(r, "a place may be outside its array"); }
   } else if code == 311 and kind == 61 {
     r = e_add_text(r, "`");
     r = x_expression(r, n, y, toks, t, a, 0, 0);
@@ -750,12 +1075,18 @@ fn x_help(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], c
   else if code == 305 { r = x_may_change(r, n, y, toks, t, node); }
   else if broken { r = x_broken(r, k, n, y, toks, t); r = e_add_text(r, "Check it with an `if` first, or add it to this function's own `requires`"); }
   else if code == 302 { r = e_add_text(r, "check it with an `if` first, or add it to this function's own `requires`"); }
+  else if code == 320 { r = e_add_text(r, "it has to be true of every one that is made or changed. Check it with an `if` first, or add it to `requires`"); }
+  else if code == 304 and w_usage_of(n, x_index(c_rd(g, C_FN)), 2) == 1 { r = e_add_text(r, "one of the rules is wrong, or two contradict each other"); }
   else if code == 304 { r = e_add_text(r, "one of them is wrong, or two contradict each other"); }
   else if code == 306 { r = e_add_text(r, "check it with an `if` first, or add it to `requires`"); }
   else if code == 308 { r = e_add_text(r, "`decreases` has to be 0 or more whenever the condition is true"); }
   else if code == 309 { r = e_add_text(r, "it has to get smaller on every path through the loop, or the loop may never end"); }
   else if code == 310 { r = e_add_text(r, "it has to be true before the first pass, and also when there is none"); }
-  else if code == 311 and through { r = e_add_text(r, "Say in front of this call, or in an earlier `requires` or `invariant`, that the place is inside"); }
+  else if code == 311 and through {
+    let place = x_only_place(n, y, node);
+    if place != 0 { r = x_places(r, n, y, toks, t, w_usage_of(n, place, 2)); r = e_add_text(r, ". "); }
+    r = e_add_text(r, "Say in front of this call, or in an earlier `requires` or `invariant`, that the place is inside");
+  }
   else if code == 311 and kind == 61 {
     r = e_add_text(r, "`0 <= ");
     r = x_expression(r, n, y, toks, t, w_usage_of(n, b, 2), 0, 0);
@@ -780,7 +1111,7 @@ fn x_help(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], c
 
 // ---- the example ----
 //
-// `k` is the array of the part that chooses facts (c_8-look): after an example it holds a value for every variable, and nothing trusts
+// `k` is the array of the part that chooses facts (conditions/look.arcp): after an example it holds a value for every variable, and nothing trusts
 // it either. The question itself is read in `g`. The written question in `k` is not needed any more, so its place is used here.
 const X_TEXT = C_HEAP_END;       // how many bytes were written, and behind it the bytes
 const X_TEXT_MOST = 200000;
@@ -1023,7 +1354,13 @@ fn x_name_word(n: [u64], made: i64) -> (r: u64)
     left -= 1;
     e = w_usage_of(n, e, 2);
   }
-  return w_usage_of(n, e, 1);
+  let k = w_usage_of(n, e, 1);
+  let base = x_base(n);
+  if base == 0 or node >= base { return k; }
+  // The parts of a struct that a `let` makes have the token of the `let`.
+  let named = x_let_name(n, k);
+  if named != 0 { return w_usage_of(n, named, 1); }
+  return k;
 }
 
 // The name that was made at this node, or the word `old` with it.
@@ -1115,6 +1452,151 @@ fn x_shown(k: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8], n
   return r;
 }
 
+// What still has to be written of a struct or enum. Three numbers for each: what, about what, and how.
+const X_TODO = 900;
+
+fn x_todo(s: [u64; X_TODO], what: u64, about: u64, how: u64) -> (r: [u64; X_TODO])
+{
+  let mut r = s;
+  let at = r[0];
+  if at > X_TODO - 4 { return r; }
+  r[at + 1] = what;
+  r[at + 2] = about;
+  r[at + 3] = how;
+  r[0] = at + 3;
+  return r;
+}
+
+// Does a name of the program stand at this token? What h_shapes makes for itself has the token of a sign or a call.
+fn x_is_named(n: [u64], word: u64) -> (r: bool)
+{
+  let end = x_end(n);
+  let mut i = x_base(n);
+  while i < end
+    decreases end - i
+  {
+    if w_usage_of(n, i, 1) == word and w_usage_of(n, i, 0) % 128 == 4 { return true; }
+    i += 1;
+  }
+  return false;
+}
+
+// 0 when it is none that the program has, and else how many names from `p` on are the parts of one struct or enum: as many as have the word of the first.
+fn x_together(g: [i64; C_SIZE], n: [u64], p: i64, to: i64) -> (r: i64)
+  requires 0 <= p and p < C_BASE
+  ensures 0 <= r and r <= 100
+{
+  if x_base(n) == 0 or to > C_BASE { return 1; }
+  let first = c_rd(g, p);
+  let word = x_name_word(n, first);
+  if first != 0 and not x_is_named(n, word) { return 0; }
+  let mut count: i64 = 1;
+  let mut q = p + 4;
+  while q < to and count < 100
+    invariant 0 <= q and 1 <= count and count <= 100
+    decreases 100 - count
+  {
+    let made = c_rd(g, q);
+    if made == 0 or (made < 0) != (first < 0) or x_name_word(n, made) != word { return count; }
+    count += 1;
+    q += 4;
+  }
+  return count;
+}
+
+// `Point { x: 3, y: -1 }` or `Token::Number(3)`: its parts are the names from `from` on, `many` of them, in the order of h_shapes. An enum
+// has the number of its case first, and then the fields of all cases.
+fn x_made_shown(k: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], from: i64, many: i64, d: u64) -> (r: [i64; C_SIZE])
+  requires 0 <= from and from < C_BASE and 0 <= many and many <= 100
+{
+  let mut r = k;
+  let mut s = [0u64; X_TODO];
+  let mut i: i64 = 0;
+  r = x_name(r, n, toks, t, c_rd(g, from));
+  r = x_sign(r, X_PART as i64);
+  s = x_todo(s, 1, X_MADE + d % 1000000000, 1);
+  let mut left: u64 = 5000;
+  while left > 0 and 3 <= s[0] and s[0] < X_TODO
+    invariant 0 <= i and i <= many
+    decreases left
+  {
+    left -= 1;
+    let at = s[0];
+    let what = s[at - 2];
+    let about = s[at - 1];
+    let how = s[at];
+    s[0] = at - 3;
+    let show = how % 2 == 1;
+    let kind = x_kind(n, about);
+    let a = w_usage_of(n, about, 2);
+    let b = w_usage_of(n, about, 3);
+    if what == 1 {
+      // A value of this type.
+      let node = if X_MADE < about and about < X_ARRAY { about - X_MADE } else { 0 };
+      if node != 0 and x_kind(n, node) == 71 {
+        if show { r = x_token(r, toks, t, w_usage_of(n, node, 1)); r = x_signs(r, " { ", 0, 3); s = x_todo(s, 5, 0, 1); }
+        s = x_todo(s, 2, w_usage_of(n, node, 3), how % 2 + 2);
+      } else if i < many {
+        let v = c_rd(g, from + 4 * i + 3);
+        let is_number = c_rd(g, from + 4 * i + 2) % 10 == 1;
+        i += 1;
+        if node != 0 {
+          r = x_number(r, g, v, X_V);
+          let which = c_lk_small(r, X_V);
+          if show { r = x_token(r, toks, t, w_usage_of(n, node, 1)); r = x_signs(r, "::", 0, 2); }
+          s = x_todo(s, 3, w_usage_of(n, node, 3), (if show and 0 <= which and which < 1000 { 2 * which as u64 + 2 } else { 0 }) + how % 2);
+        } else if show and is_number { r = x_number(r, g, v, X_V); r = x_long(r, X_V); }
+        else if show { r = x_holds(r, g, v); let yes = c_rd(r, C_RET) == 1; r = x_yes(r, yes); }
+      }
+    } else if what == 2 and about != 0 and x_kind(n, a) == 72 {
+      // The fields of a struct.
+      s = x_todo(s, 2, b, how % 2);
+      if show {
+        if how < 2 { r = x_signs(r, ", ", 0, 2); }
+        r = x_token(r, toks, t, w_usage_of(n, w_usage_of(n, a, 2), 1));
+        r = x_signs(r, ": ", 0, 2);
+      }
+      s = x_todo(s, 1, w_usage_of(y, w_usage_of(n, a, 3), 0), how % 2);
+    } else if what == 3 and about != 0 and x_kind(n, a) == 75 {
+      // The cases of an enum: `how` / 2 is 1 for the one that it is.
+      s = x_todo(s, 3, b, (if how >= 2 { how - 2 } else { 0 }));
+      let own = how / 2 == 1;
+      if own { r = x_token(r, toks, t, w_usage_of(n, a, 1)); }
+      let list = w_usage_of(n, a, 3);
+      if list != 0 {
+        if own { r = x_sign(r, 40); s = x_todo(s, 6, 0, 1); }
+        s = x_todo(s, 4, list, if own { 3 } else { 0 });
+      }
+    } else if what == 4 and about != 0 {
+      // The types of the fields of one case.
+      s = x_todo(s, 4, b, how % 2);
+      if show and how < 2 { r = x_signs(r, ", ", 0, 2); }
+      s = x_todo(s, 1, w_usage_of(y, a, 0), how % 2);
+    } else if what == 5 { r = x_signs(r, " }", 0, 2); }
+    else if what == 6 { r = x_sign(r, 41); }
+  }
+  r = x_sign(r, X_PART as i64);
+  return r;
+}
+
+fn x_token(k: [i64; C_SIZE], toks: [u64], t: [u8], word: u64) -> (r: [i64; C_SIZE])
+{
+  let mut r = k;
+  if word <= 1000000000 { r = x_signs(r, t, w_usage_get(toks, 3 * word + 1), w_usage_get(toks, 3 * word + 2)); }
+  return r;
+}
+
+// The names from `p` on that are one value of the program, `many` of them.
+fn x_shown_all(k: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], p: i64, many: i64, arrays: bool) -> (r: [i64; C_SIZE])
+  requires 0 <= p and p < C_BASE and 0 <= many and many <= 100
+{
+  let mut r = k;
+  let made = c_rd(g, p);
+  let d = if made == 0 { 0 } else { x_made_type(n, y, x_name_word(n, made)) };
+  if d == 0 { r = x_shown(r, g, n, toks, t, p, arrays); } else { r = x_made_shown(r, g, n, y, toks, t, p, many, d); }
+  return r;
+}
+
 // Without arrays the values are not in `k` yet.
 fn x_values(old: [i64; C_SIZE], g: [i64; C_SIZE], values: [i64]) -> (r: [i64; C_SIZE])
 {
@@ -1132,7 +1614,7 @@ fn x_values(old: [i64; C_SIZE], g: [i64; C_SIZE], values: [i64]) -> (r: [i64; C_
 }
 
 // The example and what is there after a pass, for the question that `g` asked. `arrays`: `k` looked at them.
-fn x_example(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8], code: u64, arrays: bool) -> (r: [i64; C_SIZE])
+fn x_example(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], code: u64, arrays: bool) -> (r: [i64; C_SIZE])
 {
   let mut r = old;
   r[C_ERR] = 0;
@@ -1140,9 +1622,35 @@ fn x_example(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8
   let mut from = c_rd(g, C_NB);
   let mut to = c_rd(g, C_NT);
   let mut last = 0;
-  if c_rd(g, C_THROUGH) != 0 { to = from; }
+  let mut results: i64 = 1;
+  if c_rd(g, C_THROUGH) != 0 {
+    // A contract looks into a function that it calls. The names of who asks lie below: `scope` has kept where they start and end,
+    // and behind that the call that was looked into before, 0 for the outermost.
+    let mut d = 2;
+    to = from;
+    let mut end = from;
+    while d < 90
+      invariant 2 <= d
+      invariant -C_BASE <= from and from <= C_BASE and -C_BASE <= to and to <= C_BASE
+      decreases 90 - d
+    {
+      if c_top_kind(g, d) == 3 and c_top(g, d) == end and c_top_kind(g, d + 1) == 3 and c_top(g, d + 1) < end and c_top_kind(g, d - 2) == 3 {
+        from = c_top(g, d + 1);
+        to = end;
+        end = from;
+        if c_top(g, d - 2) == 0 { d = 90; }
+      }
+      d += 1;
+    }
+  }
   else if code == 302 { from = c_top(g, 2); to = c_top(g, 1); }
-  else if code == 303 { if x_part_of(n, x_index(c_rd(g, C_FN)), 51) != 0 { last = to - 4; } from = c_top(g, 1); to = c_top(g, 0); }
+  else if code == 303 { if x_part_of(n, x_index(c_rd(g, C_FN)), 51) != 0 {
+      results = x_count_of(n, x_index(c_rd(g, C_FN)), 51);
+      last = to - 4 * results;
+    }
+    from = c_top(g, 1);
+    to = c_top(g, 0);
+  }
   let many = to - from;
   let pass = code == 307 or code == 309;
   if pass { from = from - many; to = to - many; }
@@ -1153,10 +1661,14 @@ fn x_example(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8
     decreases left
   {
     left -= 1;
-    if 0 < p and p < C_BASE { r = x_shown(r, g, n, toks, t, p, arrays); }
-    p += 4;
+    let mut many_here: i64 = 1;
+    if 0 < p and p < C_BASE {
+      many_here = x_together(g, n, p, to);
+      if many_here > 0 { r = x_shown_all(r, g, n, y, toks, t, p, many_here, arrays); } else { many_here = 1; }
+    }
+    p += 4 * many_here;
   }
-  if last > 0 and last < C_BASE { r = x_shown(r, g, n, toks, t, last, arrays); }
+  if last > 0 and last < C_BASE { r = x_shown_all(r, g, n, y, toks, t, last, results, arrays); }
   r = x_sign(r, X_FIELD as i64);
   if pass {
     p = from;
@@ -1167,11 +1679,22 @@ fn x_example(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], toks: [u64], t: [u8
     {
       left -= 1;
       let q = p + many;
+      let mut here: i64 = 1;
       if 0 < p and p < C_BASE and 0 < q and q < C_BASE {
         // Only what the pass changed.
-        if not c_same_value(g, c_rd(g, p + 2) % 10, c_rd(g, p + 3), c_rd(g, q + 2) % 10, c_rd(g, q + 3)) { r = x_shown(r, g, n, toks, t, q, arrays); }
+        here = x_together(g, n, p, to);
+        let mut same = true;
+        let mut i: i64 = 0;
+        while i < here
+          invariant 0 <= i
+          decreases here - i
+        {
+          if not c_same_value(g, c_rd(g, p + 4 * i + 2) % 10, c_rd(g, p + 4 * i + 3), c_rd(g, q + 4 * i + 2) % 10, c_rd(g, q + 4 * i + 3)) { same = false; }
+          i += 1;
+        }
+        if here == 0 { here = 1; } else if not same { r = x_shown_all(r, g, n, y, toks, t, q, here, arrays); }
       }
-      p += 4;
+      p += 4 * here;
     }
   }
   r = x_sign(r, X_FIELD as i64);

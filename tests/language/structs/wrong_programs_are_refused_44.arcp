@@ -1,0 +1,14 @@
+// expect: refused AP0002
+struct D0 { a: i32, b: i32 }
+struct D1 { a: D0, b: D0 }
+struct D2 { a: D1, b: D1 }
+struct D3 { a: D2, b: D2 }
+struct D4 { a: D3, b: D3 }
+struct D5 { a: D4, b: D4 }
+struct D6 { a: D5, b: D5 }
+struct D7 { a: D6, b: D6 }
+struct D8 { a: D7, b: D7 }
+struct D9 { a: D8, b: D8 }
+struct D10 { a: D9, b: D9 }
+struct D11 { a: D10, b: D10 }
+ fn main() { }

@@ -3,11 +3,12 @@
 
 use "codes.arcp";
 use "wordparts.arcp";
+use "lexer.arcp";
 
-const P_KEYS: [u64; 89] = [24947, 26222, 26936, 26982, 26990, 28025, 28530, 30008, 6385252, 6580589, 6713202, 6893878, 6894386, 6895156, 6909556, 7103854, 7103860, 7171940, 7173492, 7237492, 7239021, 7302244, 7680310, 7680818, 7681588, 7697253, 7758188, 7758194, 1635087471, 1651470188, 1652126821, 1701603686, 1701606245, 1701737837, 1718775661, 1768846392, 1819242087, 1819242352, 1835100526, 1936292453, 1953658213, 1969843828, 427071271796, 427071729268, 435611199846, 439721161573, 439855505772, 452824674614, 452824675122, 452824675892, 452907858533, 465725251948, 469786452840, 482955849332, 495673373300, 504280020024, 504447466085, 512852847717, 111516466891110, 111516466899302, 112628846390380, 115918758703732, 119182899770472, 121450625394034, 125780071117422, 126896862224244, 126943973696372, 129095685124406, 129095685124914, 129095685125684, 27707072068280686, 27988542783578996, 28550414818502003, 29675202177230195, 29676245855069285, 29676318751155570, 7234297719418876773, 7597139782324019566, 8102654602712671602, 8243101776696732012, 8243103980183774559, 8243118303764243807, 8243119442065778035, 8315173664385562996, 8319381555866726514, 8461827646419789156, 8602272711793012340, 8607057786496312937, 8607057786496315506];
-const P_CODES: [u64; 89] = [45, 48, 63, 53, 71, 77, 42, 63, 41, 77, 76, 63, 63, 63, 78, 79, 51, 73, 52, 44, 78, 84, 63, 63, 63, 72, 77, 77, 77, 63, 78, 75, 54, 62, 73, 78, 78, 76, 85, 80, 46, 78, 61, 80, 75, 47, 77, 78, 78, 78, 78, 77, 62, 56, 78, 78, 78, 57, 75, 75, 60, 73, 80, 78, 55, 78, 62, 78, 78, 78, 78, 81, 50, 43, 73, 78, 59, 58, 83, 82, 81, 81, 49, 81, 81, 78, 81, 81, 81];
-const P_SIZES: [u64; 89] = [2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 9, 9, 11, 9, 13, 12, 8, 10, 13, 8, 10, 10, 13];
-const P_RESTS: [u64; 89] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 115, 116, 7499634, 101, 422944466291, 1718185061, 0, 25971, 478476919149, 0, 26988, 27749, 478476919149];
+const P_KEYS: [u64; 93] = [24947, 26222, 26936, 26982, 26990, 26995, 28025, 28530, 30008, 6385252, 6579558, 6580589, 6713202, 6893878, 6894386, 6895156, 6909556, 7103854, 7103860, 7171940, 7173492, 7237492, 7239021, 7302244, 7680310, 7680818, 7681588, 7697253, 7758188, 7758194, 1635087471, 1651470188, 1652126821, 1701603686, 1701606245, 1701737837, 1718775661, 1718972003, 1768846392, 1819242087, 1819242352, 1835100526, 1936292453, 1953658213, 1969843828, 427071271796, 427071729268, 435611199846, 439721161573, 439855505772, 452824674614, 452824675122, 452824675892, 452907858533, 465725251948, 469786452840, 482955849332, 495673373300, 504280020024, 504447466085, 512852847717, 111516466891110, 111516466899302, 112628846390380, 115918758703732, 119182899770472, 121450625394034, 125780071117422, 126896862224244, 126943973696372, 129095685124406, 129095685124914, 129095685125684, 27707072068280686, 27988542783578996, 28550414818502003, 29675202177230195, 29676245855069285, 29676318751155570, 7234297719418876773, 7382928537577680750, 7597139782324019566, 8102654602712671602, 8243101776696732012, 8243103980183774559, 8243118303764243807, 8243119442065778035, 8315173664385562996, 8319381555866726514, 8461827646419789156, 8602272711793012340, 8607057786496312937, 8607057786496315506];
+const P_CODES: [u64; 93] = [45, 48, 63, 53, 71, 74, 77, 42, 63, 41, 92, 77, 76, 63, 63, 63, 78, 79, 51, 73, 52, 44, 78, 84, 63, 63, 63, 72, 77, 77, 77, 63, 78, 75, 54, 67, 73, 92, 78, 78, 76, 85, 80, 46, 78, 61, 80, 75, 47, 77, 78, 78, 78, 78, 77, 62, 56, 78, 78, 78, 57, 75, 75, 60, 73, 80, 78, 55, 78, 66, 78, 78, 78, 78, 81, 50, 43, 73, 78, 59, 92, 58, 83, 82, 81, 81, 49, 81, 81, 78, 81, 81, 81];
+const P_SIZES: [u64; 93] = [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 9, 8, 9, 11, 9, 13, 12, 8, 10, 13, 8, 10, 10, 13];
+const P_RESTS: [u64; 93] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 115, 0, 116, 7499634, 101, 422944466291, 1718185061, 0, 25971, 478476919149, 0, 26988, 27749, 478476919149];
 
 fn p_sign_code(a: u8, b: u8, size: u64) -> (r: u64)
   ensures r < 128
@@ -66,17 +67,23 @@ fn p_known(key: u64, size: u64, rest: u64) -> (r: u64)
   return P_KEYS.len;
 }
 
+fn p_plain(c: u8) -> (r: u64)
+  ensures r < 128
+{
+  return if 65 <= c and c <= 90 { P_K_BIG } else { P_K_NAME };
+}
+
 // The code of a word: of its own when the language has it, or when it is a word of other languages that gets a hint.
 fn p_word_code(t: [u8], from: u64, to: u64) -> (r: u64)
   requires from < to and to <= t.len
   ensures r < 128
 {
   let size = to - from;
-  if size > 13 { return P_K_NAME; }
+  if size > 13 { return p_plain(t[from]); }
   let i = p_known(p_word_key(t, from, to), size, if size > 8 { p_word_key(t, from + 8, to) } else { 0 });
   if i < P_KEYS.len { if P_CODES[i] < 128 { return P_CODES[i]; } }
   // With small letters.
-  if size > 9 { return P_K_NAME; }
+  if size > 9 { return p_plain(t[from]); }
   let mut key: u64 = 0;
   let mut k = from;
   while k < to and k < from + 8
@@ -95,12 +102,13 @@ fn p_word_code(t: [u8], from: u64, to: u64) -> (r: u64)
     k = k + 1;
   }
   let j = p_known(key, size, if size > 8 { p_lower(t[to - 1]) as u64 } else { 0 });
-  if j >= P_KEYS.len { return P_K_NAME; }
+  if j >= P_KEYS.len { return p_plain(t[from]); }
   let c = P_CODES[j];
   if c == P_K_TYPENAME { return P_K_CAPTYPE; }
-  if 41 <= c and c <= P_K_CONST + 1 { return P_K_CAP; }
+  if 41 <= c and c <= P_K_CONST + 1 { return c + 55; }
+  if c == P_K_STRUCT or c == P_K_ENUM { return P_K_CAP; }
   if c == P_K_MEANT { return P_K_MEANT; }
-  return P_K_NAME;
+  return p_plain(t[from]);
 }
 
 // For each token one number: 1 when it is the first of its line, + 2 * its code, + 256 * the first token with the same word.
@@ -110,7 +118,7 @@ fn p_words(t: [u8], toks: [u64], old: [u64], table: [u64]) -> (r: [u64; old.len]
   requires 1000003 <= table.len
 {
   let mut r = old;
-  let mut tab = [0u64; table.len];
+  let mut tab = table;
   let mut n: u64 = 0;
   let mut behind: u64 = 0;
   let mut going = true;
@@ -130,7 +138,10 @@ fn p_words(t: [u8], toks: [u64], old: [u64], table: [u64]) -> (r: [u64; old.len]
       behind = to;
       if kind == 1 {
         code = p_word_code(t, from, to);
-        if code == P_K_CONST { if from == 0 { code = P_K_CONSTTOP; } else if t[from - 1] == 10 { code = P_K_CONSTTOP; } }
+        if code == P_K_CONST or code == P_K_STRUCT or code == P_K_ENUM {
+          // The first of its line.
+          if from == 0 or (from > 0 and t[from - 1] == 10) { code = (if code == P_K_CONST { P_K_CONSTTOP } else { code + 2 }); }
+        }
         if code >= P_K_NAME or code == P_K_BROKEN {
           let mut p = p_hash_bytes(t, from, to);
           let mut left = tab.len;
@@ -197,32 +208,133 @@ fn p_number_slips(t: [u8], from: u64, to: u64) -> (r: bool)
   return p_word_code(t, d, to) != P_K_TYPENAME or t[d] == 98;
 }
 
-// The first byte that is a slip for the lexer, or t.len + 1. The last of the tokens is the end of the text.
-fn p_first_slip(t: [u8], toks: [u64], count: u64) -> (r: u64)
-  requires 3 * count <= toks.len and toks.len <= 100000000 and t.len <= 100000000
+// The first slip in one token or in the gap in front of it, or t.len + 1.
+fn p_token_slip(t: [u8], behind: u64, kind: u64, from: u64, to: u64) -> (r: u64)
+  requires t.len <= 100000000 and behind <= from and from <= to and to <= t.len
   ensures r <= t.len + 1
 {
+  let g = p_gap_slip(t, behind, from);
+  if g < from { return g; }
+  if kind == 5 { return from; }
+  if kind == 2 and from < to { if p_number_slips(t, from, to) { return from; } }
+  if kind == 3 and from + 2 <= to {
+    if t[from] == 39 { return from; }
+    let x = p_text_slip(t, from + 1, to - 1);
+    if x < to - 1 { return x; }
+  }
+  return t.len + 1;
+}
+
+const P_MOST = 100; // slips in a list: for each its place, its code, and 1 + its place as in o[3] of the parser, or 0 for one inside of a word
+
+// All slips inside of words: at 3 * i the byte, at 3 * i + 1 the code; three numbers more say where it ends, with the code 0.
+fn p_slips(t: [u8], toks: [u64], count: u64) -> (r: [u64; 3 * P_MOST + 3])
+  requires 3 * count <= toks.len and toks.len <= 100000000 and t.len <= 100000000
+{
+  let mut r = [0u64; 3 * P_MOST + 3];
+  let mut many: u64 = 0;
   let mut n: u64 = 0;
   let mut behind: u64 = 0;
-  while n < count
-    invariant n <= count and behind <= t.len
+  while n < count and many < P_MOST
+    invariant n <= count and behind <= t.len and many <= P_MOST
     decreases count - n
   {
-    let kind = toks[3 * n];
     let from = toks[3 * n + 1];
     let to = toks[3 * n + 2];
-    if from < behind or to < from or to > t.len { return t.len + 1; }
-    let g = p_gap_slip(t, behind, from);
-    if g < from { return g; }
-    if kind == 5 { return from; }
-    if kind == 2 and from < to { if p_number_slips(t, from, to) { return from; } }
-    if kind == 3 and from + 2 <= to {
-      if t[from] == 39 { return from; }
-      let x = p_text_slip(t, from + 1, to - 1);
-      if x < to - 1 { return x; }
+    if from < behind or to < from or to > t.len {
+      r[3 * many] = t.len;
+      r[3 * many + 1] = 1;
+      return r;
+    }
+    let x = p_token_slip(t, behind, toks[3 * n], from, to);
+    if x <= t.len {
+      r[3 * many] = x;
+      r[3 * many + 1] = p_slip_code(t, toks[3 * n], x, to);
+      many = many + 1;
     }
     behind = to;
     n = n + 1;
   }
-  return t.len + 1;
+  return r;
+}
+
+// Which error the slip at the byte `slip` is: 105 a number with more than 40 digits, 1 all others.
+fn p_slip_code(t: [u8], kind: u64, slip: u64, to: u64) -> (r: u64)
+  requires to <= t.len
+  ensures r == 1 or r == 105
+{
+  if kind == 5 and slip < to { if 48 <= t[slip] and t[slip] <= 57 { if p_many_digits(t, slip) and not p_number_slips(t, slip, to) { return 105; } } }
+  return 1;
+}
+
+// Is there no new line between the bytes `from` and `to`?
+fn p_same_line(t: [u8], from: u64, to: u64) -> (r: bool)
+{
+  let mut k = from;
+  while k < to and k < t.len
+    decreases t.len - k
+  {
+    if t[k] == 10 { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// One more in the list `a`, behind all that stand at the same place or in front of it.
+fn p_put_in(a: [u64; 3 * P_MOST + 3], place: u64, code: u64, token: u64) -> (r: [u64; 3 * P_MOST + 3])
+{
+  let mut r = a;
+  if r[3 * P_MOST - 2] != 0 { return r; }
+  let mut i: u64 = P_MOST - 1;
+  while i > 0 and (r[3 * i - 2] == 0 or r[3 * i - 3] > place)
+    invariant i < P_MOST
+    decreases i
+  {
+    r[3 * i] = r[3 * i - 3];
+    r[3 * i + 1] = r[3 * i - 2];
+    r[3 * i + 2] = r[3 * i - 1];
+    i = i - 1;
+  }
+  r[3 * i] = place;
+  r[3 * i + 1] = code;
+  r[3 * i + 2] = token;
+  return r;
+}
+
+// All slips of a text in the order of their places, and of each line only the first, as a slip makes others behind it look wrong.
+// n: what `p_parse` gave; its list stands at the end. end: where the text ends, and what is behind it is said to be there.
+fn p_all_slips(t: [u8], toks: [u64], count: u64, n: [u64], end: u64) -> (r: [u64; 3 * P_MOST + 3])
+  requires 3 * count <= toks.len and toks.len <= 100000000 and t.len <= 100000000 and n.len >= 2 * P_MOST + 2
+{
+  let mut a = p_slips(t, toks, count);
+  let mut i: u64 = 0;
+  while i < P_MOST and n[n.len - 2 * P_MOST - 2 + 2 * i + 1] != 0
+    invariant i <= P_MOST
+    decreases P_MOST - i
+  {
+    let x = n[n.len - 2 * P_MOST - 2 + 2 * i];
+    if x / 2 < count {
+      let y = toks[3 * (x / 2) + 1 + x % 2];
+      a = p_put_in(a, if y < end { y } else { end }, n[n.len - 2 * P_MOST - 2 + 2 * i + 1], x % 1073741824 + 1);
+    }
+    i = i + 1;
+  }
+  let mut r = [0u64; 3 * P_MOST + 3];
+  let mut many: u64 = 0;
+  i = 0;
+  while i < P_MOST and a[3 * i + 1] != 0
+    invariant i <= P_MOST and many <= i
+    decreases P_MOST - i
+  {
+    let mut new = true;
+    if many > 0 { new = not p_same_line(t, r[3 * many - 3], a[3 * i]); }
+    if new {
+      r[3 * many] = a[3 * i];
+      r[3 * many + 1] = a[3 * i + 1];
+      r[3 * many + 2] = a[3 * i + 2];
+      many = many + 1;
+    }
+    i = i + 1;
+  }
+  return r;
 }

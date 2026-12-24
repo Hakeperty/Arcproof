@@ -1,0 +1,11 @@
+// expect: refused AP0320
+struct P { x: i32, y: i32 }
+struct R { low: i32, high: i32 } invariant low <= high
+struct Pos { v: i32 } invariant v > 0
+struct Two { a: Pos, b: R }
+enum E { N(i64), A, B }
+enum M { None, Some(R) }
+enum S2 { L(i32), Q(i32) }
+fn must(ok: bool) -> (r: u8) requires ok { return 1; }
+fn f() -> (r: R)  { let mut d = [0u8; 9]; let mut n = 0; d, n = read_file("a"); return R { low: d[0] as i32, high: d[1] as i32 }; }
+fn main() { }

@@ -68,7 +68,8 @@ fn q_instead(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
   else if j_is(toks, t, k, "forall") { r = e_add_text(r, "it stands for a yes/no value in a contract: `forall i in 0..a.len: a[i] > 0`"); }
   else if j_is(toks, t, k, "const") { r = e_add_text(r, "a constant stands outside of all functions, as in `const WIDTH = 10;`"); }
   else if j_is(toks, t, k, "[") { r = e_add_text(r, "an array is `[1, 2, 3]` or `[0; 200]`, and one element of it `a[i]`"); }
-  else if j_is(toks, t, k, "match") or j_is(toks, t, k, "struct") or j_is(toks, t, k, "enum") { r = e_add_text(r, "this version does not have it yet"); }
+  else if j_is(toks, t, k, "match") { r = e_add_text(r, "it looks at an enum: `match t { Token::Number(n) => n, Token::Plus => 0 }`"); }
+  else if j_is(toks, t, k, "struct") or j_is(toks, t, k, "enum") { r = e_add_text(r, "it stands outside of all functions, as in `struct Point { x: i32, y: i32 }` or `enum Token { Number(i64), Plus }`"); }
   else if j_is(toks, t, k, "switch") or j_is(toks, t, k, "case") { r = e_add_text(r, "write `if a == 1 { ... } else if a == 2 { ... } else { ... }`"); }
   else if j_is(toks, t, k, "then") or j_is(toks, t, k, "?") { r = e_add_text(r, "write `if test { a } else { b }`"); }
   else if j_is(toks, t, k, "break") or j_is(toks, t, k, "continue") { r = e_add_text(r, "ArcProof does not have it. Put it into the condition of the loop, or use `return`"); }
@@ -79,7 +80,7 @@ fn q_instead(o: [u8], toks: [u64], t: [u8], k: u64) -> (r: [u8; o.len])
   else if j_is(toks, t, k, "/=") { r = e_add_text(r, "write `x = x / n;`"); }
   else if j_is(toks, t, k, "%=") { r = e_add_text(r, "write `x = x % n;`"); }
   else if j_is(toks, t, k, ".") {
-    r = e_add_text(r, "whole numbers have no decimal point, and nothing has methods or parts, except that `a.len` is the length of an array. Functions of a library or a file are called by their own name, as in `max_i64(1, 2)`");
+    r = e_add_text(r, "whole numbers have no decimal point, and nothing has methods. `p.x` is a field of a struct, and `a.len` the length of an array. Functions of a library or a file are called by their own name, as in `max_i64(1, 2)`");
   }
   else if j_is(toks, t, k, "::") { r = e_add_text(r, "`use math;` brings all functions of the library: call them by their own name, as in `max_i64(1, 2)`. The path of a file goes in quotes"); }
   else if q_uses(toks, t, k) { r = e_add_text(r, "at the top of the file, write `use math;` for the library or `use \"shapes.arcp\";` for a file"); }
@@ -95,7 +96,7 @@ fn q_uses(toks: [u64], t: [u8], k: u64) -> (r: bool)
 }
 
 // Words with a meaning of their own.
-fn q_reserved(code: u64) -> (r: bool) = 41 <= code and code <= 64;
+fn q_reserved(code: u64) -> (r: bool) = 41 <= code and code <= 64 or code == P_K_STRUCT or code == P_K_ENUM or code == P_K_STRUCTTOP or code == P_K_ENUMTOP or code == P_K_IS;
 
 // The hint for something at a place where something else was wanted. `what`: 1 a value, 2 a name, 0 the rest.
 fn q_hint(o: [u8], w: [u64], toks: [u64], t: [u8], k: u64, what: u64) -> (r: [u8; o.len])
@@ -114,6 +115,7 @@ fn q_hint(o: [u8], w: [u64], toks: [u64], t: [u8], k: u64, what: u64) -> (r: [u8
       r = e_add_byte(r, 96);
       return r;
     }
+    if code == P_K_LET { r = e_add_text(r, "to look at a case, write `match t { ... }`, or ask for it with `t is Token::Number`"); return r; }
     if code == P_K_RETURN { r = e_add_text(r, "in `if test { a } else { b }` the sides are only values"); return r; }
     if code == P_K_PRINT { r = e_add_text(r, "`print` gives no value. Write it as a statement of its own in `main`: `print(...);`"); return r; }
   }
@@ -365,7 +367,7 @@ fn q_no_store(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], k: u64, e: u64)
 {
   let mut r = o;
   let kind = x_kind(n, e);
-  if kind != 4 and kind != 5 and kind != 27 { r = q_wrong(r, w, toks, t, k, "`;`"); return r; }
+  if kind != 4 and kind != 5 and kind != 27 and kind != 81 { r = q_wrong(r, w, toks, t, k, "`;`"); return r; }
   let c = q_k(w, k);
   if c == P_K_PLUSPLUS or c == P_K_DIVEQ or c == P_K_REMEQ {
     r = q_found(r, w, toks, t, k, "`=`");
@@ -414,11 +416,6 @@ fn q_end(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], k: u64, side: u64, c
   if ft == P_X_READ and c == P_K_RPAREN { r = q_wrong(r, w, toks, t, k, "`;`"); return r; }
   if ft == P_X_PAREN or ft == P_X_READ or ft == P_X_RESULT { r = q_wrong(r, w, toks, t, k, "`)`"); return r; }
   if ft == P_X_AT or ft == P_X_PIN or ft == P_X_PTO or ft == P_X_PUT or ft == P_X_CPUT or ft == P_X_FILL or ft == P_X_ARRLEN {
-    if code == 104 {
-      r = j_mark(r, toks, t, k);
-      r = j_both(r, " is a constant, so it cannot be changed", "make a name for the value that changes, with `let mut`");
-      return r;
-    }
     r = q_wrong(r, w, toks, t, k, "`]`");
     return r;
   }
@@ -440,6 +437,12 @@ fn q_end(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], k: u64, side: u64, c
   }
   if ft == P_X_ARRT or ft == P_X_PARRT {
     if c == P_K_RBRACK { r = j_both(r, "this array needs a length", "write it as in `[u8; 200]`. Only an input can be `[u8]`, and with an input `a` the type `[u8; a.len]` is as long as that"); return r; }
+    if code == 112 and p_is_name(c) {
+      r = e_add_text(r, "an array cannot hold a ");
+      r = j_mark(r, toks, t, k);
+      r = j_both(r, " yet", "make one array for each field, as in `xs: [i32; 10]` and `ys: [i32; 10]`, and use the same place in all of them");
+      return r;
+    }
     if code == 112 { r = j_both(r, "an array cannot hold arrays", "use one array, and find a place in it with `row * WIDTH + column`"); return r; }
     r = q_wrong(r, w, toks, t, k, "`;`");
     return r;
@@ -594,11 +597,6 @@ fn q_statement(o: [u8], w: [u64], toks: [u64], t: [u8], parts: [u64], k: u64, si
     r = e_add_text(r, " is still open");
     return r;
   }
-  if code == 104 {
-    r = j_mark(r, toks, t, k);
-    r = j_both(r, " is a constant, so it cannot be changed", "make a name for the value that changes, with `let mut`");
-    return r;
-  }
   if code == 102 { r = q_name(r, w, toks, t, k, true); return r; }
   if k > 0 {
     // `print` without a `(`, and `c--;`
@@ -620,15 +618,17 @@ fn q_statement(o: [u8], w: [u64], toks: [u64], t: [u8], parts: [u64], k: u64, si
   }
   if p_is_word(c) and k < 1000000000 {
     let k1 = q_k(w, k + 1);
-    if c == P_K_CAP or c == P_K_CAPTYPE {
+    if c == P_K_CAP or c == P_K_CAPTYPE or c >= P_K_AND + P_CAPITAL {
       r = j_mark(r, toks, t, k);
       r = e_add_text(r, " starts with a capital letter");
       r = j_hint(r);
       r = j_small_word(r, toks, t, k);
       return r;
     }
-    if (c == P_K_CONST or c == P_K_CONSTTOP) and p_is_name(k1) { r = j_both(r, "a `const` stands outside of all functions", "write `let` here, or put it in front of the function"); return r; }
-    if (c == P_K_MAKES or c == P_K_MEANT or c == P_K_TYPENAME) and p_is_name(k1) {
+    let k2 = q_k(w, k + 2);
+    let made = p_is_name(k1) and (k2 == P_K_ASSIGN or k2 == P_K_COLON);
+    if (c == P_K_CONST or c == P_K_CONSTTOP) and made { r = j_both(r, "a `const` stands outside of all functions", "write `let` here, or put it in front of the function"); return r; }
+    if (c == P_K_MAKES or c == P_K_MEANT or c == P_K_TYPENAME) and made {
       r = j_mark(r, toks, t, k);
       r = j_both(r, " does not make a name", "write `let`, or `let mut` for a name that changes later");
       return r;
@@ -719,7 +719,15 @@ fn q_type(o: [u8], w: [u64], toks: [u64], t: [u8], k: u64, input: bool) -> (r: [
     r = e_add_text(r, ", or another one of bool, i8 to i64 and u8 to u64");
     return r;
   }
-  r = q_wrong(r, w, toks, t, k, "a type (bool, i8 to i64, u8 to u64, or an array such as [u8; 200])");
+  if j_is(toks, t, k, "<") and k > 0 {
+    r = e_add_text(r, "a type gets no other types");
+    r = j_hint(r);
+    r = e_add_text(r, "declare one for each use, such as `enum ");
+    r = x_word(r, toks, t, k - 1);
+    r = e_add_text(r, "I32 { ... }`");
+    return r;
+  }
+  r = q_wrong(r, w, toks, t, k, "a type (bool, i8 to i64, u8 to u64, an array such as [u8; 200], or a struct or enum)");
   return r;
 }
 
@@ -768,6 +776,9 @@ fn q_operator(o: [u8], w: [u64], toks: [u64], t: [u8], k: u64, code: u64, ft: u6
   let mut r = o;
   let c = q_k(w, k);
   if code == 2 { r = j_both(r, "more than 100 parts in one calculation", "give parts a name with `let`"); return r; }
+  if c == P_K_DOT and not q_new_line(w, k) and k < 1000000000 {
+    if q_k(w, k + 1) == P_K_NUM { r = j_both(r, "fields have no numbers", "the fields of a case get a name in a `match`: `Token::Number(n) => n`"); return r; }
+  }
   if (c == P_K_LBRACK or c == P_K_DOT) and not q_new_line(w, k) and ft != P_X_ARRT and ft != P_X_PARRT {
     r = e_add_text(r, "only a name can have ");
     r = q_show(r, w, toks, t, k);
@@ -795,6 +806,133 @@ fn q_missing_comma(o: [u8], w: [u64], toks: [u64], t: [u8], k: u64, side: u64) -
   return r;
 }
 
+// What only structs, enums and `match` have. Nothing is written when it is something else.
+fn q_made(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], k: u64, side: u64, code: u64, st: u64, ft: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  let c = q_k(w, k);
+  if k >= 1000000000 or k == 0 { return r; }
+  let before = q_k(w, k - 1);
+  let word = p_is_name(c);
+  if st == P_S_SNAME or st == P_S_ENAME {
+    if code == 102 {
+      if c == P_K_MEANT or c == P_K_CAPTYPE {
+        r = j_mark(r, toks, t, k);
+        r = j_both(r, " is what other languages call a number or yes/no type", "choose another name");
+        return r;
+      }
+      if p_is_given(c) { r = q_name(r, w, toks, t, k, true); return r; }
+      // The name is there already: as a type, or as a constant.
+      let mut i = k - 1;
+      while i > 0
+        invariant i < k and k < 1000000000
+        decreases i
+      {
+        if x_same_word(toks, t, i, k) and (j_is(toks, t, i - 1, "struct") or j_is(toks, t, i - 1, "enum")) {
+          r = e_add_text(r, "there are two types called ");
+          r = j_mark(r, toks, t, k);
+          r = j_hint(r);
+          r = e_add_text(r, "choose another name");
+          return r;
+        }
+        i -= 1;
+      }
+      r = q_name(r, w, toks, t, k, true);
+      return r;
+    }
+    if j_is(toks, t, k - 1, "struct") or j_is(toks, t, k - 1, "enum") { r = q_name(r, w, toks, t, k, false); return r; }
+    r = q_wrong(r, w, toks, t, k, "`{`");
+    return r;
+  }
+  if (st == P_S_FIELD or st == P_S_ECASE) and (j_is(toks, t, k - 1, "struct") or j_is(toks, t, k - 1, "enum")) {
+    r = j_mark(r, toks, t, k);
+    r = j_both(r, " is empty", "a struct has at least one field, and an enum at least one case");
+    return r;
+  }
+  if st == P_S_RULES or st == P_S_ECASE and before == P_K_RBRACE and c == P_K_SEMI {
+    if c == P_K_SEMI { r = j_both(r, "there is no `;` behind a `struct` or `enum`", "leave it out"); }
+    return r;
+  }
+  if st == P_S_ECASE and c == P_K_INVARIANT { r = j_both(r, "only a struct has an `invariant`", "let the case hold a struct with this rule"); return r; }
+  if st == P_S_FIELD or st == P_S_ECASE or st == P_S_CASE2 or st == P_S_AN or st == P_S_ISC {
+    if st == P_S_ISC and c == P_K_LPAREN and k >= 3 {
+      r = e_add_text(r, "`is` asks only for the case");
+      r = j_hint(r);
+      r = e_add_text(r, "use `match` for its fields, or compare the whole value, as in `t == ");
+      r = x_case(r, toks, t, k - 3);
+      r = e_add_text(r, "(3)`");
+      return r;
+    }
+    if st == P_S_AN and p_is_name(before) { r = q_wrong(r, w, toks, t, k, "`,`"); return r; }
+    r = q_name(r, w, toks, t, k, code == 102);
+    return r;
+  }
+  if st == P_S_FCOL { r = q_wrong(r, w, toks, t, k, "`:`"); return r; }
+  if st == P_S_SF {
+    let next = q_k(w, k + 1);
+    if word and (next == P_K_COMMA or next == P_K_RBRACE) and (before == P_K_LBRACE or before == P_K_COMMA) {
+      r = e_add_text(r, "the field ");
+      r = j_mark(r, toks, t, k);
+      r = e_add_text(r, " has no value");
+      r = j_hint(r);
+      r = e_add_text(r, "write `");
+      r = x_word(r, toks, t, k);
+      r = e_add_text(r, ": ");
+      r = x_word(r, toks, t, k);
+      r = e_add_byte(r, 96);
+      return r;
+    }
+    if p_is_name(before) { r = q_wrong(r, w, toks, t, k, "`:`"); return r; }
+    r = q_name(r, w, toks, t, k, false);
+    return r;
+  }
+  if st == P_S_ARMB or st == P_S_ARMV or st == P_S_ISN {
+    if j_is(toks, t, k, "_") { r = j_both(r, "a `match` names every case, so there is no `_ =>`", "write one line for each case that is left"); return r; }
+    r = q_wrong(r, w, toks, t, k, "a case such as `Token::Number`, with the name of its enum. A `match` is only for enums; use `if` for numbers");
+    return r;
+  }
+  if ft == P_X_ARMV or ft == P_X_ARMB {
+    if c == P_K_FATARROW or before != P_K_FATARROW { if st == P_S_CLOSE or st == P_S_DONE { r = q_wrong(r, w, toks, t, k, "`=>`"); } return r; }
+    if ft == P_X_ARMV {
+      r = j_both(r, "a `match` that gives a value has a value after each `=>`, without braces", "write `Token::Plus => 0,`");
+    } else {
+      r = j_both(r, "a `match` that is a statement has a block after each `=>`", "write `Token::Plus => { return 1; }`. For a value, write `return match t { Token::Plus => 1, ... };`");
+    }
+    return r;
+  }
+  if code == 112 and (ft == P_X_FIELD or ft == P_X_CTY) {
+    if ft == P_X_FIELD { r = e_add_text(r, "a struct cannot hold an array yet"); } else { r = e_add_text(r, "an enum cannot hold an array yet"); }
+    r = j_hint(r);
+    r = e_add_text(r, "give a function the array as an input of its own, next to the struct: `fn f(box: Box, cells: [u8; 200])`");
+    return r;
+  }
+  if code == 112 and c == P_K_LBRACK and p_is_name(q_k(w, k + 1)) {
+    r = e_add_text(r, "an array cannot hold a ");
+    r = j_mark(r, toks, t, k + 1);
+    r = j_both(r, " yet", "make one array for each field, as in `xs: [i32; 10]` and `ys: [i32; 10]`, and use the same place in all of them");
+    return r;
+  }
+  let ends = st == P_S_POST or st == P_S_AFTER or st == P_S_POSTM or st == P_S_ISEND or st == P_S_DONE or st == P_S_CLOSE;
+  if ends and (ft == P_X_FIELD or ft == P_X_CASE or ft == P_X_SVF or ft == P_X_ARMVT) {
+    if side == 1 { r = j_both(r, "a `,` is missing here", "write `,` behind each of them"); return r; }
+    if c == P_K_SEMI { r = j_only(r, "expected `,`, found `;`"); return r; }
+    if ft == P_X_CASE and c == P_K_LBRACE { r = j_both(r, "the fields of a case have no names", "write `Name(i32, i32)`, or let the case hold a struct"); return r; }
+    if ft == P_X_SVF or ft == P_X_ARMVT { r = q_operator(r, w, toks, t, k, code, ft); }
+    if e_used(r) == e_used(o) { r = q_wrong(r, w, toks, t, k, "`,`"); }
+    return r;
+  }
+  if ends and (ft == P_X_CTY or ft == P_X_CVARG) {
+    if ft == P_X_CVARG { r = q_operator(r, w, toks, t, k, code, ft); }
+    if e_used(r) == e_used(o) { r = q_wrong(r, w, toks, t, k, "`,`"); }
+    return r;
+  }
+  if ends and (ft == P_X_MATCHV or ft == P_X_MATCHS) {
+    r = q_operator(r, w, toks, t, k, code, ft);
+    if e_used(r) == e_used(o) { r = q_wrong(r, w, toks, t, k, "`{`"); }
+  }
+  return r;
+}
+
 // The text and the hint of the error at `bad`, twice the token and 1 for behind it. `said`: where the parser was.
 fn q_parser(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], parts: [u64], bad: u64, code: u64, said: u64) -> (r: [u8; o.len])
 {
@@ -806,22 +944,53 @@ fn q_parser(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], parts: [u64], bad
   let e = said / 16384;
   let c = q_k(w, k);
   if k >= 1000000000 { return r; }
-  if st == 126 { r = j_both(r, "too many comparisons follow each other or stand inside each other", "give parts a name with `let`"); return r; }
-  if st == 127 { r = j_both(r, "more than 100 levels inside each other", "give parts a name with `let`, or move them to a function"); return r; }
+  if said == 125 { r = j_only(r, "more than 64 fields inside each other"); return r; }
+  if said == 126 { r = j_both(r, "too many comparisons follow each other or stand inside each other", "give parts a name with `let`"); return r; }
+  if said == 127 { r = j_both(r, "more than 100 levels inside each other", "give parts a name with `let`, or move them to a function"); return r; }
   if st == P_S_CHAIN2 { r = j_both(r, "too many comparisons follow each other or stand inside each other", "give parts a name with `let`"); return r; }
   if c == P_K_BANG and side == 0 and (st == P_S_NEG or st == P_S_RETX) { r = j_both(r, "expected `not`, found `!`", "write `not`"); return r; }
+  if code == 104 {
+    r = j_mark(r, toks, t, k);
+    r = j_both(r, " is a constant, so it cannot be changed", "make a name for the value that changes, with `let mut`");
+    return r;
+  }
+  if c == P_K_DOT and side == 0 and k > 0 and k < 1000000000 and p_is_name(q_k(w, k - 1)) and q_k(w, k + 1) == P_K_NUM {
+    r = j_both(r, "fields have no numbers", "the fields of a case get a name in a `match`: `Token::Number(n) => n`");
+    return r;
+  }
+  if side == 0 and c == P_K_LPAREN and k >= 2 and k < 1000000000 {
+    if q_k(w, k - 2) == P_K_DOT and p_is_name(q_k(w, k - 1)) {
+      r = e_add_text(r, "nothing has methods, so there is no `.");
+      r = x_word(r, toks, t, k - 1);
+      r = j_both(r, "(...)`", "functions are called by their own name, as in `max_i64(1, 2)`");
+      return r;
+    }
+  }
+  if side == 0 and 0 < k and k < 1000000000 and p_is_name(c) and q_k(w, k + 1) == P_K_LPAREN {
+    if q_k(w, k - 1) == P_K_DOT {
+      r = e_add_text(r, "nothing has methods, so there is no `.");
+      r = x_word(r, toks, t, k);
+      r = j_both(r, "(...)`", "functions are called by their own name, as in `max_i64(1, 2)`");
+      return r;
+    }
+  }
+  if side == 0 and k > 0 and k < 1000000000 and not p_is_name(c) and c != P_K_NUM {
+    if q_k(w, k - 1) == P_K_DOT { r = q_wrong(r, w, toks, t, k, "a name"); return r; }
+  }
+  let start = e_used(r);
+  r = q_made(r, w, n, toks, t, k, side, code, st, ft);
+  if e_used(r) != start { return r; }
   if st == P_S_NEG or st == P_S_UN or st == P_S_CMPR { r = q_value(r, w, toks, t, k, code); return r; }
   if st == P_S_RETX {
     if c == P_K_RETURN { r = j_both(r, "this `if` gives a value, and `return` cannot stand in it", "leave the `return` out, or put it in front of the `if`"); return r; }
     r = q_value(r, w, toks, t, k, code);
     return r;
   }
-  if st == P_S_POST or st == P_S_AFTER or st == P_S_POSTM {
-    let start = e_used(r);
+  if st == P_S_POST or st == P_S_AFTER or st == P_S_POSTM or st == P_S_ISEND {
     if side == 0 and code <= 2 { r = q_operator(r, w, toks, t, k, code, ft); }
     if e_used(r) != start { return r; }
   }
-  if st == P_S_POST or st == P_S_AFTER or st == P_S_POSTM or st == P_S_DONE or st == P_S_CLOSE or st == P_S_CLOSES or st == P_S_KEPT or st == P_S_USE2 {
+  if st == P_S_POST or st == P_S_AFTER or st == P_S_POSTM or st == P_S_ISEND or st == P_S_DONE or st == P_S_CLOSE or st == P_S_CLOSES or st == P_S_KEPT or st == P_S_USE2 {
     if st == P_S_USE2 and c == P_K_AS { r = j_both(r, "a library or file cannot get another name here", "write only `use math;`, and call its functions by their own name"); return r; }
     r = q_end(r, w, n, toks, t, k, side, code, ft, e);
     return r;
@@ -907,13 +1076,12 @@ fn q_parser(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], parts: [u64], bad
   return r;
 }
 
-// All of a told error. `slip`: the place of a slip of the lexer, or something behind the text.
-fn q_say(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], parts: [u64], last: u64, slip: u64) -> (r: [u8; o.len])
+// All of a told error. `slip`: three numbers of the list of p_all_slips.
+fn q_say(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], parts: [u64], last: u64, slip: [u64; 3]) -> (r: [u8; o.len])
 {
   let mut r = o;
   let start = e_used(r);
-  let one = w_usage_get(n, 1);
-  if slip < t.len { r = q_letters(r, toks, t, last, slip); } else { r = q_parser(r, w, n, toks, t, parts, w_usage_get(n, 3), one / 16 % 4096, one / 65536); }
+  if slip[2] == 0 { r = q_letters(r, toks, t, last, slip[0]); } else { r = q_parser(r, w, n, toks, t, parts, slip[2] - 1, slip[1] % 65536, slip[1] / 65536); }
   if e_used(r) == start { return r; }
   r = x_field(r);
   r = e_add_byte(r, 49);

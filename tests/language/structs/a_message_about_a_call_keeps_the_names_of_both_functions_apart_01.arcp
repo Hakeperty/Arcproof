@@ -1,0 +1,6 @@
+// expect: refused AP0302
+struct Box { w: i32 } invariant w > 0
+enum Some { One(Box), Not }
+fn inner(b: Some, n: i32) -> (r: i32) requires n < 5 and match b { Some::One(x) => x.w < 9, Some::Not => true } { return n; }
+fn outer(b: Some, n: i32) -> (r: i32) { return inner(b, n); }
+

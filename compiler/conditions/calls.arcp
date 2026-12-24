@@ -706,10 +706,9 @@ fn c_t_div0(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64, op: i64
   let fixed = c_rd(r, C_RET);
   r = c_task(r, C_T_DIV, node, flags, 2 * op + fixed);
   let b = c_top(r, 0);
-  if fixed == 1 {
-    if c_rd(r, b) != 0 or c_big_sign(r, b + 1) == 0 { r = c_fail(r, 3); }
-    return r;
-  }
+  if fixed == 1 and c_rd(r, b) != 0 { r = c_fail(r, 3); return r; }
+  // A 0 that is written is refused before (AP0203), but not one that comes out of a struct or an enum: that one is asked about.
+  if fixed == 1 and c_big_sign(r, b + 1) != 0 { return r; }
   r = c_sum_small(r, 0);
   let zero = c_rd(r, C_RET);
   r = c_f_eq(r, b, zero);
@@ -741,8 +740,8 @@ fn c_t_div(m: [i64; C_SIZE], y: [u64], node: i64, flags: i64, op: i64) -> (r: [i
   return r;
 }
 
-// ---- calls. C_CALLS and C_WRITTEN are lists of the function, the kind and the value of the result, what is known about it, the
-// next one, how many inputs, and kind and value of each ----
+// ---- calls. C_CALLS and C_WRITTEN are lists of the function, the kind and the value of the first result, what is known about them, the
+// next one, how many inputs, kind and value of each, and kind and value of the other results ----
 
 // How many entries a list of the tree has.
 fn c_count_list(o: [u64], at: i64) -> (n: i64)
@@ -790,13 +789,15 @@ fn c_call_find(m: [i64; C_SIZE], head: i64, g: i64, from: i64, n: i64) -> (at: i
   return 0;
 }
 
-fn c_call_add(m: [i64; C_SIZE], head: i64, g: i64, from: i64, n: i64, k: i64, v: i64, known: i64) -> (r: [i64; C_SIZE])
-  requires -C_FAR < from and from < C_FAR and 0 <= n and n <= 100000
+fn c_call_add(m: [i64; C_SIZE], head: i64, g: i64, from: i64, n: i64, results: i64, many: i64, known: i64) -> (r: [i64; C_SIZE])
+  requires -C_FAR < from and from < C_FAR and 0 <= n and n <= 100000 and -C_FAR < results and results < C_FAR and 1 <= many and many <= 90
 {
   let mut r = m;
-  r = c_alloc(r, 6 + 2 * n);
+  r = c_alloc(r, 4 + 2 * n + 2 * many);
   let at = c_rd(r, C_RET);
   let next = c_rd(r, head);
+  let k = c_rd(r, results);
+  let v = c_rd(r, results + 1);
   r = c_wr(r, at, g);
   r = c_wr(r, at + 1, k);
   r = c_wr(r, at + 2, v);
@@ -812,7 +813,54 @@ fn c_call_add(m: [i64; C_SIZE], head: i64, g: i64, from: i64, n: i64, k: i64, v:
     r = c_wr(r, at + 6 + i, u);
     i = i + 1;
   }
+  let mut j = 2;
+  while j < 2 * many
+    invariant 2 <= j
+    decreases 2 * many - j
+  {
+    let u = c_rd(r, results + j);
+    r = c_wr(r, at + 4 + 2 * n + j, u);
+    j = j + 1;
+  }
   r = c_wr(r, head, at);
+  return r;
+}
+
+// Only for the messages: the call at `node` gave this value, and only the `ensures` says something about it.
+fn c_call_open(m: [i64; C_SIZE], g: i64, k: i64, v: i64, node: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_alloc(r, 6);
+  let at = c_rd(r, C_RET);
+  let next = c_rd(r, C_OPEN_CALLS);
+  r = c_wr(r, at, g);
+  r = c_wr(r, at + 1, k);
+  r = c_wr(r, at + 2, v);
+  r = c_wr(r, at + 3, node);
+  r = c_wr(r, at + 4, next);
+  r = c_wr(r, at + 5, 0);
+  r = c_wr(r, C_OPEN_CALLS, at);
+  return r;
+}
+
+// The results of such an entry, as the last values.
+fn c_call_push(m: [i64; C_SIZE], at: i64, n: i64, many: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < at and at < C_BASE and 0 <= n and n <= 100000 and 1 <= many and many <= 90
+{
+  let mut r = m;
+  let k = c_rd(r, at + 1);
+  let v = c_rd(r, at + 2);
+  r = c_push(r, k, v);
+  let mut j = 1;
+  while j < many
+    invariant 1 <= j
+    decreases many - j
+  {
+    let u = c_rd(r, at + 4 + 2 * n + 2 * j);
+    let w = c_rd(r, at + 5 + 2 * n + 2 * j);
+    r = c_push(r, u, w);
+    j = j + 1;
+  }
   return r;
 }
 
@@ -824,7 +872,7 @@ fn c_t_args(m: [i64; C_SIZE], o: [u64], node: i64, flags: i64, at: i64) -> (r: [
   if at == 0 { r = c_task(r, C_T_CALL, node, flags, 0); return r; }
   r = c_task(r, C_T_ARGS, node, flags, c_kb(o, at));
   r = c_task(r, C_T_STORED, 0, 0, 0);
-  r = c_task(r, C_T_EVAL, c_ka(o, at), flags, 0);
+  r = c_task(r, C_T_EVAL, c_ka(o, at), flags % 8, 0);
   return r;
 }
 
@@ -862,23 +910,38 @@ fn c_scope(m: [i64; C_SIZE], o: [u64], y: [u64], g: i64, n: i64) -> (r: [i64; C_
   return r;
 }
 
-fn c_unscope(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+// A call is done. The last `many` values are its results; below them stand `extra` other values, the three of `c_scope` and the n inputs,
+// which all go away.
+fn c_unscope(m: [i64; C_SIZE], many: i64, extra: i64, n: i64) -> (r: [i64; C_SIZE])
+  requires 1 <= many and many <= 90 and 0 <= extra and extra <= 1 and 0 <= n and n <= 100000
 {
   let mut r = m;
-  let lens = c_top(r, 0);
-  let end = c_top(r, 1);
-  let c_start = c_top(r, 2);
-  r = c_drop(r, 3);
+  let lens = c_top(r, many + extra);
+  let end = c_top(r, many + extra + 1);
+  let c_start = c_top(r, many + extra + 2);
   r = c_wr(r, C_LENS, lens);
   r = c_wr(r, C_NT, end);
   r = c_wr(r, C_NB, c_start);
+  let from = c_rd(r, C_VP) - 2 * many;
+  let to = from - 2 * (extra + 3 + n);
+  if to < C_VAL0 { r = c_fail(r, 3); return r; }
+  let mut j = 0;
+  while j < 2 * many
+    invariant 0 <= j
+    decreases 2 * many - j
+  {
+    let u = c_rd(r, from + j);
+    r = c_wr(r, to + j, u);
+    j = j + 1;
+  }
+  r = c_drop(r, extra + 3 + n);
   return r;
 }
 
 // A call, when its inputs are known. In a contract it is only another way to write what the one-line function calculates, so
 // nothing is asked there and nothing is believed.
 fn c_t_call(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64) -> (r: [i64; C_SIZE])
-  requires -C_BASE < node and node < C_BASE and 0 <= flags and flags < 16
+  requires -C_BASE < node and node < C_BASE and 0 <= flags and flags < 32
 {
   let mut r = m;
   let g = c_y_made(y, node);
@@ -888,32 +951,34 @@ fn c_t_call(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64) -> (r: 
   if known == 0 { r = c_fail(r, 5); return r; }
   // What reaches outside or changes an array has no place in a contract, and an array only changes where the call is all of a statement.
   if flags % 2 == 1 and (known / 2 % 2 == 1 or c_changes(o, g)) { r = c_fail(r, 3); return r; }
-  if c_changes(o, g) and c_rd(r, C_WHOLE) != node { r = c_fail(r, 3); return r; }
+  if c_changes(o, g) and (c_rd(r, C_WHOLE) != node or c_rd(r, C_WITHIN_DO) != 0) { r = c_fail(r, 3); return r; }
+  let results = c_fn_count(o, g, 51);
+  // Several values only go where there is a name for each.
+  if results > 90 or results > 1 and flags / 16 == 0 { r = c_fail(r, 3); return r; }
+  let many = if results == 0 { 1 } else { results };
   if flags % 2 == 0 {
     r = c_scope(r, o, y, g, n);
     r = c_task(r, C_T_CRES, node, n, 0);
     r = c_task(r, C_T_CREQ, node, c_kb(o, g), 0);
     return r;
   }
-  let own = c_fn_item(o, g, 54);
-  if own == 0 { r = c_fail(r, 3); return r; }
+  let line = c_line_of(o, g);
+  if line == 0 { r = c_fail(r, 3); return r; }
   if flags / 4 % 2 == 1 {
     // Whether its places are inside depends on what is known here. So nothing of this is kept for other places.
     let through = c_rd(r, C_THROUGH);
     r = c_scope(r, o, y, g, n);
     r = c_push(r, 3, through);
     if through == 0 { r = c_wr(r, C_THROUGH, node); }
-    r = c_task(r, C_T_ASKED, n, 0, 0);
-    r = c_task(r, C_T_EVAL, c_kb(o, own), 7, 0);
+    r = c_task(r, C_T_ASKED, n, many, 0);
+    r = c_t_line(r, o, line, 7);
     return r;
   }
   let old = c_call_find(r, c_rd(r, C_WRITTEN), g, c_rd(r, C_VP) - 2 * n, n);
   if old != 0 {
-    let k = c_rd(r, old + 1);
-    let v = c_rd(r, old + 2);
     let facts = c_rd(r, old + 3);
     r = c_drop(r, n);
-    r = c_push(r, k, v);
+    r = c_call_push(r, old, n, many);
     r = c_learn_new(r, facts);
     return r;
   }
@@ -921,46 +986,64 @@ fn c_t_call(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64) -> (r: 
   let facts = c_rd(r, C_FACTS);
   r = c_push(r, 3, facts);
   r = c_wr(r, C_FACTS, 0);
-  r = c_task(r, C_T_WRITTEN, g, n, 0);
-  r = c_task(r, C_T_EVAL, c_kb(o, own), 3, 0);
+  r = c_task(r, C_T_WRITTEN, g, n, many);
+  r = c_t_line(r, o, line, 3);
   return r;
 }
 
-fn c_t_asked(m: [i64; C_SIZE], n: i64) -> (r: [i64; C_SIZE])
+// What a call of the one-line function g stands for: its value (54), or a block and then one value for each result (116). 0 when g is
+// no such function.
+fn c_line_of(o: [u64], g: i64) -> (line: i64)
+  requires -C_BASE < g and g < C_BASE
+  ensures 0 <= line and line < C_BASE
+{
+  let own = c_fn_item(o, g, 54);
+  if own != 0 { return own; }
+  return c_fn_item(o, g, 116);
+}
+
+fn c_t_line(m: [i64; C_SIZE], o: [u64], line: i64, flags: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < line and line < C_BASE
 {
   let mut r = m;
-  if n < 0 or n > 100000 { r = c_fail(r, 3); return r; }
-  let k = c_top_kind(r, 0);
-  let v = c_top(r, 0);
-  let through = c_top(r, 1);
-  r = c_drop(r, 2);
+  if c_kind(o, line) == 54 { r = c_task(r, C_T_EVAL, c_kb(o, line), flags, 0); return r; }
+  r = c_task(r, C_T_VALUES, c_kb(o, line), flags, 0);
+  r = c_task(r, C_T_DOLIST, c_kb(o, c_ka(o, line)), flags, 0);
+  return r;
+}
+
+fn c_t_asked(m: [i64; C_SIZE], n: i64, many: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  if n < 0 or n > 100000 or many < 1 or many > 90 { r = c_fail(r, 3); return r; }
+  let through = c_top(r, many);
   r = c_wr(r, C_THROUGH, through);
-  r = c_unscope(r);
-  r = c_drop(r, n);
-  r = c_push(r, k, v);
+  r = c_unscope(r, many, 1, n);
   return r;
 }
 
 // The value of a call in a contract is written out. What was learned there only gives names to parts, such as the rest of a
 // division, which exist for all inputs.
-fn c_t_written(m: [i64; C_SIZE], g: i64, n: i64) -> (r: [i64; C_SIZE])
+fn c_t_written(m: [i64; C_SIZE], g: i64, n: i64, many: i64) -> (r: [i64; C_SIZE])
 {
   let mut r = m;
-  if n < 0 or n > 100000 { r = c_fail(r, 3); return r; }
-  r = c_stored(r);
+  if n < 0 or n > 100000 or many < 1 or many > 90 { r = c_fail(r, 3); return r; }
+  let mut d = many;
+  while d > 0
+    invariant 0 <= d and d <= 90
+    decreases d
+  {
+    d = d - 1;
+    r = c_stored_at(r, d);
+  }
   let last = c_rd(r, C_FACTS);
   r = c_facts_from(r, last, 0, 0);
   let known = c_rd(r, C_RET);
-  let k = c_top_kind(r, 0);
-  let v = c_top(r, 0);
-  let facts = c_top(r, 1);
-  r = c_drop(r, 2);
+  let facts = c_top(r, many);
   r = c_wr(r, C_FACTS, facts);
-  r = c_unscope(r);
-  let from = c_rd(r, C_VP) - 2 * n;
-  r = c_call_add(r, C_WRITTEN, g, from, n, k, v, known);
-  r = c_drop(r, n);
-  r = c_push(r, k, v);
+  let results = c_rd(r, C_VP) - 2 * many;
+  r = c_call_add(r, C_WRITTEN, g, results - 8 - 2 * n, n, results, many, known);
+  r = c_unscope(r, many, 1, n);
   r = c_learn_new(r, known);
   return r;
 }
@@ -1017,7 +1100,7 @@ fn c_new_arrays(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, g: i64) -> (r: 
       r = c_another(r, before);
       let new = c_rd(r, C_RET);
       r = c_wr(r, inside + 3, new);
-      r = c_call_add(r, C_OPEN_CALLS, g, 0, 0, 4, new, node);
+      r = c_call_open(r, g, 4, new, node);
       r = c_name_add(r, -e, c_y_type(y, e), 4, before);
       r = c_wr(r, at + 3, new);
     }
@@ -1026,6 +1109,30 @@ fn c_new_arrays(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, g: i64) -> (r: 
     n = n + 1;
   }
   if q != 0 { r = c_fail(r, 2); }
+  return r;
+}
+
+// A new value for each result of function g, of which only its type is known.
+fn c_fresh_results(m: [i64; C_SIZE], o: [u64], y: [u64], g: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < g and g < C_BASE
+{
+  let mut r = m;
+  let mut p = c_kb(o, g);
+  let mut left = 100000;
+  while p != 0 and left > 0
+    invariant 0 <= p and p < C_BASE
+    decreases left
+  {
+    let e = c_ka(o, p);
+    if c_kind(o, e) == 51 {
+      r = c_fresh_any(r, y, c_y_type(y, e));
+      let v = c_rd(r, C_RET);
+      let k = c_rd(r, C_RET2);
+      r = c_push(r, k, v);
+    }
+    p = c_kb(o, p);
+    left = left - 1;
+  }
   return r;
 }
 
@@ -1038,37 +1145,47 @@ fn c_t_cres(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, n: i64) -> (r: [i64
   let mut r = m;
   if n < 0 or n > 100000 { r = c_fail(r, 3); return r; }
   let g = c_y_made(y, node);
-  let result = c_fn_item(o, g, 51);
+  let results = c_fn_count(o, g, 51);
+  if results > 90 { r = c_fail(r, 2); return r; }
+  let many = if results == 0 { 1 } else { results };
   let known = c_fn_flags(y, g);
-  if known == 0 or result == 0 and not c_changes(o, g) { r = c_fail(r, 3); return r; }
+  if known == 0 or results == 0 and not c_changes(o, g) { r = c_fail(r, 3); return r; }
   let calculates = known / 2 % 2 == 0 and not c_changes(o, g);
   if c_changes(o, g) { r = c_new_arrays(r, o, y, node, g); }
   // The inputs stand below the three values of `c_scope`.
   let from = c_rd(r, C_VP) - 6 - 2 * n;
   let old = if calculates { c_call_find(r, c_rd(r, C_CALLS), g, from, n) } else { 0 };
-  let mut k = 0;
-  let mut v = 0;
-  if result == 0 {
+  if results == 0 {
     // Nobody looks at this value.
     r = c_pair(r, 0, 0);
-    v = c_rd(r, C_RET);
-    k = 2;
+    let no = c_rd(r, C_RET);
+    r = c_push(r, 2, no);
   } else if old != 0 {
-    k = c_rd(r, old + 1);
-    v = c_rd(r, old + 2);
+    r = c_call_push(r, old, n, many);
   } else {
-    r = c_fresh_any(r, y, c_y_type(y, result));
-    v = c_rd(r, C_RET);
-    k = c_rd(r, C_RET2);
-    if calculates { r = c_call_add(r, C_CALLS, g, from, n, k, v, 0); }
-    r = c_call_add(r, C_OPEN_CALLS, g, 0, 0, k, v, node);
+    r = c_fresh_results(r, o, y, g);
+    let made = c_rd(r, C_VP) - 2 * many;
+    if calculates { r = c_call_add(r, C_CALLS, g, from, n, made, many, 0); }
+    // For the messages: each result is only known by the `ensures`.
+    let mut i = 0;
+    while i < many
+      invariant 0 <= i
+      decreases many - i
+    {
+      let k = c_top_kind(r, i);
+      let v = c_top(r, i);
+      r = c_call_open(r, g, k, v, node);
+      i = i + 1;
+    }
   }
-  if result != 0 { r = c_name_add(r, result, c_y_type(y, result), k, v); }
-  r = c_push(r, k, v);
-  r = c_task(r, C_T_CEND, n, 0, 0);
+  if results != 0 { r = c_name_results(r, o, y, g, results); }
+  r = c_task(r, C_T_CEND, n, many, 0);
   r = c_task(r, C_T_CENS, c_kb(o, g), 0, 0);
   let own = c_fn_item(o, g, 54);
   if own != 0 {
+    if results != 1 { r = c_fail(r, 3); return r; }
+    let k = c_top_kind(r, 0);
+    let v = c_top(r, 0);
     r = c_push(r, k, v);
     r = c_task(r, C_T_FACT, 0, 0, 0);
     r = c_task(r, C_T_TWO, node, 1, 17);
@@ -1091,16 +1208,11 @@ fn c_t_cens(m: [i64; C_SIZE], o: [u64], at: i64) -> (r: [i64; C_SIZE])
   return r;
 }
 
-fn c_t_cend(m: [i64; C_SIZE], n: i64) -> (r: [i64; C_SIZE])
+fn c_t_cend(m: [i64; C_SIZE], n: i64, many: i64) -> (r: [i64; C_SIZE])
 {
   let mut r = m;
-  if n < 0 or n > 100000 { r = c_fail(r, 3); return r; }
-  let k = c_top_kind(r, 0);
-  let v = c_top(r, 0);
-  r = c_drop(r, 1);
-  r = c_unscope(r);
-  r = c_drop(r, n);
-  r = c_push(r, k, v);
+  if n < 0 or n > 100000 or many < 1 or many > 90 { r = c_fail(r, 3); return r; }
+  r = c_unscope(r, many, 0, n);
   return r;
 }
 
@@ -1216,8 +1328,22 @@ fn c_mark_changed(m: [i64; C_SIZE], o: [u64], y: [u64], body: i64) -> (r: [i64; 
     let s = c_rd(r, wp - 1);
     r = c_wr(r, C_WP, wp - 2);
     let k = c_kind(o, s);
-    if k == 40 or k == 41 or k == 44 or k == 68 or k == 42 { r = c_mark_given(r, o, y, c_kb(o, s)); }
-    if s == 0 or k == 40 or k == 41 or k == 43 or k == 44 or k == 63 or k == 68 {
+    if k == 40 or k == 41 or k == 44 or k == 68 or k == 42 or k == 113 {
+      // The call can stand behind statements that make its inputs.
+      let mut e = c_kb(o, s);
+      let mut deep = 10000;
+      while c_kind(o, e) == 112 and deep > 0
+        invariant 0 <= e and e < C_BASE
+        decreases deep
+      {
+        r = c_work(r, 0, c_ka(o, e));
+        e = c_kb(o, e);
+        deep = deep - 1;
+      }
+      if deep == 0 { r = c_fail(r, 2); }
+      r = c_mark_given(r, o, y, e);
+    }
+    if s == 0 or k == 40 or k == 41 or k == 43 or k == 44 or k == 63 or k == 68 or k == 113 or k == 114 or k == 115 {
       // Nothing else that is seen outside changes here.
     } else if k == 64 {
       let two = c_ka(o, s);

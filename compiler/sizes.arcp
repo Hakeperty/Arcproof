@@ -6,6 +6,7 @@ use "parser/parser.arcp";
 use "types/types.arcp";
 use "types/bridge.arcp";
 use "conditions/tree.arcp";
+use "types/shapes.arcp";
 use "conditions/memory.arcp";
 use "conditions/divide.arcp";
 use "conditions/walk.arcp";
@@ -152,17 +153,34 @@ fn with_arrays(q: [i64], g: [i64; C_SIZE], long: i64) -> (r: [i64; q.len])
 }
 
 // How many functions are in the tree, by the nodes alone and not by the list of the file.
-fn function_nodes(n: [u64]) -> (r: u64)
+fn function_nodes(n: [u64]) -> (r: u64) ensures r <= 1000000000
 {
   let mut many: u64 = 0;
   if n.len < 4 or n.len > 1000000000 { return 1000000000; }
   if n[0] > n.len / 4 { return 1000000000; }
   let mut i: u64 = 1;
   while i < n[0]
-    invariant 1 <= i and many < i and n[0] <= n.len / 4
+    invariant 1 <= i and many < i and many <= n.len / 4 and n[0] <= n.len / 4
     decreases n[0] - i
   {
     if n[4 * i] % 128 == 55 { many += 1; }
+    i += 1;
+  }
+  return many;
+}
+
+// How many structs have rules (71 with a 73 in its list), by the nodes alone.
+fn ruled_structs(n: [u64]) -> (r: u64) ensures r <= 1000000000
+{
+  let mut many: u64 = 0;
+  if n.len < 4 or n.len > 1000000000 { return 1000000000; }
+  if n[0] > n.len / 4 { return 1000000000; }
+  let mut i: u64 = 1;
+  while i < n[0]
+    invariant 1 <= i and many < i and many <= n.len / 4 and n[0] <= n.len / 4
+    decreases n[0] - i
+  {
+    if n[4 * i] % 128 == 71 { if h_first_rule(n, i) != 0 { many += 1; } }
     i += 1;
   }
   return many;

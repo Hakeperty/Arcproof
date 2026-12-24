@@ -1,0 +1,6 @@
+// expect: refused AP0303
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(p: Point, a: [i32; 3]) -> (r: [i32; 3]) requires 0 <= p.x and p.x < 3 and 0 <= p.y and p.y < 3 ensures r[p.x] == 1 { let mut b = a; b[p.x] = 1; b[p.y] = 2; return b; }

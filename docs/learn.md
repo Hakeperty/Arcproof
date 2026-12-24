@@ -481,7 +481,83 @@ $ ./room
 `use "lib/shapes.arcp";` makes the functions and constants of your own file known here, by their own names. `use math;`, without quotes, is
 a library that comes with the compiler.
 
-## 10. When a proof does not work
+## 10. Structs and enums
+
+A struct keeps values together that belong together. Its `invariant` says what is always true of them.
+
+```arcp file=range.arcp
+struct Range { low: i32, high: i32 }
+  invariant low <= high
+
+fn wider(a: Range, x: i32) -> (r: Range)
+  ensures r.low <= x and x <= r.high
+  ensures r.low <= a.low and a.high <= r.high
+{
+  let mut b = a;
+  if x < b.low { b.low = x; }
+  if x > b.high { b.high = x; }
+  return b;
+}
+
+fn main() {
+  let a = wider(Range { low: 3, high: 5 }, 9);
+  print(a.low, " to ", a.high);
+}
+```
+
+```console
+$ arcproof build range.arcp -o range
+proven and built: range
+$ ./range
+3 to 9
+```
+
+The rule is known of every `Range` that comes in, and it has to be proven of every one that is made or changed. Without the two `if`s the
+`ensures` would be refused, and a change that breaks the rule is refused at that place:
+
+```arcp refused AP0320
+struct Range { low: i32, high: i32 }
+  invariant low <= high
+
+fn moved(a: Range, low: i32) -> (r: Range) {
+  let mut b = a;
+  b.low = low;
+  return b;
+}
+```
+
+An enum is one of a few cases, and a case can have values of its own. `match` looks which case it is. It has to name them all, so
+none is forgotten, and the values of a case only have a name where it is that case.
+
+```arcp file=shape.arcp
+enum Shape { Circle(u32), Box(u32, u32), Nothing }
+
+fn corners(s: Shape) -> (r: u32)
+  ensures s is Shape::Box implies r == 4
+{
+  return match s {
+    Shape::Circle(size) => 0,
+    Shape::Box(width, height) => 4,
+    Shape::Nothing => 0,
+  };
+}
+
+fn main() {
+  print(corners(Shape::Box(2, 3)), " ", corners(Shape::Circle(7)));
+}
+```
+
+```console
+$ arcproof build shape.arcp -o shape
+proven and built: shape
+$ ./shape
+4 0
+```
+
+Both are values: giving one to a function makes a copy, and `==` compares them as a whole. There are no arrays of structs yet, and no
+arrays in a struct: write one array for each field.
+
+## 11. When a proof does not work
 
 1. **Read the place and the code.** The mark stands under the part that cannot be proven. `arcproof explain AP0303` explains a code with a
    wrong and a right program, and [errors.md](errors.md) has all of them.

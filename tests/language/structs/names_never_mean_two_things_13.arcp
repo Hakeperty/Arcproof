@@ -1,0 +1,6 @@
+// expect: refused AP0303
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+enum Two { A(i32, i32), B } fn f(t: Two) -> (r: i32) ensures match t { Two::A(a, _) => r == a, Two::B => true } { let _ = 9; return match t { Two::A(_, _) => _, Two::B => 0 }; }

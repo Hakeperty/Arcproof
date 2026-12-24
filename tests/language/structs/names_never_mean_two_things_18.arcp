@@ -1,0 +1,6 @@
+// expect: refused AP0303
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+struct S { W: i32 } const W = 3; fn f(s: S) -> (r: i32) ensures r == W { return s.W; }

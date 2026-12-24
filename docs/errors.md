@@ -24,8 +24,8 @@ First the file, line and column, then the code and what is wrong, then the line 
 wrong, and a hint. When invariants are missing in a loop, the message can give the lines to add. Not every error has all of this.
 
 `check` ends with 0 when the program is proven, 1 when something in it can go wrong, 2 when it is not ArcProof, and 3 when a question
-could not be settled. The proofs are only looked at when the text, names and types are right, and of errors in the text (AP0001) only the
-first one is shown. So repair it and check again: there can be more behind it.
+could not be settled. The errors in the text (AP0001) are shown first, one for each line; names and types are only looked at when the text is right,
+and proofs when names and types are right too. So repair it and check again: there can be more behind it.
 
 | Code | Meaning |
 |---|---|
@@ -48,6 +48,10 @@ first one is shown. So repair it and check again: there can be more behind it.
 | [AP0116](#ap0116) | A call that changes arrays is a part of something else, or its result is not used |
 | [AP0117](#ap0117) | `old(a)` where it has no meaning |
 | [AP0118](#ap0118) | `mut` is missing or too much, at an input or in a call |
+| [AP0120](#ap0120) | A `match` leaves out a case |
+| [AP0121](#ap0121) | A struct is made without one of its fields |
+| [AP0122](#ap0122) | A type that holds itself |
+| [AP0123](#ap0123) | A field of a case is read outside a `match` |
 | [AP0130](#ap0130) | A file cannot be read |
 | [AP0131](#ap0131) | A `use` with a wrong path, or one that leads out of the folder of the program |
 | [AP0132](#ap0132) | There is no library with this name |
@@ -68,6 +72,8 @@ first one is shown. So repair it and check again: there can be more behind it.
 | [AP0309](#ap0309) | A pass of the loop may not make `decreases` smaller |
 | [AP0310](#ap0310) | An `invariant` may be false when the loop starts |
 | [AP0311](#ap0311) | An index may be outside its array |
+| [AP0320](#ap0320) | A value may break the `invariant` of its struct |
+| [AP0321](#ap0321) | No value can meet the `invariant` of a struct |
 | [AP0390](#ap0390) | Gave up at the limit |
 | [AP0391](#ap0391) | The checker refused the prover's proof: a mistake in ArcProof, please report it |
 | [AP0392](#ap0392) | No proof and no example found for a product of variables |
@@ -316,6 +322,62 @@ fn h(a: [u8; 2]) -> (r: u8) { return a[0]; }
 fn g(mut a: [u8; 2]) { a[0] = 1; }
 fn f(mut x: [u8; 2]) -> (r: u8) { g(mut x); return h(x); }
 fn h(a: [u8; 2]) -> (r: u8) { return a[0]; }
+```
+
+### AP0120
+
+**A `match` leaves out a case.** A `match` has a line for every case of the enum, so that a case that is added later is not forgotten anywhere.
+
+```arcp refused AP0120
+enum Token { Number(i64), Plus, Minus }
+fn f(t: Token) -> (r: i64) { return match t { Token::Number(n) => n, Token::Plus => 0 }; }
+```
+
+```arcp
+enum Token { Number(i64), Plus, Minus }
+fn f(t: Token) -> (r: i64) { return match t { Token::Number(n) => n, Token::Plus => 0, Token::Minus => 0 }; }
+```
+
+### AP0121
+
+**A struct is made without one of its fields.** A struct is made with a value for every field. There are no values that are filled in by themselves.
+
+```arcp refused AP0121
+struct Point { x: i32, y: i32 }
+fn f(a: i32) -> (r: Point) { return Point { x: a, }; }
+```
+
+```arcp
+struct Point { x: i32, y: i32 }
+fn f(a: i32) -> (r: Point) { return Point { x: a, y: 0 }; }
+```
+
+### AP0122
+
+**A type that holds itself.** A value of this type would hold another value of the same type, and so on without end. This version has no lists or trees.
+
+```arcp refused AP0122
+struct Node { value: i32, next: Node }
+fn f(a: Node) -> (r: i32) { return a.value; }
+```
+
+```arcp
+struct Node { value: i32, next: i32 }
+fn f(a: Node) -> (r: i32) { return a.value; }
+```
+
+### AP0123
+
+**A field of a case is read outside a `match`.** The fields of an enum are only there in their own case. A `match` looks which case it is and gives the fields a name.
+
+```arcp refused AP0123
+enum Maybe { None, Some(i32) }
+fn f(m: Maybe) -> (r: i32) { return m.Some; }
+```
+
+```arcp
+enum Maybe { None, Some(i32) }
+fn f(m: Maybe) -> (r: i32) { return match m { Maybe::Some(n) => n, Maybe::None => 0 }; }
 ```
 
 ## Files and libraries
@@ -573,6 +635,34 @@ fn f(a: [i32]) -> (r: i32) { return a[0]; }
 
 ```arcp
 fn f(a: [i32]) -> (r: i32) requires a.len > 0 { return a[0]; }
+```
+
+### AP0320
+
+**A value may break the `invariant` of its struct.** The `invariant` of a struct has to be true of every value that is made, and after every change. Changes of fields of one name right after each other count as one change.
+
+```arcp refused AP0320
+struct Range { low: i32, high: i32 } invariant low <= high
+fn f(a: i32, b: i32) -> (r: Range) { return Range { low: a, high: b }; }
+```
+
+```arcp
+struct Range { low: i32, high: i32 } invariant low <= high
+fn f(a: i32, b: i32) -> (r: Range) requires a <= b { return Range { low: a, high: b }; }
+```
+
+### AP0321
+
+**No value can meet the `invariant` of a struct.** No values of the fields meet the `invariant` of this struct, so nobody could ever make one, and a function that takes one could never be called.
+
+```arcp refused AP0321
+struct Range { low: i32, high: i32 } invariant low < high and high < low
+fn f(a: Range) -> (r: i32) { return a.low; }
+```
+
+```arcp
+struct Range { low: i32, high: i32 } invariant low < high
+fn f(a: Range) -> (r: i32) { return a.low; }
 ```
 
 ## Nothing is known

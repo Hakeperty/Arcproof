@@ -2791,6 +2791,39 @@ fn z_next(h: [i64; Z_SIZE], done: bool) -> (r: [i64; Z_SIZE])
 }
 
 // What was found: for each invariant the byte where `decreases` stands, and its text.
+// Parts of structs in the suggestions get the token of a place where the program names them, `p.x`: the dot. The `let` that makes
+// them is no name.
+fn z_named(old: [u64], h: [i64; Z_SIZE], y: [u64], toks: [u64], t: [u8]) -> (r: [u64; old.len])
+{
+  let mut r = old;
+  let base = z_index(z_rd(h, Z_BASE));
+  let many = z_rd(h, Z_NODES);
+  let mut i = 0;
+  while i < many and i < Z_NEW_MOST
+    invariant 0 <= i and base < Z_BIG
+    decreases many - i
+  {
+    let at = base + i as u64;
+    let made = w_usage_of(y, at, 1);
+    if x_kind(r, at) == 4 and made != 0 {
+      let mut e: u64 = 1;
+      let mut found: u64 = 0;
+      while e < base and found == 0
+        decreases base - e
+      {
+        if x_kind(r, e) == 4 and w_usage_of(y, e, 1) == made {
+          let k = w_usage_of(r, e, 1);
+          if 0 < k and k < 1000000000 and x_path_from(toks, t, k) != k { found = k; }
+        }
+        e += 1;
+      }
+      if found != 0 and 4 * at + 1 < r.len { r[4 * at + 1] = found; }
+    }
+    i += 1;
+  }
+  return r;
+}
+
 fn z_found(o: [u8], h: [i64; Z_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8]) -> (r: [u8; o.len])
 {
   let mut r = o;

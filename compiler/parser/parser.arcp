@@ -70,99 +70,136 @@ const P_N_OLD = 67;
 const P_N_DO = 68;
 const P_N_MUTIN = 69;
 const P_N_DEFAULT = 70;
+const P_N_STRUCT = 71;
+const P_N_FIELD = 72;
+const P_N_RULE = 73;
+const P_N_ENUM = 74;
+const P_N_CASE = 75;
+const P_N_SV = 76;
+const P_N_SVF = 77;
+const P_N_CASEV = 78;
+const P_N_CNAME = 79;
+const P_N_IS = 80;
+const P_N_GET = 81;
+const P_N_ARM = 82;
+const P_N_MATCHV = 83;
+const P_N_MATCHS = 84;
+const P_N_TNAME = 85;
 const P_X_NOT = 11;
 const P_X_DEEPER = 30;
-const P_X_OLD = 31;
-const P_X_CALL = 32;
-const P_X_PAREN = 33;
-const P_X_MINUS = 34;
-const P_X_IFV = 35;
-const P_X_LIST = 36;
-const P_X_LETV = 37;
-const P_X_LETMV = 38;
-const P_X_SET = 39;
-const P_X_RETURN = 40;
-const P_X_PRINT = 41;
-const P_X_PRINTE = 42;
-const P_X_READ = 43;
-const P_X_STRAY = 44;
-const P_X_SHORT = 45;
-const P_X_ITEM = 46;
-const P_X_USE = 47;
-const P_X_CONSTV = 48;
-const P_X_ARG = 49;
-const P_X_AT = 50;
-const P_X_IF = 51;
-const P_X_IF1 = 52;
-const P_X_BLOCK = 53;
-const P_X_REQ = 54;
-const P_X_ENS = 55;
-const P_X_HREQ = 56;
-const P_X_HENS = 57;
-const P_X_INV = 58;
-const P_X_PIECE = 59;
-const P_X_PIN = 60;
-const P_X_PTO = 61;
-const P_X_PUT = 62;
-const P_X_CPUT = 63;
-const P_X_SETADD = 64;
-const P_X_SETSUB = 65;
-const P_X_SETMUL = 66;
-const P_X_AS = 67;
-const P_X_TYPED = 68;
-const P_X_PARAM = 69;
-const P_X_PARAMM = 70;
-const P_X_PARAMD = 71;
-const P_X_PARAMMD = 72;
-const P_X_RESULT = 73;
-const P_X_AITEM = 74;
-const P_X_IFV1 = 75;
-const P_X_IFV1B = 76;
-const P_X_IFV2 = 77;
-const P_X_FILL = 78;
-const P_X_LISTO = 79;
-const P_X_LEL = 80;
-const P_X_ARRT = 81;
-const P_X_PARRT = 82;
-const P_X_ARRLEN = 83;
-const P_X_FLO = 84;
-const P_X_FHI = 85;
-const P_X_FORALL = 86;
-const P_X_FTEST = 87;
-const P_X_WHILE = 88;
-const P_X_WH2 = 89;
-const P_X_WH3 = 90;
-const P_X_WH3B = 91;
-const P_X_TRIAL = 92;
-const P_X_FN = 93;
-const P_X_FILE = 94;
+const P_X_MATCHV = 31;
+const P_X_CASEV = 32;
+const P_X_SV = 33;
+const P_X_OLD = 34;
+const P_X_CALL = 35;
+const P_X_PAREN = 36;
+const P_X_MINUS = 37;
+const P_X_IFV = 38;
+const P_X_LIST = 39;
+const P_X_LETV = 40;
+const P_X_LETMV = 41;
+const P_X_SET = 42;
+const P_X_RETURN = 43;
+const P_X_PRINT = 44;
+const P_X_PRINTE = 45;
+const P_X_READ = 46;
+const P_X_STRAY = 47;
+const P_X_SHORT = 48;
+const P_X_ITEM = 49;
+const P_X_USE = 50;
+const P_X_CONSTV = 51;
+const P_X_FIELD = 52;
+const P_X_RULE = 53;
+const P_X_STRUCT = 54;
+const P_X_ENUM = 55;
+const P_X_CTY = 56;
+const P_X_CASE = 57;
+const P_X_CVARG = 58;
+const P_X_SVF = 59;
+const P_X_MV1 = 60;
+const P_X_MATCHS = 61;
+const P_X_MS1 = 62;
+const P_X_ARMV = 63;
+const P_X_ARMB = 64;
+const P_X_ARMBT = 65;
+const P_X_ARMVT = 66;
+const P_X_CSTRAY = 67;
+const P_X_ARG = 68;
+const P_X_AT = 69;
+const P_X_IF = 70;
+const P_X_IF1 = 71;
+const P_X_BLOCK = 72;
+const P_X_REQ = 73;
+const P_X_ENS = 74;
+const P_X_HREQ = 75;
+const P_X_HENS = 76;
+const P_X_REQ2 = 27;
+const P_X_ENS2 = 28;
+const P_X_INV = 77;
+const P_X_PIECE = 78;
+const P_X_PIN = 79;
+const P_X_PTO = 80;
+const P_X_PUT = 81;
+const P_X_CPUT = 82;
+const P_X_SETADD = 83;
+const P_X_SETSUB = 84;
+const P_X_SETMUL = 85;
+const P_X_AS = 86;
+const P_X_TYPED = 87;
+const P_X_PARAM = 88;
+const P_X_PARAMM = 89;
+const P_X_PARAMD = 90;
+const P_X_PARAMMD = 91;
+const P_X_RESULT = 92;
+const P_X_AITEM = 93;
+const P_X_IFV1 = 94;
+const P_X_IFV1B = 95;
+const P_X_IFV2 = 96;
+const P_X_FILL = 97;
+const P_X_LISTO = 98;
+const P_X_LEL = 99;
+const P_X_ARRT = 100;
+const P_X_PARRT = 101;
+const P_X_ARRLEN = 102;
+const P_X_FLO = 103;
+const P_X_FHI = 104;
+const P_X_FORALL = 105;
+const P_X_FTEST = 106;
+const P_X_WHILE = 107;
+const P_X_WH2 = 108;
+const P_X_WH3 = 109;
+const P_X_WH3B = 110;
+const P_X_TRIAL = 111;
+const P_X_FN = 112;
+const P_X_FILE = 113;
 const P_X_AND2 = 26;
-const P_X_ONE = 95;
-const P_X_LETF = 96;
-const P_X_IF2 = 97;
-const P_X_WH4 = 98;
-const P_X_DITEM = 99;
-const P_X_CONSTF = 100;
-const P_X_ELIFV = 101;
-const P_X_MITEM = 102;
-const P_X_MUT = 103;
-const P_X_ELIF = 104;
-const P_X_LETMF = 105;
-const P_X_PAIR = 106;
+const P_X_IS = 114;
+const P_X_ONE = 115;
+const P_X_LETF = 116;
+const P_X_LETMF = 117;
+const P_X_IF2 = 118;
+const P_X_WH4 = 119;
+const P_X_DITEM = 120;
+const P_X_CONSTF = 121;
+const P_X_ELIFV = 122;
+const P_X_MITEM = 123;
+const P_X_MUT = 124;
+const P_X_ELIF = 125;
+const P_X_PAIR = 126;
 const P_S_END = 1;
 const P_S_NEG = 2;
 const P_S_UN = 3;
 const P_S_CMPR = 4;
 const P_S_AFTER = 5;
-const P_S_DONE = 6;
-const P_S_CLOSE = 7;
-const P_S_CLOSES = 8;
-const P_S_CLOSEM = 9;
-const P_S_POSTM = 10;
-const P_S_MUT1 = 11;
-const P_S_MUT2 = 12;
-const P_S_MUT3 = 13;
-const P_S_OLD1 = 14;
+const P_S_ISEND = 6;
+const P_S_DONE = 7;
+const P_S_CLOSE = 8;
+const P_S_CLOSES = 9;
+const P_S_CLOSEM = 10;
+const P_S_POSTM = 11;
+const P_S_MUT1 = 12;
+const P_S_MUT2 = 13;
+const P_S_MUT3 = 14;
 const P_S_OLD2 = 15;
 const P_S_OLD3 = 16;
 const P_S_ARG = 17;
@@ -260,6 +297,23 @@ const P_S_REDO = 108;
 const P_S_REQP = 109;
 const P_S_ENSP = 110;
 const P_S_USE2 = 111;
+const P_S_SNAME = 112;
+const P_S_ENAME = 113;
+const P_S_FIELD = 114;
+const P_S_FCOL = 115;
+const P_S_RULES = 116;
+const P_S_ECASE = 117;
+const P_S_CTY = 118;
+const P_S_CASE2 = 119;
+const P_S_CVA = 120;
+const P_S_SF = 121;
+const P_S_ARMB = 122;
+const P_S_ARMV = 123;
+const P_S_AN = 124;
+const P_S_ISN = 125;
+const P_S_ISC = 126;
+const P_S_PLD = 127;
+const P_CAPITAL = 55; // so much more is the code of a word that is written with a capital letter, as in words.in
 // What a step can do, as one number: the next state, and a sum of these. `p_parse` does it in the order of the list in README.md.
 const P_PUSH = 128; // times the kind of the new frame
 const P_NODE = 16384; // times the kind of the new node
@@ -285,19 +339,32 @@ const P_COPY = 2199023255552; // the value is used a second time
 const P_TRY = 4398046511104; // from here on a P_FAIL only comes back to this place
 const P_TRIED = 8796093022208;
 const P_WRONG = 309237645312; // P_FAIL + P_NOTE
-const P_CODE = 17592186044416; // which error it is: 0 AP0001, 1 AP0002, 2 AP0102, 3 AP0104, 4 AP0111, 5 AP0112, 6 AP0206, 7 AP0109
+const P_CODE = 17592186044416; // which error it is: 0 AP0001, 1 AP0002, 2 AP0102, 3 AP0104, 4 AP0111, 5 AP0112, 6 AP0206, 7 AP0109, 8 AP0123
 const P_NONE = 1099511627776; // the place of a slip that is not there
+
+// What the word k is when it starts a statement: `Let` is taken for `let`, unless something is stored there.
+fn p_small(k: u64, k1: u64) -> (r: u64)
+  ensures r <= k
+{
+  if k < P_K_AND + P_CAPITAL or p_is_store(k1) { return k; }
+  let c = k - P_CAPITAL;
+  if p_is_statement(c) or c == P_K_FN or c == P_K_NOT or c == P_K_TRUE or c == P_K_FALSE or c == P_K_FORALL { return c; }
+  return k;
+}
 
 fn p_is_text(k: u64) -> (r: bool) = k == P_K_TEXT or k == P_K_TEXT0;
 fn p_is_print(k: u64) -> (r: bool) = k == P_K_PRINT or k == P_K_PRINTERR;
 // Words that come with the language, and are no names that can be made.
 fn p_is_given(k: u64) -> (r: bool) = P_K_GIVEN <= k and k <= P_K_PRINTERR;
 fn p_is_name(k: u64) -> (r: bool) = 70 <= k;
-fn p_is_statement(k: u64) -> (r: bool) = k == P_K_LET or k == P_K_IF or k == P_K_WHILE or k == P_K_RETURN or p_is_print(k);
-fn p_is_top(k: u64) -> (r: bool) = k == P_K_FN or k == P_K_CONSTTOP or k == P_K_END;
+fn p_is_statement(k: u64) -> (r: bool) = k == P_K_LET or k == P_K_IF or k == P_K_WHILE or k == P_K_RETURN or k == P_K_MATCH or p_is_print(k);
+fn p_is_top(k: u64) -> (r: bool) = k == P_K_FN or k == P_K_CONSTTOP or k == P_K_STRUCTTOP or k == P_K_ENUMTOP or k == P_K_END;
 fn p_is_store(k: u64) -> (r: bool) = k == P_K_ASSIGN or (P_K_PLUSEQ <= k and k <= P_K_TIMESEQ);
 fn p_is_value(k: u64) -> (r: bool) = k == P_K_NUM or p_is_text(k) or p_is_name(k) or k == P_K_TRUE or k == P_K_FALSE or k == P_K_NOT or k == P_K_LPAREN;
 fn p_is_word(k: u64) -> (r: bool) = 41 <= k;
+
+// A word that starts with a capital letter.
+fn p_is_big(k: u64) -> (r: bool) = k == P_K_BIG or k == P_K_CAP or k == P_K_CAPTYPE or k >= P_K_AND + P_CAPITAL;
 
 // A name was wanted, and there is none, or it is the name of a constant.
 fn p_no_name(c0: bool) -> (r: u64) = if c0 { P_WRONG + 2 * P_CODE } else { P_WRONG };
@@ -350,10 +417,11 @@ fn p_node_of(k: u64) -> (r: u64)
   return P_N_IMPLIES;
 }
 
-// Where a value or a part of it can start.
-fn p_start(st: u64, k: u64, k1: u64, k2: u64, k3: u64, c0: bool) -> (r: u64)
+// Where a value or a part of it can start. mk says more about the name that is here: 1 an enum of this file has it, + 2 it was used as
+// a type, + 4 a type with it was made; + 8 when a `=` is five tokens further.
+fn p_start(st: u64, k: u64, k1: u64, k2: u64, k3: u64, c0: bool, mk: u64) -> (r: u64)
   requires k < 128
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
   if st == P_S_NEG and (k == P_K_NOT or k == P_K_BANG) {
     let a = P_PUSH * P_X_NOT + P_EMPTY + P_DEEP + P_ADV + P_S_NEG;
@@ -361,9 +429,15 @@ fn p_start(st: u64, k: u64, k1: u64, k2: u64, k3: u64, c0: bool) -> (r: u64)
     return a;
   }
   if k == P_K_FORALL and st != P_S_UN { return P_PUSH * P_X_DEEPER + P_EMPTY + P_DEEP + P_S_FORALL; }
+  if k == P_K_MATCH { return P_PUSH * P_X_MATCHV + P_EMPTY + P_DEEP + P_HEADOFF + P_ADV + P_S_NEG; }
+  if p_is_name(k) and k1 == P_K_COLONS and (p_is_big(k) or mk % 4 != 0) { return P_PUSH * P_X_CASEV + P_EMPTY + P_HEADOFF + 2 * P_ADV + P_S_CASE2; }
+  // No block starts like this. `{ x: i32 = 3; }` is a block with a forgotten `let`, and `{ t, n = read_file(p); }` one that reads.
+  if p_is_name(k) and k1 == P_K_LBRACE and p_is_name(k2) and (k3 == P_K_COMMA or k3 == P_K_COLON) and mk / 8 % 2 == 0 {
+    return P_PUSH * P_X_SV + P_EMPTY + P_HEADOFF + 2 * P_ADV + P_S_SF;
+  }
   if k == P_K_READFILE or k == P_K_PRINTERR { return P_WRONG; }
   if p_is_name(k) {
-    if k == P_K_OLD and k1 == P_K_LPAREN and p_is_name(k2) and k3 == P_K_RPAREN { return P_PUSH * P_X_OLD + P_EMPTY + 2 * P_ADV + P_S_OLD1; }
+    if k == P_K_OLD and k1 == P_K_LPAREN and p_is_name(k2) and k3 == P_K_RPAREN { return P_PUSH * P_X_OLD + P_EMPTY + 2 * P_ADV + P_S_MUT1; }
     if k1 == P_K_LPAREN { return P_PUSH * P_X_CALL + P_EMPTY + P_HEADOFF + 2 * P_ADV + P_S_ARG; }
     let a = P_NODE * (if c0 { P_N_CREF } else { P_N_NAME }) + P_ADV;
     if k1 == P_K_LBRACK { return a + P_S_INDEX; }
@@ -383,7 +457,7 @@ fn p_start(st: u64, k: u64, k1: u64, k2: u64, k3: u64, c0: bool) -> (r: u64)
 }
 
 fn p_semicolon(k: u64, nl: bool, ft: u64, dup: bool) -> (r: u64)
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
   let mut a = P_ADV;
   if k != P_K_SEMI {
@@ -408,9 +482,162 @@ fn p_semicolon(k: u64, nl: bool, ft: u64, dup: bool) -> (r: u64)
   return P_FAIL + 7 * P_NOTE;
 }
 
+// Behind a field, a case or an arm: a `,` or the end. A forgotten `,` is put right.
+fn p_part_ends(k: u64) -> (r: u64)
+  ensures r < 274877906944 or r == P_WRONG
+{
+  if k == P_K_RBRACE { return 0; }
+  if k == P_K_COMMA { return P_ADV; }
+  if k == P_K_SEMI { return P_NOTE + P_ADV; }
+  if p_is_name(k) { return 2 * P_NOTE; }
+  return P_WRONG;
+}
+
+// Behind one of `(a, b)`: go on in state st, or it is closed.
+fn p_next_in(k: u64, k1: u64, st: u64) -> (r: u64)
+  requires st < 128
+  ensures r < 281474976710656
+{
+  let a = P_RETAG + P_PUSH * P_X_ITEM;
+  if k == P_K_RPAREN { return a + P_ADV + P_ZERO + P_S_CLOSE; }
+  if k != P_K_COMMA { return P_WRONG; }
+  if k1 == P_K_RPAREN { return a + 2 * P_ADV + P_ZERO + P_S_CLOSE; }
+  return a + P_ADV + st;
+}
+
+// The same as `p_done`, for what only structs and enums have.
+fn p_made_done(k: u64, k1: u64, ft: u64, vk: u64) -> (r: u64)
+  ensures r < 281474976710656
+{
+  if ft == P_X_FIELD {
+    if vk == P_N_ARR { return P_FAIL + 6 * P_NOTE + 5 * P_CODE; }
+    let e = p_part_ends(k);
+    if e == P_WRONG { return e; }
+    return P_NODE * P_N_FIELD + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + e + P_S_FIELD;
+  }
+  if ft == P_X_RULE { return P_NODE * P_N_RULE + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_S_RULES; }
+  if ft == P_X_STRUCT { return P_NODE * P_N_STRUCT + P_FRAME + P_POP + P_PUSH * P_X_ITEM + P_S_LATE; }
+  if ft == P_X_ENUM { return P_NODE * P_N_ENUM + P_FRAME + P_POP + P_PUSH * P_X_ITEM + P_S_LATE; }
+  if ft == P_X_CTY {
+    if vk == P_N_ARR { return P_FAIL + 3 * P_NOTE + 5 * P_CODE; }
+    return p_next_in(k, k1, P_S_CTY);
+  }
+  if ft == P_X_CASE {
+    let e = p_part_ends(k);
+    if e == P_WRONG { return e; }
+    return P_NODE * P_N_CASE + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + e + P_S_ECASE;
+  }
+  if ft == P_X_CVARG { return p_next_in(k, k1, P_S_CVA); }
+  if ft == P_X_CASEV { return P_NODE * P_N_CASEV + P_FRAME + P_POP + P_S_POST; }
+  if ft == P_X_SVF {
+    let e = p_part_ends(k);
+    if e == P_WRONG { return e; }
+    return P_NODE * P_N_SVF + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + e + P_S_SF;
+  }
+  if ft == P_X_SV { return P_NODE * P_N_SV + P_FRAME + P_POP + P_S_POST; }
+  if ft == P_X_MATCHV { if k == P_K_LBRACE { return P_RETAG + P_PUSH * P_X_MV1 + P_HEADOFF + P_ADV + P_S_ARMV; } return P_WRONG; }
+  if ft == P_X_MATCHS { if k == P_K_LBRACE { return P_RETAG + P_PUSH * P_X_MS1 + P_ADV + P_S_ARMB; } return P_WRONG; }
+  if ft == P_X_MV1 { return P_NODE * P_N_MATCHV + P_FRAME + P_POP + P_S_POST; }
+  if ft == P_X_MS1 { return P_NODE * P_N_MATCHS + P_FRAME + P_POP + P_S_STMTEND; }
+  if ft == P_X_ARMV or ft == P_X_ARMB {
+    // The names have been read, and now the value or the block.
+    if k != P_K_FATARROW { return P_WRONG; }
+    if (k1 == P_K_LBRACE) != (ft == P_X_ARMB) { return P_FAIL + 5 * P_NOTE; }
+    if ft == P_X_ARMB { return P_RETAG + P_PUSH * P_X_ARMBT + P_ADV + P_S_BLOCK; }
+    return P_RETAG + P_PUSH * P_X_ARMVT + P_DEEP + P_ADV + P_S_NEG;
+  }
+  if ft == P_X_ARMVT {
+    let e = p_part_ends(k);
+    if e == P_WRONG { return e; }
+    return P_NODE * P_N_ARM + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + e + P_S_ARMV;
+  }
+  if ft == P_X_CSTRAY { if k == P_K_SEMI or k == P_K_RBRACE { return P_FAIL + 3 * P_NOTE; } return P_WRONG; }
+  return P_FAIL + 7 * P_NOTE;
+}
+
+// And the states that only they have.
+fn p_made_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, c0: bool, ft: u64, mk: u64) -> (r: u64)
+  ensures r < 281474976710656
+{
+  if st == P_S_SNAME or st == P_S_ENAME {
+    if not p_may_be(k, c0) { return p_no_name(c0 or p_is_given(k)); }
+    if k == P_K_MEANT or k == P_K_CAPTYPE or mk / 4 % 2 == 1 { return P_WRONG + 2 * P_CODE; }
+    if k1 != P_K_LBRACE { return P_FAIL + 5 * P_NOTE; }
+    return P_PUSH * (if st == P_S_SNAME { P_X_STRUCT } else { P_X_ENUM }) + P_EMPTY + 2 * P_ADV + (if st == P_S_SNAME { P_S_FIELD } else { P_S_ECASE });
+  }
+  if st == P_S_FIELD {
+    if k == P_K_RBRACE { if ft == P_X_STRUCT { return P_FAIL + 3 * P_NOTE; } return P_ADV + P_S_RULES; }
+    if p_may_be(k, c0) { return P_NODE * P_N_NAME + P_ADV + P_S_FCOL; }
+    return p_no_name(c0 or p_is_given(k));
+  }
+  if st == P_S_FCOL { if k == P_K_COLON { return P_PUSH * P_X_FIELD + P_ADV + P_S_TYPE; } return P_WRONG; }
+  if st == P_S_RULES {
+    if k == P_K_INVARIANT { return P_PUSH * P_X_RULE + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; }
+    if k == P_K_SEMI { return P_NOTE + P_ADV + P_ZERO + P_S_CLOSE; }
+    return P_ZERO + P_S_CLOSE;
+  }
+  if st == P_S_ECASE {
+    if k == P_K_RBRACE {
+      if ft == P_X_ENUM { return P_FAIL + 3 * P_NOTE; }
+      if k1 == P_K_INVARIANT { return P_FAIL + 5 * P_NOTE; }
+      if k1 == P_K_SEMI { return 5 * P_NOTE + 2 * P_ADV + P_ZERO + P_S_CLOSE; }
+      return P_ADV + P_ZERO + P_S_CLOSE;
+    }
+    if not p_is_name(k) { return P_WRONG; }
+    if k1 == P_K_LPAREN { return P_PUSH * P_X_CASE + P_EMPTY + 2 * P_ADV + P_S_CTY; }
+    return P_PUSH * P_X_CASE + P_EMPTY + P_ADV + P_ZERO + P_S_CLOSE;
+  }
+  if st == P_S_CTY { return P_PUSH * P_X_CTY + P_EMPTY + P_S_TYPE; }
+  if st == P_S_CASE2 {
+    // The name of the case, in a value or in front of the `=>` of an arm.
+    if not p_is_name(k) { return P_WRONG; }
+    if k1 == P_K_LPAREN { return 2 * P_ADV + (if ft == P_X_CASEV { P_S_CVA } else { P_S_AN }); }
+    return P_ADV + P_ZERO + P_S_CLOSE;
+  }
+  if st == P_S_CVA { return P_PUSH * P_X_CVARG + P_EMPTY + P_DEEP + P_S_NEG; }
+  if st == P_S_SF {
+    if k == P_K_RBRACE { return P_ADV + P_ZERO + P_S_CLOSE; }
+    if not p_is_name(k) or k1 == P_K_COMMA or k1 == P_K_RBRACE { return P_WRONG; }
+    if k1 != P_K_COLON { return P_FAIL + 5 * P_NOTE; }
+    return P_PUSH * P_X_SVF + P_EMPTY + P_DEEP + 2 * P_ADV + P_S_NEG;
+  }
+  if st == P_S_ARMB or st == P_S_ARMV {
+    if k == P_K_RBRACE { return P_ADV + P_ZERO + P_S_CLOSE; }
+    if not p_is_name(k) or k1 != P_K_COLONS { return P_WRONG; }
+    return P_PUSH * (if st == P_S_ARMB { P_X_ARMB } else { P_X_ARMV }) + P_EMPTY + 2 * P_ADV + P_S_CASE2;
+  }
+  if st == P_S_AN {
+    if not p_may_be(k, c0) { return p_no_name(c0 or p_is_given(k)); }
+    let a = P_NODE * P_N_NAME + P_PUSH * P_X_ITEM;
+    if k1 == P_K_RPAREN { return a + 2 * P_ADV + P_ZERO + P_S_CLOSE; }
+    if k1 != P_K_COMMA { return P_FAIL + 5 * P_NOTE; }
+    if k2 == P_K_RPAREN { return a + 3 * P_ADV + P_ZERO + P_S_CLOSE; }
+    return a + 2 * P_ADV + P_S_AN;
+  }
+  if st == P_S_ISN {
+    if not p_is_name(k) or k1 != P_K_COLONS { return P_WRONG; }
+    return P_NODE * P_N_CNAME + 2 * P_ADV + P_S_ISC;
+  }
+  if st == P_S_ISC {
+    if not p_is_name(k) { return P_WRONG; }
+    if k1 == P_K_LPAREN { return P_FAIL + 5 * P_NOTE; }
+    return P_NODE * P_N_IS + P_FRAME + P_POP + P_ADV + P_S_ISEND;
+  }
+  if st == P_S_PLD {
+    // `p.a.x` in front of a `=`. What else starts like this is a value.
+    if k == P_K_DOT and p_is_name(k1) and k2 != P_K_LPAREN { return P_NODE * P_N_GET + P_HERE + 2 * P_ADV + P_S_PLD; }
+    if p_is_store(k) {
+      if ft == P_X_CSTRAY { return P_FAIL + 3 * P_NOTE + 3 * P_CODE; }
+      return P_POP + P_S_STORE;
+    }
+    return P_S_POST;
+  }
+  return P_FAIL + 7 * P_NOTE;
+}
+
 // The value of a frame has been read to its end.
 fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (r: u64)
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
   if ft == P_X_PAREN { if k == P_K_RPAREN { return P_POP + P_ADV + P_S_POST; } return P_WRONG; }
   if ft == P_X_ARG { return P_RETAG + P_PUSH * P_X_ITEM + P_S_SEP; }
@@ -424,6 +651,8 @@ fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (
     if k == P_K_ASSIGN and k1 != P_K_LBRACE { return a + P_PUSH * (if ft == P_X_REQ { P_X_HREQ } else { P_X_HENS }) + P_ADV + P_S_TRIAL; }
     return a + P_PUSH * P_X_ITEM + P_S_CLAUSE2;
   }
+  // The second time: no body can start here any more, so a `=` behind `is T::A` is one.
+  if ft == P_X_REQ2 or ft == P_X_ENS2 { return P_NODE * (if ft == P_X_REQ2 { P_N_REQ } else { P_N_ENS }) + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_S_CLAUSE2; }
   if ft == P_X_INV { return P_RETAG + P_PUSH * P_X_ITEM + P_S_INV; }
   if ft == P_X_PIECE { return P_RETAG + P_PUSH * P_X_ITEM + P_S_PSEP; }
   if ft == P_X_READ { if k == P_K_RPAREN { return P_ADV + P_S_KEPT; } return P_WRONG; }
@@ -478,7 +707,7 @@ fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (
   if ft == P_X_FILL { if k == P_K_RBRACK { return P_NODE * P_N_FILL + P_FRAME + P_POP + P_ADV + P_S_POST; } return P_WRONG; }
   if ft == P_X_LISTO { return P_NODE * P_N_LIST + P_FRAME + P_POP + P_S_POST; }
   if ft == P_X_ARRT or ft == P_X_PARRT {
-    if vk == P_N_ARR { return P_FAIL + 3 * P_NOTE + 5 * P_CODE; }
+    if vk == P_N_ARR or vk == P_N_TNAME { return P_FAIL + 3 * P_NOTE + 5 * P_CODE; }
     if k == P_K_SEMI { return P_RETAG + P_PUSH * P_X_ARRLEN + P_ADV + P_S_UN; }
     if k == P_K_RBRACK and ft == P_X_PARRT { return P_RETAG + P_PUSH * P_X_ARRLEN + P_ZERO + P_S_DONE; }
     if k == P_K_RBRACK { return P_WRONG + 5 * P_CODE; }
@@ -497,8 +726,8 @@ fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (
     if k == P_K_COLON { return P_RETAG + P_PUSH * P_X_FTEST + P_DEEP + P_ADV + P_S_NEG; }
     return P_WRONG;
   }
-  if ft == P_X_DEEPER { return P_POP + P_S_AFTER; } // a `forall` counts for two levels, itself and its test
-  if ft == P_X_FTEST { return P_NODE * P_N_FORALL + P_FRAME + P_POP + P_S_AFTER; }
+  if ft == P_X_DEEPER { return P_POP + P_S_ISEND; } // a `forall` counts for two levels, itself and its test
+  if ft == P_X_FTEST { return P_NODE * P_N_FORALL + P_FRAME + P_POP + P_S_ISEND; }
   // loops
   if ft == P_X_WHILE { return P_RETAG + P_PUSH * P_X_WH2 + P_S_INV; }
   if ft == P_X_WH2 {
@@ -511,7 +740,7 @@ fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (
     return P_KEEP + P_PUSH * P_X_WH3B + P_S_WHB;
   }
   // A value that nothing is done with
-  if ft == P_X_STRAY { if k == P_K_SEMI or k == P_K_RBRACE { return P_FAIL + 3 * P_NOTE; } return P_WRONG; }
+  if ft == P_X_STRAY { if k == P_K_SEMI or k == P_K_RBRACE { return 3 * P_NOTE + P_NODE * P_N_DO + P_FRAME + P_POP + (if k == P_K_SEMI { P_ADV } else { 0 }) + P_S_STMTEND; } return P_WRONG; }
   // The rest of `... = value;` behind a contract
   if ft == P_X_TRIAL {
     let a = P_NODE * P_N_SHORT + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_TRIED + P_S_FNENDS;
@@ -521,30 +750,34 @@ fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (
   }
   if ft == P_X_FN { return P_NODE * P_N_FN + P_FRAME + P_POP + P_PUSH * P_X_ITEM + P_S_LATE; }
   if ft == P_X_FILE { return P_NODE * P_N_FILE + P_FRAME + P_POP + P_S_END; }
-  return P_FAIL + 7 * P_NOTE;
+  return p_made_done(k, k1, ft, vk);
 }
 
-// Behind a value: does an operator go on, or is it the end?
-fn p_after(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, head: bool, depth: u64, dup: bool) -> (r: u64)
+// Behind a value: does an operator go on, or is it the end? over: the value ends with `is T::A`, or an `is` stands behind a comparison;
+// then only `and`, `or` and `implies` can go on, and all else ends it.
+fn p_after(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, head: bool, depth: u64, dup: bool, over: bool) -> (r: u64)
   requires k < 128 and run <= 1000000000 and depth <= 1000
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
-  let lv = if k == P_K_ASSIGN and not head { 5 } else { p_level(k) };
+  let lv = if over and (k == P_K_ASSIGN or k == P_K_IS or p_level(k) >= 5) { 0 } else if (k == P_K_ASSIGN and not head) or k == P_K_IS { 5 } else { p_level(k) };
+  let then = if over { P_S_ISEND } else { P_S_AFTER };
   let fl = p_frame_level(ft);
   if fl > 0 {
     if lv == 5 and fl == 5 {
+      if k == P_K_IS { return P_NODE * ft + P_FRAME + P_POP + P_S_ISEND; }
       if (P_N_LT <= ft and ft <= P_N_LE and P_K_LT <= k and k <= P_K_LE) or (P_N_GT <= ft and ft <= P_N_GE and P_K_GT <= k and k <= P_K_GE) {
         return P_NODE * ft + P_FRAME + P_POP + P_RUN1 + P_S_CHAIN;
       }
       return P_WRONG;
     }
-    if ft == P_X_AND2 { return P_NODE * P_N_AND + P_FRAME + P_POP + P_S_AFTER; }
-    if lv < fl { return P_NODE * ft + P_FRAME + P_POP + P_S_AFTER; }
+    if ft == P_X_AND2 { return P_NODE * P_N_AND + P_FRAME + P_POP + then; }
+    if lv < fl { return P_NODE * ft + P_FRAME + P_POP + then; }
     if lv == fl and lv != 1 { return P_NODE * ft + P_FRAME + P_POP + P_RUN1 + P_S_AFTER; }
   } else if lv == 0 or (lv < 6 and (ft == P_X_FLO or ft == P_X_FHI or ft == P_X_FILL or ft == P_X_ARRLEN)) {
     return p_done(k, k1, nl, ft, vk, run, dup);
   }
   if lv == 8 { return P_PUSH * P_X_AS + P_DEEP + P_S_AS1; }
+  if k == P_K_IS { return P_PUSH * P_X_IS + P_ADV + P_S_ISN; }
   let a = P_PUSH * p_node_of(k) + P_ADV + (if k == P_K_ANDAND or k == P_K_OROR or k == P_K_FATARROW or k == P_K_ASSIGN { P_NOTE } else { 0 });
   if lv == 1 { return a + P_DEEP + P_S_NEG; }
   if lv == 5 { return a + P_S_CMPR; }
@@ -554,28 +787,32 @@ fn p_after(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, head: bool, de
 }
 
 fn p_block(k: u64) -> (r: u64)
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
   if p_is_statement(k) and k != P_K_IF { return P_PUSH * P_X_ONE + P_EMPTY + P_DEEP + P_S_ONE; }
   return P_PUSH * P_X_BLOCK + P_EMPTY + P_DEEP + P_S_OPEN;
 }
 
 fn p_statement(k: u64, k1: u64, k2: u64, k3: u64, c0: bool) -> (r: u64)
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
   if k == P_K_RBRACE { return P_ADV + P_ZERO + P_S_CLOSE; }
   if k == P_K_LET { return P_PUSH * P_X_LETF + P_EMPTY + P_ADV + P_S_LET1; }
   if k == P_K_IF { return P_PUSH * P_X_IF + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; }
+  if k == P_K_MATCH { return P_PUSH * P_X_MATCHS + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; }
   if k == P_K_WHILE { return P_PUSH * P_X_WHILE + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; }
   if k == P_K_RETURN {
-    if k1 == P_K_SEMI or k1 == P_K_RBRACE { return P_WRONG; }
+    if k1 == P_K_SEMI { return P_NOTE + P_NODE * P_N_NAME + 2 * P_ADV + P_S_STMTEND; }
+    if k1 == P_K_RBRACE { return P_NOTE + P_NODE * P_N_NAME + P_ADV + P_S_STMTEND; }
     return P_PUSH * P_X_RETURN + P_EMPTY + P_DEEP + P_ADV + P_S_NEG;
   }
   if p_is_print(k) and not (k == P_K_PRINTERR and k1 == P_K_COLON) {
     if k1 != P_K_LPAREN { return P_FAIL + 5 * P_NOTE; }
     return P_PUSH * (if k == P_K_PRINT { P_X_PRINT } else { P_X_PRINTE }) + P_EMPTY + 2 * P_ADV + P_S_PIECE;
   }
-  if p_is_top(k) { return P_FAIL + 2 * P_NOTE; }
+  if p_is_top(k) { return 2 * P_NOTE + P_ZERO + P_S_CLOSE; }
+  if k == P_K_CONST and p_is_name(k1) and (k2 == P_K_ASSIGN or k2 == P_K_COLON) { return P_NOTE + P_PUSH * P_X_LETF + P_EMPTY + P_ADV + P_S_LETN; }
+  if k == P_K_TYPENAME and p_is_name(k1) and (k2 == P_K_ASSIGN or k2 == P_K_COLON) { return P_NOTE + P_PUSH * P_X_LETMF + P_EMPTY + P_ADV + P_S_LETN; }
   if p_is_name(k) {
     if k == P_K_LOOPS { return P_WRONG; }
     if p_is_store(k1) {
@@ -583,12 +820,16 @@ fn p_statement(k: u64, k1: u64, k2: u64, k3: u64, c0: bool) -> (r: u64)
       if p_is_given(k) { return p_no_name(true); }
       return P_NODE * P_N_NAME + P_ADV + P_S_STORE;
     }
-    if k == P_K_CAP or k == P_K_CAPTYPE or k1 == P_K_COLON { return P_WRONG; }
-    if (k == P_K_MAKES or k == P_K_MEANT) and p_is_name(k1) and (k2 == P_K_ASSIGN or k2 == P_K_COLON) { return P_WRONG; }
+    if k == P_K_CAP or k == P_K_CAPTYPE or k >= P_K_AND + P_CAPITAL { return P_WRONG; }
+    if (k == P_K_MAKES or k == P_K_MEANT) and p_is_name(k1) and (k2 == P_K_ASSIGN or k2 == P_K_COLON) { return P_NOTE + P_PUSH * P_X_LETMF + P_EMPTY + P_ADV + P_S_LETN; }
     if (k == P_K_USE or k == P_K_USES) and (p_is_word(k1) or p_is_text(k1)) { return P_WRONG; }
+    if k1 == P_K_COLON { return P_NOTE + P_PUSH * P_X_LETMF + P_EMPTY + P_S_LETN; }
     if k1 == P_K_COMMA {
       if c0 or p_is_given(k) { return p_no_name(true); }
       return P_PUSH * P_X_READ + P_EMPTY + P_S_READA;
+    }
+    if k1 == P_K_DOT and p_is_name(k2) and k3 != P_K_LPAREN {
+      return P_PUSH * (if c0 { P_X_CSTRAY } else { P_X_STRAY }) + P_EMPTY + P_DEEP + P_NODE * (if c0 { P_N_CREF } else { P_N_NAME }) + P_ADV + P_S_PLD;
     }
     if k == P_K_READFILE { return P_WRONG; }
     if k1 == P_K_LBRACK { return P_PUSH * P_X_STRAY + P_EMPTY + P_S_PLACE; }
@@ -605,59 +846,75 @@ fn p_statement(k: u64, k1: u64, k2: u64, k3: u64, c0: bool) -> (r: u64)
 }
 
 fn p_clauses(k: u64, k1: u64) -> (r: u64)
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
   if k == P_K_REQUIRES { return P_ADV + P_S_REQ; }
   if k == P_K_ENSURES { return P_ADV + P_S_ENS; }
   if k == P_K_ASSIGN {
     if k1 != P_K_LBRACE { return P_ADV + P_S_SHORT; }
-    return P_WRONG;
+    return P_NOTE + P_ADV + P_S_BLOCK;
   }
-  if p_is_statement(k) { return P_FAIL + 2 * P_NOTE; }
+  if p_is_statement(k) { return 2 * P_NOTE + P_PUSH * P_X_BLOCK + P_EMPTY + P_DEEP + P_S_STMT; }
   return p_block(k);
 }
 
-fn p_block_end(k: u64, ft: u64) -> (r: u64)
-  ensures r < 140737488355328
+fn p_block_end(k: u64, k1: u64, ft: u64) -> (r: u64)
+  ensures r < 281474976710656
 {
   if ft == P_X_IF1 {
+    if k == P_K_ELSE and k1 == P_K_ELIF { return P_FAIL + 5 * P_NOTE; }
     if k == P_K_ELSE { return P_PUSH * P_X_IF2 + P_ADV + P_S_ELSE; }
-    if k == P_K_ELIF { return P_WRONG; }
+    if k == P_K_ELIF { return P_NOTE + P_PUSH * P_X_IF2 + P_S_ELSE; }
     return P_PUSH * P_X_IF2 + P_ZERO + P_S_BLOCKEND;
   }
   if ft == P_X_IF2 { return P_NODE * P_N_SIDES + P_FRAME + P_POP + P_S_IFEND; }
   if ft == P_X_WH4 { return P_NODE * P_N_TURN + P_FRAME + P_POP + P_S_BLOCKEND; }
   if ft == P_X_WH3B { return P_NODE * P_N_LOOP + P_FRAME + P_POP + P_S_BLOCKEND; }
+  if ft == P_X_ARMBT { return P_NODE * P_N_ARM + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + (if k == P_K_COMMA { P_ADV } else { 0 }) + P_S_ARMB; }
   if ft == P_X_WH2 { return P_NODE * P_N_WHILE + P_FRAME + P_POP + P_S_STMTEND; }
   if ft == P_X_FN or ft == P_X_ITEM or ft == P_X_DITEM or ft == P_X_AITEM { return P_PUSH * P_X_ITEM + P_S_FNEND; }
   return P_FAIL + 7 * P_NOTE;
 }
 
+// `use`, or how other languages say it.
+fn p_uses(k: u64, k1: u64) -> (r: bool) = k == P_K_USE or (k == P_K_USES and (p_is_word(k1) or p_is_text(k1)));
+
 fn p_top(k: u64, k1: u64, late: bool) -> (r: u64)
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
   if k == P_K_FN { return P_ADV + P_S_FNN; }
+  if k == P_K_STRUCT or k == P_K_STRUCTTOP { return P_ADV + P_S_SNAME; }
+  if k == P_K_ENUM or k == P_K_ENUMTOP { return P_ADV + P_S_ENAME; }
   if k == P_K_CONST or k == P_K_CONSTTOP { return P_PUSH * P_X_CONSTF + P_EMPTY + P_ADV + P_S_LETN; }
   if k == P_K_USE and not late { return P_PUSH * P_X_USE + P_EMPTY + P_ADV + P_S_USE1; }
+  if p_uses(k, k1) { return P_NOTE + P_PUSH * P_X_USE + P_EMPTY + P_ADV + P_S_USE1; }
+  if (k == P_K_FUNCS or k == P_K_FN + P_CAPITAL) and p_is_name(k1) { return P_NOTE + P_ADV + P_S_FNN; }
   if k == P_K_END { return P_ZERO + P_S_CLOSE; }
   return P_WRONG;
 }
 
 // All rules. A state says what can stand here.
-fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u64, vk: u64, run: u64, head: bool, depth: u64, dup: bool) -> (r: u64)
+fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u64, vk: u64, run: u64, head: bool, depth: u64, dup: bool, mk: u64) -> (r: u64)
   requires k < 128 and run <= 1000000000 and depth <= 1000
-  ensures r < 140737488355328
+  ensures r < 281474976710656
 {
   if st <= P_S_POST {
     // values
     if st == P_S_POST {
+      if k == P_K_DOT and not nl and vk != P_N_NUM and vk != P_N_NEGNUM and vk != P_N_LEN {
+        // A field. In front of a `(` it would be a method.
+        if k1 == P_K_NUM { return P_WRONG + 8 * P_CODE; }
+        if not p_is_name(k1) or k2 == P_K_LPAREN { return P_FAIL + 5 * P_NOTE; }
+        return P_NODE * P_N_GET + P_HERE + 2 * P_ADV + P_S_POST;
+      }
       if (k == P_K_LBRACK or k == P_K_DOT) and not nl { return P_WRONG; }
       if ft == P_X_MINUS { return P_NODE * (if vk == P_N_NUM or vk == P_N_NEGNUM { P_N_NEGNUM } else { P_N_NEG }) + P_FRAME + P_POP + P_S_POST; }
       if ft == P_X_ELIFV { return P_POP + P_S_IFVEND; }
-      return p_after(k, k1, nl, ft, vk, run, head, depth, dup);
+      return p_after(k, k1, nl, ft, vk, run, head, depth, dup, false);
     }
-    if st == P_S_NEG or st == P_S_UN or st == P_S_CMPR { return p_start(st, k, k1, k2, k3, c0); }
-    if st == P_S_AFTER { return p_after(k, k1, nl, ft, vk, run, head, depth, dup); }
+    if st == P_S_NEG or st == P_S_UN or st == P_S_CMPR { return p_start(st, k, k1, k2, k3, c0, mk); }
+    if st == P_S_ISEND { return p_after(k, k1, nl, ft, vk, run, head, depth, dup, true); }
+    if st == P_S_AFTER { return p_after(k, k1, nl, ft, vk, run, head, depth, dup, false); }
     if st == P_S_DONE { return p_done(k, k1, nl, ft, vk, run, dup); }
     if st == P_S_CLOSEM {
       // The same for a call with a `mut` input.
@@ -683,8 +940,8 @@ fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u6
       if k == P_K_MUT and p_is_name(k1) { return P_PUSH * P_X_MUT + P_EMPTY + P_ADV + P_S_MUT1; }
       return P_PUSH * P_X_ARG + P_EMPTY + P_DEEP + P_S_NEG;
     }
-    if st == P_S_MUT1 or st == P_S_OLD1 {
-      if p_may_be(k, c0) { return P_NODE * P_N_NAME + P_ADV + (if st == P_S_MUT1 { P_S_MUT2 } else { P_S_OLD2 }); }
+    if st == P_S_MUT1 {
+      if p_may_be(k, c0) { return P_NODE * P_N_NAME + P_ADV + (if ft == P_X_MUT { P_S_MUT2 } else { P_S_OLD2 }); }
       return p_no_name(true);
     }
     if st == P_S_MUT2 { return P_NODE * P_N_MUT + P_FRAME + P_POP + P_S_MUT3; }
@@ -698,7 +955,11 @@ fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u6
       return P_WRONG;
     }
     if st == P_S_INDEX { return P_PUSH * P_X_AT + P_DEEP + P_HEADOFF + P_ADV + P_S_NEG; }
-    if st == P_S_DOT { return P_ADV + P_S_LEN; }
+    if st == P_S_DOT {
+      // The length, or how other languages say it. All else is a field.
+      if k1 == P_K_LEN or (k1 == P_K_LENS and k2 == P_K_LPAREN and k3 == P_K_RPAREN) { return P_ADV + P_S_LEN; }
+      return P_S_POST;
+    }
     if st == P_S_LEN {
       if k == P_K_LEN {
         if k1 == P_K_LPAREN and k2 == P_K_RPAREN { return P_NODE * P_N_LEN + P_HERE + P_NOTE + 3 * P_ADV + P_S_POST; }
@@ -738,8 +999,8 @@ fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u6
     if st == P_S_BLOCK { return p_block(k); }
     if st == P_S_OPEN { if k == P_K_LBRACE { return P_ADV + P_S_STMT; } return P_WRONG; }
     if st == P_S_ONE { return 2 * P_NOTE + P_S_STMT; }
-    if st == P_S_BLOCKEND { return p_block_end(k, ft); }
-    if st == P_S_ELSE { if k == P_K_IF { return P_PUSH * P_X_ELIF + P_EMPTY + P_DEEP + P_S_ELSE2; } return p_block(k); }
+    if st == P_S_BLOCKEND { return p_block_end(k, k1, ft); }
+    if st == P_S_ELSE { if k == P_K_IF or k == P_K_ELIF { return P_PUSH * P_X_ELIF + P_EMPTY + P_DEEP + P_S_ELSE2; } return p_block(k); }
     if st == P_S_ELSE2 { return P_PUSH * P_X_IF + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; }
     if st == P_S_IFEND { return P_NODE * P_N_IF + P_FRAME + P_POP + P_S_STMTEND; }
     if st == P_S_INV { if k == P_K_INVARIANT { return P_PUSH * P_X_INV + P_EMPTY + P_DEEP + P_ADV + P_S_NEG; } return P_ZERO + P_S_CLOSE; }
@@ -795,7 +1056,7 @@ fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u6
       return P_WRONG;
     }
     if st == P_S_LISTEL { if k == P_K_RBRACK { return P_S_LISTSEP; } return P_PUSH * P_X_LEL + P_EMPTY + P_DEEP + P_S_NEG; }
-    if st == P_S_RETX { if k == P_K_RETURN { return P_NOTE + P_ADV + P_S_NEG; } return p_start(P_S_NEG, k, k1, k2, k3, c0); }
+    if st == P_S_RETX { if k == P_K_RETURN { return P_NOTE + P_ADV + P_S_NEG; } return p_start(P_S_NEG, k, k1, k2, k3, c0, mk); }
     if st == P_S_THEN { if k == P_K_RBRACE { return P_KEEP + P_PUSH * P_X_IFV1B + P_HEADOFF + P_ADV + P_S_THEN2; } return P_WRONG; }
     if st == P_S_THEN2 { return P_PUSH * P_X_IFV2 + P_S_ELSEV; }
     if st == P_S_ELSEV {
@@ -825,12 +1086,14 @@ fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u6
     if st <= P_S_PTYPE2 {
       if k == P_K_TYPENAME { return P_NODE * P_N_TYPE + P_ADV + P_S_DONE; }
       if k == P_K_MEANT or k == P_K_CAPTYPE { return P_NODE * P_N_TYPE + P_NOTE + P_ADV + P_S_DONE; }
+      if p_is_name(k) { if k1 == P_K_LT { return P_FAIL + 5 * P_NOTE; } return P_NODE * P_N_TNAME + P_ADV + P_S_DONE; }
       if k == P_K_LBRACK { return P_ADV + (if st == P_S_TYPE or st == P_S_TYPE2 { P_S_ARR } else { P_S_PARR }); }
       return P_WRONG;
     }
     if st == P_S_ARR { return P_PUSH * P_X_ARRT + P_EMPTY + P_DEEP + P_S_TYPE; }
     return P_PUSH * P_X_PARRT + P_EMPTY + P_DEEP + P_S_TYPE;
   }
+  if st >= P_S_SNAME { return p_made_step(st, k, k1, k2, k3, c0, ft, mk); }
   // functions and the file
   if st == P_S_FNENDS2 { return P_PUSH * P_X_ITEM + P_ZERO + P_S_CLOSES; }
   if st == P_S_TOP { return p_top(k, k1, false); }
@@ -876,8 +1139,8 @@ fn p_step(st: u64, k: u64, k1: u64, k2: u64, k3: u64, nl: bool, c0: bool, ft: u6
   }
   if st == P_S_TRIAL { return P_PUSH * P_X_TRIAL + P_EMPTY + P_TRY + P_DEEP + P_S_NEG; }
   if st == P_S_REDO { return P_POP + P_BACK + (if ft == P_X_HREQ { P_S_REQP } else { P_S_ENSP }); }
-  if st == P_S_REQP { return P_PUSH * P_X_REQ + P_EMPTY + P_HEADOFF + P_DEEP + P_S_NEG; }
-  if st == P_S_ENSP { return P_PUSH * P_X_ENS + P_EMPTY + P_HEADOFF + P_DEEP + P_S_NEG; }
+  if st == P_S_REQP { return P_PUSH * P_X_REQ2 + P_EMPTY + P_HEADOFF + P_DEEP + P_S_NEG; }
+  if st == P_S_ENSP { return P_PUSH * P_X_ENS2 + P_EMPTY + P_HEADOFF + P_DEEP + P_S_NEG; }
   if st == P_S_SHORT { return P_PUSH * P_X_SHORT + P_EMPTY + P_DEEP + P_S_NEG; }
   if st == P_S_USE1 {
     if p_is_text(k) { return P_NODE * P_N_TEXT + P_ADV + P_S_USE2; }
@@ -895,20 +1158,23 @@ fn p_size_of(kind: u64, a: u64, b: u64) -> (r: u64)
 {
   let mut n = a + b;
   if kind == P_N_AS or kind == P_N_FILL { n = a; }
+  if kind == P_N_ARM { n = b; }
   if kind == P_N_RFROM { n = b; }
   if kind == P_N_TEXTV or kind == P_N_MUT or kind == P_N_OLD { return 1; }
   if kind <= P_N_FORALL and kind != P_N_TEXT and kind != P_N_TYPE and kind != P_N_END and kind != P_N_NEGNUM and kind != P_N_SIDES { n = n + 1; }
+  if kind == P_N_SV or kind == P_N_CASEV or kind == P_N_IS or kind == P_N_GET or kind == P_N_MATCHV { n = n + 1; }
   if n > 200000 { return 200000; }
   return n;
 }
 
 // Writes node n, behind all others. Its places only point to earlier ones.
-fn p_put_node(old: [u64], n: u64, last: u64, kind: u64, tok: u64, a: u64, b: u64) -> (r: [u64; old.len])
-  requires 1 <= n and 4 * n + 4 <= old.len and old.len <= 1000000000 and kind < 128 and tok <= last and a < n and b < n
+fn p_put_node(old: [u64], n: u64, m: u64, last: u64, kind: u64, tok: u64, a: u64, b: u64) -> (r: [u64; old.len])
+  requires 1 <= n and n <= m and m <= n + 1 and 4 * m <= old.len and old.len <= 1000000000 and kind < 128 and tok <= last and a < n and b < n
   requires forall i in 1..n: old[4 * i + 2] <= i and old[4 * i + 3] <= i and old[4 * i + 1] <= last
-  ensures forall i in 1..n + 1: r[4 * i + 2] <= i and r[4 * i + 3] <= i and r[4 * i + 1] <= last
+  ensures forall i in 1..m: r[4 * i + 2] <= i and r[4 * i + 3] <= i and r[4 * i + 1] <= last
 {
   let mut r = old;
+  if m == n { return r; }
   let mut za = r[4 * a] / 128;
   let mut zb = r[4 * b] / 128;
   if a == 0 or za > 200000 { za = 0; }
@@ -920,14 +1186,152 @@ fn p_put_node(old: [u64], n: u64, last: u64, kind: u64, tok: u64, a: u64, b: u64
   return r;
 }
 
+// The mark of a word: 1 a constant, 2 a function; + 4 an enum of this file has it, + 8 it was used as a type, + 16 a type with it was made.
+// A type is known from its own `struct` and from the head of an arm on, so these are marked when they start.
+fn p_mark_kind(kind: u64, push: u64) -> (r: u64)
+{
+  if push == P_X_STRUCT or push == P_X_ENUM or push == P_X_ARMV or push == P_X_ARMB { return P_N_TNAME; }
+  if kind == P_N_FN or kind == P_N_CONST or (P_N_STRUCT <= kind and kind <= P_N_TNAME) { return kind; }
+  return 0;
+}
+
+// The token with that name: of the frame, or here.
+fn p_mark_token(marked: u64, kind: u64, how: u64, at: u64, ftok: u64, last: u64) -> (r: u64)
+  requires at <= last and ftok <= last and last <= 10000000
+  ensures r <= last
+{
+  if marked != kind or how % 4 != 1 { return at; }
+  if kind == P_N_CONST and ftok < last { return ftok + 1; }
+  return ftok;
+}
+
+fn p_new_mark(m: u64, kind: u64) -> (r: u64)
+  requires m < 256
+  ensures r < 256
+{
+  if kind == P_N_CONST { return m / 4 * 4 + 1; }
+  if kind == P_N_FN { return m / 4 * 4 + 2; }
+  if kind == P_N_STRUCT or kind == P_N_ENUM { return m % 16 + 16; }
+  if (kind == P_N_SV or kind == P_N_CASEV or kind == P_N_CNAME or kind == P_N_TNAME) and m / 8 % 2 == 0 and m < 128 { return m + 8; }
+  return m;
+}
+
+// How many fields inside each other end in this node.
+fn p_fields(kind: u64, vk: u64, long: u64) -> (r: u64)
+{
+  if kind != P_N_GET { return 0; }
+  if vk == P_N_GET and long < 1000 { return long + 1; }
+  return 1;
+}
+
 // The number of the error, as in AP0102.
-fn p_code_of(why: u64) -> (r: u64) = if why == 0 { 1 } else if why == 1 { 2 } else if why == 2 { 102 } else if why == 3 { 104 } else if why == 4 { 111 } else if why == 5 { 112 } else if why == 6 { 206 } else { 109 };
+fn p_code_of(why: u64) -> (r: u64) = if why == 0 { 1 } else if why == 1 { 2 } else if why == 2 { 102 } else if why == 3 { 104 } else if why == 4 { 111 } else if why == 5 { 112 } else if why == 6 { 206 } else if why == 7 { 109 } else { 123 };
 
 // The tree of a program. w: the words (see `p_words`), the last one that counts is at `last`. The other arrays are only room:
 // `old` for the nodes, `stack` with 5 numbers for each frame, `marks` one for each word, all 0.
+
+const P_SLIPS = 202; // numbers at the end of the stack, and then of the nodes: for each slip its place and its code, 100 at most, and then two times 0
+
+// One slip more behind the `many` that are there.
+fn p_put_slip(old: [u64], many: u64, place: u64, code: u64) -> (r: [u64; old.len])
+  requires old.len >= P_SLIPS and many < 100
+{
+  let mut r = old;
+  let x = r.len - P_SLIPS + 2 * many;
+  r[x] = place;
+  r[x + 1] = code;
+  r[x + 2] = 0;
+  r[x + 3] = 0;
+  return r;
+}
+
+// The list goes from the end of the stack to the end of the nodes.
+fn p_with_slips(old: [u64], s: [u64]) -> (r: [u64; old.len])
+  requires old.len >= P_SLIPS and s.len >= P_SLIPS
+  ensures forall i in 0..old.len - P_SLIPS: r[i] == old[i]
+{
+  let mut r = old;
+  let mut k: u64 = 0;
+  while k < P_SLIPS
+    invariant k <= P_SLIPS
+    invariant forall i in 0..r.len - P_SLIPS: r[i] == old[i]
+    decreases P_SLIPS - k
+  {
+    r[r.len - P_SLIPS + k] = s[s.len - P_SLIPS + k];
+    k = k + 1;
+  }
+  return r;
+}
+
+// Where the slip with the smallest place stands in the list, the first of these.
+fn p_first_of(o: [u64]) -> (r: u64)
+  requires o.len >= P_SLIPS
+  ensures o.len - P_SLIPS <= r and r + 1 < o.len
+{
+  let p_start = o.len - P_SLIPS;
+  let mut best = p_start;
+  let mut i: u64 = 1;
+  while i < 100
+    invariant p_start <= best and best + 1 < o.len
+    decreases 100 - i
+  {
+    if o[p_start + 2 * i + 1] == 0 { return best; }
+    if o[p_start + 2 * i] < o[best] { best = p_start + 2 * i; }
+    i = i + 1;
+  }
+  return best;
+}
+
+// Where the next function, constant or type starts, from `from` on. short: a `;` or a new line ends it too, as after a `const` or `use`.
+fn p_next_top(w: [u64], last: u64, from: u64, short: bool) -> (r: u64)
+  requires last < w.len and from <= last
+  ensures from <= r and r <= last
+{
+  let mut at = from;
+  while at < last
+    invariant from <= at and at <= last
+    decreases last - at
+  {
+    let k = w[at] / 2 % 128;
+    if p_is_top(k) or (short and w[at] % 2 == 1) { return at; }
+    at = at + 1;
+    if short and k == P_K_SEMI { return at; }
+  }
+  return at;
+}
+
+// The kind of a word, 0 behind the last one.
+fn p_kind_at(w: [u64], last: u64, at: u64) -> (r: u64)
+  requires last < w.len
+{
+  if at > last { return 0; }
+  return w[at] / 2 % 128;
+}
+
+// So many words on, but not behind the last one.
+fn p_forward(at: u64, by: u64, last: u64) -> (r: u64)
+  ensures r <= last
+{
+  if at > last { return last; }
+  if by > last - at { return last; }
+  return at + by;
+}
+
+// The place of a slip: 2 for each word, 1 less is the end of the word in front of it.
+fn p_note_place(note: u64, at: u64, ftok: u64) -> (r: u64)
+  requires at <= 10000000 and ftok <= 10000000
+{
+  if note == 2 and at > 0 { return 2 * at - 1; }
+  if note == 3 { return 2 * ftok; }
+  if note == 4 and ftok > 0 { return 2 * ftok - 2; }
+  if note == 5 { return 2 * at + 2; }
+  if note == 6 { return 2 * ftok + 2; }
+  return 2 * at;
+}
+
 fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u64; old.len])
   requires last < w.len and w.len <= 10000000 and marks.len == w.len
-  requires 8 <= old.len and old.len <= 1000000000 and 5 <= stack.len and stack.len <= 1000000000
+  requires 300 <= old.len and old.len <= 1000000000 and 300 <= stack.len and stack.len <= 1000000000
   ensures 1 <= r[0] and 4 * r[0] <= r.len
   ensures r[2] < r[0]
   ensures forall i in 1..r[0]: r[4 * i + 2] <= i and r[4 * i + 3] <= i and r[4 * i + 1] <= last
@@ -943,41 +1347,55 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
   let mut run: u64 = 0;
   let mut head = false;
   let mut depth: u64 = 0;
-  let mut bad: u64 = P_NONE;
-  let mut was: u64 = P_NONE;
-  let mut why: u64 = 0; // which error it is
-  let mut waswhy: u64 = 0;
-  // Where the parser was at that slip, for the text of the error: the state, 128 times the frame, 16384 times the value in hand.
-  let mut said: u64 = 0;
-  let mut wassaid: u64 = 0;
   let mut tried: u64 = 0;
+  let mut many: u64 = 0; // slips in the list at the end of the nodes
+  let mut wasmany: u64 = 0;
+  let mut begun: u64 = 0; // where the function, constant or type starts that is read now
   let mut copied: u64 = 0;
   let mut end: u64 = 0;
   let mut fuel: u64 = 100 * last + 1000;
+  let mut late = false; // is something other than a `use` behind us?
+  let mut long: u64 = 0; // fields inside each other
+  // The names of all enums of the file: they can be used in front of the place where they are made.
+  let mut e: u64 = 0;
+  while e < last
+    invariant e <= last
+    decreases last - e
+  {
+    let k = w[e] / 2 % 128;
+    e = e + 1;
+    if k == P_K_ENUM or k == P_K_ENUMTOP {
+      let y = w[e] / 256;
+      if y < c.len { c[y] = 4; }
+    }
+  }
   s[0] = P_X_FILE;
   s[1] = 0;
   s[2] = 0;
   s[3] = 0;
   s[4] = 0;
   o[0] = 0;
+  s[s.len - P_SLIPS] = 0;
+  s[s.len - P_SLIPS + 1] = 0;
   while st != P_S_END and fuel > 0
-    invariant at <= last and 1 <= n and 4 * n <= o.len and val < n and h <= s.len
+    invariant at <= last and 1 <= n and 4 * n + P_SLIPS <= o.len and val < n and h + P_SLIPS <= s.len
     invariant forall i in 1..n: o[4 * i + 2] <= i and o[4 * i + 3] <= i and o[4 * i + 1] <= last
-    invariant why < 8 and waswhy < 8 and said < 17592186044416 and wassaid < 17592186044416
-    invariant copied <= 100000 and tried <= s.len and end <= 3
+    invariant many <= 100 and wasmany <= 100 and begun <= last
+    invariant copied <= 100000 and tried + P_SLIPS <= s.len and end <= 3
     decreases fuel
   {
     fuel = fuel - 1;
     // What is here.
     let x = w[at];
     let sym = x / 256;
-    let mut k1: u64 = 0;
-    let mut k2: u64 = 0;
-    let mut k3: u64 = 0;
-    if at + 1 <= last { k1 = w[at + 1] / 2 % 128; }
-    if at + 2 <= last { k2 = w[at + 2] / 2 % 128; }
-    if at + 3 <= last { k3 = w[at + 3] / 2 % 128; }
-    let c0 = sym < c.len and c[sym] == 1;
+    let k1 = p_kind_at(w, last, at + 1);
+    let k2 = p_kind_at(w, last, at + 2);
+    let k3 = p_kind_at(w, last, at + 3);
+    let mut mark: u64 = 0;
+    if sym < c.len { mark = c[sym] as u64; }
+    let c0 = mark % 4 == 1;
+    let mut mk = mark / 4;
+    if p_kind_at(w, last, at + 5) == P_K_ASSIGN { mk = mk + 8; }
     let mut ft: u64 = 0;
     let mut ftok: u64 = 0;
     let mut fa: u64 = 0;
@@ -995,65 +1413,59 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
     let mut dup = false;
     if ft == P_X_CONSTV and ftok + 1 <= last {
       let y = w[ftok + 1] / 256;
-      dup = y < c.len and c[y] == 2;
+      if y < c.len { dup = c[y] % 4 == 2 or c[y] >= 16; }
     }
     let vk = if val == 0 { 0 } else { o[4 * val] % 128 };
     if run > 1000000 { run = 1000000; }
     if depth > 1000 { depth = 1000; }
     // What to do.
-    let act = p_step(st, x / 2 % 128, k1, k2, k3, x % 2 == 1, c0, ft, vk, run, head, depth, dup);
+    if st == P_S_TOP and late { st = P_S_LATE; }
+    let word = x / 2 % 128;
+    let k = if st == P_S_STMT and not c0 { p_small(word, k1) } else { word };
+    let act = p_step(st, k, k1, k2, k3, x % 2 == 1, c0, ft, vk, run, head, depth, dup, mk);
     let next = act % 128;
     let push = act / 128 % 128;
     let kind = act / 16384 % 128;
     let how = act / 2097152; // from P_FRAME on
     let more = act / 8589934592; // from P_RUN1 on
     // The slip.
-    let note = more / 4 % 8;
-    let mut place: u64 = 2 * at;
+    let mut note = more / 4 % 8;
+    if k != word { note = 1; }
     if note > 0 {
-      if note == 2 { if at > 0 { place = 2 * at - 1; } }
-      if note == 3 { place = 2 * ftok; }
-      if note == 4 { if ftok > 0 { place = 2 * ftok - 2; } }
-      if note == 5 { place = 2 * at + 2; }
-      if note == 6 { place = 2 * ftok + 2; }
-      if place < bad {
-        bad = place;
-        why = more / 2048 % 8;
-        said = st % 128 + 128 * (ft % 128) + 16384 * ((if ft == P_X_WH2 { fa } else { val }) % 1073741824);
+      let place = p_note_place(note, at, ftok);
+      // Where the parser was, for the text of the error: the state, 128 times the frame, 16384 times the value in hand.
+      let from = st % 128 + 128 * (ft % 128) + 16384 * ((if ft == P_X_WH2 { fa } else { val }) % 1073741824);
+      if many < 100 {
+        s = p_put_slip(s, many, place, p_code_of(more / 2048 % 16) + 65536 * from);
+        many = many + 1;
       }
     }
-    let mut fails = more / 32 % 2 == 1;
+    if st == P_S_TOP or st == P_S_LATE { begun = at; if not p_uses(k, k1) { late = true; } }
+    let nested = k != word and k == P_K_FN; // `Fn` in a function: the next one starts here
+    let mut fails = more / 32 % 2 == 1 or nested;
     if note == 7 { end = 3; }
     if more / 64 % 2 == 1 {
-      was = bad;
-      waswhy = why;
-      wassaid = said;
+      wasmany = many;
     }
-    // The node.
+    // The node. With it there are m, so that what is known of all nodes is said once for both cases.
+    let m = if kind > 0 and 4 * n + 4 + P_SLIPS <= o.len { n + 1 } else { n };
     if kind > 0 {
-      let mut a: u64 = 0;
-      let mut b: u64 = 0;
-      let mut tok = at;
-      if how % 4 == 1 {
-        a = fa;
-        b = val;
-        tok = ftok;
-      } else if how % 4 == 2 {
-        b = val;
-      }
-      if kind == P_N_FN or kind == P_N_CONST {
-        let y = w[if kind == P_N_CONST and tok + 1 <= last { tok + 1 } else { tok }] / 256;
-        if y < c.len { c[y] = (if kind == P_N_CONST { 1 } else { 2 }); }
-      }
-      if 4 * n + 4 <= o.len {
-        o = p_put_node(o, n, last, kind, tok, a, b);
-        val = n;
-        n = n + 1;
-      } else {
+      long = p_fields(kind, vk, long);
+      if m == n {
         end = 2;
         fails = true;
         tried = 0;
       }
+    }
+    let both = how % 4 == 1;
+    o = p_put_node(o, n, m, last, kind, if both { ftok } else { at }, if both { fa } else { 0 }, if both or how % 4 == 2 { val } else { 0 });
+    if m > n { val = n; }
+    n = m;
+    // What is known of a name from here on.
+    let marked = p_mark_kind(kind, push);
+    if marked > 0 {
+      let y = w[p_mark_token(marked, kind, how, at, ftok, last)] / 256;
+      if y < c.len { c[y] = p_new_mark(c[y] as u64, marked) as u8; }
     }
     // The stack.
     let mode = how / 4 % 4;
@@ -1072,7 +1484,7 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
           s[h - 5] = push;
           if mode == 2 { s[h - 3] = val; }
         }
-      } else if h + 5 <= s.len {
+      } else if h + 5 + P_SLIPS <= s.len {
         s[h] = push;
         s[h + 1] = at;
         s[h + 2] = (if mode == 0 { val } else { 0 });
@@ -1089,36 +1501,25 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
     if how / 32 % 4 == 1 { head = false; }
     if how / 32 % 4 == 2 { head = true; }
     run = (if more % 4 == 1 { finfo } else if more % 4 == 2 { run } else { 0 });
+    // Not more fields inside each other than 64, and not more copies.
+    let mut much = long > 64;
     if more / 256 % 2 == 1 {
       let mut z: u64 = 0;
       if val > 0 { z = o[4 * val] / 128; }
-      if z + copied > 100000 or z > 100000 {
-        fails = true;
-        if 2 * at < bad {
-          bad = 2 * at;
-          why = 1;
-          said = 126;
-        }
-      } else {
-        copied = copied + z;
-      }
+      if z > 100000 or z + copied > 100000 { much = true; } else { copied = copied + z; }
     }
+    let here = 2 * at; // where that is said
     if more / 128 % 2 == 1 {
       at = ftok;
-      bad = was;
-      why = waswhy;
-      said = wassaid;
+      many = wasmany;
+      s[s.len - P_SLIPS + 2 * many] = 0;
+      s[s.len - P_SLIPS + 2 * many + 1] = 0;
     }
-    at = at + how / 256 % 4;
-    if at > last { at = last; }
+    at = p_forward(at, how / 256 % 4, last);
+    let mut deep = false;
     if how / 16 % 2 == 1 {
       if depth >= 100 {
-        if not fails and 2 * at < bad {
-          bad = 2 * at;
-          why = 1;
-          said = 127;
-        }
-        fails = true;
+        deep = not fails and not much;
       } else {
         depth = depth + 1;
       }
@@ -1126,22 +1527,48 @@ fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u
     if how / 1024 % 2 == 1 { val = 0; }
     if how / 2048 % 2 == 1 and val > 0 { val = (if o[4 * val + 3] < val { o[4 * val + 3] } else { 0 }); }
     st = next;
+    if much or deep {
+      fails = true;
+      let there = if much { here } else { 2 * at };
+      let from: u64 = if long > 64 { 125 } else if much { 126 } else { 127 };
+      if many < 100 {
+        s = p_put_slip(s, many, there, 2 + 65536 * from);
+        many = many + 1;
+      }
+    }
     if fails {
       if tried > 0 {
         h = tried;
         tried = 0;
         st = P_S_REDO;
       } else {
-        st = P_S_END;
+        // Go on with the next function, constant or type. The tree has no use any more, so the stack starts again.
         val = 0;
+        if end != 0 or begun >= last or many >= 100 { st = P_S_END; } else {
+          let b = w[begun] / 2 % 128;
+          let short = b == P_K_CONST or b == P_K_CONSTTOP or p_uses(b, w[begun + 1] / 2 % 128);
+          let there = at;
+          at = p_next_top(w, last, if at > begun { at } else { begun + 1 }, short);
+          st = (if late { P_S_LATE } else { P_S_TOP });
+          if nested and there < last { begun = there; at = there + 1; st = P_S_FNN; }
+          h = 5;
+          depth = 0;
+          head = false;
+          run = 0;
+          long = 0;
+        }
       }
     }
   }
   if st != P_S_END { end = 2; }
-  if end == 0 and bad != P_NONE { end = 1; }
+  if end == 0 and many > 0 { end = 1; }
+  let first = p_first_of(s);
+  let place = s[first];
+  let code = s[first + 1];
+  o = p_with_slips(o, s);
   o[0] = n;
-  o[1] = end + (if bad == P_NONE { 0 } else { 16 * p_code_of(why) + 65536 * said });
+  o[1] = end + (if many == 0 { 0 } else { 16 * (code % 4096) + 65536 * (code / 65536 % 17592186044416) });
   o[2] = val;
-  o[3] = bad;
+  o[3] = (if many == 0 { P_NONE } else { place });
   return o;
 }

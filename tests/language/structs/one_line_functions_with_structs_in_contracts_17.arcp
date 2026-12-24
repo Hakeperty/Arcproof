@@ -1,0 +1,6 @@
+// expect: refused AP0303
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn far(p: Point) -> (r: Point) requires p.x < 100 = Point { x: p.x + 1, y: p.y }; fn f(p: Point) -> (r: bool) ensures far(p).x <= 2147483647 { return true; }

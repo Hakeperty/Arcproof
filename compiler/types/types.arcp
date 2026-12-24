@@ -7,8 +7,8 @@
 // `t_get` and `t_put` cannot go outside `m`: the place is tested each time. What does not fit sets m[T_FULL], and a tree that no parser
 // makes sets m[T_WRONG]. With one of the two the answer is never "this is right".
 //
-// A type is one number: 1 bool, 2 to 5 i8 to i64, 6 to 9 u8 to u64, 15 a constant without a type, 16 + i the open number i. For an
-// array, 2 to the power 32 times its length is added to the type of its elements, and OF + i stands for "as long as input i".
+// A type is one number: 1 bool, 2 to 5 i8 to i64, 6 to 9 u8 to u64, 15 a constant without a type, 16 + i the open number i. 2147483648 + x the struct or enum
+// that node x declares. For an array, 2 to the power 32 times its length is added to the type of its elements, and OF + i stands for "as long as input i".
 
 // How much there is room for. A file has at most 1 MB.
 const T_TOKENS = 600000;
@@ -70,6 +70,7 @@ const T_WANT = 45;      // the types: 2 numbers for each
 const T_HAS = 47;
 const T_ERRORS = 55;    // how many errors there are at T_ERROR_AT
 const T_KEPT = 6;       // how much further the kept ones are
+const T_BLANK = 56;     // 1 + the name `_`, which a `match` has for a field that is not used
 const T_FROM = 64;
 
 // Tables with one entry for each token.
@@ -84,7 +85,8 @@ const T_LOST = 7;    // for a name: 1 a constant with an error, 2 a function wit
 const T_BROKEN = 8;
 const T_MUTE = 9;    // for a line: the parser has an error there, so nothing more is said about it
 const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program, 6 connect, 7 send_bytes, 8 receive_bytes, 9 wait_until, 10 start_program
-const T_TABLES = 11;
+const T_TYPE = 11;   // for a name: the node of the struct or enum, or 0
+const T_TABLES = 12;
 
 // Tables with one entry for each node.
 const T_KIND = 0;
@@ -112,6 +114,7 @@ const T_N_TABLES = 19;
 const T_OF = 2147483648;
 const T_HALF = 2147483648;
 const T_WORD = 4294967296;
+const T_LOST_TYPE = 2147483649;  // T_HALF + 1: a struct or enum that is nowhere
 const T_REQUIRED = 4294967295; // T_WHERE for what `main` requires
 
 const T_AT = T_FROM;
@@ -216,7 +219,10 @@ fn t_put_type(m: [u32], x: u64, ty: u64) -> (r: [u32; m.len]) {
   return r;
 }
 
-fn t_is_number(ty: u64) -> (r: bool) = 2 <= ty and ty < T_WORD;
+fn t_is_number(ty: u64) -> (r: bool) = 2 <= ty and ty < T_HALF;
+
+// A struct or enum: T_HALF + the node that declares it.
+fn t_is_made(ty: u64) -> (r: bool) = T_HALF <= ty and ty < T_WORD;
 
 fn t_is_array(ty: u64) -> (r: bool) = ty >= T_WORD;
 
@@ -798,6 +804,7 @@ fn t_put_name(m: [u32], t: [u8], i: u64) -> (r: [u32; m.len])
   r = t_tput(r, T_NEXT, i, v1);
   r = t_put(r, h, i + 1);
   if t_is_main(t, from, to) { r = t_put(r, T_MAIN, i + 1); }
+  if from + 1 == to { if t[from] == 95 { r = t_put(r, T_BLANK, i + 1); } }
   let g = t_given(t, from, to);
   if g != 0 { r = t_tput(r, T_GIVEN, i, g); }
   return r;
@@ -1026,6 +1033,7 @@ fn t_array_type(m: [u32], x: u64) -> (r: [u32; m.len])
   let mut r = m;
   let of = t_nget(r, T_A, x);
   if t_nget(r, T_KIND, of) == 38 { let v1 = (t_nget(r, T_TOKEN, of) + T_WORD - 1) % T_WORD; return t_slip(r, 112, v1, x); }
+  if t_nget(r, T_KIND, of) == 85 { let v5 = t_nget(r, T_TOKEN, of); return t_slip(r, 112, v5, x); }
   let v2 = t_nget(r, T_FLAT, of);
   r = t_nput(r, T_FLAT, x, v2);
   let b = t_nget(r, T_B, x);
@@ -1286,8 +1294,8 @@ fn t_read_node(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   }
   if kind == 40 or kind == 41 { return t_if_new(r, a); }
   if kind == 42 {
-    let to = if t_nget(r, T_KIND, a) == 27 { t_nget(r, T_A, a) } else { a };
-    if t_nget(r, T_KIND, a) != 27 and t_tget(r, T_GIVEN, t_name_of(r, a)) != 0 { return t_new_name(r, a); }
+    let to = t_place_name(r, a);
+    if to == a and t_tget(r, T_GIVEN, t_name_of(r, a)) != 0 { return t_new_name(r, a); }
     if t_constant_of(r, to) != 0 { let v9 = t_nget(r, T_TOKEN, to); return t_slip(r, 104, v9, a); }
     return r;
   }
@@ -1325,7 +1333,26 @@ fn t_read_node(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
     return t_new_name(r, b);
   }
   if kind == 57 { return t_put(r, T_USES, 1); }
+  if kind >= 71 and kind <= 85 { return t_read_made(r, t, x, kind); }
   return r;
+}
+
+// The name at the start of `a`, `a[i]` or `a.x.y`, where a value is stored. (28 is `a.len`, which can be a field too.)
+fn t_place_name(m: [u32], a: u64) -> (r: u64)
+  requires a <= 4294967295
+  ensures r <= 4294967295
+{
+  let mut x = a;
+  let mut left: u64 = 1000;
+  while left > 0
+    invariant x <= 4294967295
+    decreases left
+  {
+    let kind = t_nget(m, T_KIND, x);
+    if kind == 27 { x = t_nget(m, T_A, x); } else if kind == 28 or kind == 81 { x = t_nget(m, T_B, x); } else { return x; }
+    left -= 1;
+  }
+  return 0;
 }
 
 // The name of a `let` or constant. With a type it was looked at with that.
@@ -1344,7 +1371,7 @@ fn t_first_node(m: [u32], t_one: u64) -> (r: u64) {
     decreases x
   {
     let before = t_nget(m, T_KIND, x - 1);
-    if before == 55 or before == 56 or before == 57 { return x; }
+    if before == 55 or before == 56 or before == 57 or before == 71 or before == 74 { return x; }
     x -= 1;
   }
   return x;
@@ -1353,6 +1380,7 @@ fn t_first_node(m: [u32], t_one: u64) -> (r: u64) {
 // Item by item, in the order of the list of the file: there the constants of other files stand in front of what uses them.
 fn t_read_all(m: [u32], t: [u8]) -> (r: [u32; m.len]) {
   let mut r = m;
+  r = t_all_types(r);
   let count = t_get(r, T_COUNT);
   let mut root = count;
   while root > 0 and t_nget(r, T_KIND, root) != 59
@@ -1386,7 +1414,7 @@ fn t_read_all(m: [u32], t: [u8]) -> (r: [u32; m.len]) {
 fn t_known(m: [u32], ty: u64) -> (r: u64) {
   let mut f = ty % T_WORD;
   let mut left: u64 = T_OPENS;
-  while f >= 16 and left > 0
+  while 16 <= f and f < T_HALF and left > 0
     invariant f <= 4294967295
     decreases left
   {
@@ -1407,7 +1435,9 @@ fn t_go_together(w: u64, f: u64) -> (r: bool) {
   let a = w % T_WORD;
   let b = f % T_WORD;
   if w / T_WORD != f / T_WORD { return false; }
-  return a == b or (a >= 16 and b > 1) or (b >= 16 and a > 1);
+  if a == b { return true; }
+  if a >= T_HALF or b >= T_HALF { return false; }
+  return (a >= 16 and b > 1) or (b >= 16 and a > 1);
 }
 
 // From now on these are the same type.
@@ -1416,9 +1446,10 @@ fn t_unite(m: [u32], w: u64, f: u64) -> (r: [u32; m.len]) {
   let a = w % T_WORD;
   let b = f % T_WORD;
   if a == b { return r; }
-  let open = if a >= 16 { a } else { b };
-  if open < 16 { return t_put(r, T_WRONG, 1); }
-  r = t_put_in(r, T_OPEN_AT, T_OPENS, open - 16, if a >= 16 { b } else { a });
+  let left = 16 <= a and a < T_HALF;
+  let open = if left { a } else { b };
+  if open < 16 or open >= T_HALF { return t_put(r, T_WRONG, 1); }
+  r = t_put_in(r, T_OPEN_AT, T_OPENS, open - 16, if left { b } else { a });
   let i = t_get(r, T_CLEAR);
   r = t_put_in(r, T_CLEAR_AT, T_OPENS, i, open - 16);
   return t_put(r, T_CLEAR, i + 1);
@@ -1431,7 +1462,8 @@ fn t_same(m: [u32], x: u64, wanted: u64, found: u64) -> (r: [u32; m.len]) {
   let f = t_known(r, found);
   if t_go_together(w, f) { return t_unite(r, w, f); }
   r = t_about(r, 1, x, w, f);
-  r = t_fail_at(r, 103, x);
+  let v1 = if t_is_lost(r, w) or t_is_lost(r, f) { 0 } else { 103 };
+  r = t_fail_at(r, v1, x);
   return r;
 }
 
@@ -1454,10 +1486,11 @@ fn t_bytes(m: [u32], x: u64) -> (r: [u32; m.len]) {
 
 fn t_number(m: [u32], x: u64) -> (r: [u32; m.len]) {
   let mut r = m;
-  if t_is_number(t_type_at(r, x)) { return r; }
   let ty = t_type_at(r, x);
+  if t_is_number(ty) { return r; }
   r = t_about(r, 2, x, 0, ty);
-  return t_fail_at(r, 103, x);
+  let v1 = if t_is_lost(r, ty) { 0 } else { 103 };
+  return t_fail_at(r, v1, x);
 }
 
 // Both sides of an operation. In a contract numbers have no size, so any two go together.
@@ -1617,6 +1650,22 @@ fn t_look_in_forall(m: [u32], x: u64) -> (r: [u32; m.len]) {
     let v2 = t_both_flags(fa, t_both_flags(t_nget(r, T_FLAGS, t_nget(r, T_A, b)), t_nget(r, T_FLAGS, t_nget(r, T_B, b))));
     return t_put_flags(r, x, v2, here);
   }
+  if kind == 76 {
+    let mut c = b;
+    let mut f: u64 = 0;
+    while c > 0
+      invariant f <= 15
+      decreases c
+    {
+      f = t_both_flags(f, t_nget(r, T_FLAGS, t_nget(r, T_B, t_nget(r, T_A, c))));
+      c = t_rest(r, c);
+    }
+    return t_put_flags(r, x, f, here);
+  }
+  if kind == 78 { let v3 = t_flags_in_list(r, b); return t_put_flags(r, x, v3, here); }
+  if kind == 80 { return t_put_flags(r, x, t_both_flags(fa, 0), here); }
+  if kind == 81 { return t_put_flags(r, x, t_both_flags(fb, 0), here); }
+  if kind == 83 { let v4 = t_match_flags(r, x); return t_put_flags(r, x, v4, here); }
   return r;
 }
 
@@ -1767,15 +1816,6 @@ fn t_name_value(m: [u32], x: u64) -> (r: [u32; m.len]) {
   let v2 = t_seen_type(r, i);
   r = t_done(r, x, v2);
   return r;
-}
-
-// The part of a function at c in its list. An input of `main` that may be missing (70) has the input itself inside.
-fn t_part_at(m: [u32], c: u64) -> (r: u64)
-  ensures r <= 4294967295
-{
-  let x = t_nget(m, T_A, c);
-  if t_nget(m, T_KIND, x) == 70 { return t_nget(m, T_B, x); }
-  return x;
 }
 
 // The input with `mut` of this function that has this name, or 0.
@@ -2001,7 +2041,7 @@ fn t_as_type(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let ty = t_type_of(r, t_nget(r, T_B, x));
   if t_step == 0 {
     if t_get(r, T_CONTRACT) != 0 { return t_fail_at(r, 205, x); }
-    if not t_is_number(ty) { return t_fail_at(r, 103, x); }
+    if not t_is_number(ty) { let v2 = if t_is_lost(r, ty) { 0 } else { 103 }; return t_fail_at(r, v2, x); }
     return t_then(r, 1, a);
   }
   r = t_number(r, a);
@@ -2031,6 +2071,16 @@ fn t_length_of(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let a = t_nget(r, T_B, x);
   if t_step == 0 { return t_then(r, 1, a); }
   let ty = t_type_at(r, a);
+  if t_is_made(ty) {
+    // `p.len` can also be a field of a struct.
+    let token = t_nget(r, T_TOKEN, x);
+    r = t_field(r, ty, token + 2, token);
+    if t_get(r, T_FAIL) != 0 { return r; }
+    let f = t_get(r, T_GOT);
+    r = t_nput(r, T_REF, x, f);
+    let v3 = t_type_of(r, f);
+    return t_done(r, x, v3);
+  }
   if not t_is_array(ty) { r = t_about(r, 3, a, 0, ty); return t_fail_at(r, 103, a); }
   if ty / T_WORD >= T_OF { return t_done(r, x, 9); }
   if t_nget(r, T_FIX, x) == 0 {
@@ -2056,7 +2106,7 @@ fn t_list_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   }
   let cell = t_top(r, 2);
   let e = t_plain(r, t_nget(r, T_A, cell));
-  if t_is_array(t_type_at(r, e)) { return t_fail_at(r, 112, e); }
+  if t_is_array(t_type_at(r, e)) or t_is_made(t_type_at(r, e)) { return t_fail_at(r, 112, e); }
   let start = t_plain(r, t_nget(r, T_A, first));
   if cell != first {
     let v2 = t_type_of(r, start);
@@ -2078,7 +2128,7 @@ fn t_filled(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let a = t_left_of(r, x);
   if t_step == 0 { return t_then(r, 1, a); }
   let ty = t_type_at(r, a);
-  if t_is_array(ty) { return t_fail_at(r, 112, a); }
+  if t_is_array(ty) or t_is_made(ty) { return t_fail_at(r, 112, a); }
   let v1 = ty % T_WORD + t_nget(r, T_OWN, x) * T_WORD;
   r = t_done(r, x, v1);
   return r;
@@ -2326,6 +2376,619 @@ fn t_forall_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   return t_nput(r, T_FLAGS, x, 8);
 }
 
+// ---- Structs and enums. The type of a value of one is T_HALF + the node that declares it (71 or 74). ----
+
+const T_OTHER_TYPES = " boolean bool int integer int32 i32 number num long int64 i64 isize short int16 i16 int8 i8 uint uint32 u32 unsigned usize uint64 u64 size_t uint16 u16 byte uint8 u8 ";
+
+// Is this what other languages call a type of numbers? Capitals count as small letters.
+fn t_foreign(t: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= t.len
+{
+  let mut k: u64 = 0;
+  while k < T_OTHER_TYPES.len
+    invariant k <= T_OTHER_TYPES.len
+    decreases T_OTHER_TYPES.len - k
+  {
+    if T_OTHER_TYPES[k] == 32 {
+      let mut j: u64 = 0;
+      let mut t_same = true;
+      while t_same and from + j < to and k + 1 + j < T_OTHER_TYPES.len
+        invariant from + j <= to and k < T_OTHER_TYPES.len
+        decreases (to - from - j) * 2 + (if t_same { 1 } else { 0 })
+      {
+        let c = t[from + j];
+        let small = if 65 <= c and c <= 90 { c + 32 } else { c };
+        if small != T_OTHER_TYPES[k + 1 + j] { t_same = false; } else { j += 1; }
+      }
+      if t_same and from + j == to and j > 0 and k + 1 + j < T_OTHER_TYPES.len {
+        if T_OTHER_TYPES[k + 1 + j] == 32 { return true; }
+      }
+    }
+    k += 1;
+  }
+  return false;
+}
+
+// Is this a type that is missing, or that has an error? Then that has been told, and what follows from it says nothing.
+fn t_is_lost(m: [u32], ty: u64) -> (r: bool) {
+  if not t_is_made(ty) { return false; }
+  return ty == T_LOST_TYPE or t_nget(m, T_REFUSED, ty - T_HALF) != 0;
+}
+
+// Before everything else, because a type can be used above its place in the text.
+fn t_all_types(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let count = t_get(r, T_COUNT);
+  let mut x: u64 = 1;
+  while x < count
+    invariant count <= 4294967295
+    decreases count - x
+  {
+    let kind = t_nget(r, T_KIND, x);
+    if kind == 71 or kind == 74 {
+      let name = t_name_of(r, x);
+      if t_tget(r, T_TYPE, name) == 0 { r = t_tput(r, T_TYPE, name, x); }
+    }
+    x += 1;
+  }
+  return r;
+}
+
+// The type that the word at node x names. T_REF gets the node that declares it, or 1 when there is none: `t_sizes` says so, when it is known in
+// which lines the parser has errors.
+fn t_type_called(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let s = t_tget(r, T_TYPE, t_name_of(r, x));
+  r = t_nput(r, T_REF, x, if s == 0 { 1 } else { s });
+  return r;
+}
+
+// A part of a struct or enum cannot be an array yet. b is its type, x what the error belongs to.
+fn t_no_array_in(m: [u32], b: u64, x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  if t_nget(r, T_KIND, b) != 38 { return r; }
+  let v1 = (t_nget(r, T_TOKEN, t_nget(r, T_A, b)) + T_WORD - 1) % T_WORD;
+  return t_slip(r, 112, v1, x);
+}
+
+// The end of a `struct` or `enum`: x.
+fn t_type_ends(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  let token = t_nget(r, T_TOKEN, x);
+  let from = t_tget(r, T_START, token);
+  let to = t_tget(r, T_END, token);
+  if from > to or to > t.len { return t_put(r, T_WRONG, 1); }
+  let name = t_tget(r, T_NAME, token);
+  if t_constant_of(r, x) != 0 or t_tget(r, T_GIVEN, name) != 0 or t_foreign(t, from, to) or t_tget(r, T_TYPE, name) != x { r = t_slip(r, 102, token, 0); }
+  if t_get(r, T_KEY) != 0 { r = t_nput(r, T_REFUSED, x, 1); }
+  r = t_item_ends(r);
+  return r;
+}
+
+// What there is to know of the nodes of structs and enums.
+fn t_read_made(m: [u32], t: [u8], x: u64, kind: u64) -> (r: [u32; m.len])
+  requires x <= 4294967295
+{
+  let mut r = m;
+  let a = t_nget(r, T_A, x);
+  let b = t_nget(r, T_B, x);
+  if kind == 71 or kind == 74 { return t_type_ends(r, t, x); }
+  if kind == 72 {
+    r = t_new_name(r, a);
+    r = t_no_array_in(r, b, x);
+    let v1 = t_type_of(r, b);
+    return t_put_type(r, x, v1);
+  }
+  if kind == 75 {
+    let mut c = b;
+    while c > 0
+      invariant c <= 4294967295
+      decreases c
+    {
+      let v2 = t_nget(r, T_A, c);
+      r = t_no_array_in(r, v2, v2);
+      c = t_rest(r, c);
+    }
+    return r;
+  }
+  if kind == 76 or kind == 78 or kind == 79 or kind == 82 or kind == 85 { r = t_type_called(r, x); }
+  if kind == 85 { let v3 = T_HALF + t_nget(r, T_REF, x); return t_nput(r, T_FLAT, x, v3 % T_WORD); }
+  if kind == 82 {
+    let mut c = a;
+    while c > 0
+      invariant c <= 4294967295
+      decreases c
+    {
+      let v4 = t_nget(r, T_A, c);
+      if t_name_of(r, v4) + 1 != t_get(r, T_BLANK) { r = t_new_name(r, v4); }
+      c = t_rest(r, c);
+    }
+  }
+  return r;
+}
+
+// The field of the struct s with this name (72), or 0.
+fn t_field_of(m: [u32], s: u64, name: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  let mut c = t_nget(m, T_B, s);
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let x = t_nget(m, T_A, c);
+    if t_nget(m, T_KIND, x) == 72 and t_name_of(m, t_nget(m, T_A, x)) == name { return x; }
+    c = t_rest(m, c);
+  }
+  return 0;
+}
+
+// The case of the enum s with this name (75), or 0.
+fn t_case_of(m: [u32], s: u64, name: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  let mut c = t_nget(m, T_B, s);
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let x = t_nget(m, T_A, c);
+    if t_nget(m, T_KIND, x) == 75 and t_name_of(m, x) == name { return x; }
+    c = t_rest(m, c);
+  }
+  return 0;
+}
+
+// The field of a value of type ty that has the name at token `word` comes into m[T_GOT]. An error stands at `token`.
+fn t_field(m: [u32], ty: u64, word: u64, token: u64) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  if t_is_array(ty) { return t_fail(r, 1, token); }
+  if not t_is_made(ty) { return t_fail(r, 103, token); }
+  if t_is_lost(r, ty) { return t_fail(r, 0, token); }
+  let s = ty - T_HALF;
+  if t_nget(r, T_KIND, s) == 74 { return t_fail(r, 123, token); }
+  let f = t_field_of(r, s, t_tget(r, T_NAME, word));
+  if f == 0 { return t_fail(r, 101, token); }
+  r = t_put(r, T_GOT, f);
+  return r;
+}
+
+// The case that is named at node x (78, 79 or 82) comes into m[T_GOT]. An error stands at `token`.
+fn t_case_at(m: [u32], x: u64, token: u64) -> (r: [u32; m.len])
+  requires token <= 4294967295
+{
+  let mut r = m;
+  let s = t_nget(r, T_REF, x);
+  if t_is_lost(r, T_HALF + s) { return t_fail(r, 0, token); }
+  if t_nget(r, T_KIND, s) != 74 { return t_fail(r, 103, token); }
+  let c = t_case_of(r, s, t_tget(r, T_NAME, t_nget(r, T_TOKEN, x) + 2));
+  if c == 0 { return t_fail(r, 101, token); }
+  r = t_put(r, T_GOT, c);
+  return r;
+}
+
+// The value e goes to a place with this type. In a contract numbers have no size.
+fn t_fill(m: [u32], e: u64, want: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_get(r, T_CONTRACT) != 0 and t_is_number(want) and t_is_number(t_type_at(r, e)) { return r; }
+  let v1 = t_type_of(r, e);
+  return t_same(r, e, want, v1);
+}
+
+// `value.name`
+fn t_field_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let b = t_right_of(r, x);
+  if t_step == 0 { return t_then(r, 1, b); }
+  let token = t_nget(r, T_TOKEN, x);
+  let v1 = t_type_at(r, b);
+  r = t_field(r, v1, token + 1, token);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  let f = t_get(r, T_GOT);
+  r = t_nput(r, T_REF, x, f);
+  let v2 = t_type_of(r, f);
+  return t_done(r, x, v2);
+}
+
+// Is there a cell in front of `cell` whose element has the same word at its token + `on`?
+fn t_seen_before(m: [u32], list: u64, cell: u64, on: u64) -> (r: bool)
+  requires list <= 4294967295 and on <= 2
+{
+  let name = t_tget(m, T_NAME, t_nget(m, T_TOKEN, t_nget(m, T_A, cell)) + on);
+  let mut c = list;
+  while c > 0 and c != cell
+    invariant c <= 4294967295
+    decreases c
+  {
+    if t_tget(m, T_NAME, t_nget(m, T_TOKEN, t_nget(m, T_A, c)) + on) == name { return true; }
+    c = t_rest(m, c);
+  }
+  return false;
+}
+
+// `Point { x: 1, y: 2 }`. In the frame: the cell.
+fn t_struct_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let s = t_nget(r, T_REF, x);
+  let list = t_nget(r, T_B, x);
+  if t_step == 0 {
+    if t_is_lost(r, T_HALF + s) { return t_fail_at(r, 0, x); }
+    if t_nget(r, T_KIND, s) != 71 { return t_fail_at(r, 103, x); }
+    r = t_set_top(r, 2, list);
+    return t_set_top(r, 1, 1);
+  }
+  let cell = t_top(r, 2);
+  let t_one = t_nget(r, T_A, cell);
+  if t_step == 1 {
+    if cell == 0 {
+      if t_count_kind(r, list, 0) != t_count_kind(r, t_nget(r, T_B, s), 72) { return t_fail_at(r, 121, x); }
+      return t_done(r, x, T_HALF + s);
+    }
+    if t_seen_before(r, list, cell, 0) { return t_fail_at(r, 102, t_one); }
+    let f = t_field_of(r, s, t_name_of(r, t_one));
+    if f == 0 { return t_fail_at(r, 101, t_one); }
+    r = t_nput(r, T_REF, t_one, f);
+    let v1 = t_right_of(r, t_one);
+    return t_then(r, 2, v1);
+  }
+  let e = t_right_of(r, t_one);
+  let v2 = t_type_of(r, t_nget(r, T_REF, t_one));
+  r = t_fill(r, e, v2);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  let v3 = t_nget(r, T_B, cell);
+  r = t_set_top(r, 2, v3);
+  return t_set_top(r, 1, 1);
+}
+
+// `Token::Number(3)`. In the frame: the cell of the value, and that of its type.
+fn t_case_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_step == 0 {
+    let token = t_nget(r, T_TOKEN, x);
+    r = t_case_at(r, x, token);
+    if t_get(r, T_FAIL) != 0 { return r; }
+    let c = t_get(r, T_GOT);
+    let list = t_nget(r, T_B, x);
+    let types = t_nget(r, T_B, c);
+    if t_count_kind(r, list, 0) != t_count_kind(r, types, 0) { return t_fail(r, 108, token); }
+    r = t_set_top(r, 2, list);
+    r = t_set_top(r, 3, types);
+    return t_set_top(r, 1, 1);
+  }
+  let cell = t_top(r, 2);
+  let t_takes = t_top(r, 3);
+  if t_step == 1 {
+    if cell == 0 { let v1 = T_HALF + t_nget(r, T_REF, x); return t_done(r, x, v1); }
+    let v2 = t_plain(r, t_nget(r, T_A, cell));
+    return t_then(r, 2, v2);
+  }
+  let e = t_plain(r, t_nget(r, T_A, cell));
+  let v3 = t_type_of(r, t_nget(r, T_A, t_takes));
+  r = t_fill(r, e, v3);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  let v4 = t_nget(r, T_B, cell);
+  r = t_set_top(r, 2, v4);
+  let v5 = t_nget(r, T_B, t_takes);
+  r = t_set_top(r, 3, v5);
+  return t_set_top(r, 1, 1);
+}
+
+// `t is Token::Number`
+fn t_is_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_left_of(r, x);
+  let b = t_nget(r, T_B, x);
+  if t_step == 0 { return t_then(r, 1, a); }
+  let v1 = t_nget(r, T_TOKEN, x);
+  r = t_case_at(r, b, v1);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  let s = t_nget(r, T_REF, b);
+  r = t_nput(r, T_REF, x, s);
+  let v2 = t_type_of(r, a);
+  r = t_same(r, a, T_HALF + s, v2);
+  if t_get(r, T_FAIL) != 0 { return r; }
+  return t_done(r, x, 1);
+}
+
+// The value that the `match` x looks at is an enum, and there is one arm for each of its cases.
+fn t_looked_at(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let a = t_left_of(r, x);
+  let ty = t_type_at(r, a);
+  if not t_is_made(ty) { return t_fail_at(r, 103, a); }
+  if t_is_lost(r, ty) { return t_fail_at(r, 0, a); }
+  let s = ty - T_HALF;
+  if t_nget(r, T_KIND, s) != 74 { return t_fail_at(r, 103, a); }
+  r = t_nput(r, T_REF, x, s);
+  let list = t_nget(r, T_B, x);
+  let mut c = list;
+  while c > 0
+    invariant c <= 4294967295 and list <= 4294967295
+    decreases c
+  {
+    let arm = t_nget(r, T_A, c);
+    let of = t_nget(r, T_REF, arm);
+    if of != s { let v1 = if t_is_lost(r, T_HALF + of) { 0 } else { 103 }; return t_fail_at(r, v1, arm); }
+    let token = t_nget(r, T_TOKEN, arm);
+    r = t_case_at(r, arm, token);
+    if t_get(r, T_FAIL) != 0 { return r; }
+    if t_seen_before(r, list, c, 2) { return t_fail_at(r, 102, arm); }
+    if t_count_kind(r, t_nget(r, T_A, arm), 0) != t_count_kind(r, t_nget(r, T_B, t_get(r, T_GOT)), 0) { return t_fail_at(r, 108, arm); }
+    c = t_rest(r, c);
+  }
+  if t_count_kind(r, list, 0) != t_count_kind(r, t_nget(r, T_B, s), 0) { return t_fail_at(r, 120, x); }
+  return r;
+}
+
+// From here on the fields of the case of this arm have names.
+fn t_name_fields(m: [u32], arm: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let case = t_case_of(r, t_nget(r, T_REF, arm), t_tget(r, T_NAME, t_nget(r, T_TOKEN, arm) + 2));
+  let mut c = t_nget(r, T_A, arm);
+  let mut d = t_nget(r, T_B, case);
+  while c > 0 and t_get(r, T_FAIL) == 0
+    invariant c <= 4294967295 and d <= 4294967295
+    decreases c
+  {
+    let x = t_nget(r, T_A, c);
+    let ty = t_type_of(r, t_nget(r, T_A, d));
+    let name = t_name_of(r, x);
+    r = t_put_type(r, x, ty);
+    r = t_nput(r, T_REF, x, x);
+    if name + 1 != t_get(r, T_BLANK) { let v1 = t_nget(r, T_TOKEN, x); r = t_declare(r, name, ty, false, x, v1); }
+    c = t_rest(r, c);
+    d = t_nget(r, T_B, d);
+  }
+  return r;
+}
+
+// What the names of this arm are is not known, so nothing is said about them.
+fn t_break_names(m: [u32], arm: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let mut c = t_nget(r, T_A, arm);
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let name = t_name_of(r, t_nget(r, T_A, c));
+    let v1 = t_get(r, T_STAMP);
+    r = t_tput(r, T_BROKEN, name, v1);
+    c = t_rest(r, c);
+  }
+  return r;
+}
+
+// A `match` that gives a value. In the frame: the cell of the arm, and how many names could be seen before.
+fn t_match_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_step == 0 { let v1 = t_left_of(r, x); return t_then(r, 1, v1); }
+  let list = t_nget(r, T_B, x);
+  if t_step == 1 {
+    r = t_looked_at(r, x);
+    if t_get(r, T_FAIL) != 0 { return r; }
+    r = t_set_top(r, 2, list);
+    let v2 = t_get(r, T_SEEN);
+    r = t_set_top(r, 3, v2);
+    return t_set_top(r, 1, 2);
+  }
+  let cell = t_top(r, 2);
+  let arm = t_nget(r, T_A, cell);
+  let e = t_right_of(r, arm);
+  if t_step == 2 {
+    r = t_name_fields(r, arm);
+    if t_get(r, T_FAIL) != 0 { return r; }
+    return t_then(r, 3, e);
+  }
+  let v3 = t_top(r, 3);
+  r = t_put(r, T_SEEN, v3);
+  let first = t_right_of(r, t_nget(r, T_A, list));
+  if cell != list {
+    r = t_pair(r, first, e);
+    if t_get(r, T_FAIL) != 0 { return r; }
+  }
+  let next = t_nget(r, T_B, cell);
+  if next == 0 { let v4 = t_type_of(r, first); return t_done(r, x, v4); }
+  r = t_set_top(r, 2, next);
+  return t_set_top(r, 1, 2);
+}
+
+// The flags of a `match` in a `forall`: those of what it looks at and of all arms.
+fn t_match_flags(m: [u32], x: u64) -> (r: u64)
+  ensures r <= 15
+{
+  let mut c = t_nget(m, T_B, x);
+  let mut flags = t_both_flags(t_nget(m, T_FLAGS, t_nget(m, T_A, x)), 0);
+  while c > 0
+    invariant flags <= 15
+    decreases c
+  {
+    flags = t_both_flags(flags, t_nget(m, T_FLAGS, t_nget(m, T_B, t_nget(m, T_A, c))));
+    c = t_rest(m, c);
+  }
+  return flags;
+}
+
+// m[T_GOT] is 1 when there is a call or a `forall` in the value x. The part of the stack that is free holds what is still to be looked at.
+fn t_calls_or_forall(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let bottom = t_get(r, T_SP);
+  r = t_put(r, T_GOT, 0);
+  r = t_push(r, x, 0);
+  let mut left: u64 = T_STEPS;
+  while t_get(r, T_SP) > bottom and left > 0
+    decreases left
+  {
+    left -= 1;
+    let y = t_top(r, 0);
+    r = t_pop(r);
+    let kind = t_nget(r, T_KIND, y);
+    if kind == 29 or kind == 34 { r = t_put(r, T_GOT, 1); }
+    let a = t_nget(r, T_A, y);
+    let b = t_nget(r, T_B, y);
+    if a != 0 { r = t_push(r, a, 0); }
+    if b != 0 { r = t_push(r, b, 0); }
+    if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
+  }
+  if left == 0 { r = t_put(r, T_FULL, 1); }
+  return r;
+}
+
+// ---- The declarations by themselves. ----
+
+// 1 + how many single values a type is, or 0 when a type in it is not known yet. A lost one counts as nothing.
+fn t_size_known(m: [u32], ty: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  if not t_is_made(ty) { return 2; }
+  if t_is_lost(m, ty) { return 1; }
+  return t_nget(m, T_OWN, ty - T_HALF);
+}
+
+fn t_capped(n: u64) -> (r: u64)
+  ensures r <= 1000000 and (n <= 1000000 implies r == n)
+{
+  return if n > 1000000 { 1000000 } else { n };
+}
+
+// The same for the struct or enum at x. m[T_GOT] gets the first type in it that is not known.
+fn t_size_now(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let mut n: u64 = if t_nget(r, T_KIND, x) == 74 { 2 } else { 1 };
+  let mut c = t_nget(r, T_B, x);
+  r = t_put(r, T_GOT, 0);
+  while c > 0
+    invariant c <= 4294967295 and n <= 1000000
+    decreases c
+  {
+    let e = t_nget(r, T_A, c);
+    let kind = t_nget(r, T_KIND, e);
+    if kind == 72 {
+      let k = t_size_known(r, t_type_of(r, e));
+      if k == 0 { let v1 = t_nget(r, T_FLAT, e); return t_put(r, T_GOT, v1 % T_HALF); }
+      n = t_capped(n + k - 1);
+    }
+    if kind == 75 {
+      let mut d = t_nget(r, T_B, e);
+      while d > 0
+        invariant d <= 4294967295 and n <= 1000000
+        decreases d
+      {
+        let k = t_size_known(r, t_type_of(r, t_nget(r, T_A, d)));
+        if k == 0 { let v2 = t_nget(r, T_FLAT, t_nget(r, T_A, d)); return t_put(r, T_GOT, v2 % T_HALF); }
+        n = t_capped(n + k - 1);
+        d = t_rest(r, d);
+      }
+    }
+    c = t_rest(r, c);
+  }
+  r = t_nput(r, T_OWN, x, n);
+  return r;
+}
+
+fn t_is_type(m: [u32], x: u64) -> (r: bool) {
+  let kind = t_nget(m, T_KIND, x);
+  return (kind == 71 or kind == 74) and t_nget(m, T_REFUSED, x) == 0;
+}
+
+// Every type that is used is there, none holds itself, and none is too large. T_OWN of a type is 1 + its size, and T_MISS 1 + the first token that names it.
+fn t_sizes(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let count = t_get(r, T_COUNT);
+  let mut round: u64 = 0;
+  let mut more = true;
+  while more and round <= count
+    invariant count <= 4294967295
+    decreases (count + 1 - round) * 2 + (if more { 1 } else { 0 })
+  {
+    more = false;
+    let mut x: u64 = 1;
+    while x < count
+      invariant count <= 4294967295
+      decreases count - x
+    {
+      if t_is_type(r, x) and t_nget(r, T_OWN, x) == 0 {
+        r = t_size_now(r, x);
+        if t_nget(r, T_OWN, x) != 0 { more = true; }
+      }
+      x += 1;
+    }
+    round += 1;
+  }
+  let mut x: u64 = 1;
+  while x < count
+    invariant count <= 4294967295
+    decreases count - x
+  {
+    let kind = t_nget(r, T_KIND, x);
+    if 71 <= kind and kind <= 85 {
+      let s = if kind == 71 or kind == 74 { x } else if kind == 76 or kind == 78 or kind == 79 or kind == 82 or kind == 85 { t_nget(r, T_REF, x) } else { 0 };
+      let first = t_nget(r, T_MISS, s);
+      let here = t_nget(r, T_TOKEN, x) + 1;
+      if s == 1 { r = t_say(r, 101, here - 1); }
+      if s != 0 and (first == 0 or here < first) { r = t_nput(r, T_MISS, s, here); }
+    }
+    x += 1;
+  }
+  // Only the first one that is wrong is told.
+  let mut bad: u64 = 0;
+  x = 1;
+  while x < count
+    invariant count <= 4294967295 and bad <= 4294967295
+    decreases count - x
+  {
+    if t_is_type(r, x) and (t_nget(r, T_OWN, x) == 0 or t_nget(r, T_OWN, x) > 65) {
+      if bad == 0 or t_nget(r, T_MISS, x) < t_nget(r, T_MISS, bad) { bad = x; }
+    }
+    x += 1;
+  }
+  if bad == 0 { return r; }
+  if t_nget(r, T_OWN, bad) != 0 { let v1 = t_nget(r, T_TOKEN, bad); return t_say(r, 2, v1); }
+  // Go into the first type that is not known until one comes again.
+  let mut left = count + 1;
+  while left > 0
+    invariant bad <= 4294967295
+    decreases left
+  {
+    r = t_nput(r, T_GOES, bad, 1);
+    r = t_size_now(r, bad);
+    let next = t_get(r, T_GOT);
+    if next == 0 { return t_put(r, T_WRONG, 1); }
+    if t_nget(r, T_GOES, next) != 0 { let v2 = t_nget(r, T_TOKEN, next); return t_say(r, 122, v2); }
+    bad = next;
+    left -= 1;
+  }
+  return t_put(r, T_WRONG, 1);
+}
+
+// Two parts of the type x with one name, and too many cases.
+fn t_parts_of(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let list = t_nget(r, T_B, x);
+  if t_nget(r, T_KIND, x) == 74 and t_count_kind(r, list, 0) > 100 { let v1 = t_nget(r, T_TOKEN, x); return t_say(r, 2, v1); }
+  if t_count_kind(r, list, 72) > 100 { return r; }  // too large, which is told at its name
+  let mut c = list;
+  while c > 0
+    invariant c <= 4294967295 and list <= 4294967295
+    decreases c
+  {
+    let e = t_nget(r, T_A, c);
+    let n = if t_nget(r, T_KIND, e) == 72 { t_nget(r, T_A, e) } else { e };
+    if t_nget(r, T_KIND, e) != 73 {
+      let first = if t_nget(r, T_KIND, e) == 72 { t_field_of(r, x, t_name_of(r, n)) } else { t_case_of(r, x, t_name_of(r, n)) };
+      if first != e { let v2 = t_nget(r, T_TOKEN, n); r = t_say(r, 102, v2); }
+    }
+    c = t_rest(r, c);
+  }
+  return r;
+}
+
+
 // ---- One step for each kind of statement. ----
 
 // One statement or one part of a contract starts here. When something is wrong with it, the rest is still looked at.
@@ -2404,7 +3067,7 @@ fn t_let_value(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let failed = t_get(r, T_FAIL) != 0;
   if not failed and want == 0 {
     let now = t_known(r, ty);
-    if 16 <= now and now < T_WORD { r = t_large_is_u64(r, now); }
+    if 16 <= now and now < T_HALF { r = t_large_is_u64(r, now); }
   }
   if failed { ty = want; }
   let name = t_name_of(r, t_named(r, x));
@@ -2440,13 +3103,55 @@ fn t_give_up(m: [u32], code: u64, token: u64, ended: bool) -> (r: [u32; m.len])
   return r;
 }
 
-// `name = value;` and `a[i] = value;`. In the frame: the type that the value needs.
+// What node a of `a.x.y = value;` is: every field in it gets its type, from the name on. An error stands at `token`.
+fn t_path(m: [u32], a: u64, token: u64) -> (r: [u32; m.len])
+  requires a <= 4294967295 and token <= 4294967295
+{
+  let mut r = m;
+  let mut deep: u64 = 0;
+  let mut y = a;
+  while deep < 1000 and (t_nget(r, T_KIND, y) == 81 or t_nget(r, T_KIND, y) == 28)
+    invariant deep <= 1000 and y <= 4294967295
+    decreases 1000 - deep
+  {
+    y = t_nget(r, T_B, y);
+    deep += 1;
+  }
+  while deep > 0 and t_get(r, T_FAIL) == 0
+    invariant deep <= 1000
+    decreases deep
+  {
+    deep -= 1;
+    // The field that has `deep` others around it.
+    let mut x = a;
+    let mut k = deep;
+    while k > 0
+      invariant x <= 4294967295
+      decreases k
+    {
+      x = t_nget(r, T_B, x);
+      k -= 1;
+    }
+    let ty = t_type_of(r, t_nget(r, T_B, x));
+    let word = t_nget(r, T_TOKEN, x) + (if t_nget(r, T_KIND, x) == 28 { 2 } else { 1 });
+    r = t_field(r, ty, word, token);
+    if t_get(r, T_FAIL) == 0 {
+      let f = t_get(r, T_GOT);
+      r = t_nput(r, T_REF, x, f);
+      let v1 = t_type_of(r, f);
+      r = t_put_type(r, x, v1);
+    }
+  }
+  return r;
+}
+
+// `name = value;`, `a[i] = value;` and `a.x = value;`. In the frame: the type that the value needs.
 fn t_store(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let mut r = m;
   let a = t_nget(r, T_A, x);
   let e = t_nget(r, T_B, x);
   let in_array = t_nget(r, T_KIND, a) == 27;
-  let to = if in_array { t_nget(r, T_A, a) } else { a };
+  let to = t_place_name(r, a);
   let token = t_nget(r, T_TOKEN, to);
   if t_step == 0 {
     r = t_part(r);
@@ -2461,6 +3166,13 @@ fn t_store(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
     let v1 = t_get(r, T_SEEN_AT + 5 * (i - 1) + 4);
     r = t_nput(r, T_REF, to, v1);
     r = t_put_type(r, to, ty);
+    if not in_array and to != a {
+      r = t_path(r, a, token);
+      if t_get(r, T_FAIL) != 0 { return t_statement_ends(r, false); }
+      let v7 = t_nget(r, T_FLAT, a);
+      r = t_set_top(r, 2, v7);
+      return t_then(r, 2, e);
+    }
     r = t_set_top(r, 2, ty % T_WORD);
     if in_array { let v2 = t_nget(r, T_B, a); return t_then(r, 1, v2); }
     r = t_set_top(r, 3, ty / T_WORD);
@@ -2515,7 +3227,7 @@ fn t_print_all(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
       }
       if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
     }
-  } else if t_get(r, T_FAIL) == 0 and t_is_array(t_type_of(r, e)) {
+  } else if t_get(r, T_FAIL) == 0 and (t_is_array(t_type_of(r, e)) or t_is_made(t_type_of(r, e))) {
     r = t_fail_at(r, 103, e);
     r = t_undo(r);
   }
@@ -2550,14 +3262,14 @@ fn t_receives(m: [u32], a: u64, count: bool, token: u64) -> (r: [u32; m.len])
 fn t_read_file_into(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let mut r = m;
   let names = t_nget(r, T_A, x);
-  let path = t_nget(r, T_B, x);
+  let t_path = t_nget(r, T_B, x);
   let token = t_nget(r, T_TOKEN, x);
   if t_step == 0 {
     r = t_part(r);
-    return t_then(r, 1, path);
+    return t_then(r, 1, t_path);
   }
   if t_get(r, T_FAIL) == 0 {
-    r = t_bytes(r, path);
+    r = t_bytes(r, t_path);
     if t_get(r, T_FAIL) == 0 { let v1 = t_nget(r, T_A, names); r = t_receives(r, v1, false, token); }
     if t_get(r, T_FAIL) == 0 { let v2 = t_nget(r, T_B, names); r = t_receives(r, v2, true, token); }
     if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
@@ -2689,6 +3401,49 @@ fn t_while_block(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   return r;
 }
 
+// A `match` that is a statement. In the frame: the cell of the arm, how many names could be seen before, and whether all arms so far have
+// ended. Steps 4 and 5 are 2 and 3 for when something is wrong with it: the blocks are still looked at.
+fn t_match_block(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  if t_step == 0 {
+    r = t_part(r);
+    let v1 = t_nget(r, T_A, x);
+    return t_then(r, 1, v1);
+  }
+  if t_step == 1 {
+    if t_get(r, T_FAIL) == 0 { r = t_looked_at(r, x); }
+    let fine = t_get(r, T_FAIL) == 0;
+    if not fine { r = t_undo(r); }
+    r = t_put(r, T_FAIL, 0);
+    let v2 = t_nget(r, T_B, x);
+    r = t_set_top(r, 2, v2);
+    let v3 = t_get(r, T_SEEN);
+    r = t_set_top(r, 3, v3);
+    r = t_set_top(r, 4, 1);
+    return t_set_top(r, 1, if fine { 2 } else { 4 });
+  }
+  let cell = t_top(r, 2);
+  if t_step == 2 or t_step == 4 {
+    if cell == 0 { let v4 = t_top(r, 4) == 1; return t_statement_ends(r, v4); }
+    let arm = t_nget(r, T_A, cell);
+    r = t_part(r);
+    if t_step == 2 { r = t_name_fields(r, arm); }
+    if t_step == 4 or t_get(r, T_FAIL) != 0 { r = t_break_names(r, arm); }
+    r = t_put(r, T_FAIL, 0);
+    r = t_put(r, T_ENDED, 0);
+    let v5 = t_nget(r, T_B, arm);
+    return t_then(r, t_step + 1, v5);
+  }
+  let v6 = if t_top(r, 4) == 1 and t_get(r, T_ENDED) == 1 { 1 } else { 0 };
+  r = t_set_top(r, 4, v6);
+  let v7 = t_top(r, 3);
+  r = t_put(r, T_SEEN, v7);
+  let v8 = t_nget(r, T_B, cell);
+  r = t_set_top(r, 2, v8);
+  r = t_set_top(r, 1, t_step - 1);
+  return r;
+}
+
 // In the frame: the cell of the statement, how many names could be seen before, and whether it has ended.
 fn t_block(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let mut r = m;
@@ -2711,7 +3466,7 @@ fn t_block(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
       let s = t_nget(r, T_A, cell);
       let kind = t_nget(r, T_KIND, s);
       let a = t_nget(r, T_A, s);
-      let v4 = t_nget(r, T_TOKEN, if kind != 42 { s } else if t_nget(r, T_KIND, a) == 27 { t_nget(r, T_A, a) } else { a });
+      let v4 = t_nget(r, T_TOKEN, if kind != 42 { s } else { t_place_name(r, a) });
       r = t_say(r, 107, v4);
     }
     if t_get(r, T_SEEN) > t_top(r, 3) { let v5 = t_top(r, 3); r = t_put(r, T_SEEN, v5); }
@@ -2742,6 +3497,12 @@ fn t_step(m: [u32]) -> (r: [u32; m.len]) {
   if kind == 32 { return t_either_value(r, x, s); }
   if kind == 34 { return t_forall_value(r, x, s); }
   if kind == 66 { return t_changed(r, x); }
+  if kind == 76 { return t_struct_value(r, x, s); }
+  if kind == 78 { return t_case_value(r, x, s); }
+  if kind == 80 { return t_is_value(r, x, s); }
+  if kind == 81 { return t_field_value(r, x, s); }
+  if kind == 83 { return t_match_value(r, x, s); }
+  if kind == 84 { return t_match_block(r, x, s); }
   if kind == 68 { return t_line(r, x, s); }
   if kind == 40 or kind == 41 { return t_let_value(r, x, s); }
   if kind == 42 { return t_store(r, x, s); }
@@ -2767,7 +3528,7 @@ fn t_walk(m: [u32], x: u64) -> (r: [u32; m.len]) {
   {
     let was = t_get(r, T_SP);
     let kind = t_nget(r, T_KIND, t_top(r, 0));
-    let values = kind < 40 or kind == 60 or kind == 66 or kind == 67;
+    let values = kind < 40 or kind == 60 or kind == 66 or kind == 67 or (76 <= kind and kind <= 83);
     r = t_step(r);
     // An error in a value: go back to the statement that it is in.
     if values and was > 0 and t_get(r, T_FAIL) != 0 {
@@ -2843,6 +3604,15 @@ fn t_short_claim(m: [u32], value: u64, result: u64) -> (r: [u32; m.len])
   return r;
 }
 
+// The part of a function at c in its list. An input of `main` that may be missing (70) has the input itself inside.
+fn t_part_at(m: [u32], c: u64) -> (r: u64)
+  ensures r <= 4294967295
+{
+  let x = t_nget(m, T_A, c);
+  if t_nget(m, T_KIND, x) == 70 { return t_nget(m, T_B, x); }
+  return x;
+}
+
 fn t_inputs(m: [u32], parts: u64) -> (r: [u32; m.len])
   requires parts <= 4294967295
 {
@@ -2913,6 +3683,22 @@ fn t_array_input(m: [u32], parts: u64) -> (r: u64)
   return 0;
 }
 
+// The first input that is a struct or enum.
+fn t_made_input(m: [u32], parts: u64) -> (r: u64)
+  requires parts <= 4294967295
+  ensures r <= 4294967295
+{
+  let mut c = parts;
+  while c > 0
+    decreases c
+  {
+    let x = t_part_at(m, c);
+    if t_nget(m, T_KIND, x) == 50 and t_is_made(t_type_of(m, x)) { return x; }
+    c = t_rest(m, c);
+  }
+  return 0;
+}
+
 // The type of value x is known for good.
 fn t_close_one(m: [u32], x: u64, ty: u64) -> (r: [u32; m.len]) {
   let mut r = m;
@@ -2945,7 +3731,7 @@ fn t_close(m: [u32]) -> (r: [u32; m.len]) {
     decreases large - k
   {
     let ty = t_known(r, 16 + t_get(r, T_LARGE_AT + k));
-    if 16 <= ty and ty < T_WORD { r = t_put_in(r, T_OPEN_AT, T_OPENS, ty - 16, 9); }
+    if 16 <= ty and ty < T_HALF { r = t_put_in(r, T_OPEN_AT, T_OPENS, ty - 16, 9); }
     k += 1;
   }
   let count = t_get(r, T_LOG);
@@ -2956,7 +3742,7 @@ fn t_close(m: [u32]) -> (r: [u32; m.len]) {
   {
     let x = t_get(r, T_LOG_AT + 3 * i);
     let mut ty = t_known(r, t_get(r, T_LOG_AT + 3 * i + 1) + T_WORD * t_get(r, T_LOG_AT + 3 * i + 2));
-    if ty % T_WORD >= 16 { ty = 5 + ty / T_WORD * T_WORD; }
+    if ty % T_WORD >= 16 and ty % T_WORD < T_HALF { ty = 5 + ty / T_WORD * T_WORD; }
     r = t_close_one(r, x, ty);
     i += 1;
   }
@@ -2984,6 +3770,7 @@ fn t_function(m: [u32], x: u64) -> (r: [u32; m.len])
   if t_get(r, T_CALLED_OLD) == x { return t_say(r, 102, token); }
   if changes and (main or value != 0) { return t_say(r, 118, token); }
   if main and t_array_input(r, parts) != 0 { let v1 = t_nget(r, T_TOKEN, t_nget(r, T_A, t_array_input(r, parts))); return t_say(r, 109, v1); }
+  if main and t_made_input(r, parts) != 0 { let v12 = t_nget(r, T_TOKEN, t_nget(r, T_A, t_made_input(r, parts))); return t_say(r, 109, v12); }
   let v2 = t_get(r, T_EDGE);
   r = t_nput(r, T_EDGE_FROM, x, v2);
   r = t_put(r, T_SP, 0);
@@ -3034,6 +3821,89 @@ fn t_function(m: [u32], x: u64) -> (r: [u32; m.len])
     let end = t_nget(r, T_TOKEN, t_first_kind(r, parts, 8));
     if end == 0 { return t_put(r, T_WRONG, 1); }
     r = t_say(r, 106, end - 1);
+  }
+  return r;
+}
+
+// Nothing that was seen before counts here: names, open numbers and errors.
+fn t_fresh(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_put(r, T_SP, 0);
+  r = t_put(r, T_SEEN, 0);
+  r = t_put(r, T_OPEN, 0);
+  r = t_put(r, T_LARGE, 0);
+  r = t_put(r, T_LOG, 0);
+  r = t_put(r, T_PROBLEMS, 0);
+  let v1 = t_get(r, T_STAMP) + 1;
+  r = t_put(r, T_STAMP, v1);
+  return r;
+}
+
+// The `invariant` lines of the struct x. They see its fields as names, and call nothing.
+fn t_rules(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let list = t_nget(r, T_B, x);
+  r = t_fresh(r);
+  r = t_put(r, T_CONTRACT, 1);
+  r = t_put(r, T_LOGGING, 0);
+  r = t_put(r, T_WHERE, 0);
+  r = t_put(r, T_NOW, 0);
+  r = t_put(r, T_IN_MAIN, 0);
+  r = t_put(r, T_RESULT, 0);
+  r = t_put(r, T_OLD, 0);
+  let mut c = list;
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let f = t_nget(r, T_A, c);
+    if t_nget(r, T_KIND, f) == 72 {
+      let name = t_name_of(r, t_nget(r, T_A, f));
+      let ty = t_type_of(r, f);
+      if t_find(r, name) == 0 { r = t_see(r, name, ty, false, f); }
+    }
+    if t_nget(r, T_KIND, f) == 73 {
+      let e = t_nget(r, T_B, f);
+      r = t_calls_or_forall(r, e);
+      if t_get(r, T_GOT) == 1 { let v1 = t_nget(r, T_TOKEN, e); r = t_say(r, 205, v1); } else { r = t_claim(r, e); }
+    }
+    if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
+    c = t_rest(r, c);
+  }
+  return r;
+}
+
+// All structs and enums, before any function is looked at. A function cannot have the name of one.
+fn t_types_alone(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  r = t_sizes(r);
+  let count = t_get(r, T_COUNT);
+  let mut x: u64 = 1;
+  while x < count and t_get(r, T_WRONG) == 0 and t_get(r, T_FULL) == 0
+    invariant count <= 4294967295
+    decreases count - x
+  {
+    if t_is_type(r, x) {
+      r = t_parts_of(r, x);
+      if t_nget(r, T_KIND, x) == 71 { r = t_rules(r, x); }
+    }
+    x += 1;
+  }
+  let many = t_get(r, T_FUNCTIONS);
+  let mut i: u64 = 0;
+  while i < many
+    invariant many <= 4294967295
+    decreases many - i
+  {
+    let f = t_get(r, T_F_AT + i);
+    let s = t_tget(r, T_TYPE, t_name_of(r, f));
+    if s != 0 and t_nget(r, T_REFUSED, s) == 0 {
+      let v1 = t_nget(r, T_TOKEN, f);
+      let v2 = t_nget(r, T_TOKEN, s);
+      r = t_say(r, 102, if v1 > v2 { v1 } else { v2 });
+      r = t_put(r, T_TWICE, 1);
+    }
+    i += 1;
   }
   return r;
 }
@@ -3265,6 +4135,8 @@ fn t_check_types(m: [u32], t: [u8], k: [u64], n: [u64]) -> (r: [u32; m.len])
   if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
   r = t_read_all(r, t);
   if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 or t_get(r, T_USES) != 0 { return r; }
+  r = t_types_alone(r);
+  if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
   r = t_functions(r);
   if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
   if t_get(r, T_OTHER) == 0 {

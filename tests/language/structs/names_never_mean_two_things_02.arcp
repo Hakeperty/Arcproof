@@ -1,0 +1,6 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(a: bool) -> (r: i32) ensures a implies r == 3 ensures not a implies r == 5 { let mut s = 0; if a { let p = Point { x: 1, y: 2 }; s = p.x + p.y; } else { let p = Range { low: 1, high: 5 }; s = p.high; } let p = s; return p; }

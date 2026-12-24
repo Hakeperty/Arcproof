@@ -90,6 +90,7 @@ fn w_is_name(n: [u64], k: [u64], t: [u8], e: u64, token: u64) -> (r: bool)
 const W_NEEDED = 1;    // is the value of an array with this name looked at or changed?
 const W_RETURNED = 2;  // is there a `return` that gives this name?
 const W_MADE = 3;      // how often is a name like this made?
+const W_LETS = 5;      // how many names that are no array are made?
 const W_REACHES = 4;   // does it read a file or call a function that reaches outside?
 
 // Is the function that is called at e known to reach outside?
@@ -103,10 +104,10 @@ fn w_reaches(s: [u64], p: [u64], e: u64) -> (r: bool)
 fn w_sides(e: u64) -> (r: u64)
   ensures r <= 3
 {
-  if e == 37 or (e >= 12 and e <= 24) or e == 27 or e == 32 or e == 33 or e == 42 or e == 45 or e == 46 or e == 61 or e == 62 { return 3; }
+  if e == 37 or (e >= 12 and e <= 24) or e == 27 or e == 32 or e == 33 or e == 42 or e == 45 or e == 46 or e == 61 or e == 62 or e == 112 or e == 113 { return 3; }
   if e == 26 or e == 31 { return 1; }
   if e == 10 or e == 11 or e == 29 or e == 30 or e == 40 or e == 41 or e == 43 or e == 44 or (e >= 47 and e <= 49) { return 2; }
-  if e == 54 or e == 63 or e == 64 or e == 66 or e == 68 { return 2; }
+  if e == 54 or e == 63 or e == 64 or e == 66 or e == 68 or e == 114 { return 2; }
   return 0;
 }
 
@@ -128,7 +129,7 @@ fn w_does_more(n: [u64], s: [u64], p: [u64], e: u64) -> (r: bool)
 }
 
 // Looks through the code from node `from` (a list, a block, a statement or an expression), not through contracts. How often it
-// finds what is asked for; all but W_MADE end at the first one. 1000000 when the tree is too deep: then nothing is known.
+// finds what is asked for; all but W_MADE and W_LETS end at the first one. 1000000 when the tree is too deep: then nothing is known.
 fn w_search(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64], from: u64, what: u64, token: u64) -> (r: u64)
 {
   let mut todo: [u64; W_ROOM] = [0; W_ROOM];
@@ -152,7 +153,7 @@ fn w_search(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64], from: u64, what: u6
     } else if e == 29 {
       if what == W_REACHES and w_reaches(s, p, x) { return 1; }
     } else if e == 40 or e == 41 {
-      if what == W_MADE and w_same_word(k, t, w_of(n, a, 1), token) { found = found + 1; }
+      if what == W_LETS and (b == 0 or not w_is_array(w_of(s, b, 0))) or what == W_MADE and w_same_word(k, t, w_of(n, a, 1), token) { found = found + 1; }
     } else if e == 64 {
       if what == W_REACHES { return 1; }
       if what == W_NEEDED and w_is_name(n, k, t, w_of(n, a, 2), token) { return 1; }

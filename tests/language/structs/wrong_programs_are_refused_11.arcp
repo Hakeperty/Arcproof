@@ -1,0 +1,2 @@
+// expect: refused AP0102
+struct A { a: i32 } enum A { B } fn main() { }

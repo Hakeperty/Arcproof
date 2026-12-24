@@ -1,0 +1,29 @@
+// expect: refused AP0116
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+struct Taken { n: u64, last: u8 }
+        enum Found { No, At(u64), Pair(u8, u8) }
+        enum Side { Left, Right }
+        fn take(p: Point, mut a: [u8], q: Range, mut b: [u8], n: u64) -> (r: Taken)
+          requires n < a.len and n < b.len
+          ensures r.n == n and r.last == old(a)[n] and a[n] == b[n] and b[n] == old(b)[n]
+          ensures forall i in 0..a.len: i != n implies a[i] == old(a)[i]
+          ensures forall i in 0..b.len: b[i] == old(b)[i]
+        { let last = a[n]; a[n] = b[n]; return Taken { last: last, n: n }; }
+        fn put(mut a: [u8], t: Taken) -> (r: Found)
+          ensures t.n < a.len implies r == Found::At(t.n) and a[t.n] == t.last
+          ensures t.n >= a.len implies r is Found::No
+          ensures forall i in 0..a.len: i != t.n implies a[i] == old(a)[i]
+        { if t.n < a.len { a[t.n] = t.last; return Found::At(t.n); } return Found::No; }
+        fn set(mut a: [u8], s: Side)
+          requires a.len > 1
+          ensures match s { Side::Left => a[0] == 9 and a[1] == old(a)[1], Side::Right => a[1] == 9 and a[0] == old(a)[0] }
+          ensures forall i in 2..a.len: a[i] == old(a)[i]
+        { match s { Side::Left => { a[0] = 9; } Side::Right => { a[1] = 9; } } }
+        fn side(mut a: [u8], x: u8) -> (r: Side)
+          requires a.len > 0
+          ensures a[0] == x and (x > 3) == (r is Side::Right)
+        { a[0] = x; if x > 3 { return Side::Right; } return Side::Left; }
+fn f(t: Taken) -> (r: u64) { let mut a = [0; 3]; return take(Point { x: 1, y: 1 }, mut a, Range { low: 1, high: 1 }, mut a, 1).n; }

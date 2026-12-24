@@ -1,0 +1,6 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(t: Token) -> (r: [u8; 3]) ensures t is Token::Plus implies r[0] == 1 { let a = [1; 3]; let b = [2; 3]; return match t { Token::Number(_) => b, Token::Plus => a, Token::Minus => [0, 1, 2] }; }

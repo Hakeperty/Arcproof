@@ -1,0 +1,2 @@
+// expect: refused AP0001
+struct A { } fn main() { }

@@ -1,0 +1,8 @@
+// expect: refused AP0207
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+struct Got { n: i64, more: bool }
+        fn load(p: Point) -> (r: Got) { let mut data = [0u8; 4]; let mut size = 0; data, size = read_file([97, 0]); return Got { n: size, more: p.x > 0 }; }
+fn main() { if load(Point { x: 1, y: 2 }) == (Got { n: 1, more: true }) { print(1); } }

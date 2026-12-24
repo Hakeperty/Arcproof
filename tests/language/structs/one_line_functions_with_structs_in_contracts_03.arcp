@@ -1,0 +1,7 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn sum(p: Point) -> (r: i64) = p.x as i64 + p.y as i64;
+         fn f(p: Point) -> (r: bool) ensures r == (sum(p) > sum(Point { x: 1, y: 1 })) { return sum(p) > 2; }

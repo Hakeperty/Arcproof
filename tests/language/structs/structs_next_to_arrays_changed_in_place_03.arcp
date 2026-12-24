@@ -1,0 +1,8 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn main(p: [u8; 9]) { let mut t = [0u8; 4]; let mut n = 0; let q = Point { x: 1, y: 2 }; let k = 3;
+          if k == q.x { t, n = read_file(p); } if q == Point { x: 1, y: k } { t, n = read_file(p); }
+          let mut i = 0; while i < k invariant i <= k decreases k - i { t, n = read_file(p); i += 1; } }

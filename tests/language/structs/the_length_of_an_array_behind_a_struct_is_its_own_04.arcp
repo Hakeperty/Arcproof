@@ -1,0 +1,7 @@
+// expect: proven
+struct P { x: i32, y: i32 }
+fn set(p: P, a: [i32], q: P, b: [i32], k: u64) -> (r: [i32; b.len]) requires k < b.len ensures r[k] == p.x + 0 * q.y
+        ensures forall i in 0..b.len: i != k implies r[i] == b[i] { let mut r = b; let c = [0; b.len]; r[k] = p.x + c[k] * 0; return r; }
+        fn last(p: P, a: [i32]) -> (r: i32) requires a.len > 0 = a[a.len - 1];
+        fn same(p: P, q: P, a: [i32]) -> (r: i32) requires a.len > 2 ensures r == last(q, a) { return a[a.len - 1]; }
+        fn main() { let p = P { x: 7, y: 2 }; let mut b = [1, 2, 3]; b = set(p, [5], p, b, 1); print(b[1], b[2], same(p, p, b)); }

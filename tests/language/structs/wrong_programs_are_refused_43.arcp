@@ -1,0 +1,2 @@
+// expect: refused AP0205
+fn f(a: i32) -> (r: i32) { return a; } struct A { a: i32 } invariant f(a) > 0

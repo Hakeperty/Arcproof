@@ -197,7 +197,7 @@ fn l_takes_any(n: [u64], s: [u64], f: u64) -> (r: bool) {
   return false;
 }
 
-// Where each function starts, and which nodes are in contracts. What `main` requires is code: the program checks it when it starts.
+// Where each function starts, and which nodes are in contracts (115 is a rule of a struct that is asked). What `main` requires is code: the program checks it when it starts.
 fn l_look(w: [u64], n: [u64], s: [u64], main: u64) -> (r: [u64; w.len]) {
   let mut r = w;
   let many = if l_of(n, 0, 0) < n.len / 4 { l_of(n, 0, 0) } else { n.len / 4 };
@@ -235,7 +235,11 @@ fn l_look(w: [u64], n: [u64], s: [u64], main: u64) -> (r: [u64; w.len]) {
     if k != 55 and l_node(r, i) == 1 {
       if 0 < a and a < i and l_kind(n, a) != 55 { r = l_put_node(r, a, 1); }
       if 0 < b and b < i and l_kind(n, b) != 55 { r = l_put_node(r, b, 1); }
-    } else if k == 53 or (k == 52 and (i < first or i > main)) {
+    } else if k == 116 {
+      // What a function of one line means in a contract.
+      if 0 < a and a < i { r = l_put_node(r, a, 1); }
+      if 0 < b and b < i { r = l_put_node(r, b, 1); }
+    } else if k == 53 or k == 115 or (k == 52 and (i < first or i > main)) {
       if 0 < b and b < i { r = l_put_node(r, b, 1); }
     } else if k == 47 or k == 48 {
       if 0 < a and a < i { r = l_put_node(r, a, 1); }
@@ -268,7 +272,8 @@ fn l_plan(w: [u64], n: [u64], s: [u64], main: u64) -> (r: [u64; w.len])
   {
     left -= 1;
     let x = l_of(n, cell, 2);
-    if l_kind(n, x) == 55 and not l_is_open(r, x) { r = l_make(r, x); }
+    // One with 1 there holds the rules of a struct. It is only asked about, and never runs.
+    if l_kind(n, x) == 55 and l_of(n, x, 2) != 1 and not l_is_open(r, x) { r = l_make(r, x); }
     cell = l_of(n, cell, 3);
   }
   let sure = l_get(r, 2);

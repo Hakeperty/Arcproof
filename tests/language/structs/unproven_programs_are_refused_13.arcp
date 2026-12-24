@@ -1,0 +1,2 @@
+// expect: refused AP0321
+struct A { a: i32 } invariant a > 1 invariant a < 2 fn main() { }

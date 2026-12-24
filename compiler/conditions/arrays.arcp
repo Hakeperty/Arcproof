@@ -795,9 +795,9 @@ fn c_reads_array(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C
     r = c_wr(r, C_WP, wp - 2);
     let k = c_kind(o, e);
     if k == 27 { r = c_wr(r, C_RET, 1); return r; }
-    if k == 10 or k == 11 or k == 30 {
+    if k == 10 or k == 11 or k == 30 or k == 40 or k == 49 or k == 113 {
       r = c_work(r, 0, c_kb(o, e));
-    } else if k >= 12 and k <= 25 or k >= 32 and k <= 37 {
+    } else if k >= 12 and k <= 25 or k >= 32 and k <= 37 or k == 112 or k == 116 {
       r = c_work(r, 0, c_kb(o, e));
       r = c_work(r, 0, c_ka(o, e));
     } else if k == 26 or k == 31 {
@@ -808,9 +808,9 @@ fn c_reads_array(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C
       if not c_list_has(r, been, g) {
         r = c_pair(r, g, been);
         been = c_rd(r, C_RET);
-        let own = c_fn_item(o, g, 54);
-        if c_kind(o, g) != 55 or own == 0 { r = c_fail(r, 3); }
-        r = c_work(r, 0, c_kb(o, own));
+        let line = c_line_of(o, g);
+        if c_kind(o, g) != 55 or line == 0 { r = c_fail(r, 3); }
+        r = c_work(r, 0, if c_kind(o, line) == 54 { c_kb(o, line) } else { line });
       }
     } else if not (e == 0 or k >= 1 and k <= 5 or k == 9 or k == 28 or k == 60 or k == 67) {
       r = c_fail(r, 5);
@@ -849,7 +849,7 @@ fn c_t_resplaces(m: [i64; C_SIZE], o: [u64], y: [u64]) -> (r: [i64; C_SIZE])
 {
   let mut r = m;
   let f = c_rd(r, C_FN);
-  let result = c_fn_item(o, f, 51);
+  let results = c_fn_count(o, f, 51);
   let own = c_fn_item(o, f, 54);
   let mut own_reads = false;
   if own != 0 {
@@ -897,15 +897,13 @@ fn c_t_resplaces(m: [i64; C_SIZE], o: [u64], y: [u64]) -> (r: [i64; C_SIZE])
     p = c_kb(o, p);
     n = n + 1;
   }
-  let mut k = 0;
-  let mut v = 0;
-  if result != 0 {
-    let ty = c_y_type(y, result);
-    r = c_fresh_any(r, y, ty);
-    v = c_rd(r, C_RET);
-    k = c_rd(r, C_RET2);
-    r = c_name_add(r, result, ty, k, v);
-  } else if own != 0 { r = c_fail(r, 3); return r; }
+  if results > 90 { r = c_fail(r, 2); return r; }
+  if own != 0 and results != 1 { r = c_fail(r, 3); return r; }
+  r = c_fresh_results(r, o, y, f);
+  r = c_name_results(r, o, y, f, results);
+  let k = if results == 0 { 0 } else { c_top_kind(r, 0) };
+  let v = if results == 0 { 0 } else { c_top(r, 0) };
+  r = c_drop(r, results);
   r = c_task(r, C_T_RESEND, 0, 0, 0);
   r = c_task(r, C_T_RESLIST, c_kb(o, f), 0, 0);
   if own != 0 {

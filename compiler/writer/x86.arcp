@@ -310,6 +310,22 @@ fn w_leave(c: [u64]) -> (r: [u64; c.len])
   return r;
 }
 
+// sub rsp, n: room for what a function makes, or for the results of one that gives several
+fn w_make_room(c: [u64], n: i32) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  requires n >= 0
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if n > 127 {
+    r = w_put3(r, 72, 129, 236);
+    r = w_put32(r, n);
+  } else if n > 0 {
+    r = w_put4(r, 72, 131, 236, n as u8);
+  }
+  return r;
+}
+
 // push rbp; mov rbp, rsp; sub rsp, n: the start of a function with n bytes for its names
 fn w_enter(c: [u64], n: i32) -> (r: [u64; c.len])
   requires c.len >= W_CODE
@@ -318,12 +334,7 @@ fn w_enter(c: [u64], n: i32) -> (r: [u64; c.len])
 {
   let mut r = c;
   r = w_put4(r, 85, 72, 137, 229);
-  if n > 127 {
-    r = w_put3(r, 72, 129, 236);
-    r = w_put32(r, n);
-  } else if n > 0 {
-    r = w_put4(r, 72, 131, 236, n as u8);
-  }
+  r = w_make_room(r, n);
   return r;
 }
 

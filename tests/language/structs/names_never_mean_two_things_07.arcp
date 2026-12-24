@@ -1,0 +1,6 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+struct S { len: u8, i: i32 } invariant i > 3 fn f(a: [u8], s: S, i: i32) -> (r: bool) requires i < 3 and s.len == a.len ensures r { return s.i > i and s.len as u64 == a.len; }

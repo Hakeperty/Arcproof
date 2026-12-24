@@ -1,0 +1,6 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+struct Box { p: Point, n: u8 } fn f(b: Box) -> (r: Box) requires b.p.x == 4 and b.n == 3 ensures r.p.x == 27 and r.p.y == b.p.y and r.n == 2 { let mut c = b; c.p.x += 5; c.p.x *= c.n as i32; c.n -= 1; return c; }

@@ -1,0 +1,2 @@
+// expect: refused AP0122
+struct A { a: B } enum B { None, Some(A) } fn main() { }

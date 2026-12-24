@@ -1,5 +1,4 @@
 // expect: refused AP0105
-// known gap: refused AP0001, another code
 fn f() -> (r: i32)
 
 {

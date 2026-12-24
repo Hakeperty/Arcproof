@@ -61,6 +61,7 @@ const C_DEPENDS = 26;   // the variables that depend on a name of the `forall` t
 const C_WITHIN = 27;    // the divisions in it that depend on a name
 const C_RENAME = 28;    // for comparing two of them: a variable of the first, and that of the second
 const C_WHOLE = 29;     // the call that is all of a statement: only there an array may be changed
+const C_WITHIN_DO = 30; // how many values that need statements (112) are around this place and are not all of a statement themselves
 // Places for long numbers.
 const C_BA = 32;
 const C_BB = 46;

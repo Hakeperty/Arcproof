@@ -1,7 +1,7 @@
 // Makes one program of all files. Everything keeps its place in the texts, so that errors still find their line: what does not
 // belong to the program (`use` lines, the `main` of a used file, functions of a library that nothing calls) becomes spaces.
 //
-// The table of items has one row for each function and constant, from 1 on; its first number is how many there are.
+// The table of items has one row for each function, constant, struct and enum, from 1 on; its first number is how many there are.
 
 use "out.arcp";
 use "letters.arcp";
@@ -9,11 +9,11 @@ use "place.arcp";
 use "show.arcp";
 use "files.arcp";
 
-const E_I_FROM = 0;   // `fn` or `const`
+const E_I_FROM = 0;   // `fn`, `const`, `struct` or `enum`
 const E_I_TO = 1;     // where the next item starts, or the file ends
 const E_I_NAME = 2;
 const E_I_NAME_TO = 3;
-const E_I_CONST = 4;  // 1 for a constant
+const E_I_CONST = 4;  // 1 for a constant, 2 for a struct or an enum
 const E_I_PART = 5;
 const E_I_OUT = 6;    // 1: it does not belong to the program, 2: another file has the same name
 const E_MOST_ITEMS = 40000;
@@ -46,6 +46,26 @@ fn e_next_word(t: [u8], from: u64, to: u64) -> (r: u64)
   return to;
 }
 
+// How many `{` are open at `to`, when there were `old` at `from`. No word stands between them, only signs, numbers, texts and comments.
+fn e_open_braces(t: [u8], from: u64, to: u64, old: u64) -> (r: u64) {
+  let mut r = old;
+  let mut k = from;
+  let mut in_what: u64 = 0;  // as in e_next_word
+  while k < to and k < t.len decreases t.len - k {
+    let c = t[k] as u64;
+    if c == 10 { in_what = 0; }
+    else if in_what == 1 { }
+    else if in_what == 2 { if c == 92 { in_what = 3; } else if c == 34 { in_what = 0; } }
+    else if in_what == 3 { in_what = 2; }
+    else if c == 34 { in_what = 2; }
+    else if c == 47 and e_byte_at(t, k + 1) == 47 { in_what = 1; }
+    else if c == 123 and r < 1000000000 { r += 1; }
+    else if c == 125 and r > 0 { r -= 1; }
+    k += 1;
+  }
+  return r;
+}
+
 fn e_is_fn(t: [u8], k: u64, e: u64) -> (r: bool) {
   if k > t.len or e < k { return false; }
   return e - k == 2 and e_byte_at(t, k) == 102 and e_byte_at(t, k + 1) == 110;
@@ -59,6 +79,88 @@ fn e_is_const(t: [u8], k: u64, e: u64) -> (r: bool) {
 fn e_is_main(t: [u8], k: u64, e: u64) -> (r: bool) {
   if k > t.len or e < k { return false; }
   return e - k == 4 and e_byte_at(t, k) == 109 and e_byte_at(t, k + 1) == 97 and e_byte_at(t, k + 2) == 105 and e_byte_at(t, k + 3) == 110;
+}
+
+fn e_is_enum(t: [u8], k: u64, e: u64) -> (r: bool) {
+  if k > t.len or e < k { return false; }
+  return e - k == 4 and e_byte_at(t, k) == 101 and e_byte_at(t, k + 1) == 110 and e_byte_at(t, k + 2) == 117 and e_byte_at(t, k + 3) == 109;
+}
+
+fn e_is_struct(t: [u8], k: u64, e: u64) -> (r: bool) {
+  if k > t.len or e < k { return false; }
+  if e - k != 6 or e_byte_at(t, k) != 115 or e_byte_at(t, k + 1) != 116 or e_byte_at(t, k + 2) != 114 { return false; }
+  return e_byte_at(t, k + 3) == 117 and e_byte_at(t, k + 4) == 99 and e_byte_at(t, k + 5) == 116;
+}
+
+// Behind the last byte in front of k that is no space, or `from`.
+fn e_back(t: [u8], k: u64, from: u64) -> (r: u64) ensures r <= k or r == from {
+  let mut i = k;
+  while i > from invariant i <= k decreases i {
+    let c = e_byte_at(t, i - 1);
+    if c != 32 and c != 10 and c != 13 and c != 9 { return i; }
+    i -= 1;
+  }
+  return from;
+}
+
+// Behind the bracket around k that is still open there, or `from`.
+fn e_open_around(t: [u8], k: u64, from: u64) -> (r: u64) ensures r <= k or r == from {
+  let mut i = k;
+  let mut deep: u64 = 0;
+  while i > from invariant i <= k and deep <= k - i decreases i {
+    let c = e_byte_at(t, i - 1);
+    if c == 40 or c == 91 or c == 123 { if deep == 0 { return i; } deep -= 1; }
+    else if c == 41 or c == 93 or c == 125 { deep += 1; }
+    i -= 1;
+  }
+  return from;
+}
+
+// Where the word starts that ends in front of e.
+fn e_word_start(t: [u8], e: u64, from: u64) -> (r: u64) ensures r <= e or r == from {
+  let mut i = e;
+  while i > from invariant i <= e decreases i {
+    if not e_is_word_byte(e_byte_at(t, i - 1)) { return i; }
+    i -= 1;
+  }
+  return from;
+}
+
+// Is the word from k to e the name of a field or of a case? It has a meaning only in its type, so constants and functions can have it too.
+// `v.x`, `T::A`, `P { x: 1 }`, `struct P { x: i32 }` and `enum T { A }`.
+fn e_is_inside_type(t: [u8], k: u64, e: u64, from: u64, to: u64) -> (r: bool) {
+  let b = e_back(t, k, from);
+  if b < 2 or b <= from { return false; }
+  let before = e_byte_at(t, b - 1);
+  let more = e_byte_at(t, b - 2);
+  if before == 46 { return more != 46; }
+  if before == 58 { return more == 58; }
+  if before != 123 and before != 44 { return false; }
+  let o = e_open_around(t, k, from);
+  if o == 0 or o <= from { return false; }
+  if e_byte_at(t, o - 1) != 123 { return false; }
+  let next = e_skip_space(t, e, to);
+  if e_byte_at(t, next) == 58 { return next >= 1000000000 or e_byte_at(t, next + 1) != 58; }
+  // `enum T {`: two words before the bracket.
+  let name = e_word_start(t, e_back(t, o - 1, from), from);
+  let end = e_back(t, name, from);
+  return e_is_enum(t, e_word_start(t, end, from), end);
+}
+
+// Is the word from k to e in a rule of the struct that starts at `at`, and the name of one of its fields? There it means the field.
+// `struct P { x: i32 } invariant x > 5`.
+fn e_is_field_in_rule(t: [u8], k: u64, e: u64, at: u64) -> (r: bool) {
+  let mut close = at;
+  while close < k and e_byte_at(t, close) != 125 decreases k - close { close += 1; }
+  let mut i = e_next_word(t, at, close);
+  let mut turns = t.len;
+  while i < close and turns > 0 decreases turns {
+    turns -= 1;
+    let end = e_word_end(t, i, close);
+    if e_byte_at(t, e_skip_space(t, end, close)) == 58 and e_same_parts(t, i, end, k, e) { return close < k; }
+    i = e_next_word(t, end, close);
+  }
+  return false;
 }
 
 // A number for a word, from 0 to E_PLACES - 1.
@@ -101,7 +203,7 @@ fn e_put_by_name(t: [u8], items: [u64], i: u64) -> (r: [u64; items.len]) {
   return r;
 }
 
-// All functions and constants of all files. `fn` and `const` cannot be names, so each of these words starts one.
+// All functions, constants and types of all files. `fn`, `const`, `struct` and `enum` cannot be names, so each of these words starts one.
 fn e_read_items(all: [u8], parts: [u64], old: [u64]) -> (r: [u64; old.len]) {
   let mut r = old;
   let files = e_cell(parts, 0, 0);
@@ -111,12 +213,16 @@ fn e_read_items(all: [u8], parts: [u64], old: [u64]) -> (r: [u64; old.len]) {
     let to = e_cell(parts, i, E_P_TO);
     let mut k = e_next_word(all, e_cell(parts, i, E_P_FROM), to);
     let mut turns = all.len;
+    let mut open = e_open_braces(all, e_cell(parts, i, E_P_FROM), k, 0);
     while k < to and turns > 0 invariant n <= E_MOST_ITEMS decreases turns {
       turns -= 1;
       let e = e_word_end(all, k, to);
       let mut next = e_next_word(all, e, to);
-      let constant = e_is_const(all, k, e);
-      if constant or e_is_fn(all, k, e) {
+      // A `const` in a function is a slip that the parser tells, and makes no name.
+      let inside = open > 0 and e_is_const(all, k, e);
+      open = e_open_braces(all, e, next, open);
+      let sort: u64 = if inside { 0 } else if e_is_const(all, k, e) { 1 } else if e_is_struct(all, k, e) or e_is_enum(all, k, e) { 2 } else { 0 };
+      if sort != 0 or e_is_fn(all, k, e) {
         if n > 0 and e_cell(r, n, E_I_PART) == i { r = e_put_cell(r, n, E_I_TO, k); }
         if next < to and n < E_MOST_ITEMS {
           n += 1;
@@ -124,9 +230,9 @@ fn e_read_items(all: [u8], parts: [u64], old: [u64]) -> (r: [u64; old.len]) {
           r = e_put_cell(r, n, E_I_TO, to);
           r = e_put_cell(r, n, E_I_NAME, next);
           r = e_put_cell(r, n, E_I_NAME_TO, e_word_end(all, next, to));
-          r = e_put_cell(r, n, E_I_CONST, if constant { 1 } else { 0 });
+          r = e_put_cell(r, n, E_I_CONST, sort);
           r = e_put_cell(r, n, E_I_PART, i);
-          r = e_put_cell(r, n, E_I_OUT, if i > 1 and not constant and e_is_main(all, next, e_word_end(all, next, to)) { 1 } else { 0 });
+          r = e_put_cell(r, n, E_I_OUT, if i > 1 and sort == 0 and e_is_main(all, next, e_word_end(all, next, to)) { 1 } else { 0 });
         }
       }
       k = next;
@@ -163,7 +269,8 @@ fn e_add_twice(errors: [u64], all: [u8], parts: [u64], items: [u64]) -> (r: [u64
         let library = e_cell(parts, e_cell(table, i, E_I_PART), E_P_KIND) != 0;
         let here = if library { j } else { i };
         let other = if library { i } else { j };
-        let text: u64 = if e_cell(table, other, E_I_CONST) == 1 { 102001 } else { 102002 };
+        let sort = e_cell(table, other, E_I_CONST);
+        let text: u64 = if sort == 1 { 102001 } else if sort == 2 { 102003 } else { 102002 };
         let hint: u64 = if e_cell(parts, e_cell(table, other, E_I_PART), E_P_KIND) != 0 { 900013 } else { 900014 };
         r = e_add_error(r, [102, e_cell(table, here, E_I_NAME), text, e_cell(table, here, E_I_NAME), e_cell(table, here, E_I_NAME_TO), e_cell(table, other, E_I_NAME), 0, hint]);
       }
@@ -186,7 +293,7 @@ fn e_put_names(all: [u8], items: [u64]) -> (r: [u64; items.len]) {
   return r;
 }
 
-// A file sees only its own names and those of the files that it uses. A function counts where it is called, a constant everywhere.
+// A file sees only its own names and those of the files that it uses. A function counts where it is called, a constant and a type everywhere.
 // (An input or a `let` with the name of a constant in a file that is not used is refused too, though it would be right.)
 fn e_add_unseen(errors: [u64], all: [u8], parts: [u64], items: [u64], uses: [u64]) -> (r: [u64; errors.len]) {
   let mut r = errors;
@@ -196,21 +303,24 @@ fn e_add_unseen(errors: [u64], all: [u8], parts: [u64], items: [u64], uses: [u64
     let to = e_cell(parts, i, E_P_TO);
     let mut k = e_next_word(all, e_cell(parts, i, E_P_FROM), to);
     let mut turns = all.len;
+    // Where the struct starts that the walk is in, or `to`.
+    let mut e_of = to;
     while k < to and turns > 0 decreases turns {
       turns -= 1;
       let e = e_word_end(all, k, to);
+      if e_is_struct(all, k, e) { e_of = k; } else if e_is_fn(all, k, e) or e_is_const(all, k, e) or e_is_enum(all, k, e) { e_of = to; }
       let j = e_find_item(all, items, k, e);
-      if j > 0 {
+      if j > 0 and not (e_of < k and e_is_field_in_rule(all, k, e, e_of)) and not e_is_inside_type(all, k, e, e_cell(parts, i, E_P_FROM), to) {
         let part = e_cell(items, j, E_I_PART);
         // The parts behind this one see the constants of all files first, so a constant that is used above itself has to be found here.
         if part == i and e_cell(items, j, E_I_CONST) == 1 and k < e_cell(items, j, E_I_NAME) {
           r = e_add_error(r, [101, k, 101002, k, e, e_cell(items, j, E_I_NAME), 0, 900019]);
         }
         let called = e_byte_at(all, e_skip_space(all, e, to)) == 40;
-        if part != i and not e_is_main(all, k, e) and (called or e_cell(items, j, E_I_CONST) == 1) and not e_uses_file(uses, i, part) {
+        if part != i and not e_is_main(all, k, e) and (called or e_cell(items, j, E_I_CONST) != 0) and not e_uses_file(uses, i, part) {
           let kind = e_cell(parts, part, E_P_KIND);
           let constant = e_cell(items, j, E_I_CONST) == 1;
-          let text: u64 = if not constant { 101001 } else if called { 101003 } else { 101002 };
+          let text: u64 = if e_cell(items, j, E_I_CONST) == 2 { 101004 } else if not constant { 101001 } else if called { 101003 } else { 101002 };
           let hint: u64 = if constant { 900018 } else if kind == 1 { 900015 } else if kind == 2 { 900016 } else { 900017 };
           r = e_add_error(r, [101, k, text, k, e, e_cell(items, j, E_I_NAME), 0, hint]);
         }

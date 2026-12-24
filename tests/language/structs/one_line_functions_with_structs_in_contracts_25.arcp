@@ -1,0 +1,6 @@
+// expect: refused AP0206
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(a: [i32], p: Point) -> (r: bool) requires forall i in 0..a.len: Point { x: i, y: a[i] } != p { return true; }

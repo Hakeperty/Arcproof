@@ -1,0 +1,9 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Wide { r: Range, by: i32 } invariant r.low <= by and by <= r.high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn two(a: i32) -> (r: Range) requires a < 100 ensures r.low == a and r.high == a + 1 { return Range { high: a + 1, low: a }; }
+            fn f(a: i32) -> (r: i32) requires a < 100 ensures r == a { return two(a).low; }
+            fn main() { print(two(3).high, two(4) == two(4)); }

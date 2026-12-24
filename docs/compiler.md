@@ -1,6 +1,6 @@
 # How the compiler works, and what you have to trust
 
-The compiler is about 38,200 lines of ArcProof, not counting comments, in 66 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
+The compiler is about 45,400 lines of ArcProof, not counting comments, in 67 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
 says what the parts do, which of them can make a false program count as proven, and what has been done to find such mistakes.
 
 ## The way of a program
@@ -9,7 +9,8 @@ says what the parts do, which of them can make a false program count as proven, 
    file become spaces.
 2. **Words.** The text becomes a list of words and signs.
 3. **Tree.** The list becomes a tree: which part belongs to which.
-4. **Types.** Every name gets its meaning and every value its type. Errors up to here end the work.
+4. **Types.** Every name gets its meaning and every value its type. Errors up to here end the work. Then structs and enums
+   are taken apart: a struct becomes its fields, an enum the number of its case and the fields of all cases.
 5. **Questions.** Each function becomes a list of questions: does this sum fit, is this index inside, is this `ensures` true here? A function
    that is called is only known by its contract, and a loop only by its invariants.
 6. **Proofs.** For each question the prover looks for a proof, or for values that show it to be false. When it needs to know more about a product, an
@@ -33,6 +34,7 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 | Format | `arcproof fmt`: the layout of a file, and a second look whether its words are still the same. Not used for a proof | no |
 | Parser | Makes words of the text, and a tree of the words | yes |
 | Types | Names, types, constants, what may stand in a `forall`, and one function for each length of an array that is used | yes |
+| Shapes | Takes structs and enums apart, so that the parts behind it only see numbers and yes/no values. What has to be true of a type becomes a question here | yes |
 | Conditions | Makes the questions | yes |
 | Facts about arrays | What is always true of arrays and of `forall` | yes |
 | Choice of facts | Which of these facts a question gets. It has an array of its own, so it cannot change a fact | no |
@@ -70,6 +72,9 @@ The first version of ArcProof was written in Rust. Each part of this one was com
   same codes. No program was accepted that the Rust version refuses, and no right one was refused. The others were refused with another code.
 - Copies of its own files with one damaged line were given to both, 144 with earlier versions of the same day. None was accepted that the Rust version
   refuses.
+- In the part that makes the questions, also those about structs and enums, each statement was taken out on purpose, one by one, each test and sign was turned
+  round, and each number made one larger. The tests notice it wherever a question or a fact changes; 12 places changed nothing and were read by hand.
+  This found a mistake in the Rust version, not in this one: it did not ask whether a 0 that comes out of a struct is divided by.
 - Programs just above each size limit of the compiler, with a mistake at their end, are refused.
 
 The last test was added because of a real mistake. An earlier build of this compiler cut off a main file of more than 900,000 bytes without saying
@@ -80,8 +85,6 @@ before this version, but it shows what kind of mistake a self-build does not fin
 
 These checks have not been done, or not all of them. Until they are, treat "proven" as very likely and not as certain.
 
-- **Questions:** take out each kind of question and each fact on purpose, one by one, and see that the tests notice. It is done for a part of them; for
-  arrays, `forall`, calls and loops it is not finished. This has to be done before the language can be called safe.
 - **AP0304:** the part that looks at the examples is new. It was compared with 1,000 random functions for which all values were tried, and with
   over 100,000 invented or damaged examples; no wrong one was accepted. Larger programs still have to be compared.
 - **Random programs:** products, `forall` with two names, functions for each length, and long texts need more comparisons with the Rust version.

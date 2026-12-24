@@ -1,0 +1,8 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn two(a: [i32], i: u64) -> (r: Point) requires i + 1 < a.len = Point { x: a[i], y: a[i + 1] };
+         fn f(a: [i32], i: u64) -> (r: Point) requires i < 100 ensures i + 1 < a.len implies r == two(a, i) ensures i + 1 >= a.len implies r == Point { x: 0, y: 0 }
+           { if i + 1 < a.len { return two(a, i); } return Point { x: 0, y: 0 }; }

@@ -64,7 +64,7 @@ useful for more programs.
 - [x] Programs of more than one file, and a library
 - [x] Talking to other programs of the same computer (`connect`, `send_bytes`, `receive_bytes`), and a clock (`wait_until`)
 - [x] Starting another program (`start_program`)
-- [~] Structs, enums, `match`
+- [x] Structs, enums, `match`
 - [ ] Arrays of structs, and structs with arrays in them
 - [ ] Operations on bits
 - [ ] 128-bit numbers

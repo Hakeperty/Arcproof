@@ -1,0 +1,7 @@
+// expect: refused AP0302
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Wide { r: Range, by: i32 } invariant r.low <= by and by <= r.high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn g(p: Point) -> (r: i32) requires p.x < p.y { return 1; } fn f(p: Point) -> (r: i32) { return g(p); }

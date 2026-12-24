@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: A) -> (r: A) ensures r == a { return a; } struct A { b: B, c: bool } enum B { One(u8, u8), Two }

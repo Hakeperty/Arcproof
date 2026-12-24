@@ -3,7 +3,7 @@
 A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page defines the language and what
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
-Not in the language yet: structs, enums and `match`, recursion, operations on single bits, 128-bit numbers, numbers with a fraction.
+Not in the language yet: arrays of structs, structs with arrays in them, recursion, operations on single bits, 128-bit numbers, numbers with a fraction.
 Not in this compiler yet: the remarks AP0401 to AP0404.
 
 ```arcp
@@ -85,19 +85,23 @@ written, whatever `main` returned.
 ## Grammar
 
 ```text
-file      = { "use" ( name | text ) ";" } { constant | function }
+file      = { "use" ( name | text ) ";" } { constant | struct | enum | function }
 constant  = "const" name [ ":" type ] "=" expr ";"
+struct    = "struct" name "{" name ":" type { "," name ":" type } [ "," ] "}" { "invariant" expr }
+enum      = "enum" name "{" case { "," case } [ "," ] "}"
+case      = name [ "(" type { "," type } ")" ]
 function  = "fn" name "(" [ params ] ")" [ "->" "(" name ":" type ")" ]
             { "requires" expr | "ensures" expr } ( block | "=" expr ";" )
           | "fn" "main" "(" [ params ] ")" [ "->" "(" name ":" "u8" ")" ] { "requires" expr } block
 params    = param { "," param } [ "," ]
 param     = [ "mut" ] name ":" type [ "=" text ]
-type      = "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
+type      = "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | name
           | "[" type [ ";" length ] "]"
 length    = a fixed expr | name ".len"
 block     = "{" { statement } "}"
 statement = "let" [ "mut" ] name [ ":" type ] "=" expr ";"
-          | name [ "[" expr "]" ] ( "=" | "+=" | "-=" | "*=" ) expr ";"
+          | ( name { "." name } | name "[" expr "]" ) ( "=" | "+=" | "-=" | "*=" ) expr ";"
+          | "match" expr "{" { pattern "=>" block [ "," ] } "}"
           | "if" expr block [ "else" ( block | if ) ]
           | "while" expr { "invariant" expr } "decreases" expr block
           | "return" expr ";"
@@ -106,12 +110,15 @@ statement = "let" [ "mut" ] name [ ":" type ] "=" expr ";"
           | name "," name "=" "read_file" "(" expr ")" ";"
 given     = expr | "mut" name
 piece     = expr | text | name "[" expr ".." expr "]"
+pattern   = name "::" name [ "(" name { "," name } ")" ]
 ```
 
 Expressions, from the loosest to the tightest: `implies` (contracts only, groups to the right), `or`, `and`, `not`,
-comparisons `== != < <= > >=`, `+ -`, `* / %`, `as type`, unary `-`, `a[i]` and `a.len`, then numbers, `true`, `false`, names, calls,
+comparisons `== != < <= > >=` or `is Enum::Case`, `+ -`, `* / %`, `as type`, unary `-`, `a[i]` and `a.len`, then numbers, `true`, `false`, names, calls,
 parentheses, `if test { a } else { b }`, which gives a value and needs both sides, and arrays: `[1, 2, 3]` or `[0; 200]`, which is
-200 times a 0. A text such as `"fn"` is an array too: see "Texts". `forall i in 0..n: test` (contracts only) can stand where a comparison can, and right of `==` and `!=`. Its test goes
+200 times a 0. A text such as `"fn"` is an array too: see "Texts". Of structs and enums there are `Point { x: 1, y: 2 }`,
+`Token::Number(3)`, `Token::Plus`, `p.x`, and `match t { Token::Number(n) => n, Token::Plus => 0 }`, which gives a value.
+`forall i in 0..n: test` (contracts only) can stand where a comparison can, and right of `==` and `!=`. Its test goes
 on as far as possible, so put it last or in parentheses. Comments start with `//`.
 A number is written in digits, with single `_` between them where that helps: `1_000_000`. Its type can stand behind it: `5u8`.
 `const`, `forall`, `match`, `struct` and `enum` cannot be names. Texts know the escapes `\n`, `\t`, `\"` and `\\`.
@@ -551,6 +558,70 @@ takes little time. What it does not use is left out.
 The folder `library/` has more: numbers to text and back, sorting, searching, more about texts. These files are not inside the compiler. Put the folder
 beside your program and write `use "library/write.arcp";`. [docs/library.md](docs/library.md) shows every function with an example.
 
+## Structs and enums
+
+```arcp
+struct Range { low: i32, high: i32 }
+  invariant low <= high
+
+enum Token { Number(i64), Plus, Minus }
+
+fn value(t: Token) -> (r: i64)
+  ensures t is Token::Plus implies r == 1
+  ensures match t { Token::Number(n) => r == n, Token::Plus => true, Token::Minus => r == 0 }
+{
+  match t {
+    Token::Number(n) => { return n; }
+    Token::Plus => { return 1; }
+    Token::Minus => { return 0; }
+  }
+}
+```
+
+- They are values. `let b = a;` and giving one to a function make a copy, and changing one never changes another.
+- A struct is always made with all its fields, in any order. `p.x = 3;` changes one field of a name made with `let mut`, also
+  deeper, as in `line.end.x = 3;`.
+- `==` and `!=` compare whole values: every field, or the case and its fields. There is no `<`, and `print` shows only numbers
+  and yes/no values.
+- A `match` looks at an enum and names every case, in any order; there is no `_ =>`. The fields of a case only have a name in the
+  part of the `match` for that case, and there is no other way to read them. They are copies, so they stay the same when the value that was looked
+  at changes. `_` is for a field that is not used. Another case can use the same names again.
+- A `match` that is a statement has a block after each `=>`. One that gives a value has a value and a comma.
+- There are no arrays of structs or enums yet, and no struct holds an array (AP0112): write one array for each field, `xs: [i32; 10]` and
+  `ys: [i32; 10]`, and use the same place in all of them. `main` takes no structs, because its inputs are numbers, `bool`s and texts (AP0109).
+- A type is known in the whole file, also above the line where it stands, and in files that `use` this one. Its name belongs to it alone in the whole program, and a
+  field cannot have the name of a constant that stands above it (AP0102). A field can be called like an input or another name.
+- A type cannot hold itself. A value has at most 64 numbers and yes/no values in all, with those of every case, and an enum at most 100 cases.
+- "Maybe there is none" is an ordinary enum: `enum Maybe { None, Some(i32) }`. It can be called `Option`, but there is only one of a
+  name, so each type that can be missing needs an enum of its own. For one `Option<T>` types would need inputs.
+
+A contract asks for the case with `t is Token::Number`, for the whole value with `r == Token::Number(3)`, and says something about the
+fields with a `match` that gives yes or no. In a contract a struct or a case is only something to compare with: its numbers have no size, and it does not
+have to meet its `invariant`. One-line functions can take structs and enums and give one, in contracts too:
+`fn moved(p: Point, by: i32) -> (r: Point) = Point { x: p.x + by, y: p.y };`.
+
+### Rules that belong to a struct
+
+The `invariant` lines after a struct say what is always true of it. They use its fields as names, and can use constants. They cannot
+call a function, also not a one-line one, and have no `forall` (AP0205).
+
+- They are proven where a value is made (AP0320), whether it is used or not, and after a change of a field.
+- **Changes of fields of one name that stand right after each other count as one change**, and the rules are proven once, after the last one.
+  `r.low = 5; r.high = 9;` is one change, so it does not matter that `r` breaks its rule in between. Any other statement ends the
+  change, also `r = ...;`, a change of another name, an `if` or the end of a block. It also ends in front of a change whose new value
+  uses `r`, or a struct or enum in it, as a whole, as in `r.high = size(r);`. Reading a single number such as `r.low` does not end it.
+- After a change, the rules of the whole name are proven, with those of the structs in it.
+- They are known of every input, of every result of a call, of the fields of a case, and of a name that a loop changes, without
+  writing them again. A loop only forgets the fields that it changes; `p = ...;` changes all of them.
+- Rules that no value can meet are an error (AP0321).
+
+### How it is proven and built
+
+`compiler/types/shapes.arcp` takes structs and enums apart before the conditions are made: a struct becomes its fields, and an enum the number of its case and the
+fields of all cases, where those of the other cases are 0 or false. So the rest of the compiler only knows numbers and yes/no
+values, and a proof about a struct is a proof about its fields. What is always true of a type becomes a `requires`, an `ensures` and a
+loop `invariant`, which are proven like those in the text. An example in an error is put together again: `p = Point { x: 3, y: -1 }`.
+
 ## Loops
 
 ```arcp
@@ -654,6 +725,10 @@ many rounds can take minutes, and there is no limit yet for a whole program. Wha
 | AP0116 | A call that changes arrays is a part of something else, or its result is not used |
 | AP0117 | `old(a)` where it has no meaning |
 | AP0118 | `mut` is missing or too much, at an input or in a call |
+| AP0120 | A `match` leaves out a case |
+| AP0121 | A struct is made without one of its fields |
+| AP0122 | A type that holds itself |
+| AP0123 | A field of a case is read outside a `match` |
 | AP0202 | Dividing by a variable in a contract |
 | AP0203 | Dividing by zero |
 | AP0204 | Recursion (not there yet) |
@@ -671,13 +746,15 @@ many rounds can take minutes, and there is no limit yet for a whole program. Wha
 | AP0309 | A pass of the loop may not make `decreases` smaller |
 | AP0310 | An `invariant` may be false when the loop starts |
 | AP0311 | An index may be outside its array |
+| AP0320 | A value may break the `invariant` of its struct |
+| AP0321 | No value can meet the `invariant` of a struct |
 | AP0390 | Gave up at the limit |
 | AP0391 | The checker refused the prover's proof: a mistake in ArcProof, please report it |
 | AP0392 | No proof and no example found for a product of variables |
 | AP0393 | No proof and no example found for a `forall` |
 
 Under each error stands the line of the source with a mark under the place. Of what is wrong with the text (AP0001)
-this version reports only the first thing. Errors of names and types are looked at when the text is right, and proofs when names and types are right too. One run
+one thing is reported for each line. Errors of names and types are looked at when the text is right, and proofs when names and types are right too. One run
 reports several of the same kind, at most 20.
 
 A message says what is wrong and where, for which values, and often what helps. The example is always possible as far as the compiler knows. When a

@@ -1,0 +1,10 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(t: Token, m: Maybe) -> (r: i64) ensures t == Token::Number(4) and m is Maybe::None implies r == 4 ensures m is Maybe::Some and t is Token::Plus implies r == 7 {
+           let mut s = 0;
+           match t { Token::Number(n) => { s = n; } Token::Plus => { let n = Point { x: 7, y: 8 }; s = n.x as i64; } Token::Minus => { let n = true; if n { s = 1; } } }
+           match m { Maybe::Some(n) => { let k = n.low; if k > n.high { return 0; } } Maybe::None => { } }
+           let n = s; return n; }

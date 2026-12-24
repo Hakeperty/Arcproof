@@ -1,0 +1,6 @@
+// expect: refused AP0303
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn at(a: i32, b: i32) -> (r: Point) = Point { x: a, y: b }; fn f(a: i32) -> (r: Point) ensures r == at(3, a) { return Point { y: 3, x: a }; }

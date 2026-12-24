@@ -1,0 +1,10 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(a: [i32]) -> (r: Range) requires a.len > 0 ensures forall i in 0..a.len: r.low <= a[i] and a[i] <= r.high {
+           let mut k = 0; let mut s = Range { low: a[0], high: a[0] };
+           while k < a.len invariant 0 <= k and k <= a.len and (forall i in 0..k: s.low <= a[i] and a[i] <= s.high) decreases a.len - k {
+             if a[k] < s.low { s.low = a[k]; } if a[k] > s.high { s.high = a[k]; } k += 1; }
+           return s; }

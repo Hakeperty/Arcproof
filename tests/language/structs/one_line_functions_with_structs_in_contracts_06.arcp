@@ -1,0 +1,7 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+struct One { v: u8 } enum Side { Left, Right } fn wrap(a: u8) -> (r: One) = One { v: a }; fn other(s: Side) -> (r: Side) = match s { Side::Left => Side::Right, Side::Right => Side::Left };
+         fn f(a: u8, s: Side) -> (r: One) ensures r == wrap(a) and other(other(s)) == s { return wrap(a); }

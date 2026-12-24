@@ -1,0 +1,7 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+enum Deep { D(Token, Token), E } fn f(d: Deep) -> (r: i64) ensures d == Deep::D(Token::Number(1), Token::Number(2)) implies r == 2 {
+           return match d { Deep::D(a, b) => match a { Token::Number(n) => match b { Token::Number(m) => m, Token::Plus => n, Token::Minus => 0 }, Token::Plus => 0, Token::Minus => 0 }, Deep::E => 0 }; }

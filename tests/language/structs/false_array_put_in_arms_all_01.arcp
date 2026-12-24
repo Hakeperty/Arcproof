@@ -1,0 +1,11 @@
+// expect: refused AP0303
+struct P { x: i32, y: i32 }
+struct R { low: i32, high: i32 } invariant low <= high
+struct Pos { v: i32 } invariant v > 0
+struct Two { a: Pos, b: R }
+enum E { N(i64), A, B }
+enum M { None, Some(R) }
+enum S2 { L(i32), Q(i32) }
+fn must(ok: bool) -> (r: u8) requires ok { return 1; }
+fn f(e: E) -> (r: u8) ensures r == 2 { let mut a = [1u8; 2]; match e { E::N(n) => { a[0] = 2; } E::A => { a[0] = 2; } E::B => { a[1] = 2; } } return a[0]; }
+fn main() { }

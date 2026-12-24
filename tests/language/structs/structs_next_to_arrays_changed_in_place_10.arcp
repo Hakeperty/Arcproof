@@ -1,0 +1,6 @@
+// expect: refused AP0303
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+enum Side { Left, Right } fn f(mut a: [u8], s: Side) requires a.len > 0 ensures s is Side::Left implies a[0] == 1 { match s { Side::Left => { a[0] = 2; } Side::Right => { a[0] = 1; } } }

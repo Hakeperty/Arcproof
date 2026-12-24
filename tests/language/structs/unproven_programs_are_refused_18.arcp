@@ -1,0 +1,9 @@
+// expect: refused AP0303
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Wide { r: Range, by: i32 } invariant r.low <= by and by <= r.high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn f(t: Token) -> (r: i64) ensures match t { Token::Number(n) => r == n, Token::Plus => r == 0, Token::Minus => r == 0 } {
+return match t { Token::Number(n) => n, Token::Plus => 0, Token::Minus => 1 };
+}

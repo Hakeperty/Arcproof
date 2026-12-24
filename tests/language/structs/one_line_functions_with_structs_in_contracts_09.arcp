@@ -1,0 +1,8 @@
+// expect: proven
+struct Point { x: i32, y: i32 }
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus }
+enum Maybe { None, Some(Range) }
+fn pick(a: [i32], t: Token) -> (r: i32) requires match t { Token::Number(n) => 0 <= n and n < a.len, Token::Plus => false, Token::Minus => false }
+           = match t { Token::Number(n) => a[n], Token::Plus => 0, Token::Minus => 0 };
+         fn f(a: [i32]) -> (r: i32) requires a.len > 2 ensures r == pick(a, Token::Number(1)) { return a[1]; }
