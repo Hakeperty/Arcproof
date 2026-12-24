@@ -89,7 +89,7 @@ fn f(a: i32) -> (r: i32) { return a; }
 
 ### AP0002
 
-**The file is too large or nested too deeply.** One file is larger than 1 MB, all files of the program together are larger than 1,500,000 bytes, or there are more than 1000 of them. Or more than 100 parts stand inside each other, as in this example with 101 parentheses. Give parts a name with `let`, or make more functions. It is also said of a contract that calls one-line functions which call others, more than 1000 in all: write one of them with a body between `{` and `}`.
+**The file is too large or nested too deeply.** One file is larger than 1 MB, all files of the program together are larger than 2,200,000 bytes, or there are more than 1000 of them. Or more than 100 parts stand inside each other, as in this example with 101 parentheses. Give parts a name with `let`, or make more functions. It is also said of a contract that calls one-line functions which call others, more than 1000 in all: write one of them with a body between `{` and `}`.
 
 ```arcp refused AP0002
 fn f() -> (r: i32) { return (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))); }

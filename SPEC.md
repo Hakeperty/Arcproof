@@ -52,6 +52,7 @@ open.
 | `arcproof build file.arcp -o program` | Proves it, and then makes an executable. `-o` has to be there |
 | `arcproof run file.arcp 250 true` | Proves it, and then starts it with the inputs behind the file, at most 14. Leaves no file behind. Ends with the number that the program ends with |
 | `arcproof contract file.arcp` | Shows for each function whether its contract allows more than one answer |
+| `arcproof fmt file.arcp` | Writes the file in the one layout there is: spaces, line breaks and indentation |
 | `arcproof explain AP0303` | Explains a code, with a wrong and a right program |
 | `arcproof library math` | Shows the source of a library |
 
@@ -59,6 +60,9 @@ open.
 contract allows two results, "such as 1 and 0". That is no error: `r <= 5` can be all that you want to promise. When it finds neither a proof nor an
 example, it says so. When a proof takes long, a line
 on the error output says every 20 seconds how far it is.
+
+`arcproof fmt` changes the file itself, and only what stands between its words: before it writes, it looks whether the new text has the same words
+and comments as the old one. It needs a text without errors of the kind AP0001, but proves nothing. A second time it changes nothing more.
 
 ## What `build` makes
 
@@ -508,7 +512,7 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
 - The `main` of a used file does not belong to the program and is not looked at. So a file can also be started by itself.
 - Everything in all files is proven, each function by itself. A caller knows only the `ensures`, whatever file the function is in.
 
-A program has at most 1000 files and 1,500,000 bytes in all of them together (AP0002). When it is mostly code and has few remarks, the compiler can run out of
+A program has at most 1000 files and 2,200,000 bytes in all of them together (AP0002). When it is mostly code and has few remarks, the compiler can run out of
 room before that. Then it says so and ends with 3: nothing is ever left out.
 
 ### The library

@@ -1,6 +1,6 @@
 # How the compiler works, and what you have to trust
 
-The compiler is about 37,200 lines of ArcProof, not counting comments, in 62 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
+The compiler is about 38,200 lines of ArcProof, not counting comments, in 66 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
 says what the parts do, which of them can make a false program count as proven, and what has been done to find such mistakes.
 
 ## The way of a program
@@ -30,6 +30,7 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 | Main file | Starts the parts one after the other, and decides what counts as proven | yes |
 | Command | Finds and reads the files, makes one text of them, saves the program | yes |
 | Messages | What an error says: values, hints, missing invariants. Runs only when a program is refused already | no |
+| Format | `arcproof fmt`: the layout of a file, and a second look whether its words are still the same. Not used for a proof | no |
 | Parser | Makes words of the text, and a tree of the words | yes |
 | Types | Names, types, constants, what may stand in a `forall`, and one function for each length of an array that is used | yes |
 | Conditions | Makes the questions | yes |
@@ -81,7 +82,8 @@ These checks have not been done, or not all of them. Until they are, treat "prov
 
 - **Questions:** take out each kind of question and each fact on purpose, one by one, and see that the tests notice. It is done for a part of them; for
   arrays, `forall`, calls and loops it is not finished. This has to be done before the language can be called safe.
-- **AP0304:** the part that looks at the examples is new. It still has to be compared with many small programs for which all values were tried.
+- **AP0304:** the part that looks at the examples is new. It was compared with 1,000 random functions for which all values were tried, and with
+  over 100,000 invented or damaged examples; no wrong one was accepted. Larger programs still have to be compared.
 - **Random programs:** products, `forall` with two names, functions for each length, and long texts need more comparisons with the Rust version.
 
 These are known to be weaker than they should be. They refuse right programs, or take long; they do not accept wrong ones:

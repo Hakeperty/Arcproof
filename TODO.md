@@ -22,10 +22,10 @@ useful for more programs.
 
 - [ ] Take out each kind of question on purpose, one by one, and see that the tests notice. Done for a part of them, not for arrays, `forall`,
       calls and loops
-- [ ] The same for each fact about arrays, and for each fact about products
+- [~] The same for each fact about arrays (done), and for each fact about products (not yet)
 - [x] A part that is not trusted cannot change a fact or a question: the choice of facts and the prover have arrays of their own
 - [x] AP0304 says yes only when a small trusted part of its own has looked at the example once more
-- [ ] Compare that part with all values of many small programs
+- [x] That part was compared with 1,000 random functions for which all values were tried
 - [x] All programs of the Rust version's tests, 11,197 of them, with both compilers: nothing accepted that Rust refuses
 - [ ] Longer random comparisons with the Rust version, for the whole compiler: parser with long texts, products, `forall` with two names, functions
       for each length of an array
@@ -36,6 +36,7 @@ useful for more programs.
 
 - [x] `run`: build and start in one step
 - [x] `contract`: shows where a contract allows more than one answer
+- [x] `fmt`: writes a file in the one layout there is
 - [x] Values for which a program goes wrong, in the message of an error
 - [x] Hints, and more exact messages
 - [x] All errors of names and types in one run
@@ -53,7 +54,7 @@ useful for more programs.
 - [~] Faster and shorter machine code for all programs
 - [ ] Products of three factors settle fast
 - [ ] A `forall` over a large array after many branches settles fast
-- [ ] More than 1,500,000 bytes of source in one program
+- [ ] More than 2,200,000 bytes of source in one program
 
 ## 5. The language
 
