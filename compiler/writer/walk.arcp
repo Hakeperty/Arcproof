@@ -11,21 +11,24 @@ use "runtime.arcp";
 use "elf.arcp";
 use "arrays.arcp";
 use "outside.arcp";
+use "facts.arcp";
+use "fast.arcp";
+use "turns.arcp";
 
 const W_DO_FILE = 1;        // x: what is left of the list of functions
 const W_DO_FUNCTION = 2;    // x: a function
 const W_DO_PARTS = 3;       // x: what is left of the list of its parts
 const W_END_FUNCTION = 4;
 const W_DO_BLOCK = 5;       // x: a block, or an `if` that stands behind `else`
-const W_DO_STATEMENTS = 6;  // x: what is left of the list
+const W_DO_STATEMENTS = 6;  // x: what is left of the list, y: the cell where it stops, or 0
 const W_DO_STATEMENT = 7;
 const W_DO_VALUE = 8;       // x: an expression. Its value comes into rax
 const W_DO_HERE = 9;        // x: a label
 const W_DO_JUMP = 10;       // x: a label
 const W_DO_IF_NO = 11;      // x: a label to go to when rax is 0
 const W_DO_IF_YES = 12;
-const W_END_LET = 13;       // x: the `let`
-const W_END_STORE = 14;     // x: the name that gets the value
+const W_END_LET = 13;       // x: the `let`, or (y is 1) a name that gets one of the results of a call
+const W_END_STORE = 14;     // x: the name that gets the value, y: the value
 const W_DO_LEAVE = 15;
 const W_DO_PIECES = 16;     // x: what is left of what a `print` prints
 const W_END_PRINT = 17;
@@ -38,6 +41,7 @@ const W_END_TWO = 23;       // x: the expression
 const W_DO_RIGHT = 24;      // x: a number or a name, into rcx
 const W_END_RIGHT = 25;     // mov rcx, rax; pop rax
 const W_DO_PUSH = 26;
+const W_END_SUM = 55;       // x: a sum or a product. rax has one side, and the other one waits in a register
 const W_END_CALL = 27;      // x: the call
 // Of arrays. y is the place where the array has to be, as writer/arrays.arcp keeps it. A W_DO_VALUE of a call has it too.
 const W_DO_ARRAY = 28;      // x: an expression that gives an array. Its address comes into rax
@@ -51,6 +55,8 @@ const W_FROM_RAX = 35;      // mov rsi, rax
 const W_END_ELEMENT = 36;   // x: the `a[i]`. y: 0, or what `w_known_inside` says
 const W_END_PUT = 37;       // x: the `a[i]` that gets the value. y: 1 when i is a number or a name, and was not pushed.
                           // 2 when i is known and inside
+const W_END_FAR = 50;       // x: the `a[i] = value;` where i is in a register, or a number away from one
+const W_END_MOVE = 51;      // x: the `name = name + value;` where the name is in a register
 const W_END_READ = 39;      // x: the `text, size = read_file(path);`
 const W_PART_INSIDE = 40;   // x: the text in `text[from..to]`
 const W_PRINT_TO = 41;      // x: 1 the output, 2 the error output
@@ -59,7 +65,7 @@ const W_PUSH_ARRAY = 46;    // the address of the array at y
 const W_DO_TAKE = 47;       // x: what is left of the names that get the results of a call
 const W_DO_RESULTS = 48;    // x: what is left of the results, y: how many are done
 const W_END_RESULT = 49;    // x: which result it is
-const W_END_LOOP = 57;      // x: 1 when the code after the loop runs once at most
+const W_END_LOOP = 57;      // x: 1 when the code after the loop runs once at most, y: 1 when its names were in registers
 const W_DO_REPLACE = 38;    // x: an expression for the place y where `one` and `w_two` are
 
 const W_TO_RIGHT = 42;      // mov rcx, rax
@@ -69,6 +75,18 @@ const W_END_TEST = 44;      // the same, for a comparison that is done
 const W_END_BODY = 60;      // of a loop. x: `unused` where the body started
 const W_ASK = 61;           // here the condition of a loop starts: its calls take their inputs away at once
 const W_END_ASK = 62;
+
+const W_DO_LEARN = 63;      // x: this is true from here on, or it is not (y is 0). See writer/facts.arcp
+const W_DO_LEARN_ALL = 64;  // x: a list, y: which kind of its parts was proven, or 0 for all
+const W_END_LEARN = 65;     // back to x entries on the trail. y: what stays, as `w_back_to` says
+const W_DO_FORGET = 66;     // x: a block. Nothing is known any more about the names that get a value in it
+const W_DO_AHEAD = 52;      // x: which of the passes that are written one behind the other comes now
+const W_END_TURNS = 53;     // behind the last of them. y: as the x of W_END_LEARN
+const W_AFTER_TURNS = 54;   // behind the whole loop
+const W_DO_RANGE = 67;      // x: an expression. What it can be comes into h[2] and h[3]
+
+// How long the array of facts is: its own places, and one for each number of the tree (NODES in sizes.arcp).
+const W_FACTS = W_FACT + 2752512;
 
 // So many bytes of inputs that nobody needs any more can stay on the stack in one function.
 const W_UNUSED = 1024;
@@ -113,7 +131,7 @@ fn w_pop(st: [u64]) -> (r: [u64; st.len])
 }
 
 // How many places below rbp the code of a function needs, from its parts: one for each name that is no array. Those of its contracts have no code, except what `main` requires.
-fn w_lets_of(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64], w_parts: u64, is_main: bool) -> (r: u64)
+fn w_lets_of(n: [u64], s: [u64], p: [u64], w_parts: u64, is_main: bool) -> (r: u64)
   ensures r <= 1000000
 {
   let mut many: u64 = 0;
@@ -127,7 +145,7 @@ fn w_lets_of(n: [u64], s: [u64], k: [u64], t: [u8], p: [u64], w_parts: u64, is_m
     let w_part = w_of(n, cell, 2);
     let what = w_kind(n, w_part);
     if what == 49 or what == 54 or what == 52 and is_main {
-      let more = w_search(n, s, k, t, p, if what == 52 { w_of(n, w_part, 3) } else { w_part }, W_LETS, 0);
+      let more = w_search(n, s, p, if what == 52 { w_of(n, w_part, 3) } else { w_part }, W_LETS, 0);
       many = if more <= 1000000 - many { many + more } else { 1000000 };
     }
     cell = w_of(n, cell, 3);
@@ -176,7 +194,33 @@ fn w_simple(c: [u64], n: [u64], s: [u64], p: [u64], e: u64, reg: u8) -> (r: [u64
   return r;
 }
 
-// After both sides of a calculation: rax has the left side and rcx the right one. `op` is the kind of the node, `signed` is about
+// Stop unless rax holds a value of this type, when the program checks again what is proven. `flags` as in `w_in_type`.
+fn w_again(c: [u64], ty: u64, flags: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if r[12] != 0 { r = w_in_type(r, ty, flags, W_STOP); }
+  return r;
+}
+
+// After the value of `x as type`: `from` is the type of x, `ty` the new one.
+fn w_as_type(c: [u64], from: u64, ty: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if r[12] == 0 { return r; }
+  // The upper bit means something else on the two sides when only one of them has a sign.
+  if (w_is_signed(from) and ty == 64) or (from == 64 and w_is_signed(ty)) {
+    r = w_test_rax(r);
+    r = w_jump_if(r, 136, W_STOP);
+  }
+  r = w_in_type(r, ty, false, W_STOP);
+  return r;
+}
+
+// After both sides of a calculation: rax has the left side and rcx the right one. `op` is the kind of the node, and `signed` is about
 // the left side, and `ty` is the type of the result.
 fn w_two(c: [u64], op: u64, signed: bool, ty: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
@@ -185,21 +229,21 @@ fn w_two(c: [u64], op: u64, signed: bool, ty: u64) -> (r: [u64; c.len])
   let mut r = c;
   if op == 12 {
     r = w_calculate(r, 0);
-    r = w_in_type(r, ty, true, W_STOP);
+    r = w_again(r, ty, true);
   } else if op == 13 {
     r = w_calculate(r, 1);
-    r = w_in_type(r, ty, true, W_STOP);
+    r = w_again(r, ty, true);
   } else if op == 14 {
     if signed {
       r = w_calculate(r, 2);
     } else {
       r = w_calculate(r, 3);
     }
-    r = w_in_type(r, ty, true, W_STOP);
+    r = w_again(r, ty, true);
   } else if op == 15 or op == 16 {
     r = w_divide(r, signed);
     // Also for the rest: at the lowest number divided by -1 it is 0, but the division does not fit.
-    r = w_in_type(r, ty, false, W_STOP);
+    r = w_again(r, ty, false);
     if op == 16 {
       r = w_move_rax(r, 0, true);
     }
@@ -207,25 +251,6 @@ fn w_two(c: [u64], op: u64, signed: bool, ty: u64) -> (r: [u64; c.len])
     r = w_wrong(r, 15);
   }
   return r;
-}
-
-// Where a value is that needs no work: 1 at a name, 2 it is a number that 32 bits hold with a sign. 0 when it needs work.
-fn w_where_is(n: [u64], s: [u64], e: u64) -> (r: u64)
-{
-  if w_of(s, e, 0) < 1000 and w_of(s, e, 1) == 1 {
-    let v = w_of(s, e, 2);
-    return if v <= 2147483647 or v >= 18446744071562067968 { 2 } else { 0 };
-  }
-  return if w_kind(n, e) == 4 { 1 } else { 0 };
-}
-
-// That number.
-fn w_fixed(s: [u64], e: u64) -> (r: i32)
-{
-  let v = w_of(s, e, 2);
-  if v <= 2147483647 { return v as i32; }
-  if v >= 18446744071562067968 { return (-1 - (18446744073709551615 - v) as i64) as i32; }
-  return 0;
 }
 
 // An instruction with rax and the value of e, which is somewhere: `code` when it is at a name, `digit` when it is a number.
@@ -297,6 +322,7 @@ fn w_compare(c: [u64], n: [u64], s: [u64], p: [u64], a: u64, b: u64) -> (r: [u64
   let right = w_where_is(n, s, b);
   let kept = w_of(p, w_of(s, a, 3), 0);
   let held = w_rax_is(r);
+  let one_held = w_element_is(r);
   if left == 1 and right == 2 and (held == 0 or held != kept) {
     let v = w_fixed(s, b);
     if v >= -128 and v <= 127 {
@@ -314,11 +340,36 @@ fn w_compare(c: [u64], n: [u64], s: [u64], p: [u64], a: u64, b: u64) -> (r: [u64
     r = w_put3(r, 72, 57, 200);  // cmp rax, rcx
   }
   r = w_rax_has(r, held);
+  r = w_element_has(r, one_held);
   return r;
 }
 
-// The end of a calculation with two sides, after `w_before_two`. x is its node.
-fn w_end_two(c: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: [u64; c.len])
+// Where the other side of a multiplication is when one of them needs no work: 0 nowhere, 1 b is there, 2 a is.
+fn w_factor(n: [u64], s: [u64], x: u64) -> (r: u64)
+{
+  if w_where_is(n, s, w_of(n, x, 3)) != 0 { return 1; }
+  return if w_where_is(n, s, w_of(n, x, 2)) != 0 { 2 } else { 0 };
+}
+
+// The place of e when it is a name whose value is not in rax, or else 0.
+fn w_only_there(c: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: u64)
+  requires c.len >= W_CODE
+{
+  if w_where_is(n, s, e) != 1 { return 0; }
+  let kept = w_of(p, w_of(s, e, 3), 0);
+  return if w_rax_is(c) == kept { 0 } else { kept };
+}
+
+// Is this a division by a known number above 0?
+fn w_divides(n: [u64], s: [u64], x: u64) -> (r: bool)
+{
+  let b = w_of(n, x, 3);
+  let v = w_of(s, b, 2);
+  return (w_kind(n, x) == 15 or w_kind(n, x) == 16) and w_is_known(s, b) and 0 < v and v <= 9223372036854775807;
+}
+
+// The end of a calculation with two sides, after `w_before_two`. x is its node. For a division, h[2] and h[3] are what its left side can be.
+fn w_end_two(c: [u64], n: [u64], s: [u64], p: [u64], h: [u64], x: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -326,7 +377,6 @@ fn w_end_two(c: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: [u64; c.len]
   let op = w_kind(n, x);
   let a = w_of(n, x, 2);
   let b = w_of(n, x, 3);
-  let ty = w_of(s, x, 0);
   let signed = w_is_signed(w_of(s, a, 0));
   if op >= 17 and op <= 22 {
     r = w_compare(r, n, s, p, a, b);
@@ -341,17 +391,37 @@ fn w_end_two(c: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: [u64; c.len]
     r = w_apply(r, 43, 5, s, p, b, right);
   } else if op == 12 and left != 0 {
     r = w_apply(r, 3, 0, s, p, a, left);
+  } else if op == 14 and r[12] == 0 and w_factor(n, s, x) != 0 {
+    // Whether there is a sign does not matter for the lower half.
+    let other = if w_factor(n, s, x) == 1 { a } else { b };
+    let near = if w_factor(n, s, x) == 1 { b } else { a };
+    if w_where_is(n, s, near) == 1 {
+      r = w_with_place2(r, 15, 175, 0, w_of(p, w_of(s, near, 3), 0));  // imul rax, [rbp + at]
+    } else {
+      let there = w_only_there(r, n, s, p, other);
+      r = w_multiply(r, there, w_fixed(s, near));
+    }
+  } else if w_divides(n, s, x) and h.len > 3 {
+    let d = w_of(s, b, 2);
+    let mut way = [0i64; 3];
+    let low = w_end_of(w_get(h, 2));
+    if 0 < d and d < 2147483648 { way = w_way_to_divide(d as i64, op == 16, low, w_end_of(w_get(h, 3)), signed); }
+    if way[0] != 0 {
+      r = w_divide_by(r, (d % 2147483648) as i64, op == 16, way[0], way[1], way[2], low < 0, signed);
+    } else {
+      r = w_simple(r, n, s, p, b, 1);
+      r = w_two(r, op, signed, w_of(s, x, 0));
+    }
   } else {
-    r = w_two(r, op, signed, ty);
-    return r;
+    r = w_two(r, op, signed, w_of(s, x, 0));
   }
-  r = w_in_type(r, ty, true, W_STOP);
+  if op <= 13 and (left != 0 and op == 12 or right != 0) { r = w_again(r, w_of(s, x, 0), true); }
   return r;
 }
 
 // What has to be done before it.
-fn w_before_two(st: [u64], n: [u64], s: [u64], x: u64) -> (r: [u64; st.len])
-  requires st.len >= 2
+fn w_before_two(st: [u64], c: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: [u64; st.len])
+  requires st.len >= 2 and c.len >= W_CODE
 {
   let mut r = st;
   let op = w_kind(n, x);
@@ -364,6 +434,13 @@ fn w_before_two(st: [u64], n: [u64], s: [u64], x: u64) -> (r: [u64; st.len])
   } else if op == 12 and w_where_is(n, s, a) != 0 {
     // The other way around it is the same, and nothing has to move.
     r = w_push(r, W_DO_VALUE, b, 0);
+  } else if op == 14 and c[12] == 0 and w_factor(n, s, x) != 0 {
+    let other = if w_factor(n, s, x) == 1 { a } else { b };
+    let near = if w_factor(n, s, x) == 1 { b } else { a };
+    if w_where_is(n, s, near) == 1 or w_only_there(c, n, s, p, other) == 0 { r = w_push(r, W_DO_VALUE, other, 0); }
+  } else if w_divides(n, s, x) {
+    r = w_push(r, W_DO_RANGE, a, 0);
+    r = w_push(r, W_DO_VALUE, a, 0);
   } else {
     r = w_both(r, n, s, a, b);
   }
@@ -406,23 +483,10 @@ fn w_end_test(c: [u64], n: [u64], s: [u64], p: [u64], x: u64, y: u64) -> (r: [u6
   // The last bit turns the question around.
   let when = if y % 2 == 1 { yes } else if yes % 2 == 0 { yes + 1 } else { yes - 1 };
   let held = w_rax_is(r);
+  let one_held = w_element_is(r);
   r = w_jump_if(r, 128 + when, y / 2);
   r = w_rax_has(r, held);
-  return r;
-}
-
-// After the value of `x as type`: `from` is the type of x, `ty` the new one.
-fn w_as_type(c: [u64], from: u64, ty: u64) -> (r: [u64; c.len])
-  requires c.len >= W_CODE
-  ensures c[3] != 0 implies r[3] == c[3]
-{
-  let mut r = c;
-  // The upper bit means something else on the two sides when only one of them has a sign.
-  if (w_is_signed(from) and ty == 64) or (from == 64 and w_is_signed(ty)) {
-    r = w_test_rax(r);
-    r = w_jump_if(r, 136, W_STOP);
-  }
-  r = w_in_type(r, ty, false, W_STOP);
+  r = w_element_has(r, one_held);
   return r;
 }
 
@@ -510,6 +574,44 @@ fn w_label_kept(l: u64) -> (r: u64)
   return 0;
 }
 
+// Things to do that write several passes of a loop one behind the other, as `w_find_turns` found it. `w_test`: its condition, `mark`: what is on the trail in
+// front of each pass. The statements of the list up to the cell `last`, which is the step of the counter.
+fn w_push_turns(st: [u64], h: [u64], w_test: u64, mark: u64, list: u64, last: u64) -> (r: [u64; st.len])
+  requires st.len >= 2 and h.len >= W_FACT
+{
+  let mut r = st;
+  if h[20] > 1000000000 {
+    r[1] = 1;
+    return r;
+  }
+  r = w_push(r, W_DO_LEARN, w_test, 1);
+  r = w_push(r, W_END_LEARN, mark, 0);
+  r = w_push(r, W_END_TURNS, 0, mark);
+  let mut k: u64 = if h[34] != 0 { 2 } else { W_FOUR };
+  while k > 0
+    invariant k <= W_FOUR
+    decreases k
+  {
+    k = k - 1;
+    r = w_push(r, W_DO_STATEMENTS, list, last);
+    r = w_push(r, W_DO_LEARN, w_test, 1);
+    r = w_push(r, W_END_LEARN, mark, 0);
+    if k > 0 {
+      let mut i = if h[17] <= W_DEEP { h[17] } else { 0 };
+      while i > 0
+        invariant i <= W_DEEP
+        decreases i
+      {
+        i = i - 1;
+        r = w_push(r, W_DO_TEST, h[W_OTHERS + i], w_target(h[20] + k, false));
+      }
+      r = w_push(r, W_END_LEARN, mark, 0);
+    }
+    r = w_push(r, W_DO_AHEAD, k, 0);
+  }
+  return r;
+}
+
 // The code of all functions of the program. `n` is the tree, `s` what is known of each node, `k` the tokens and `t` the source.
 // `main` is the number of the function `main`. `st0` and `p0` only say how much room there is to work in: p0 as long as n, st0 for the stack.
 fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: [u64], p0: [u64]) -> (r: [u64; c.len])
@@ -520,7 +622,10 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
   let mut st = [0u64; st0.len];
   let mut p = [0u64; p0.len];
   st = w_push(st, W_DO_FILE, w_of(n, w_of(n, 0, 2), 3), 0);
-  p = w_all_changes(n, s, k, t, p);
+  p = w_all_changes(n, s, p);
+  let mut h = [0u64; W_FACTS];
+  h[36] = r[12];
+  h = w_all_gives(h, n, s);
   let only = w_only_calls(n, s, main, [0; W_FUNCTIONS]);
   // What is known about the function that is being written.
   let mut f: u64 = 0;
@@ -545,7 +650,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
   let mut waits = false;
   let mut starts = false;
   let mut body: u64 = 0;
-  // Names that an array has whose place gets a new value.
+  // Are the names of the loop that is being written in registers?
+  let mut in_registers = false;
+  // Where the names are made that an array has whose place gets a new value.
   let mut one: u64 = 0;
   let mut other_name: u64 = 0;
   // Every node is the reason for a few things to do, so this is never reached by a tree that the parser made.
@@ -564,13 +671,16 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
     let a = w_of(n, x, 2);
     let b = w_of(n, x, 3);
     let ty = w_of(s, x, 0);
+    if h[1] != 0 {
+      r = w_wrong(r, 17);
+    }
     if what == W_DO_PUSH or what == W_PUSH_VALUE or what == W_PUSH_ARRAY or what == W_ASK {
       if waiting < 1000000 {
         waiting = waiting + 1;
       } else {
         r = w_wrong(r, 6);
       }
-    } else if what == W_END_RIGHT or what == W_PART_INSIDE or what == W_END_ASK or (what == W_END_PUT and y == 0) {
+    } else if what == W_END_RIGHT or what == W_END_SUM or what == W_PART_INSIDE or what == W_END_ASK or (what == W_END_PUT and y == 0) {
       if waiting > 0 {
         waiting = waiting - 1;
       } else {
@@ -592,7 +702,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       whole = x;
       body = 0;
       r = w_here(r, W_FIRST + f);
-      frame = w_lets_of(n, s, k, t, p, b, is_main);
+      frame = w_lets_of(n, s, p, b, is_main);
+      h[0] = 0;
+      in_registers = false;
       waiting = 0;
       unused = 0;
       r = w_enter(r, (8 * frame) as i32);
@@ -624,6 +736,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         } else if w_part == 49 {
           body = a;
           st = w_push(st, W_DO_BLOCK, a, 0);
+          st = w_push(st, W_DO_LEARN_ALL, w_of(n, whole, 3), 52);
         } else if w_part == 105 {
           // The first input, and the second one or the result.
           let w_parts = w_of(n, whole, 3);
@@ -647,6 +760,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
           } else {
             st = w_push(st, W_DO_VALUE, w_of(n, a, 3), 0);
           }
+          st = w_push(st, W_DO_LEARN_ALL, w_of(n, whole, 3), 52);
         }
       }
     } else if what == W_END_FUNCTION {
@@ -666,24 +780,34 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         st = w_push(st, W_DO_STATEMENT, x, 0);
       }
     } else if what == W_DO_STATEMENTS {
-      if x != 0 {
-        st = w_push(st, W_DO_STATEMENTS, b, 0);
+      if x != 0 and x != y {
+        st = w_push(st, W_DO_STATEMENTS, b, y);
         st = w_push(st, W_DO_STATEMENT, a, 0);
       }
     } else if what == W_DO_STATEMENT {
       let stmt = w_kind(n, x);
       if stmt == 40 or stmt == 41 {
-        if not w_is_array(w_of(s, b, 0)) {
+        let register = w_fact(h, x, 2);
+        if in_registers and not w_is_array(w_of(s, b, 0)) and register > 0 and register <= 16 and w_where_is(n, s, b) == 1 {
+          // Straight from the one name to the other.
+          h = w_range(h, n, s, b, true);
+          let low = h[2];
+          let high = h[3];
+          h = w_new_fact(h, x, low, high, true);
+          p = w_set_of(p, x, W_IN_REGISTER + 8 * (register - 1));
+          r = w_with_place(r, 139, (register - 1) as u8, w_of(p, w_of(s, b, 3), 0));
+        } else if not w_is_array(w_of(s, b, 0)) {
           st = w_push(st, W_END_LET, x, 0);
           st = w_push(st, W_DO_VALUE, b, 0);
         } else if w_of(p, now, 1) % W_OUTSIDE != 0 and w_of(p, now, 3) == x {
           // It is made in the place of an input.
           let place = w_of(p, w_of(p, now, 2), 0);
           p = w_set_of(p, x, place);
-        } else if w_search(n, s, k, t, p, body, W_NEEDED, w_of(n, a, 1)) != 0 {
+        } else if w_search(n, s, p, body, W_NEEDED, x) != 0 {
           let w_to = w_next_place(r);
           r = w_space(r, w_array_bytes(s, b));
           p = w_set_of(p, x, w_to);
+          if in_registers and register != 0 { st = w_push(st, W_DO_ADDRESS, register - 1, w_to); }
           st = w_push(st, W_DO_INTO, b, if once { W_NEW + w_to } else { w_to });
         } else if w_does_more(n, s, p, b) {
           // Only contracts talk about it, and it has no place. But what the function does outside, or to other arrays, is done.
@@ -695,6 +819,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
           if w_known_inside(n, s, a) != 0 {
             st = w_push(st, W_END_PUT, a, 2);
             st = w_push(st, W_DO_VALUE, b, 0);
+          } else if w_index_of(h, n, s, p, index) != 0 {
+            st = w_push(st, W_END_FAR, x, 0);
+            if not (h[36] == 0 and w_fits_there(s, w_of(s, w_of(n, a, 2), 0), b)) and w_value_register(n, s, p, b) > 15 { st = w_push(st, W_DO_VALUE, b, 0); }
           } else if w_where_is(n, s, index) != 0 {
             // Expressions change nothing, so nobody can see which of the two is worked out first.
             st = w_push(st, W_END_PUT, a, 1);
@@ -705,14 +832,24 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
             st = w_push(st, W_DO_PUSH, 0, 0);
             st = w_push(st, W_DO_VALUE, index, 0);
           }
+        } else if w_moves(h, n, s, p, x) != 0 {
+          st = w_push(st, W_END_MOVE, x, 0);
+          if w_where_is(n, s, w_of(n, b, 3)) == 0 { st = w_push(st, W_DO_VALUE, w_of(n, b, 3), 0); }
+        } else if not w_is_array(w_of(s, b, 0)) and w_where_is(n, s, b) == 1 and w_register_of(w_of(p, w_of(s, a, 3), 0)) <= 15 {
+          let register = w_register_of(w_of(p, w_of(s, a, 3), 0));
+          h = w_range(h, n, s, b, true);
+          let low = h[2];
+          let high = h[3];
+          h = w_new_fact(h, w_of(s, a, 3), low, high, true);
+          r = w_with_place(r, 139, register as u8, w_of(p, w_of(s, b, 3), 0));
         } else if not w_is_array(w_of(s, b, 0)) {
-          st = w_push(st, W_END_STORE, a, 0);
+          st = w_push(st, W_END_STORE, a, b);
           st = w_push(st, W_DO_VALUE, b, 0);
         } else {
           // Nothing looks at an array that has no place.
           let w_to = w_of(p, w_of(s, a, 3), 0);
           if w_to != 0 {
-            one = w_of(n, a, 1);
+            one = w_of(s, a, 3);
             other_name = one;
             st = w_push(st, W_DO_REPLACE, b, w_to);
           } else if w_does_more(n, s, p, b) {
@@ -732,7 +869,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         st = w_push(st, W_DO_RESULTS, b, 0);
       } else if stmt == 115 {
         // This was proven. The program does nothing for it.
-        st = w_push(st, W_DO_BLOCK, 0, 0);
+        h = w_learn(h, n, s, b, true, false);
       } else if stmt == 68 {
         st = w_push(st, W_DO_VALUE, b, 0);
       } else if stmt == 64 {
@@ -747,31 +884,127 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         r = w_label(r);
         let end = r[1];
         r = w_label(r);
+        // Behind it only what was known before, and nothing about the names that got a new value.
+        st = w_push(st, W_END_LEARN, h[0], 2);
         st = w_push(st, W_DO_HERE, end, 0);
         st = w_push(st, W_DO_BLOCK, other, 0);
         st = w_push(st, W_DO_HERE, no, 0);
         if not empty {
           st = w_push(st, W_DO_JUMP, end, 0);
         }
+        st = w_push(st, W_DO_LEARN, a, 0);
+        st = w_push(st, W_END_LEARN, h[0], 1);
         st = w_push(st, W_DO_BLOCK, then, 0);
+        st = w_push(st, W_DO_LEARN, a, 1);
         st = w_push(st, W_DO_TEST, a, w_target(no, false));
       } else if stmt == 46 {
         let inside_it = w_of(n, w_of(n, b, 3), 3);
-        let again = r[1];
-        r = w_label(r);
-        let w_start = r[1];
-        r = w_label(r);
-        // The condition is below the body, so that each pass has only one jump.
-        r = w_jump(r, w_start);
-        r = w_here(r, again);
-        st = w_push(st, W_END_LOOP, if once { 1 } else { 0 }, 0);
+        let free = if in_registers { 0 } else { w_free_registers(n, s, x) };
+        let mut has_some: u64 = 0;
+        if free > 0 {
+          h = w_uses(h, n, s, x);
+          if h[5] <= W_NAMES_MOST {
+            has_some = 1;
+            in_registers = true;
+            h[4] = 0;
+            h[7] = 1;
+            let mut names = h[5];
+            while names > 0 and h[7] != 0
+              invariant c[3] != 0 implies r[3] == c[3]
+              decreases names
+            {
+              names = names - 1;
+              h = w_next_register(h, n, s, p, free);
+              if h[7] == 2 {
+                r = w_fetch(r, h, p);
+                p = w_fetched(p, h);
+              }
+            }
+            h = w_find_spare(h, free);
+          }
+        }
+        let list = w_of(n, inside_it, 3);
+        let last = w_last_of(n, list);
+        // An invariant is true in front of each pass.
+        h = w_forget_changed(h, n, s, inside_it);
+        h = w_learn_parts(h, n, s, w_of(n, b, 2), 0);
+        let mark = h[0];
+        h = w_learn(h, n, s, a, true, true);
+        let mut turned: u64 = 0;
+        let mut turns = false;
+        if in_registers {
+          h = w_made_in(h, n, x);
+          h = w_find_turns(h, n, s, p, x, inside_it, last);
+          turns = h[11] != 0 and h[11] - 1 == x;
+          if not turns { turned = w_last_if(h, n, s, list); }
+        }
+        st = w_push(st, W_END_LOOP, if once { 1 } else { 0 }, has_some);
         once = false;
-        st = w_push(st, W_END_ASK, 0, 0);
-        st = w_push(st, W_DO_TEST, a, w_target(again, true));
-        st = w_push(st, W_ASK, 0, 0);
-        st = w_push(st, W_DO_HERE, w_start, 0);
-        st = w_push(st, W_END_BODY, unused, 0);
-        st = w_push(st, W_DO_BLOCK, inside_it, 0);
+        if turned != 0 {
+          // What stands behind the `if` comes first, and then the condition. So a pass where the `if` says no has one jump.
+          let the_if = w_of(n, turned, 2);
+          let above = r[1];
+          r = w_label(r);
+          let w_start = r[1];
+          r = w_label(r);
+          let end = r[1];
+          r = w_label(r);
+          r = w_jump(r, w_start);
+          r = w_here(r, above);
+          st = w_push(st, W_DO_LEARN, a, 0);
+          st = w_push(st, W_END_LEARN, mark, 0);
+          st = w_push(st, W_DO_HERE, end, 0);
+          st = w_push(st, W_DO_JUMP, above, 0);
+          st = w_push(st, W_DO_BLOCK, w_of(n, w_of(n, the_if, 3), 2), 0);
+          st = w_push(st, W_DO_LEARN, w_of(n, the_if, 2), 1);
+          st = w_push(st, W_DO_TEST, w_of(n, the_if, 2), w_target(above, false));
+          st = w_push(st, W_DO_STATEMENTS, list, turned);
+          st = w_push(st, W_DO_LEARN, a, 1);
+          st = w_push(st, W_DO_TEST, a, w_target(end, false));
+          st = w_push(st, W_END_LEARN, mark, 0);
+          st = w_push(st, W_DO_HERE, w_start, 0);
+          st = w_push(st, W_DO_STATEMENTS, w_of(n, turned, 3), 0);
+          // An invariant need not be true in the middle.
+          st = w_push(st, W_DO_FORGET, inside_it, 0);
+          st = w_push(st, W_END_LEARN, mark, 0);
+        } else {
+          let w_again = r[1];
+          r = w_label(r);
+          let w_start = r[1];
+          r = w_label(r);
+          if turns { st = w_push(st, W_AFTER_TURNS, 0, 0); }
+          st = w_push(st, W_END_ASK, 0, 0);
+          st = w_push(st, W_DO_LEARN, a, 0);
+          st = w_push(st, W_DO_TEST, a, w_target(w_again, true));
+          st = w_push(st, W_END_LEARN, mark, 0);
+          st = w_push(st, W_ASK, 0, 0);
+          if turns {
+            // There are never so many labels, and c[3] says so already.
+            h[20] = r[1] % 1000000000;
+            let mut more: u64 = W_TURN_LABELS;
+            while more > 0
+              invariant c[3] != 0 implies r[3] == c[3]
+              decreases more
+            {
+              r = w_label(r);
+              more = more - 1;
+            }
+            st = w_push(st, W_DO_HERE, h[20] % 1000000000 + W_SLOW, 0);
+          }
+          st = w_push(st, W_DO_HERE, w_start, 0);
+          st = w_push(st, W_END_BODY, unused, 0);
+          st = w_push(st, W_DO_BLOCK, inside_it, 0);
+          if turns {
+            st = w_push(st, W_DO_HERE, w_again, 0);
+            st = w_push_turns(st, h, a, mark, list, last);
+            r = w_jump(r, h[20] % 1000000000 + W_QUESTION);
+            r = w_here(r, h[20] % 1000000000 + W_PASSES);
+          } else {
+            // The condition is below the body, so that each pass has only one jump.
+            r = w_jump(r, w_start);
+            r = w_here(r, w_again);
+          }
+        }
       } else if stmt == 44 {
         st = w_push(st, W_DO_LEAVE, 0, 0);
         if not w_is_array(w_of(s, b, 0)) {
@@ -781,8 +1014,8 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         } else {
           // Into the place of the input that is changed. The input and the name that is made of it are both there.
           let w_to = w_of(p, w_of(p, now, 2), 0);
-          one = w_of(n, w_of(n, w_of(p, now, 3), 2), 1);
-          other_name = w_of(n, w_of(n, w_of(p, now, 2), 2), 1);
+          one = w_of(p, now, 3);
+          other_name = w_of(p, now, 2);
           // The caller has the address already.
           st = w_push(st, W_DO_REPLACE, b, w_to);
         }
@@ -846,6 +1079,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         st = w_push(st, W_END_NOT, 0, 0);
         st = w_push(st, W_DO_VALUE, b, 0);
       } else if e == 26 {
+        // All 64 bits are used of every number, so nothing changes.
         st = w_push(st, W_END_AS, x, 0);
         st = w_push(st, W_DO_VALUE, a, 0);
       } else if e == 23 or e == 24 {
@@ -862,9 +1096,15 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       } else if e == 112 {
         st = w_push(st, W_DO_VALUE, b, y);
         st = w_push(st, W_DO_BLOCK, a, 0);
+      } else if (e == 12 or e == 14) and h[36] == 0 and in_registers and h[21] != 0 and not w_is_simple(n, s, a) and not w_is_simple(n, s, b) {
+        // Which of the two sides waits does not matter.
+        st = w_push(st, W_END_SUM, x, 0);
+        st = w_push(st, W_DO_VALUE, b, 0);
+        st = w_push(st, W_DO_PUSH, 0, 0);
+        st = w_push(st, W_DO_VALUE, a, 0);
       } else if e >= 12 and e <= 22 {
         st = w_push(st, W_END_TWO, x, 0);
-        st = w_before_two(st, n, s, x);
+        st = w_before_two(st, r, n, s, p, x);
       } else if e == 32 {
         let no = r[1];
         r = w_label(r);
@@ -911,7 +1151,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       } else if e == 27 {
         let there = w_known_inside(n, s, x);
         st = w_push(st, W_END_ELEMENT, x, there);
-        if there == 0 {
+        if there == 0 and w_index_of(h, n, s, p, b) == 0 {
           st = w_push(st, W_DO_VALUE, b, 0);
         }
       } else {
@@ -923,17 +1163,26 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         st = w_push(st, W_DO_TEST, b, w_other_answer(y));
       } else if (e == 23 and y % 2 == 0) or (e == 24 and y % 2 == 1) {
         // One no settles `and`, one yes settles `or`.
+        st = w_push(st, W_END_LEARN, h[0], 0);
         st = w_push(st, W_DO_TEST, b, y);
+        st = w_push(st, W_DO_LEARN, a, 1 - y % 2);
         st = w_push(st, W_DO_TEST, a, y);
       } else if e == 23 or e == 24 {
-        let settled = r[1];
+        let known = r[1];
         r = w_label(r);
-        st = w_push(st, W_DO_HERE, settled, 0);
+        st = w_push(st, W_DO_HERE, known, 0);
+        st = w_push(st, W_END_LEARN, h[0], 0);
         st = w_push(st, W_DO_TEST, b, y);
-        st = w_push(st, W_DO_TEST, a, w_target(settled, e == 24));
+        st = w_push(st, W_DO_LEARN, a, y % 2);
+        st = w_push(st, W_DO_TEST, a, w_target(known, e == 24));
       } else if e >= 17 and e <= 22 {
-        st = w_push(st, W_END_TEST, x, y);
-        st = w_before_compare(st, n, s, a, b);
+        h = w_settled(h, n, s, x);
+        if h[2] == 0 {
+          st = w_push(st, W_END_TEST, x, y);
+          st = w_before_compare(st, n, s, a, b);
+        } else if h[2] % 2 == y % 2 {
+          r = w_jump(r, y / 2);
+        }
       } else {
         st = w_push(st, if y % 2 == 1 { W_DO_IF_YES } else { W_DO_IF_NO }, y / 2, 0);
         st = w_push(st, W_DO_VALUE, x, 0);
@@ -945,10 +1194,18 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
     } else if what == W_TO_RIGHT {
       r = w_move_rax(r, 1, false);
     } else if what == W_END_RIGHT {
+      let kept = if in_registers { w_waits_in(h, true) } else { 0 };
+      if in_registers { h = w_now_waits(h, true); }
       r = w_move_rax(r, 1, false);
-      r = w_pop_reg(r, 0);
+      if kept != 0 { r = w_use_place(r, 0, kept); } else { r = w_pop_reg(r, 0); }
+    } else if what == W_END_SUM {
+      let kept = w_waits_in(h, true);
+      h = w_now_waits(h, true);
+      if w_kind(n, x) == 12 { r = w_with_place(r, 3, 0, kept); } else { r = w_with_place2(r, 15, 175, 0, kept); }
     } else if what == W_DO_PUSH {
-      r = w_push_rax(r);
+      let kept = if in_registers { w_waits_in(h, false) } else { 0 };
+      if in_registers { h = w_now_waits(h, false); }
+      if kept != 0 { r = w_use_place(r, 2, kept); } else { r = w_push_rax(r); }
     } else if what == W_PUSH_VALUE {
       if w_of(s, x, 0) < 1000 and w_of(s, x, 1) == 1 {
         r = w_push_number(r, w_of(s, x, 2));
@@ -970,10 +1227,10 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         r = w_push_rax(r);
       }
     } else if what == W_END_TWO {
-      r = w_end_two(r, n, s, p, x);
+      r = w_end_two(r, n, s, p, h, x);
     } else if what == W_END_MINUS {
       r = w_negate(r);
-      r = w_in_type(r, ty, true, W_STOP);
+      r = w_again(r, ty, true);
     } else if what == W_END_NOT {
       r = w_invert(r);
     } else if what == W_END_AS {
@@ -1015,7 +1272,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
     } else if what == W_DO_TAKE {
       if x != 0 {
         st = w_push(st, W_DO_TAKE, b, 0);
-        st = w_push(st, W_END_LET, a, 0);
+        st = w_push(st, W_END_LET, a, 1);
         r = w_pop_reg(r, 0);
         if waiting > 0 { waiting = waiting - 1; } else { r = w_wrong(r, 14); }
       }
@@ -1033,24 +1290,39 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         r = w_use_place(r, 2, w_place_of(params + x, 0, true));
       }
     } else if what == W_END_LET {
-      if taken < 1000000 {
-        taken = taken + 1;
-      } else {
+      let register = w_fact(h, x, 2);
+      let has_one = in_registers and register > 0 and register <= 16;
+      if taken >= 1000000 {
         r = w_wrong(r, 6);
+      } else if not has_one {
+        taken = taken + 1;
       }
-      let kept = w_place_of(0, taken, false);
+      let kept = if has_one { W_IN_REGISTER + 8 * (register - 1) } else { w_place_of(0, taken, false) };
       p = w_set_of(p, x, kept);
       r = w_use_place(r, 2, kept);
       r = w_rax_has(r, kept);
+      if y == 1 {
+        h = w_new_fact(h, x, 0, 0, true);
+      } else {
+        h = w_range(h, n, s, b, true);
+        let low = h[2];
+        let high = h[3];
+        h = w_new_fact(h, x, low, high, true);
+      }
     } else if what == W_END_STORE {
       let kept = w_of(p, w_of(s, x, 3), 0);
       r = w_use_place(r, 2, kept);
       r = w_rax_has(r, kept);
+      h = w_range(h, n, s, y, true);
+      let low = h[2];
+      let high = h[3];
+      h = w_new_fact(h, w_of(s, x, 3), low, high, true);
     } else if what == W_DO_LEAVE {
       r = w_leave(r);
     } else if what == W_END_READ {
       let name = w_of(n, a, 2);
       r = w_read(r, w_of(s, b, 1), w_of(p, w_of(s, name, 3), 0), w_of(s, name, 1), w_of(p, w_of(s, w_of(n, a, 3), 3), 0));
+      h = w_new_fact(h, w_of(s, w_of(n, a, 3), 3), 0, 0, true);
     } else if what == W_PRINT_TO {
       r = w_print_to(r, 1);
     } else if what == W_PART_INSIDE {
@@ -1077,7 +1349,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         st = w_push(st, W_DO_INTO, x, if once { W_NEW + w_to } else { w_to });
       }
     } else if what == W_DO_REPLACE {
-      if w_in_its_place(n, s, k, t, p, x, one, other_name) {
+      if w_in_its_place(n, s, p, x, one, other_name) {
         st = w_push(st, W_DO_INTO, x, y);
       } else {
         let near = w_next_place(r);
@@ -1152,10 +1424,86 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       r = w_put_item(r, y, x / 4294967296, w_of(s, w_of(n, x % 4294967296, 2), 0));
     } else if what == W_END_LOOP {
       once = x == 1;
+      if y == 1 {
+        r = w_send_back(r, h);
+        p = w_sent_back(p, h);
+        h = w_no_registers(h);
+        in_registers = false;
+      }
     } else if what == W_END_FILL {
       r = w_fill_array(r, y, ty, w_of(s, x, 1));
+    } else if what == W_DO_LEARN {
+      h = w_learn(h, n, s, x, y == 1, true);
+    } else if what == W_DO_LEARN_ALL {
+      h = w_learn_parts(h, n, s, x, y);
+    } else if what == W_END_LEARN {
+      h = w_back_to(h, x, y);
+    } else if what == W_DO_FORGET {
+      h = w_forget_changed(h, n, s, x);
+    } else if what == W_DO_AHEAD {
+      let step = if h[34] != 0 { 0 } else { h[15] % 65536 };
+      h[8] = h[12];
+      if h[34] != 0 {
+        // The second register is taken until both passes are written.
+        if x == 0 and h[35] >= 16 { h = w_now_waits(h, false); }
+        if x == 1 { h[33] = h[35] % 16 + 1; }
+      }
+      h[9] = if x > 3 { 1000000 } else if h[16] == 1 { 1000000 + x * step } else { 1000000 - x * step };
+    } else if what == W_END_TURNS {
+      let first = h[20] % 1000000000;
+      let two_passes = h[34] != 0;
+      h[8] = 0;
+      h[33] = 0;
+      if two_passes {
+        if h[35] >= 16 { h = w_now_waits(h, true); }
+        r = w_sum_of(r, h, p, true);
+      } else {
+        r = w_go_on(r, h, p, W_FOUR);
+      }
+      r = w_here(r, first + W_QUESTION);
+      h = w_back_to(h, y, 0);
+      if two_passes { r = w_two_ask(r, h, n, s, p, first + W_PASSES); } else { r = w_turns_ask(r, h, n, s, p); }
+      let when = 128 + w_turns_when(h);
+      if two_passes {
+        r = w_jump(r, first + W_SLOW);
+      } else if h[17] == 0 or h[17] > W_DEEP {
+        r = w_jump_if(r, when, first + W_PASSES);
+        r = w_jump(r, first + W_SLOW);
+      } else {
+        r = w_jump_if(r, if when % 2 == 0 { when + 1 } else { when - 1 }, first + W_SLOW);
+        st = w_push(st, W_DO_JUMP, first + W_LEAVES, 0);
+        let mut i = h[17] - 1;
+        st = w_push(st, W_DO_TEST, h[W_OTHERS + i], w_target(first + W_PASSES, true));
+        while i > 0
+          invariant i < W_DEEP
+          decreases i
+        {
+          i = i - 1;
+          st = w_push(st, W_DO_TEST, h[W_OTHERS + i], w_target(first + W_LEAVES, false));
+        }
+      }
+    } else if what == W_AFTER_TURNS {
+      let first = h[20] % 1000000000;
+      if h[17] != 0 {
+        // Who left in the middle of the passes gets the counter right.
+        r = w_jump(r, first + W_LEAVES);
+        let mut pass: u64 = 3;
+        while pass > 0
+          invariant pass <= 3
+          invariant c[3] != 0 implies r[3] == c[3]
+          decreases pass
+        {
+          r = w_here(r, first + pass);
+          r = w_go_on(r, h, p, 1);
+          pass = pass - 1;
+        }
+      }
+      r = w_here(r, first + W_LEAVES);
+      h[11] = 0;
+    } else if what == W_DO_RANGE {
+      h = w_range(h, n, s, x, true);
     } else if what == W_DO_ADDRESS {
-      r = w_address(r, (x % 8) as u8, y);
+      r = w_address(r, (x % 16) as u8, y);
     } else if what == W_DO_COPY {
       r = w_copy(r, y, x);
     } else if what == W_FROM_RAX {
@@ -1168,7 +1516,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
       if y > 0 {
         r = w_element_there(r, n, s, p, x, y);
       } else {
-        r = w_element(r, n, s, p, x);
+        r = w_element(r, h, n, s, p, x);
       }
     } else if what == W_END_PUT {
       if y == 2 {
@@ -1177,13 +1525,25 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
         if y == 1 {
           r = w_simple(r, n, s, p, w_of(n, x, 3), 1);
         } else {
-          r = w_pop_reg(r, 1);
+          let kept = if in_registers { w_waits_in(h, true) } else { 0 };
+          if in_registers { h = w_now_waits(h, true); }
+          if kept != 0 { r = w_use_place(r, 1, kept); } else { r = w_pop_reg(r, 1); }
         }
-        r = w_put_element(r, n, s, p, x);
+        r = w_put_element(r, h, n, s, p, x);
       }
+    } else if what == W_END_FAR {
+      r = w_put_there_far(r, h, n, s, p, a, b);
+    } else if what == W_END_MOVE {
+      r = w_end_move(r, n, s, p, x);
+      h = w_range(h, n, s, b, true);
+      let low = h[2];
+      let high = h[3];
+      h = w_new_fact(h, w_of(s, a, 3), low, high, true);
     } else if what != W_ASK and what != W_END_ASK {
       r = w_wrong(r, 15);
     }
+    // It never is. Said here, the proof does not have to look at every way through this pass.
+    if waiting > 1000000 { r = w_wrong(r, 14); waiting = 0; }
   }
   if st[1] != 0 or w_top(st, 0) != 0 {
     // 17: the stack was too small, or there was more to do than a tree can ask for.
@@ -1195,8 +1555,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
 }
 
 // The whole code of a program: the start, its inputs, what every program has, and its functions. `inputs`: the types of what
-// `main` takes, `many` of them. `u`: the text that says what `main` needs, in its first `long` bytes.
-fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: [u64], p0: [u64], u: [u8], long: u64) -> (r: [u64; c.len])
+// `main` takes, `many` of them. `u`: the text that says what `main` needs, in its first `long` bytes. `checks`: the program checks again what is
+// proven, and stops when it is wrong.
+fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: [u64], p0: [u64], u: [u8], long: u64, checks: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE and st0.len >= 2
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -1205,6 +1566,7 @@ fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: [u
     r = w_wrong(r, 4);
     return r;
   }
+  r[12] = if checks { 1 } else { 0 };
   let all = w_list_length(n, w_of(n, w_of(n, 0, 2), 3));
   r = w_labels(r, all);
   // Find `main` and its inputs.

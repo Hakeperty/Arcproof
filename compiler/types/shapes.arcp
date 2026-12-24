@@ -65,7 +65,7 @@ const H_MAPS = 458752;
 const H_N0 = H_MAP0 + H_MAPS;
 const H_TREES = 1835008;
 const H_Y0 = H_N0 + H_TREES;
-const H_SIZE = H_Y0 + H_TREES;
+const H_SIZE = 8650000;            // more than Y0 + H_TREES: writer/inline.arcp works in the same array, and has H_SIZE there
 const H_LATER = 1099511627776;     // a place in the old tree whose new one is not known yet
 
 // ---- memory ----

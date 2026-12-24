@@ -73,24 +73,35 @@ fn w_low_byte(n: i32) -> (r: u8)
   return (n + 256) as u8;
 }
 
-// An instruction with a register, or a digit that belongs to it, and the place that is `at` from rbp. The distance has one byte
+// A place from rbp that 8 does not divide is a register: 8 times its number and 1 more. That register, or 16.
+fn w_register_at(at: i32) -> (r: u8)
+  ensures r <= 16
+{
+  if at < 1 or at > 121 or at % 8 != 1 { return 16; }
+  return (at / 8) as u8;
+}
+
+// 1 when it is one of the upper eight registers, which the first byte of an instruction says.
+fn w_in_upper(at: i32) -> (r: u8)
+  ensures r <= 1
+{
+  let base = w_register_at(at);
+  return if base >= 8 and base < 16 { 1 } else { 0 };
+}
+
+// An instruction with a register, or a digit that belongs to it, and the place that is `at` from rbp, or a register. The distance has one byte
 // when it fits.
 fn w_near_place(c: [u64], code: u8, reg: u8, at: i32) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies (r[0] == c[0] + 4 or r[0] == c[0] + 7)
 {
   let mut r = c;
-  if reg > 7 {
+  if reg > 15 {
     r = w_wrong(r, 11);
     return r;
   }
-  if at >= -128 and at <= 127 {
-    r = w_put4(r, 72, code, 69 + 8 * reg, w_low_byte(at));
-  } else {
-    r = w_put3(r, 72, code, 133 + 8 * reg);
-    r = w_put32(r, at);
-  }
+  r = w_put2(r, 72 + 4 * (reg / 8) + w_in_upper(at), code);
+  r = w_behind(r, reg % 8, at);
   return r;
 }
 
@@ -101,17 +112,17 @@ fn w_with_number(c: [u64], digit: u8, reg: u8, n: i32) -> (r: [u64; c.len])
   ensures r[3] == 0 implies (r[0] == c[0] + 4 or r[0] == c[0] + 6 or r[0] == c[0] + 7)
 {
   let mut r = c;
-  if digit > 7 or reg > 7 {
+  if digit > 7 or reg > 15 {
     r = w_wrong(r, 11);
     return r;
   }
   if n >= -128 and n <= 127 {
-    r = w_put4(r, 72, 131, 192 + 8 * digit + reg, w_low_byte(n));
+    r = w_put4(r, 72 + reg / 8, 131, 192 + 8 * digit + reg % 8, w_low_byte(n));
   } else if reg == 0 {
     r = w_put2(r, 72, 5 + 8 * digit);
     r = w_put32(r, n);
   } else {
-    r = w_put3(r, 72, 129, 192 + 8 * digit + reg);
+    r = w_put3(r, 72 + reg / 8, 129, 192 + 8 * digit + reg % 8);
     r = w_put32(r, n);
   }
   return r;
@@ -128,7 +139,10 @@ fn w_push_place(c: [u64], kept: u64) -> (r: [u64; c.len])
     return r;
   }
   let at = (kept as i64 - 2147483648) as i32;
-  if at >= -128 and at <= 127 {
+  if w_register_at(at) < 16 {
+    if w_in_upper(at) == 1 { r = w_put1(r, 65); }
+    r = w_put2(r, 255, 240 + w_register_at(at) % 8);
+  } else if at >= -128 and at <= 127 {
     r = w_put3(r, 255, 117, w_low_byte(at));
   } else {
     r = w_put2(r, 255, 181);
@@ -476,5 +490,139 @@ fn w_use_place(c: [u64], reg: u8, kept: u64) -> (r: [u64; c.len])
   } else {
     r = w_with_place(r, 139, reg, kept);
   }
+  return r;
+}
+
+// The low four bytes of a number, for an instruction that takes a number between 0 and 2147483647.
+fn w_put_number(c: [u64], v: i64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if v < 0 or v > 2147483647 {
+    r = w_wrong(r, 6);
+    return r;
+  }
+  r = w_put32(r, v as i32);
+  return r;
+}
+
+// rax divided by the known number d, or (`rest`) what is left. `way`, m and s are what `w_way_to_divide` in writer/facts.arcp says, and not 0. `below`: rax can be
+// below 0.
+fn w_divide_by(c: [u64], d: i64, rest: bool, way: i64, m: i64, s: i64, below: bool, signed: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if way == 2 { return r; }
+  if way < 1 or way > 5 or s < 0 or s > 126 or d < 1 or d > 2147483647 or m < 0 or m > 63 and way == 1 {
+    r = w_wrong(r, 11);
+    return r;
+  }
+  if way == 1 {
+    if not rest {
+      if d > 1 { r = w_put4(r, 72, 193, 232, m as u8); }  // shr rax, n
+    } else if d == 1 {
+      r = w_put2(r, 49, 192);
+    } else {
+      r = w_put1(r, 37);  // and eax, n
+      r = w_put_number(r, d - 1);
+    }
+    return r;
+  }
+  if way == 3 {
+    r = w_put3(r, 72, 137, 193);  // mov rcx, rax
+    r = w_with_number(r, 5, 0, d as i32);  // sub rax, n
+    r = w_put4(r, 72, 15, 66, 193);  // cmovc rax, rcx
+    return r;
+  }
+  if way == 4 {
+    if rest { r = w_put3(r, 72, 137, 193); }  // mov rcx, rax
+    if below and rest {
+      // One more is one more time n away, which is ready before the product is.
+      r = w_put3(r, 72, 137, 194);  // mov rdx, rax
+      r = w_put4(r, 72, 193, 250, 63);  // sar rdx, 63
+      r = w_put2(r, 129, 226);  // and edx, n
+      r = w_put_number(r, d);
+      r = w_put3(r, 72, 41, 209);  // sub rcx, rdx
+    } else if below {
+      r = w_put3(r, 72, 137, 194);  // mov rdx, rax
+      r = w_put4(r, 72, 193, 234, 63);  // shr rdx, 63
+    }
+    r = w_put3(r, 72, 105, 192);  // imul rax, rax, m
+    r = w_put_number(r, m);
+    r = w_put4(r, 72, 193, if below { 248 } else { 232 }, s as u8);  // sar or shr rax, s
+    if below and not rest { r = w_put3(r, 72, 1, 208); }  // add rax, rdx
+  } else {
+    // The upper half of the product of 128 bits.
+    if rest or below { r = w_put3(r, 72, 137, 193); }  // mov rcx, rax
+    r = w_put2(r, 72, 186);  // mov rdx, m
+    r = w_put64(r, m);
+    r = w_put3(r, 72, 247, if signed { 234 } else { 226 });  // imul rdx, or mul rdx: rdx has the upper half
+    r = w_put3(r, 72, 137, 208);  // mov rax, rdx
+    if s > 64 { r = w_put4(r, 72, 193, if signed { 248 } else { 232 }, (s - 64) as u8); }
+    if below {
+      r = w_put3(r, 72, 137, 202);  // mov rdx, rcx
+      r = w_put4(r, 72, 193, 234, 63);  // shr rdx, 63
+      r = w_put3(r, 72, 1, 208);  // add rax, rdx
+    }
+  }
+  if rest {
+    r = w_put3(r, 72, 105, 192);  // imul rax, rax, n
+    r = w_put_number(r, d);
+    r = w_put3(r, 72, 41, 193);  // sub rcx, rax
+    r = w_put3(r, 72, 137, 200);  // mov rax, rcx
+  }
+  return r;
+}
+
+// The same as `w_with_place` for an instruction of two bytes.
+fn w_with_place2(c: [u64], code: u8, second: u8, reg: u8, kept: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if kept == 0 or kept > 4294967295 or reg > 7 {
+    r = w_wrong(r, 14);
+    return r;
+  }
+  let at = (kept as i64 - 2147483648) as i32;
+  r = w_put3(r, 72 + w_in_upper(at), code, second);
+  r = w_behind(r, reg, at);
+  return r;
+}
+
+// What stands behind the instruction in `w_with_place`.
+fn w_behind(c: [u64], reg: u8, at: i32) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and reg <= 7
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if w_register_at(at) < 16 {
+    r = w_put1(r, 192 + 8 * reg + w_register_at(at) % 8);
+  } else if at >= -128 and at <= 127 {
+    r = w_put2(r, 69 + 8 * reg, w_low_byte(at));
+  } else {
+    r = w_put1(r, 133 + 8 * reg);
+    r = w_put32(r, at);
+  }
+  return r;
+}
+
+// imul rax, [rbp + place], n, or imul rax, rax, n when the place is 0
+fn w_multiply(c: [u64], kept: u64, n: i32) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if kept > 4294967295 {
+    r = w_wrong(r, 14);
+    return r;
+  }
+  let short = n >= -128 and n <= 127;
+  let at = if kept == 0 { 1 } else { (kept as i64 - 2147483648) as i32 };
+  r = w_put2(r, 72 + w_in_upper(at), if short { 107 } else { 105 });
+  r = w_behind(r, 0, at);
+  if short { r = w_put1(r, w_low_byte(n)); } else { r = w_put32(r, n); }
   return r;
 }

@@ -146,6 +146,7 @@ const S_STACK_MOST = 200_000;
 const S_STACK_1 = S_TIMES + S_TIMES_MOST;
 const S_STACK_2 = S_STACK_1 + S_STACK_MOST;
 const S_STACK_3 = S_STACK_2 + S_STACK_MOST;
+// The lists of prover/search.arcp and prover/ahead.arcp fill about 880,000 places from S_STACK_3 on: with less room they would lie over the equations.
 const S_PROVER_END = S_STACK_3 + 5 * S_STACK_MOST;
 // Behind them the equations of prover/sums.arcp, only while `s_whole_sum` works. At any other time they hold what comes from and goes to products/products.arcp:
 // which variables are numbers, and the values that were found.

@@ -16,6 +16,10 @@ Takes the tree of a proven program and makes the bytes of the program file, for 
 | given.arcp | adds the functions for write_file, replace_file and write_program behind the tree; needs room for 36 nodes |
 | usage.arcp | the text that a program prints when its inputs are wrong, with `requires` of `main` |
 | walk.arcp | the walk over the tree, with a stack of things to do |
+| inline.arcp | runs before the others: writes short functions where they are called, and small arrays as names |
+| facts.arcp | what numbers can be, and how to divide by a known number without a division |
+| fast.arcp | keeps the names of a loop in registers |
+| turns.arcp | does several passes of a loop with one question whether it goes on |
 
 ## The tree
 `n` has 4 numbers for each node: kind (+ 128 times anything), token, a, b, as in [the page of the parser](../parser/README.md), after every length is

@@ -33,14 +33,7 @@ fn known(m: [u32], n: [u64], old: [u64]) -> (r: [u64; old.len])
     if kind == 1 or kind == 5 or kind == 9 or kind == 28 {
       let v = t_nget(m, T_FIX, i);
       if v != 0 {
-        let a = t_load(m, v);
-        if a[2] >= 4 or a[3] != 0 or a[4] != 0 {
-          r[4 * i + 2] = 5;
-          r[4 * i + 3] = v;
-        } else {
-          r[4 * i + 2] = if t_is_minus(m, v) { 2 } else { 1 };
-          r[4 * i + 3] = a[0] + 2147483648 * a[1] + 4611686018427387904 * a[2];
-        }
+        r = fixed_number(r, m, i, v);
       } else if kind == 5 and t_nget(m, T_FLAT, i) == 1 {
         // A constant that is true or false: REF of the constant is the node that says it.
         let what = t_nget(m, T_REF, t_nget(m, T_REF, i));
@@ -50,7 +43,55 @@ fn known(m: [u32], n: [u64], old: [u64]) -> (r: [u64; old.len])
         }
       }
     }
+    if kind == 56 { r = constant_list(r, m, n, i); }
     i = i + 1;
+  }
+  return r;
+}
+
+// Node i is the fixed number v.
+fn fixed_number(y: [u64], m: [u32], i: u64, v: u64) -> (r: [u64; y.len])
+  requires v <= 4294967295
+{
+  let mut r = y;
+  if i >= r.len / 4 { return r; }
+  let a = t_load(m, v);
+  if a[2] >= 4 or a[3] != 0 or a[4] != 0 {
+    r[4 * i + 2] = 5;
+    r[4 * i + 3] = v;
+  } else {
+    r[4 * i + 2] = if t_is_minus(m, v) { 2 } else { 1 };
+    r[4 * i + 3] = a[0] + 2147483648 * a[1] + 4611686018427387904 * a[2];
+  }
+  return r;
+}
+
+// In the list of a constant a sum of fixed numbers is a number too, as in `const STEPS: [i32; 2] = [1, 0 - 1];`.
+fn constant_list(y: [u64], m: [u32], n: [u64], i: u64) -> (r: [u64; y.len])
+  requires y.len == n.len
+{
+  let mut r = y;
+  let nodes = n.len / 4;
+  if i >= nodes { return r; }
+  let value = n[4 * i + 3];
+  if value >= nodes { return r; }
+  let what = n[4 * value] % 128;
+  if what != 30 and what != 31 { return r; }
+  // `[v; n]` has one value, on its other side.
+  let mut cell = n[4 * value + 3];
+  if what == 31 { cell = value; }
+  let mut left = nodes;
+  while cell != 0 and cell < nodes and left > 0
+    decreases left
+  {
+    left = left - 1;
+    let x = n[4 * cell + 2];
+    if x < nodes {
+      let k = n[4 * x] % 128;
+      let v = t_nget(m, T_FIX, x);
+      if v != 0 and r[4 * x + 2] == 0 and k >= 10 and k <= 16 { r = fixed_number(r, m, x, v); }
+    }
+    cell = if what == 31 { 0 } else { n[4 * cell + 3] };
   }
   return r;
 }
@@ -93,6 +134,8 @@ fn for_writer(n: [u64], y: [u64], old: [u64]) -> (r: [u64; old.len])
     if flag == 1 or (flag == 2 and size == 0) { r[4 * i + 2] = size; }
     if flag == 2 and size > 0 { r[4 * i + 2] = 18446744073709551615 - size + 1; }
     if flag == 4 { r[4 * i + 2] = 1; }
+    // A number in a contract that 64 bits do not hold: its value here says nothing.
+    if code == 0 and (flag == 5 or (flag == 1 or flag == 2) and size > 9223372036854775807) { r[4 * i] = 2; }
     r[4 * i + 3] = y[4 * i + 1];
     if ty >= 4294967296 {
       // An array: 1000 and the type of an element, and its length.

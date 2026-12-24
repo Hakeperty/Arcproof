@@ -18,16 +18,16 @@ fn w_space(c: [u64], bytes: u64) -> (r: [u64; c.len])
   ensures r[3] == 0 implies (c[7] <= W_MOST and r[7] >= c[7] + bytes and r[7] < c[7] + bytes + 8 and r[7] % 8 == 0)
 {
   let mut r = c;
-  let memory = r[7];
+  let w_memory = r[7];
   if r[3] != 0 {
     return r;
   }
   // More than this is refused at the end anyway, and so the sum always fits.
-  if memory > W_MOST or bytes > 2 * W_MOST or memory % 8 != 0 {
+  if w_memory > W_MOST or bytes > 2 * W_MOST or w_memory % 8 != 0 {
     r[3] = 13;
     return r;
   }
-  r[7] = memory + (bytes + 7) / 8 * 8;
+  r[7] = w_memory + (bytes + 7) / 8 * 8;
   return r;
 }
 

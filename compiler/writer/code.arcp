@@ -7,6 +7,8 @@
 //   c[2]  how many jumps                            c[6]  how many bytes of them are kept
 //   c[3]  0, or what went wrong (see below)         c[7]  how much memory the arrays need
 //   c[8]  1 more than where the code ended when rax got the value of a name, or 0; c[9] the place of that name
+//   c[10] and c[11] the same for an element of an array: which one, as `w_element` in writer/fast.arcp says it
+//   c[12] 1 when the program checks again what is proven, 0 for `--fast`
 //   W_LAB + l            the place of label l plus 1, or 0 when it has none yet
 //   W_JMP + 2 * j        where the four bytes of jump j are, and then its label; W_TRAP for a `ud2` (see `w_trap`)
 //   W_FAR + 2 * j        where the four bytes of far place j are, and then how far into the memory for arrays
@@ -274,6 +276,7 @@ fn w_here(c: [u64], l: u64) -> (r: [u64; c.len])
   r[W_LAB + l] = n + 1;
   // rax can be something else for who comes from there.
   r[8] = 0;
+  r[10] = 0;
   return r;
 }
 
@@ -299,6 +302,30 @@ fn w_rax_has(c: [u64], kept: u64) -> (r: [u64; c.len])
   }
   r[8] = r[0] + 1;
   r[9] = kept;
+  return r;
+}
+
+// The same for an element of an array.
+fn w_element_is(c: [u64]) -> (r: u64)
+  requires c.len >= W_CODE
+{
+  if c[10] > 0 and c[10] - 1 == c[0] {
+    return c[11];
+  }
+  return 0;
+}
+
+fn w_element_has(c: [u64], what: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures r[3] == c[3] and r[0] == c[0]
+{
+  let mut r = c;
+  if what == 0 or r[0] > c.len {
+    r[10] = 0;
+    return r;
+  }
+  r[10] = r[0] + 1;
+  r[11] = what;
   return r;
 }
 

@@ -158,13 +158,13 @@ fn w_input(c: [u64], i: u64, ty: u64, digits: u64, long: u64, may_miss: bool, mi
   } else if ty >= 1000 {
     r = w_text_input(r, long);
   } else {
-    let plus = r[1];
+    let w_plus = r[1];
     r = w_label(r);
     let fits = r[1];
     r = w_label(r);
     if w_is_signed(ty) {
       r = w_put3(r, 128, 62, 45);  // cmp byte [rsi], '-'
-      r = w_to2(r, 15, 133, plus);
+      r = w_to2(r, 15, 133, w_plus);
       r = w_put3(r, 72, 255, 198);  // inc rsi
       r = w_to1(r, 232, digits);
       r = w_put4(r, 72, 247, 216, 72);
@@ -172,7 +172,7 @@ fn w_input(c: [u64], i: u64, ty: u64, digits: u64, long: u64, may_miss: bool, mi
       r = w_to2(r, 15, 143, W_REFUSE);  // jg: it was more than 2^63
       r = w_to1(r, 233, fits);
     }
-    r = w_here(r, plus);
+    r = w_here(r, w_plus);
     r = w_to1(r, 232, digits);
     if w_is_signed(ty) {
       r = w_put3(r, 72, 133, 192);  // test rax, rax
@@ -388,7 +388,7 @@ fn w_flush_part(c: [u64]) -> (r: [u64; c.len])
 {
   let mut r = c;
   r = w_here(r, W_FLUSH);
-  let again = r[1];
+  let w_again = r[1];
   r = w_label(r);
   let failed = r[1];
   r = w_label(r);
@@ -396,7 +396,7 @@ fn w_flush_part(c: [u64]) -> (r: [u64; c.len])
   r = w_label(r);
   r = w_put4(r, 76, 137, 230, 72);
   r = w_put2(r, 137, 218);  // mov rsi, r12; mov rdx, rbx
-  r = w_here(r, again);
+  r = w_here(r, w_again);
   r = w_put3(r, 72, 133, 210);  // test rdx, rdx
   r = w_to2(r, 15, 132, done);
   r = w_put1(r, 184);
@@ -405,12 +405,12 @@ fn w_flush_part(c: [u64]) -> (r: [u64; c.len])
   r = w_put32(r, W_BUFFER);  // mov rdi, [r12 + W_BUFFER]: to where the printing goes
   r = w_put2(r, 15, 5);  // syscall
   r = w_put4(r, 72, 131, 248, 252);  // cmp rax, -4: interrupted, so try again
-  r = w_to2(r, 15, 132, again);
+  r = w_to2(r, 15, 132, w_again);
   r = w_put3(r, 72, 133, 192);  // test rax, rax
   r = w_to2(r, 15, 142, failed);  // jle
   r = w_put4(r, 72, 1, 198, 72);
   r = w_put2(r, 41, 194);  // add rsi, rax; sub rdx, rax
-  r = w_to1(r, 233, again);
+  r = w_to1(r, 233, w_again);
   r = w_here(r, failed);
   // An output that does not wait is full for now: poll it until there is room.
   let lost = r[1];
@@ -433,7 +433,7 @@ fn w_flush_part(c: [u64]) -> (r: [u64; c.len])
   r = w_put32(r, 7);  // poll
   r = w_put2(r, 15, 5);  // syscall
   r = w_put3(r, 88, 90, 94);  // pop rax; pop rdx; pop rsi
-  r = w_to1(r, 233, again);
+  r = w_to1(r, 233, w_again);
   r = w_here(r, lost);
   r = w_put2(r, 65, 189);
   r = w_put32(r, W_NOT_WRITTEN);  // mov r13d, n

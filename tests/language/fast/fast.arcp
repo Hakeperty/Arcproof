@@ -1,0 +1,71 @@
+// expect: proven
+// What the machine code of loops does: names in registers, several passes at once, values that wait in registers, numbers near the ends.
+fn large(a: i64) -> (r: u64) {
+  if a <= 5000000000000000000 { return 1; }
+  return 0;
+}
+
+fn mark(from: u64, by: u64) -> (r: [u8; 50])
+  requires by > 0 and by <= 50 and from <= 50
+{
+  let mut t = [0u8; 50];
+  let mut i = from;
+  while i < 50
+    invariant i <= 100
+    decreases 50 - i
+  {
+    t[i] = 1;
+    i = i + by;
+  }
+  return t;
+}
+
+fn turns(many: u64) -> (r: u64)
+  requires many <= 100
+{
+  let mut a: u64 = 1;
+  let mut b: u64 = 2;
+  let mut c: u64 = 3;
+  let mut i: u64 = 0;
+  while i < many
+    invariant a < 1000 and b < 1000 and c < 1000
+    decreases many - i
+  {
+    let old = a;
+    a = b;
+    b = c;
+    c = ((old + 3) * (b + 1) + (a * 5 + i % 7) * (c + 2)) % 1000;
+    i += 1;
+  }
+  return a * 1000000 + b * 1000 + c;
+}
+
+fn main() {
+  print(large(5000000000000000000), large(5000000000000000001), large(9223372036854775807), large(-9223372036854775807));
+  let mut step: u64 = 1;
+  while step < 8
+    invariant step >= 1 and step <= 8
+    decreases 8 - step
+  {
+    let t = mark(step, step * step);
+    let mut n: u64 = 0;
+    let mut i: u64 = 0;
+    while i < 50
+      invariant i <= 50 and n <= i
+      decreases 50 - i
+    {
+      if t[i] == 1 { n += 1; }
+      i += 1;
+    }
+    print(step, " ", n);
+    step += 1;
+  }
+  let mut many: u64 = 0;
+  while many < 12
+    invariant many <= 12
+    decreases 12 - many
+  {
+    print(turns(many));
+    many += 1;
+  }
+}

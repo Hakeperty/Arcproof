@@ -405,9 +405,9 @@ fn w_shorten(c: [u64]) -> (r: [u64; c.len])
   aim = w_behind_labels(aim, r);
   shift = w_shifts(shift, gone);
   // A jump that gets its four bytes back makes others longer, so again until all reach.
-  let mut settled = false;
+  let mut w_settled = false;
   let mut left: u64 = W_JUMPS;
-  while not settled and left > 0
+  while not w_settled and left > 0
     invariant forall i in 0..W_JUMPS: gone[i] <= 4
     invariant forall i in 0..W_JUMPS: aim[i] <= W_JUMPS
     decreases left
@@ -415,10 +415,10 @@ fn w_shorten(c: [u64]) -> (r: [u64; c.len])
     let before = shift[W_JUMPS];
     gone = w_that_reach(gone, r, shift, aim);
     shift = w_shifts(shift, gone);
-    settled = shift[W_JUMPS] == before;
+    w_settled = shift[W_JUMPS] == before;
     left = left - 1;
   }
-  if not settled {
+  if not w_settled {
     r = w_wrong(r, 7);
     return r;
   }

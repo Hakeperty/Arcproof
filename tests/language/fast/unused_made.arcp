@@ -1,0 +1,7 @@
+// expect: proven
+struct P { x: u8, y: u8 }
+fn make(a: u8) -> (p: P) { return P { x: a, y: 1 }; }
+fn main() {
+  let unused = [make(1).x, 2, 3];
+  print(make(2).x);
+}

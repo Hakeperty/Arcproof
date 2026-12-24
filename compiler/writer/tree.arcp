@@ -97,3 +97,22 @@ fn w_keep_text(c: [u64], k: [u64], t: [u8], token: u64) -> (r: [u64; c.len])
   }
   return r;
 }
+
+// Where a value is that needs no work: 1 at a name, 2 it is a number that 32 bits hold with a sign. 0 when it needs work.
+fn w_where_is(n: [u64], s: [u64], e: u64) -> (r: u64)
+{
+  if w_of(s, e, 0) < 1000 and w_of(s, e, 1) == 1 {
+    let v = w_of(s, e, 2);
+    return if v <= 2147483647 or v >= 18446744071562067968 { 2 } else { 0 };
+  }
+  return if w_kind(n, e) == 4 { 1 } else { 0 };
+}
+
+// That number.
+fn w_fixed(s: [u64], e: u64) -> (r: i32)
+{
+  let v = w_of(s, e, 2);
+  if v <= 2147483647 { return v as i32; }
+  if v >= 18446744071562067968 { return (-1 - (18446744073709551615 - v) as i64) as i32; }
+  return 0;
+}

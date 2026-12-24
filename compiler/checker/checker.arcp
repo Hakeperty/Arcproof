@@ -44,7 +44,7 @@ const K_WALK = K_LIST_END;
 const K_WALK_END = K_WALK + 400;
 // The open parts of the proof: where the next formula is, how many are left, how it is taken, and K_COUNT and K_TOP from before.
 const K_OPEN = K_WALK_END;
-const K_OPEN_END = K_OPEN + 1_000_000;
+const K_OPEN_END = K_OPEN + 500_000;
 const K_SUMS = K_OPEN_END;
 const K_LONG = K_SUMS + 2_500_000;
 const K_SIZE = K_LONG + 3 * K_STRIDE;

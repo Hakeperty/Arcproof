@@ -1,0 +1,674 @@
+// The names of a loop without calls stand in registers: numbers, and the addresses of arrays.
+//
+// A register is kept as a place from rbp that 8 does not divide: 2147483648 + 8 * its number + 1, so that all that takes the place of a
+// name takes a register too. In h, see writer/facts.arcp, [2] of a name is 1 more than the register that waits for it, or that has the address of
+// this array, while the code of such a loop is written.
+//
+//   W_USES + 5 * i   a name of the loop: where it is made, how often it is used, from where to where, and 1 when it is made in the loop, 2 when
+//                  it gets a new value there. In the order in which they are first used. [3] of a name is 1 more than its i.
+//   W_TAKEN + 5 * i  a name that has a register: where it is made, the register, from where to where it is needed, and 2 times the place that
+//                  it had, or 0, and 1 more when it gets a new value in the loop. h[4] is how many.
+
+use "code.arcp";
+use "tree.arcp";
+use "arrays.arcp";
+use "facts.arcp";
+use "x86.arcp";
+
+const W_IN_REGISTER = 2147483649;
+
+// The registers that a loop can use. Outside such a loop nothing is in them.
+fn w_free_register(i: u64) -> (r: u64)
+  ensures r <= 15
+{
+  if i < 4 { return 8 + i; }
+  if i == 4 { return 14; }
+  if i == 5 { return 15; }
+  return if i == 6 { 7 } else { 6 };
+}
+
+// How many registers a loop with this can use: none when it calls or does something outside, and not the last two when it copies arrays.
+fn w_free_registers(n: [u64], s: [u64], loop_at: u64) -> (r: u64)
+  ensures r <= 8
+{
+  let mut todo: [u64; W_ROOM] = [0; W_ROOM];
+  let mut many: u64 = 1;
+  let mut free: u64 = 8;
+  todo[0] = loop_at;
+  let mut left: u64 = if n.len > 1000000000 { 0 } else { n.len + 1000 };
+  while many > 0 and left > 0
+    invariant many <= W_ROOM and free <= 8
+    decreases left
+  {
+    left = left - 1;
+    many = many - 1;
+    let x = todo[many];
+    if many + 2 > W_ROOM { return 0; }
+    if x != 0 {
+      let k = w_kind(n, x);
+      let a = w_of(n, x, 2);
+      let b = w_of(n, x, 3);
+      let array = w_is_array(w_of(s, x, 0));
+      if k == 29 or k == 43 or k == 63 or k == 64 or k == 68 or k == 113 or k == 114 or k == 44 and w_is_array(w_of(s, b, 0)) { return 0; }
+      if array and k != 4 and k != 5 or (k == 40 or k == 41) and w_is_array(w_of(s, b, 0)) or k == 42 and w_kind(n, a) == 4 and w_is_array(w_of(s, b, 0)) { free = 6; }
+      let which = if k == 42 and w_kind(n, a) != 27 { 2 } else { w_sides(k) };
+      if which >= 2 {
+        todo[many] = b;
+        many = many + 1;
+      }
+      if which % 2 == 1 {
+        todo[many] = a;
+        many = many + 1;
+      }
+    }
+  }
+  return if many > 0 { 0 } else { free };
+}
+
+// Things to do of `w_uses`, four numbers each: what, a node, how much a use counts, and a number.
+const W_U_LIST = 1;     // the statements of a list
+const W_U_ONE = 2;      // a statement
+const W_U_EXPR = 3;     // an expression. What it uses is needed from its start to its end: the order is not the written one
+const W_U_INSIDE = 4;
+const W_U_NAME = 5;     // the name that is made at this node is used here. The number: 1 it is made, 2 it gets a value, 0 only used
+const W_U_WIDE = 6;     // the end of an expression that started at this number
+const W_U_END = 7;      // a loop that started at this number: its test again
+const W_U_AFTER = 8;    // and then what was there before it is needed until here
+const W_U_ONE_OR_LIST = 9;  // a block, or an `if` that stands behind `else`
+
+// One more use of the name that is made at node d. `now`: where the loop is.
+fn w_use_name(h: [u64], d: u64, w_count: u64, now: u64, how: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let at = w_fact(r, d, 3);
+  let many = r[5];
+  if many > W_NAMES_MOST { return r; }
+  if at > 0 and at <= many and at <= W_NAMES_MOST and r[W_USES + 5 * ((at - 1) % W_NAMES_MOST)] == d {
+    let i = at - 1;
+    let before = r[W_USES + 5 * i + 1];
+    r[W_USES + 5 * i + 1] = if before > 18446744073709551615 - w_count { 18446744073709551615 } else { before + w_count };
+    r[W_USES + 5 * i + 3] = now;
+    if how == 1 or r[W_USES + 5 * i + 4] == 0 { r[W_USES + 5 * i + 4] = how; }
+    return r;
+  }
+  if many == W_NAMES_MOST {
+    // Too many: then no name of this loop has a register.
+    r[5] = W_NAMES_MOST + 1;
+    return r;
+  }
+  r[W_USES + 5 * many] = d;
+  r[W_USES + 5 * many + 1] = w_count;
+  r[W_USES + 5 * many + 2] = now;
+  r[W_USES + 5 * many + 3] = now;
+  r[W_USES + 5 * many + 4] = how;
+  r[5] = many + 1;
+  r = w_set_fact(r, d, 3, many + 1);
+  return r;
+}
+
+// What is used behind `from` is needed until `now`. `w_start`: and what starts there starts with the first of them. Otherwise it is about a
+// loop: what was there before it.
+fn w_widen(h: [u64], from: u64, now: u64, w_start: bool) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let many = if r[5] <= W_NAMES_MOST { r[5] } else { 0 };
+  let mut i: u64 = 0;
+  while i < many
+    invariant many <= W_NAMES_MOST
+    decreases many - i
+  {
+    let first = r[W_USES + 5 * i + 2];
+    if r[W_USES + 5 * i + 3] >= from and (w_start or first <= from) { r[W_USES + 5 * i + 3] = now; }
+    if w_start and first > from { r[W_USES + 5 * i + 2] = from; }
+    i = i + 1;
+  }
+  return r;
+}
+
+fn w_todo_use(h: [u64], what: u64, x: u64, w_count: u64, w_number: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let at = r[6];
+  if at >= W_DEEP {
+    r[1] = 1;
+    return r;
+  }
+  r[W_TODO + 4 * at] = what;
+  r[W_TODO + 4 * at + 1] = x;
+  r[W_TODO + 4 * at + 2] = w_count;
+  r[W_TODO + 4 * at + 3] = w_number;
+  r[6] = at + 1;
+  return r;
+}
+
+// Finds the names of the loop x and where they are needed.
+fn w_uses(h: [u64], n: [u64], s: [u64], x: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  r[5] = 0;
+  r[6] = 0;
+  let mut now: u64 = 0;
+  r = w_todo_use(r, W_U_ONE, x, 0, 1);
+  let mut left: u64 = if n.len > 1000000000 { 0 } else { 64 * n.len + 1000 };
+  while r[6] > 0 and r[6] <= W_DEEP and left > 0
+    invariant now <= 1000000000000
+    decreases left
+  {
+    left = left - 1;
+    let at = r[6] - 1;
+    r[6] = at;
+    let what = r[W_TODO + 4 * at];
+    let e = r[W_TODO + 4 * at + 1];
+    let w_count = r[W_TODO + 4 * at + 2];
+    let from = r[W_TODO + 4 * at + 3];
+    let k = w_kind(n, e);
+    let a = w_of(n, e, 2);
+    let b = w_of(n, e, 3);
+    if now > 999999999990 {
+      r[1] = 1;
+      return r;
+    }
+    if what == W_U_LIST {
+      if e != 0 {
+        r = w_todo_use(r, W_U_LIST, b, w_count, 0);
+        r = w_todo_use(r, W_U_ONE, a, w_count, 0);
+      }
+    } else if what == W_U_ONE {
+      if e != 0 and k == 49 {
+        r = w_todo_use(r, W_U_LIST, b, w_count, 0);
+      } else if e != 0 {
+        now = now + 1;
+        if k == 40 or k == 41 {
+          r = w_todo_use(r, W_U_NAME, e, w_count, 1);
+          r = w_todo_use(r, W_U_EXPR, b, w_count, 0);
+        } else if k == 42 {
+          if w_kind(n, a) == 27 {
+            r = w_todo_use(r, W_U_WIDE, 0, 0, now);
+            r = w_todo_use(r, W_U_NAME, w_of(s, w_of(n, a, 2), 3), w_count, 0);
+            r = w_todo_use(r, W_U_INSIDE, b, w_count, 0);
+            r = w_todo_use(r, W_U_INSIDE, w_of(n, a, 3), w_count, 0);
+          } else {
+            r = w_todo_use(r, W_U_NAME, w_of(s, a, 3), w_count, 2);
+            r = w_todo_use(r, W_U_EXPR, b, w_count, 0);
+          }
+        } else if k == 45 {
+          r = w_todo_use(r, W_U_ONE_OR_LIST, w_of(n, b, 3), w_count, 0);
+          r = w_todo_use(r, W_U_ONE_OR_LIST, w_of(n, b, 2), w_count, 0);
+          r = w_todo_use(r, W_U_EXPR, a, w_count, 0);
+        } else if k == 46 {
+          let more = if from == 1 { 1 } else if w_count > 2305843009213693951 { 18446744073709551615 } else { 8 * w_count };
+          r = w_todo_use(r, W_U_END, a, 0, now);
+          r = w_todo_use(r, W_U_ONE_OR_LIST, w_of(n, w_of(n, b, 3), 3), more, 0);
+          r = w_todo_use(r, W_U_EXPR, a, more, 0);
+        } else if k == 44 {
+          r = w_todo_use(r, W_U_EXPR, b, w_count, 0);
+        }
+      }
+    } else if what == W_U_ONE_OR_LIST {
+      if e != 0 { r = w_todo_use(r, if k == 49 { W_U_LIST } else { W_U_ONE }, if k == 49 { b } else { e }, w_count, 0); }
+    } else if what == W_U_EXPR {
+      r = w_todo_use(r, W_U_WIDE, 0, 0, now);
+      r = w_todo_use(r, W_U_INSIDE, e, w_count, 0);
+    } else if what == W_U_WIDE {
+      if now > from { r = w_widen(r, from, now, true); }
+    } else if what == W_U_NAME {
+      r = w_use_name(r, e, w_count, now, from);
+    } else if what == W_U_END {
+      now = now + 1;
+      // The test is worked out again behind the body.
+      r = w_todo_use(r, W_U_AFTER, 0, 0, from);
+      r = w_todo_use(r, W_U_EXPR, e, 0, 0);
+    } else if what == W_U_AFTER {
+      r = w_widen(r, from, now, false);
+      now = now + 1;
+    } else if e != 0 and k == 4 {
+      r = w_use_name(r, w_of(s, e, 3), w_count, now, 0);
+    } else if e != 0 and k == 112 {
+      r = w_todo_use(r, W_U_INSIDE, b, w_count, 0);
+      r = w_todo_use(r, W_U_ONE_OR_LIST, a, w_count, 0);
+    } else if e != 0 {
+      let which = w_sides(k);
+      if which >= 2 { r = w_todo_use(r, W_U_INSIDE, b, w_count, 0); }
+      if which % 2 == 1 { r = w_todo_use(r, W_U_INSIDE, a, w_count, 0); }
+    }
+  }
+  if r[6] != 0 { r[1] = 1; }
+  return r;
+}
+
+// Is this register needed by another name between these two?
+fn w_is_taken(h: [u64], register: u64, from: u64, w_to: u64) -> (r: bool)
+  requires h.len >= W_FACT
+{
+  let mut i: u64 = 0;
+  while i < h[4] and i < W_NAMES_MOST
+    invariant i <= W_NAMES_MOST
+    decreases W_NAMES_MOST - i
+  {
+    if h[W_TAKEN + 5 * i + 1] == register {
+      let first = h[W_TAKEN + 5 * i + 2];
+      let last = h[W_TAKEN + 5 * i + 3];
+      if (if first > from { first } else { from }) < (if last < w_to { last } else { w_to }) { return true; }
+    }
+    i = i + 1;
+  }
+  return false;
+}
+
+// Gives the next name of the loop a register, and keeps that in W_TAKEN. The names that are used most come first. `many`: how many registers there
+// are. h[7] is 0 when every name was looked at, and otherwise 1, or 2 when it has got one.
+fn w_next_register(h: [u64], n: [u64], s: [u64], p: [u64], many: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT and many <= 8
+{
+  let mut r = h;
+  let names = if r[5] <= W_NAMES_MOST { r[5] } else { 0 };
+  let mut best: u64 = W_NAMES_MOST;
+  let mut i: u64 = 0;
+  while i < names
+    invariant names <= W_NAMES_MOST and best <= W_NAMES_MOST
+    decreases names - i
+  {
+    if r[W_USES + 5 * i] != 0 and (best == W_NAMES_MOST or r[W_USES + 5 * (best % W_NAMES_MOST) + 1] < r[W_USES + 5 * i + 1]) { best = i; }
+    i = i + 1;
+  }
+  r[7] = 0;
+  if best >= W_NAMES_MOST { return r; }
+  r[7] = 1;
+  let d = r[W_USES + 5 * best];
+  let how = r[W_USES + 5 * best + 4];
+  let first = r[W_USES + 5 * best + 2];
+  let last = r[W_USES + 5 * best + 3];
+  r[W_USES + 5 * best] = 0;
+  if first > 1000000000000 or last > 1000000000000 { return r; }
+  // One may end in the statement that makes the other. One that is never used is still written.
+  let from = if how == 1 { 2 * first } else { 0 };
+  let w_to = if how == 1 { if last > first { 2 * last } else { 2 * first + 1 } } else { 18446744073709551615 };
+  let mut j: u64 = 0;
+  while j < many and w_is_taken(r, w_free_register(j), from, w_to)
+    invariant j <= many
+    decreases many - j
+  {
+    j = j + 1;
+  }
+  let at = r[4];
+  let place = if how == 1 { 0 } else { w_of(p, d, 0) };
+  if j == many or at >= W_NAMES_MOST or (how != 1 and place == 0) { return r; }
+  let register = w_free_register(j);
+  r[W_TAKEN + 5 * at] = d;
+  r[W_TAKEN + 5 * at + 1] = register;
+  r[W_TAKEN + 5 * at + 2] = from;
+  r[W_TAKEN + 5 * at + 3] = w_to;
+  // An array stays where it is. Of a `let` the value says what it is.
+  let made = w_kind(n, d) == 40 or w_kind(n, d) == 41;
+  let array = w_is_array(w_of(s, if made { w_of(n, d, 3) } else { d }, 0));
+  r[W_TAKEN + 5 * at + 4] = if how == 1 or array or place > 4294967295 { 0 } else if how == 2 { 2 * place + 1 } else { 2 * place };
+  r[4] = at + 1;
+  r[7] = 2;
+  if how == 1 or array { r = w_set_fact(r, d, 2, register + 1); }
+  return r;
+}
+
+// The registers that no name of this loop has: a value can wait there instead of on the stack. h[21] is how many are free now, h[24 + i] is one of
+// them, the last one is taken first, and h[22] is how many values wait on the stack because there was none. h[32]: how many registers this loop can use.
+fn w_find_spare(h: [u64], many: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT and many <= 8
+{
+  let mut r = h;
+  r[21] = 0;
+  r[22] = 0;
+  r[32] = many;
+  let mut i: u64 = 0;
+  while i < many
+    invariant many <= 8 and r[21] <= i
+    decreases many - i
+  {
+    if not w_is_taken(r, w_free_register(i), 0, 18446744073709551615) {
+      r[24 + r[21]] = w_free_register(i);
+      r[21] = r[21] + 1;
+    }
+    i = i + 1;
+  }
+  return r;
+}
+
+// Is there one for the next value, or (`back`) does the value that waited last have one? Its place, or 0.
+fn w_waits_in(h: [u64], back: bool) -> (r: u64)
+  requires h.len >= W_FACT
+  ensures r <= 4294967295
+{
+  let at = h[21];
+  if back {
+    if h[22] != 0 or at > 7 { return 0; }
+    return W_IN_REGISTER + 8 * (h[24 + at] % 16);
+  }
+  if at == 0 or at > 8 { return 0; }
+  return W_IN_REGISTER + 8 * (h[23 + at] % 16);
+}
+
+// One more value waits, or (`back`) one less.
+fn w_now_waits(h: [u64], back: bool) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  if back {
+    if r[22] != 0 { r[22] = r[22] - 1; } else if r[21] < 8 { r[21] = r[21] + 1; }
+  } else {
+    if r[21] != 0 { r[21] = r[21] - 1; } else if r[22] < 1000000 { r[22] = r[22] + 1; }
+  }
+  return r;
+}
+
+// The name that got the last register comes into it, when it is there in front of the loop.
+fn w_fetch(c: [u64], h: [u64], p: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and h.len >= W_FACT
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let at = h[4];
+  if at == 0 or at > W_NAMES_MOST { return r; }
+  let d = h[W_TAKEN + 5 * (at - 1)];
+  let register = (h[W_TAKEN + 5 * (at - 1) + 1] % 16) as u8;
+  let before = h[W_TAKEN + 5 * (at - 1) + 4];
+  if before != 0 {
+    r = w_with_place(r, 139, register, before / 2);
+  } else if h[W_TAKEN + 5 * (at - 1) + 3] == 18446744073709551615 {
+    r = w_address(r, register, w_of(p, d, 0));
+  }
+  return r;
+}
+
+// Where the name is that got the last register.
+fn w_fetched(p: [u64], h: [u64]) -> (r: [u64; p.len])
+  requires h.len >= W_FACT
+{
+  let mut r = p;
+  let at = h[4];
+  if at == 0 or at > W_NAMES_MOST { return r; }
+  if h[W_TAKEN + 5 * (at - 1) + 4] != 0 { r = w_set_of(r, h[W_TAKEN + 5 * (at - 1)], W_IN_REGISTER + 8 * (h[W_TAKEN + 5 * (at - 1) + 1] % 16)); }
+  return r;
+}
+
+// Behind the loop: the names that got a new value go back to their places.
+fn w_send_back(c: [u64], h: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and h.len >= W_FACT
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let mut i: u64 = 0;
+  while i < h[4] and i < W_NAMES_MOST
+    invariant i <= W_NAMES_MOST
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases W_NAMES_MOST - i
+  {
+    let before = h[W_TAKEN + 5 * i + 4];
+    if before % 2 == 1 { r = w_with_place(r, 137, (h[W_TAKEN + 5 * i + 1] % 16) as u8, before / 2); }
+    i = i + 1;
+  }
+  return r;
+}
+
+fn w_sent_back(p: [u64], h: [u64]) -> (r: [u64; p.len])
+  requires h.len >= W_FACT
+{
+  let mut r = p;
+  let mut i: u64 = 0;
+  while i < h[4] and i < W_NAMES_MOST
+    invariant i <= W_NAMES_MOST
+    decreases W_NAMES_MOST - i
+  {
+    let before = h[W_TAKEN + 5 * i + 4];
+    if before != 0 { r = w_set_of(r, h[W_TAKEN + 5 * i], before / 2); }
+    i = i + 1;
+  }
+  return r;
+}
+
+// No name has a register any more.
+fn w_no_registers(h: [u64]) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let mut i: u64 = 0;
+  while i < r[4] and i < W_NAMES_MOST
+    invariant i <= W_NAMES_MOST
+    decreases W_NAMES_MOST - i
+  {
+    let d = r[W_TAKEN + 5 * i];
+    r = w_set_fact(r, d, 2, 0);
+    i = i + 1;
+  }
+  r[4] = 0;
+  return r;
+}
+
+// The register that the number at this place is in, or 16.
+fn w_register_of(kept: u64) -> (r: u64)
+  ensures r <= 16
+{
+  if kept < W_IN_REGISTER or kept > W_IN_REGISTER + 120 or kept % 8 != 1 { return 16; }
+  return (kept - W_IN_REGISTER) / 8;
+}
+
+// A place in an array that needs no work: 0 when it needs some, or else 1 more than its register, and 32 times (33554432 more than what comes to it).
+fn w_index_of(h: [u64], n: [u64], s: [u64], p: [u64], i: u64) -> (r: u64)
+{
+  let k = w_kind(n, i);
+  let mut name = i;
+  let mut more: u64 = 33554432;
+  if k == 12 or k == 13 {
+    let b = w_of(n, i, 3);
+    let v = w_of(s, b, 2);
+    if not w_is_known(s, b) or v >= 16777216 { return 0; }
+    // The sum has to be asked for.
+    if h.len > 40 { if h[36] != 0 { return 0; } }
+    name = w_of(n, i, 2);
+    more = if k == 12 { more + v } else { more - v };
+  }
+  if w_kind(n, name) != 4 { return 0; }
+  let mut register = w_register_of(w_of(p, w_of(s, name, 3), 0));
+  if register > 15 { return 0; }
+  // In passes that are written one behind the other the counter waits: see writer/turns.arcp.
+  if h.len > 40 {
+    if h[8] != 0 and w_of(s, name, 3) == h[8] {
+      if h[9] <= 2000000 { more = more - 1000000 + h[9]; }
+      if h[33] != 0 { register = (h[33] - 1) % 16; }
+    }
+  }
+  return 1 + register + 32 * more;
+}
+
+fn w_index_register(i: u64) -> (r: u8)
+  ensures r <= 15
+{
+  return ((if i % 32 > 0 { i % 32 - 1 } else { 0 }) % 16) as u8;
+}
+
+// What comes to it, in bytes when an element has so many.
+fn w_index_far(i: u64, bytes: u64) -> (r: i32)
+  requires bytes <= 8
+{
+  return ((i / 32 % 67108864) as i64 - 33554432) as i32 * bytes as i32;
+}
+
+// The register that the address of the array with this name is in, or 16.
+fn w_base_of(h: [u64], n: [u64], s: [u64], a: u64) -> (r: u64)
+  ensures r <= 16
+{
+  if w_kind(n, a) != 4 { return 16; }
+  let there = w_fact(h, w_of(s, a, 3), 2);
+  return if there == 0 or there > 16 { 16 } else { there - 1 };
+}
+
+// An instruction with a register and [base + index * the width of an element + off]. `what`: 0 an element of this type into rax, 1 the register into an
+// element, 2 a number that comes behind it into an element.
+fn w_memory(c: [u64], what: u64, ty: u64, register: u8, base: u8, index: u8, off: i32) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and register <= 15 and base <= 15 and index <= 15
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let bytes = w_width(ty);
+  let signed = ty >= 1100;
+  if what > 0 and bytes == 2 { r = w_put1(r, 102); }
+  let long = bytes == 8 or what == 0 and signed;
+  let more = 4 * (register / 8) + 2 * (index / 8) + base / 8;
+  if long {
+    r = w_put1(r, 72 + more);
+  } else if more > 0 or what == 1 and bytes == 1 and register > 3 {
+    r = w_put1(r, 64 + more);
+  }
+  if what == 0 {
+    if bytes == 1 {
+      r = w_put2(r, 15, if signed { 190 } else { 182 });
+    } else if bytes == 2 {
+      r = w_put2(r, 15, if signed { 191 } else { 183 });
+    } else {
+      r = w_put1(r, if bytes == 4 and signed { 99 } else { 139 });
+    }
+  } else if what == 1 {
+    r = w_put1(r, if bytes == 1 { 136 } else { 137 });
+  } else {
+    r = w_put1(r, if bytes == 1 { 198 } else { 199 });
+  }
+  let scale: u8 = if bytes == 1 { 0 } else if bytes == 2 { 64 } else if bytes == 4 { 128 } else { 192 };
+  let sib = scale + 8 * (index % 8) + base % 8;
+  let low = 8 * (register % 8);
+  if off == 0 {
+    r = w_put2(r, 4 + low, sib);
+  } else if off >= -128 and off <= 127 {
+    r = w_put3(r, 68 + low, sib, w_low_byte(off));
+  } else {
+    r = w_put2(r, 132 + low, sib);
+    r = w_put32(r, off);
+  }
+  return r;
+}
+
+// The address of the array at a in a register: its own, or rdx. That register is what `w_base_in` says.
+fn w_fetch_base(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], a: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if w_base_of(h, n, s, a) > 15 { r = w_address_of(r, W_RDX, n, s, p, a); }
+  return r;
+}
+
+fn w_base_in(h: [u64], n: [u64], s: [u64], a: u64) -> (r: u8)
+  ensures r <= 15
+{
+  let b = w_base_of(h, n, s, a);
+  return if b > 15 { 2 } else { b as u8 };
+}
+
+// `a[i]`, where e is that expression. i is in rax, when `w_index_of` gives 0 for it.
+fn w_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let a = w_of(n, e, 2);
+  let ty = w_of(s, a, 0);
+  let i = w_index_of(h, n, s, p, w_of(n, e, 3));
+  let index = if i == 0 { 0 } else { w_index_register(i) };
+  let off = if i == 0 { 0 } else { w_index_far(i, w_width(ty)) };
+  r = w_inside(r, index, w_of(s, a, 1));
+  r = w_fetch_base(r, h, n, s, p, a);
+  let base = w_base_in(h, n, s, a);
+  let what = 1 + base as u64 + 16 * index as u64 + 256 * (off as i64 + 2147483648) as u64;
+  if w_element_is(r) == what { return r; }
+  r = w_memory(r, 0, ty, 0, base, index, off);
+  if base != 2 and index != 0 { r = w_element_has(r, what); }
+  return r;
+}
+
+// `a[i] = value;`, where e is `a[i]`, i is in rcx and the value is in rax.
+fn w_put_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let a = w_of(n, e, 2);
+  r = w_inside(r, 1, w_of(s, a, 1));
+  r = w_fetch_base(r, h, n, s, p, a);
+  r = w_memory(r, 1, w_of(s, a, 0), 0, w_base_in(h, n, s, a), 1, 0);
+  return r;
+}
+
+// Is this a number that one instruction can put in an element of this type?
+fn w_fits_there(s: [u64], ty: u64, value: u64) -> (r: bool)
+{
+  let v = w_of(s, value, 2);
+  return w_is_known(s, value) and (w_width(ty) < 8 or v <= 2147483647 or v >= 18446744071562067968);
+}
+
+// The register that this value is in when it is a name, or 16.
+fn w_value_register(n: [u64], s: [u64], p: [u64], value: u64) -> (r: u64)
+  ensures r <= 16
+{
+  if w_kind(n, value) != 4 { return 16; }
+  return w_register_of(w_of(p, w_of(s, value, 3), 0));
+}
+
+// `a[i] = value;`, where e is `a[i]` and `w_index_of` gives something for i. The value is a number, or in a register, or in rax.
+fn w_put_there_far(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, value: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let a = w_of(n, e, 2);
+  let ty = w_of(s, a, 0);
+  let i = w_index_of(h, n, s, p, w_of(n, e, 3));
+  let off = w_index_far(i, w_width(ty));
+  r = w_inside(r, w_index_register(i), w_of(s, a, 1));
+  r = w_fetch_base(r, h, n, s, p, a);
+  let base = w_base_in(h, n, s, a);
+  if r[12] == 0 and w_fits_there(s, ty, value) {
+    r = w_memory(r, 2, ty, 0, base, w_index_register(i), off);
+    r = w_put_low(r, w_of(s, value, 2), if w_width(ty) < 4 { w_width(ty) } else { 4 });
+  } else {
+    let own = w_value_register(n, s, p, value);
+    r = w_memory(r, 1, ty, if own > 15 { 0 } else { own as u8 }, base, w_index_register(i), off);
+  }
+  return r;
+}
+
+// Is x `name = name + value;` or with `-`, and is the name in a register? Then 1 more than that register.
+fn w_moves(h: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: u64)
+{
+  if h.len > 40 { if h[36] != 0 { return 0; } }
+  let a = w_of(n, x, 2);
+  let b = w_of(n, x, 3);
+  if w_kind(n, a) != 4 or (w_kind(n, b) != 12 and w_kind(n, b) != 13) { return 0; }
+  let from = w_of(n, b, 2);
+  if w_kind(n, from) != 4 or w_of(s, from, 3) != w_of(s, a, 3) { return 0; }
+  let register = w_register_of(w_of(p, w_of(s, a, 3), 0));
+  return if register > 15 { 0 } else { register + 1 };
+}
+
+// The end of it. The value that is added or taken away is in rax when it needs work.
+fn w_end_move(c: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let sum = w_of(n, x, 3);
+  let b = w_of(n, sum, 3);
+  let add = w_kind(n, sum) == 12;
+  let kept = w_of(p, w_of(s, w_of(n, x, 2), 3), 0);
+  let register = w_register_of(kept);
+  let where_to = w_where_is(n, s, b);
+  if register > 15 {
+    r = w_wrong(r, 14);
+  } else if where_to == 2 {
+    r = w_with_number(r, if add { 0 } else { 5 }, register as u8, w_fixed(s, b));
+  } else if where_to == 1 {
+    r = w_with_place(r, if add { 3 } else { 43 }, register as u8, w_of(p, w_of(s, b, 3), 0));
+  } else {
+    r = w_with_place(r, if add { 1 } else { 41 }, 0, kept);
+  }
+  return r;
+}

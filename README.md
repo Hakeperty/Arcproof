@@ -50,6 +50,9 @@ $ bootstrap/arcproof build examples/clamp.arcp -o clamp
 proven and built: clamp
 ```
 
+A program checks its calculations and indexes once more while it runs, although they are proven. `build --fast` leaves that out, and the program is
+faster. What you give up: if ArcProof itself has a mistake, the running program no longer notices it. [SPEC.md](SPEC.md) says more under "What `build` makes".
+
 Then read [docs/learn.md](docs/learn.md). It goes step by step from a first function to loops, arrays and files.
 
 ## What "proven" means
@@ -85,7 +88,7 @@ $ ./arcproof build compiler/main.arcp -o arcproof2
 $ cmp arcproof arcproof2
 ```
 
-Each build takes about half a minute and about 250 MB of memory. `cmp` says nothing when the two files are the same, byte for byte, and they have to
+Each build takes about half a minute and about 400 MB of memory. `cmp` says nothing when the two files are the same, byte for byte, and they have to
 be. `bootstrap/SHA256.txt` has the checksum of the program in `bootstrap/`.
 
 You have to trust that first program, as with every compiler that is written in its own language. This is how it was made: the first version

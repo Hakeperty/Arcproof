@@ -1,6 +1,6 @@
 # How the compiler works, and what you have to trust
 
-The compiler is about 45,400 lines of ArcProof, not counting comments, in 67 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
+The compiler is about 49,400 lines of ArcProof, not counting comments, in 71 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
 says what the parts do, which of them can make a false program count as proven, and what has been done to find such mistakes.
 
 ## The way of a program
@@ -48,7 +48,12 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 The operating system and the processor are trusted too, and so is the compiler that builds the compiler, which is an older copy of itself.
 
 A built program checks again while it runs that its calculations fit and that its indexes are inside. If a proof was wrong, the
-program stops there instead of going on with a wrong number. That does not help against a wrong `ensures`.
+program stops there instead of going on with a wrong number. That does not help against a wrong `ensures`. The writer uses no contract to leave
+out such a check, only what the program itself has asked.
+
+**With `build --fast` this second guard is gone.** Then the writer believes everything that is proven, contracts too, and a mistake in any part that is
+called trusted above is no longer noticed by the running program: it can go on with a wrong number, or read and change memory outside an
+array. The compiler in `bootstrap/` is built without `--fast`.
 
 ## Proven, and not proven
 
@@ -75,6 +80,10 @@ The first version of ArcProof was written in Rust. Each part of this one was com
 - In the part that makes the questions, also those about structs and enums, each statement was taken out on purpose, one by one, each test and sign was turned
   round, and each number made one larger. The tests notice it wherever a question or a fact changes; 12 places changed nothing and were read by hand.
   This found a mistake in the Rust version, not in this one: it did not ask whether a 0 that comes out of a struct is divided by.
+- About 2,000 random programs with mistakes in them, most with false contracts too, were built by a copy of the compiler with its proofs taken out,
+  and started 25,000 times. Built without `--fast`, they stopped in the same runs as those of the version before, which left out no check. In two programs with
+  more than one mistake another one of them came first.
+- With and without `--fast`, all programs in `tests/` and `examples/` get the same verdict, and those that run print the same.
 - Programs just above each size limit of the compiler, with a mistake at their end, are refused.
 
 The last test was added because of a real mistake. An earlier build of this compiler cut off a main file of more than 900,000 bytes without saying

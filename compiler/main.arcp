@@ -34,8 +34,10 @@ use "prover/values.arcp";
 use "writer/code.arcp";
 use "writer/elf.arcp";
 use "writer/walk.arcp";
+use "writer/facts.arcp";
 use "writer/given.arcp";
 use "writer/usage.arcp";
+use "writer/inline.arcp";
 use "command/order.arcp";
 use "command/progress.arcp";
 use "format/layout.arcp";
@@ -115,12 +117,34 @@ fn e_page_of(code: [u8; 4096]) -> (r: u64) ensures r <= E_PAGES.len {
   return E_PAGES.len;
 }
 
-fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096] = "",
+// Which of the first inputs is `--fast`, counted from 1, or 0. `build` can have it in any place, `run` in front of the file: what stands behind the
+// file is for the program.
+fn e_fast_at(a: [u8; 4096], b: [u8; 4096], c: [u8; 4096], d: [u8; 4096], e: [u8; 4096]) -> (r: u64) ensures r <= 5 {
+  if e_is(a, "run") { return if e_is(b, "--fast") { 2 } else { 0 }; }
+  let r: u64 = if e_is(a, "--fast") { 1 } else if e_is(b, "--fast") { 2 } else if e_is(c, "--fast") { 3 } else if e_is(d, "--fast") { 4 } else if e_is(e, "--fast") { 5 } else { 0 };
+  if r == 1 and e_is(b, "build") or r > 1 and e_is(a, "build") { return r; }
+  return 0;
+}
+
+fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", text4: [u8; 4096] = "",
   more1: [u8; 4096] = "", more2: [u8; 4096] = "", more3: [u8; 4096] = "", more4: [u8; 4096] = "",
   more5: [u8; 4096] = "", more6: [u8; 4096] = "", more7: [u8; 4096] = "", more8: [u8; 4096] = "",
   more9: [u8; 4096] = "", more10: [u8; 4096] = "", more11: [u8; 4096] = "", more12: [u8; 4096] = "") -> (code: u8) {
+  let mut a = text1;
+  let mut b = text2;
+  let mut c = text3;
+  let mut d = text4;
+  // With `--fast` a program does not check again what is proven. The others move up into its place.
+  let faster = e_fast_at(text1, text2, text3, text4, more1);
+  let fast = faster > 0;
+  if fast {
+    if faster == 1 { a = text2; }
+    if faster <= 2 { b = text3; }
+    if faster <= 3 { c = text4; }
+    if faster <= 4 { d = more1; }
+  }
   let mut what = e_command(a, b, c, d);
-  if more1[0] != 0 and what != E_C_RUN { what = E_C_USAGE; }
+  if (if fast { more2[0] } else { more1[0] }) != 0 and what != E_C_RUN { what = E_C_USAGE; }
   let mut o = [0u8; 1000000];
   if what == E_C_USAGE { print_error(E_USAGE[0..E_USAGE.len - 1]); return 2; }
   if what == E_C_EXPLAIN {
@@ -493,11 +517,12 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
   let parted = h_any_made(n);
   let mut old_n = [0u64; NODES];
   let mut old_y = [0u64; NODES];
+  // What takes structs and enums apart works in it, and later what writes short functions where they are called.
+  let mut z = [0u64; H_SIZE];
   if parted {
     old_n = n;
     old_y = y;
     // Structs and enums are taken apart: from here on there are only numbers and yes/no values.
-    let mut z = [0u64; H_SIZE];
     z = h_shapes(z, n, y, toks, text, main);
     if z[H_ERR] == 3 {
       let f = z[H_INPUTS];
@@ -887,9 +912,15 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
   if plan[0] != 0 { print_error("no room for the lengths of arrays: ", plan[0]); return 3; }
   v = l_known(v, n, plan);
   n = l_tree(n, plan);
+  // Short functions are written where they are called.
+  if parted { z = i_empty(z); }
+  z = i_inline(z, n, v, text, toks, plan[4], not fast);
+  if z[0] != 0 { print_error("no room to write functions where they are called: ", z[0]); return 3; }
+  n = i_new_tree(n, z);
+  v = i_new_known(v, z);
   let mut made = [0u64; CODES];
   if says[W_USAGE_WRONG] != 0 { print_error("cannot write what `main` requires yet"); return 3; }
-  made = w_program(made, n, v, toks, text, plan[4], [0; 300002], n, says, w_usage_long(says));
+  made = w_program(made, n, v, toks, text, z[I_MAIN], [0; 300002], n, says, w_usage_long(says), not fast);
   made = w_close(made);
   if made[3] != 0 { print_error("the program cannot be written: ", made[3]); return 3; }
   let head = w_elf_head(made, [0; 232]);
@@ -905,8 +936,9 @@ fn main(a: [u8; 4096] = "", b: [u8; 4096] = "", c: [u8; 4096] = "", d: [u8; 4096
     i += 1;
   }
   if what == E_C_RUN {
-    // `arcproof run a.arcp 5 7`: the program gets the texts from number 2 on, and it takes the place of this one.
-    let failed = start_program(bin, long, 2);
+    // `arcproof run a.arcp 5 7`: the program gets the texts from number 2 on, and it takes the place of this one. With `--fast` in front of
+    // the file from number 3 on.
+    let failed = start_program(bin, long, if fast { 3 } else { 2 });
     o = e_add_not_started(o, b, failed);
     let end = e_used(o);
     if end > 4 { print_error(o[4..end - 1]); }

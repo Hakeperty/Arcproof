@@ -50,7 +50,8 @@ open.
 | `arcproof check file.arcp` | Proves the program, or says what is wrong |
 | `arcproof check file.arcp --json` | The same, for tools: see "Errors" |
 | `arcproof build file.arcp -o program` | Proves it, and then makes an executable. `-o` has to be there |
-| `arcproof run file.arcp 250 true` | Proves it, and then starts it with the inputs behind the file, at most 14. Leaves no file behind. Ends with the number that the program ends with |
+| `arcproof build file.arcp -o program --fast` | The same, but the program does not check again what is proven: see "What `build` makes" |
+| `arcproof run file.arcp 250 true` | Proves it, and then starts it with the inputs behind the file, at most 14. Leaves no file behind. Ends with the number that the program ends with. `arcproof run --fast file.arcp` is as `build --fast`, with at most 13 inputs |
 | `arcproof contract file.arcp` | Shows for each function whether its contract allows more than one answer |
 | `arcproof fmt file.arcp` | Writes the file in the one layout there is: spaces, line breaks and indentation |
 | `arcproof explain AP0303` | Explains a code, with a wrong and a right program |
@@ -71,7 +72,16 @@ program needs no libraries. The compiler itself is such a program, so it runs on
 proven.
 
 The calculations are proven to fit, and the program checks them again while it runs. If one ever fails, which would be a mistake
-in ArcProof, the program stops instead of going on with a wrong number. Every index is checked again in the same way.
+in ArcProof, the program stops instead of going on with a wrong number. Every index is checked again in the same way. Where such a check is
+left out, the program itself has asked the same before; no contract is believed for that.
+
+With `--fast` these checks are left out, and the program is faster. The proof is the same: `--fast` builds no program that would be refused
+without it. What it gives up is the second look. If ArcProof itself has a mistake and proves something that is false, the program does not
+notice. It can then go on with a wrong number, or read and change memory outside an array. Also the machine code is made in more ways, which
+is more in which a mistake can be. So use `--fast` where speed counts more than that, and not for data that come from people you do not trust.
+
+In both ways the program checks what nobody can prove: whether the inputs of `main` fit and meet its `requires`, and what the system answers when
+it reads, writes or connects.
 
 Arrays are not on the stack. Each `let` with an array has its own place, which is there from the start and takes nothing in the
 file. All of them together can take 1 GB; for more, `build` says that the program cannot be written, and ends with 3. A function that takes an array of any length

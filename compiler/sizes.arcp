@@ -33,8 +33,10 @@ use "prover/values.arcp";
 use "writer/code.arcp";
 use "writer/elf.arcp";
 use "writer/walk.arcp";
+use "writer/facts.arcp";
 use "writer/given.arcp";
 use "writer/usage.arcp";
+use "writer/inline.arcp";
 use "command/order.arcp";
 use "command/progress.arcp";
 use "format/layout.arcp";
@@ -51,7 +53,7 @@ const NODES = 2752512;   // 4 numbers for each node
 const CODES = W_CODE + 4063232;
 const OUT = 4194304;
 const ROOM = 1000000;    // numbers of a question
-const PROOF = 4000000;   // and with its proof
+const PROOF = 2500000;   // and with its proof
 
 // Where the function of this place in the list of a file starts.
 fn cell_byte(n: [u64], toks: [u64], cell: u64, last: u64) -> (r: u64) {

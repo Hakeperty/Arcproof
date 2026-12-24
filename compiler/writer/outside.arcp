@@ -38,8 +38,8 @@ fn w_put_length(c: [u64], op: u8, long: u64) -> (r: [u64; c.len])
 }
 
 // `text, size = read_file(path);`, after the address of the path came into rax. `long` is the length of the path, `w_text` the
-// place of the text and `most` its length, and `size` the place of the size.
-fn w_read(c: [u64], long: u64, w_text: u64, most: u64, size: u64) -> (r: [u64; c.len])
+// place of the text and `w_most` its length, and `size` the place of the size.
+fn w_read(c: [u64], long: u64, w_text: u64, w_most: u64, size: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -47,20 +47,20 @@ fn w_read(c: [u64], long: u64, w_text: u64, most: u64, size: u64) -> (r: [u64; c
   r = w_put3(r, 72, 137, 199);  // mov rdi, rax
   r = w_put_length(r, 190, long);  // mov esi, n
   r = w_address(r, W_RDX, w_text);
-  r = w_put_length(r, 185, most);  // mov ecx, n
+  r = w_put_length(r, 185, w_most);  // mov ecx, n
   r = w_call(r, W_READ_FILE);
   r = w_use_place(r, 2, size);
   return r;
 }
 
 // The body of `connect` (way 3), `send_bytes` (4), `receive_bytes` (5) and `wait_until` (6). The first input is `long` when it is an array,
-// and the second one `most`.
-fn w_talking(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
+// and the second one `w_most`.
+fn w_talking(c: [u64], long: u64, w_most: u64, way: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
-  if most > 2147483647 or way < 3 or way > 6 {
+  if w_most > 2147483647 or way < 3 or way > 6 {
     r = w_wrong(r, 13);
     return r;
   }
@@ -75,13 +75,13 @@ fn w_talking(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
     if way == 4 {
       r = w_put4(r, 72, 139, 77, 32);  // mov rcx, [rbp + 32]: from where
       r = w_put4(r, 72, 139, 85, 40);  // mov rdx, [rbp + 40]: up to where
-      r = w_compare_with(r, 2, most as i32);
+      r = w_compare_with(r, 2, w_most as i32);
       r = w_jump_if(r, 135, W_STOP);  // ja
       r = w_put3(r, 72, 41, 202);  // sub rdx, rcx
       r = w_jump_if(r, 130, W_STOP);  // jc
       r = w_put3(r, 72, 1, 206);  // add rsi, rcx
     } else {
-      r = w_put_length(r, 186, most);  // mov edx, n: all that fit
+      r = w_put_length(r, 186, w_most);  // mov edx, n: all that fit
     }
     r = w_put2(r, 65, 184);
     r = w_put32(r, if way == 4 { 0 } else { 1 });  // mov r8d, n
@@ -92,12 +92,12 @@ fn w_talking(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
 }
 
 // The body of `write_file` (way 0), `replace_file` (1) and `write_program` (2), for a path and data of these lengths.
-fn w_given(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
+fn w_given(c: [u64], long: u64, w_most: u64, way: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
-  if most > 2147483647 or way > 2 {
+  if w_most > 2147483647 or way > 2 {
     r = w_wrong(r, 13);
     return r;
   }
@@ -105,7 +105,7 @@ fn w_given(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
   r = w_put_length(r, 190, long);  // mov esi, n
   r = w_put4(r, 72, 139, 85, 24);  // mov rdx, [rbp + 24]: the bytes
   r = w_put4(r, 72, 139, 77, 32);  // mov rcx, [rbp + 32]: how many
-  r = w_compare_with(r, 1, most as i32);
+  r = w_compare_with(r, 1, w_most as i32);
   r = w_jump_if(r, 135, W_STOP);  // ja
   r = w_put2(r, 65, 184);
   r = w_put32(r, way as i32);  // mov r8d, n
@@ -115,18 +115,18 @@ fn w_given(c: [u64], long: u64, most: u64, way: u64) -> (r: [u64; c.len])
 }
 
 // The body of `start_program`, for data of this length.
-fn w_given_start(c: [u64], most: u64) -> (r: [u64; c.len])
+fn w_given_start(c: [u64], w_most: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
-  if most > 2147483647 {
+  if w_most > 2147483647 {
     r = w_wrong(r, 13);
     return r;
   }
   r = w_put4(r, 72, 139, 125, 16);  // mov rdi, [rbp + 16]: the bytes
   r = w_put4(r, 72, 139, 117, 24);  // mov rsi, [rbp + 24]: how many
-  r = w_compare_with(r, 6, most as i32);
+  r = w_compare_with(r, 6, w_most as i32);
   r = w_jump_if(r, 135, W_STOP);  // ja
   r = w_put4(r, 72, 139, 85, 32);  // mov rdx, [rbp + 32]: from which of our texts on
   r = w_call(r, W_START_PROGRAM);
@@ -395,15 +395,15 @@ fn w_system(c: [u64]) -> (r: [u64; c.len])
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
-  let again = r[1];
+  let w_again = r[1];
   r = w_label(r);
   r = w_here(r, W_SYSTEM);
   r = w_put1(r, 80);  // push rax
-  r = w_here(r, again);
+  r = w_here(r, w_again);
   r = w_put4(r, 72, 139, 4, 36);  // mov rax, qword [rsp]
   r = w_put2(r, 15, 5);  // syscall
   r = w_put4(r, 72, 131, 248, 252);  // cmp rax, -4
-  r = w_to2(r, 15, 132, again);
+  r = w_to2(r, 15, 132, w_again);
   r = w_put1(r, 89);  // pop rcx
   r = w_put1(r, 195);  // ret
   return r;

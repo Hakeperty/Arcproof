@@ -1,0 +1,476 @@
+// Two other ways to write a loop that has its names in registers.
+//
+// Several passes one behind the other, with one question for all of them whether the counter goes on. The counter waits until they are done, so in
+// them it is only looked at as a place in arrays: what it is short of goes into that place. In h, see writer/facts.arcp:
+//   h[8], h[9]  the counter while these passes are written, and 1000000 more than what it is short of
+//   h[10]       how many names are made in the loop. Those are in W_MADE
+//   h[11]       1 more than the node of the loop that is written so, or 0
+//   h[12]       the counter; h[13] the node of its end; h[14] the kind of the comparison; h[15] the step, and h[16] 1 when it is added, or 0
+//   h[17]       how many other things the loop asks. Those are in W_OTHERS; h[18] 1 when the counter has a sign
+//   h[19]       what the counter is compared with, as `w_keep_end` keeps it, or 0 when that has to be worked out
+//   h[33]       1 more than the register that has what the counter will be, while the second pass of two is written
+//   h[34]       the place of the step when it is a name, and nobody knows how much it is: only two passes. Or 0
+//   h[35]       the register for h[33] then, and 16 more when it is one where values can wait
+//   h[20]       the first of W_TURN_LABELS labels: where pass k goes that is not done, 4 the end, 5 the loop as it is, 6 the passes, 7 the question
+
+use "code.arcp";
+use "tree.arcp";
+use "arrays.arcp";
+use "facts.arcp";
+use "x86.arcp";
+use "fast.arcp";
+use "runtime.arcp";
+
+const W_FOUR = 4;
+const W_TURN_LABELS = 8;
+const W_LEAVES = 4;
+const W_SLOW = 5;
+const W_PASSES = 6;
+const W_QUESTION = 7;
+
+// Finds the names that are made in the loop x.
+fn w_made_in(h: [u64], n: [u64], x: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let mut many: u64 = 1;
+  r[W_TODO] = x;
+  r[10] = 0;
+  let mut left: u64 = if n.len > 1000000000 { 0 } else { n.len + 1000 };
+  while many > 0 and left > 0
+    invariant many <= 4 * W_DEEP
+    decreases left
+  {
+    left = left - 1;
+    many = many - 1;
+    let e = r[W_TODO + many];
+    if many + 2 > 4 * W_DEEP or r[10] >= W_NAMES_MOST {
+      r[10] = W_NAMES_MOST + 1;
+      return r;
+    }
+    let k = w_kind(n, e);
+    if e != 0 and (k == 40 or k == 41) {
+      r[W_MADE + r[10]] = e;
+      r[10] = r[10] + 1;
+    }
+    let which = if e == 0 { 0 } else if k == 42 and w_kind(n, w_of(n, e, 2)) != 27 { 2 } else { w_sides(k) };
+    if which >= 2 {
+      r[W_TODO + many] = w_of(n, e, 3);
+      many = many + 1;
+    }
+    if which % 2 == 1 {
+      r[W_TODO + many] = w_of(n, e, 2);
+      many = many + 1;
+    }
+  }
+  if many > 0 { r[10] = W_NAMES_MOST + 1; }
+  return r;
+}
+
+fn w_is_made(h: [u64], d: u64) -> (r: bool)
+  requires h.len >= W_FACT
+{
+  let mut i: u64 = 0;
+  while i < h[10] and i < W_NAMES_MOST
+    invariant i <= W_NAMES_MOST
+    decreases W_NAMES_MOST - i
+  {
+    if h[W_MADE + i] == d { return true; }
+    i = i + 1;
+  }
+  return false;
+}
+
+// Do all of them have a register?
+fn w_all_have_one(h: [u64]) -> (r: bool)
+  requires h.len >= W_FACT
+{
+  if h[10] > W_NAMES_MOST { return false; }
+  let mut i: u64 = 0;
+  while i < h[10] and i < W_NAMES_MOST
+    invariant i <= W_NAMES_MOST
+    decreases W_NAMES_MOST - i
+  {
+    if w_fact(h, h[W_MADE + i], 2) == 0 { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+// Is i the counter d, with a number added or taken away or not?
+fn w_is_place(n: [u64], s: [u64], i: u64, d: u64) -> (r: bool)
+{
+  let k = w_kind(n, i);
+  if k == 12 or k == 13 { return w_is_name(n, s, w_of(n, i, 2), d) and w_is_known(s, w_of(n, i, 3)) and w_of(s, w_of(n, i, 3), 2) < 16777216; }
+  return w_is_name(n, s, i, d);
+}
+
+// How many expressions there are in e, up to the cell `stop` of a list. 1000 or more when d is looked at in another way than as a place in an array, or
+// when there is something in it that cannot be written several times.
+fn w_how_long(n: [u64], s: [u64], e: u64, stop: u64, d: u64) -> (r: u64)
+{
+  let mut todo = [0u64; 256];
+  let mut many: u64 = 1;
+  let mut w_found: u64 = 0;
+  let mut less: u64 = 0;
+  todo[0] = e;
+  let mut left: u64 = 100000;
+  while many > 0 and left > 0
+    invariant many <= 256 and w_found <= 1000 and less <= 200000 - 2 * left
+    decreases left
+  {
+    left = left - 1;
+    many = many - 1;
+    let x = todo[many];
+    if many + 2 > 256 or w_found > 900 { return 1000; }
+    if x != 0 and x != stop {
+      let k = w_kind(n, x);
+      let a = w_of(n, x, 2);
+      let b = w_of(n, x, 3);
+      if k == 4 and w_of(s, x, 3) == d { return 1000; }
+      if w_is_array(w_of(s, x, 0)) and k != 4 and k != 5 { return 1000; }
+      let nothing = k == 33 or k == 37 or k == 62 or k == 40 or k == 41 or k == 42 or k == 45 or k == 49 or k == 115;
+      if not nothing and k > 32 { return 1000; }
+      if not nothing { w_found = w_found + (if k == 28 { 2 } else { 1 }); }
+      let mut which = if k == 42 and w_kind(n, a) != 27 { 2 } else { w_sides(k) };
+      if k == 27 and w_is_place(n, s, b, d) {
+        // The place itself is looked at so.
+        w_found = w_found + (if w_kind(n, b) == 4 { 1 } else { 3 });
+        which = 1;
+      }
+      // The array and the element of `a[i] = value;` are no expressions.
+      if k == 42 and w_kind(n, a) == 27 { less = less + 2; }
+      if which >= 2 {
+        todo[many] = b;
+        many = many + 1;
+      }
+      if which % 2 == 1 {
+        todo[many] = a;
+        many = many + 1;
+      }
+    }
+  }
+  return if many > 0 { 1000 } else if w_found >= less { w_found - less } else { 0 };
+}
+
+// A known number with its sign, or 0 when it is too large to be of use here.
+fn w_with_sign(v: u64) -> (r: i64)
+  ensures -4611686018427387904 <= r and r <= 4611686018427387904
+{
+  if v <= 4611686018427387904 { return v as i64; }
+  if v >= 13835058055282163713 { return -1 - (18446744073709551615 - v) as i64; }
+  return 4611686018427387904;
+}
+
+// Can several passes of the loop x be written so? `last`: the last cell of its body. What is known is what is true in a pass.
+fn w_find_turns(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, last: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  if r[8] != 0 or r[36] != 0 or last == 0 or x > 1000000000 { return r; }
+  let step = w_of(n, last, 2);
+  if w_kind(n, step) != 42 { return r; }
+  let value = w_of(n, step, 3);
+  let name = w_of(n, step, 2);
+  if w_kind(n, name) != 4 or (w_kind(n, value) != 12 and w_kind(n, value) != 13) { return r; }
+  let d = w_of(s, name, 3);
+  let from = w_of(n, value, 2);
+  let by = w_of(n, value, 3);
+  let up = w_kind(n, value) == 12;
+  if not w_is_name(n, s, from, d) or w_is_made(r, d) or w_register_of(w_of(p, d, 0)) > 15 { return r; }
+  if not w_all_have_one(r) or w_search(n, s, p, body, W_SETS, d) != 1 { return r; }
+  // The parts of the test. One of them is about the counter, and the others are asked in each pass.
+  let mut many: u64 = 1;
+  let mut all: u64 = 0;
+  let mut which: u64 = W_DEEP;
+  r[W_TODO] = w_of(n, x, 2);
+  let mut left: u64 = 4 * W_DEEP;
+  while many > 0 and left > 0
+    invariant many <= 4 * W_DEEP and all <= W_DEEP and which <= W_DEEP
+    decreases left
+  {
+    left = left - 1;
+    many = many - 1;
+    let e = r[W_TODO + many];
+    let k = w_kind(n, e);
+    if many + 2 > 4 * W_DEEP or all >= W_DEEP { return r; }
+    if k == 23 {
+      r[W_TODO + many] = w_of(n, e, 3);
+      r[W_TODO + many + 1] = w_of(n, e, 2);
+      many = many + 2;
+    } else {
+      let end = w_of(n, e, 3);
+      let right_way = if up { k == 19 or k == 20 } else { k == 21 or k == 22 };
+      if which == W_DEEP and right_way and w_is_name(n, s, w_of(n, e, 2), d) {
+        if w_is_known(s, end) or (w_kind(n, end) == 4 and w_search(n, s, p, body, W_SETS, w_of(s, end, 3)) == 0) { which = all; }
+      }
+      r[W_OTHERS + all] = e;
+      all = all + 1;
+    }
+  }
+  if many > 0 or which >= all { return r; }
+  let w_test = r[W_OTHERS + which];
+  let mut i = which;
+  while i + 1 < all
+    invariant i < W_DEEP and all <= W_DEEP
+    decreases all - i
+  {
+    r[W_OTHERS + i] = r[W_OTHERS + i + 1];
+    i = i + 1;
+  }
+  let others = all - 1;
+  // The counter waits, so nothing else may look at it.
+  if w_how_long(n, s, w_of(n, body, 3), last, d) >= 1000 { return r; }
+  let end = w_of(n, w_test, 3);
+  if w_how_long(n, s, w_of(n, body, 3), last, d) + 3 > 40 { return r; }
+  i = 0;
+  while i < others
+    decreases others - i
+  {
+    if i < W_DEEP and w_how_long(n, s, r[W_OTHERS + i], 0, d) >= 1000 { return r; }
+    i = i + 1;
+  }
+  if not w_is_known(s, by) or w_of(s, by, 2) == 0 or w_of(s, by, 2) >= 65536 {
+    r = w_find_two(r, n, s, p, x, body, by, w_test, others);
+    return r;
+  }
+  r[34] = 0;
+  let signed = w_is_signed(w_of(s, from, 0));
+  r[12] = d;
+  r[13] = end;
+  r[14] = w_kind(n, w_test);
+  r[15] = w_of(s, by, 2);
+  r[16] = if up { 1 } else { 0 };
+  r[17] = others;
+  r[18] = if signed { 1 } else { 0 };
+  // With an end that is known the question is about another number.
+  let more = 3 * (w_of(s, by, 2) % 65536) as i64;
+  let v = w_with_sign(w_of(s, end, 2));
+  let other = if up { v - more } else { v + more };
+  let near = w_is_known(s, end) and other >= -2147483648 and other <= 2147483647 and (other >= 0 or signed);
+  r[19] = 0;
+  if near { r[19] = w_keep_end(other); }
+  if not near {
+    r = w_range(r, n, s, from, true);
+    let low = w_end_of(r[2]);
+    let high = w_end_of(r[3]);
+    r = w_range(r, n, s, end, true);
+    if low < 0 or high == W_LIMIT or w_end_of(r[3]) == W_LIMIT or w_where_is(n, s, end) == 0 { return r; }
+  }
+  r[11] = x + 1;
+  return r;
+}
+
+// The same when the step is not known, but a name that stays as it is and is not below 0. The sums stay far below 2^63.
+fn w_find_two(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, by: u64, w_test: u64, others: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT and x <= 1000000000
+{
+  let mut r = h;
+  let step = w_of(n, w_last_of(n, w_of(n, body, 3)), 2);
+  let from = w_of(n, w_of(n, step, 3), 2);
+  let end = w_of(n, w_test, 3);
+  if w_kind(n, by) != 4 or w_is_known(s, by) or w_kind(n, w_of(n, step, 3)) != 12 or others != 0 or w_where_is(n, s, end) == 0 { return r; }
+  let place = w_of(p, w_of(s, by, 3), 0);
+  if w_register_of(place) > 15 or w_search(n, s, p, body, W_SETS, w_of(s, by, 3)) != 0 { return r; }
+  r = w_range(r, n, s, by, true);
+  if w_end_of(r[2]) < 0 or w_end_of(r[3]) == W_LIMIT { return r; }
+  r = w_range(r, n, s, from, true);
+  if w_end_of(r[2]) < 0 or w_end_of(r[3]) == W_LIMIT { return r; }
+  r = w_range(r, n, s, end, true);
+  if w_end_of(r[3]) == W_LIMIT { return r; }
+  // The last two registers are free in here when only the rest of the outer loop copies arrays.
+  if r[32] < 8 and w_free_registers(n, s, x) == 8 {
+    r[35] = w_free_register(r[32]);
+  } else {
+    let spare = w_waits_in(r, false);
+    if w_register_of(spare) > 15 { return r; }
+    r[35] = 16 + w_register_of(spare);
+  }
+  r[12] = w_of(s, w_of(n, step, 2), 3);
+  r[13] = end;
+  r[14] = w_kind(n, w_test);
+  r[17] = 0;
+  r[34] = place;
+  r[11] = x + 1;
+  return r;
+}
+
+// The last cell of a list.
+fn w_last_of(n: [u64], list: u64) -> (r: u64)
+{
+  let mut cell = list;
+  let mut left: u64 = 1000000;
+  while w_of(n, cell, 3) != 0 and cell != 0 and left > 0
+    decreases left
+  {
+    cell = w_of(n, cell, 3);
+    left = left - 1;
+  }
+  return cell;
+}
+
+// lea: the counter and the step, or two times the step, into the counter or into the second register.
+fn w_sum_of(c: [u64], h: [u64], p: [u64], w_again: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and h.len >= W_FACT
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let counter = w_register_of(w_of(p, h[12], 0));
+  let step = w_register_of(h[34]);
+  // rsp is no counter and no step, and an address cannot start at rbp or r13 like this.
+  if counter > 15 or step > 15 or step == 4 or counter == 5 or counter == 13 {
+    r = w_wrong(r, 14);
+    return r;
+  }
+  let w_to = if w_again { counter } else { h[35] % 16 };
+  r = w_put4(r, (72 + 4 * (w_to / 8) + 2 * (step / 8) + counter / 8) as u8, 141, (4 + 8 * (w_to % 8)) as u8, (if w_again { 64 } else { 0 } + 8 * (step % 8) + counter % 8) as u8);
+  return r;
+}
+
+// The question whether both passes stay inside, about the second register, and the jump back.
+fn w_two_ask(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], back: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and h.len >= W_FACT
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_sum_of(r, h, p, false);
+  let place = w_where_is(n, s, h[13]);
+  let second = (h[35] % 16) as u8;
+  if place == 1 {
+    r = w_with_place(r, 59, second, w_of(p, w_of(s, h[13], 3), 0));
+  } else if place == 2 {
+    r = w_with_number(r, 7, second, w_fixed(s, h[13]));
+  } else {
+    r = w_wrong(r, 14);
+  }
+  r = w_jump_if(r, if h[14] == 19 { 140 } else { 142 }, back);
+  return r;
+}
+
+fn w_step_digit(h: [u64], forward: bool) -> (r: u8)
+  requires h.len >= W_FACT
+  ensures r == 0 or r == 5
+{
+  return if (h[16] == 1) == forward { 0 } else { 5 };
+}
+
+// The step so many times, added to the counter or taken away.
+fn w_go_on(c: [u64], h: [u64], p: [u64], times: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and h.len >= W_FACT and times <= 4
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let register = w_register_of(w_of(p, h[12], 0));
+  if register > 15 {
+    r = w_wrong(r, 14);
+    return r;
+  }
+  r = w_with_number(r, w_step_digit(h, true), register as u8, ((h[15] % 65536) * times) as i32);
+  return r;
+}
+
+// The question whether four more passes stay inside: a comparison. What it is about is `w_turns_when`.
+fn w_turns_ask(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and h.len >= W_FACT
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let kept = w_of(p, h[12], 0);
+  let register = w_register_of(kept);
+  if register > 15 {
+    r = w_wrong(r, 14);
+    return r;
+  }
+  if h[19] != 0 {
+    let other = w_end_of(h[19]);
+    if other < -2147483648 or other > 2147483647 {
+      r = w_wrong(r, 14);
+      return r;
+    }
+    r = w_with_number(r, 7, register as u8, other as i32);
+    return r;
+  }
+  r = w_with_place(r, 139, 0, kept);
+  r = w_with_number(r, w_step_digit(h, true), 0, ((h[15] % 65536) * 3) as i32);
+  let place = w_where_is(n, s, h[13]);
+  if place == 1 {
+    r = w_with_place(r, 59, 0, w_of(p, w_of(s, h[13], 3), 0));
+  } else if place == 2 {
+    let v = w_fixed(s, h[13]);
+    if v == 0 { r = w_test_rax(r); } else { r = w_with_number(r, 7, 0, v); }
+  } else {
+    r = w_wrong(r, 14);
+  }
+  return r;
+}
+
+// Less than nothing is only right with a sign. Both are far below 2^63 when the end is not known.
+fn w_turns_when(h: [u64]) -> (r: u8)
+  requires h.len >= W_FACT
+  ensures r <= 15
+{
+  return w_condition(if h[14] >= 17 { h[14] - 17 } else { 0 }, h[18] == 1 or h[19] == 0);
+}
+
+// The cell of the last `if` without `else` in this list, when behind it only names get a new value and none of them, nor what they get, is about a name
+// that is made in the loop. Or 0. Those statements can be done at the start of the next pass.
+fn w_last_if(h: [u64], n: [u64], s: [u64], list: u64) -> (r: u64)
+  requires h.len >= W_FACT
+{
+  if h[10] > W_NAMES_MOST or h[36] != 0 { return 0; }
+  let mut w_found: u64 = 0;
+  let mut cell = list;
+  let mut left: u64 = 1000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    left = left - 1;
+    let x = w_of(n, cell, 2);
+    let other = w_of(n, w_of(n, x, 3), 3);
+    if w_kind(n, x) == 45 and (other == 0 or w_kind(n, other) == 49 and w_of(n, other, 3) == 0) { w_found = cell; }
+    cell = w_of(n, cell, 3);
+  }
+  if w_found == 0 or w_of(n, w_found, 3) == 0 { return 0; }
+  cell = w_of(n, w_found, 3);
+  while cell != 0 and left > 0
+    decreases left
+  {
+    left = left - 1;
+    let x = w_of(n, cell, 2);
+    let a = w_of(n, x, 2);
+    if w_kind(n, x) != 42 or w_kind(n, a) != 4 or w_is_array(w_of(s, w_of(n, x, 3), 0)) or w_is_made(h, w_of(s, a, 3)) or w_looks_at_made(h, n, s, w_of(n, x, 3)) { return 0; }
+    cell = w_of(n, cell, 3);
+  }
+  return if cell == 0 { w_found } else { 0 };
+}
+
+fn w_looks_at_made(h: [u64], n: [u64], s: [u64], e: u64) -> (r: bool)
+  requires h.len >= W_FACT
+{
+  let mut todo = [0u64; 1024];
+  let mut many: u64 = 1;
+  todo[0] = e;
+  let mut left: u64 = if n.len > 1000000000 { 0 } else { n.len + 1000 };
+  while many > 0 and left > 0
+    invariant many <= 1024
+    decreases left
+  {
+    left = left - 1;
+    many = many - 1;
+    let x = todo[many];
+    if many + 2 > 1024 { return true; }
+    let k = w_kind(n, x);
+    if x != 0 {
+      if k == 4 and w_is_made(h, w_of(s, x, 3)) { return true; }
+      if w_sides(k) >= 2 {
+        todo[many] = w_of(n, x, 3);
+        many = many + 1;
+      }
+      if w_sides(k) % 2 == 1 {
+        todo[many] = w_of(n, x, 2);
+        many = many + 1;
+      }
+    }
+  }
+  return many > 0;
+}
