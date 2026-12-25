@@ -85,6 +85,9 @@ The first version of ArcProof was written in Rust. Each part of this one was com
   more than one mistake another one of them came first. Since then functions that return
   early are written in place too. That version was compared with the one before in the same way: 3,458 programs, 1,392 of them with functions that
   return early, and 41,000 runs, without a difference.
+- Random loops that start anywhere, also far behind their end, were proven, built in both modes and compared with Python: 1,000 programs, 24,384 runs. This
+  found a mistake that versions 0.4.0 to 0.6.0 have with `--fast`: a counter of 64 bits that starts near the highest number could go round, and then a loop
+  ran that must not run. Build such programs again. Without `--fast` they were right.
 - With and without `--fast`, all programs in `tests/` and `examples/` get the same verdict, and those that run print the same.
 - Programs just above each size limit of the compiler, with a mistake at their end, are refused.
 

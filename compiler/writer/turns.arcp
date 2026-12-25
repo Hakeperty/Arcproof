@@ -11,6 +11,9 @@
 //   h[33]       1 more than the register that has what the counter will be, while the second pass of two is written
 //   h[34]       the place of the step when it is a name, and nobody knows how much it is: only two passes. Or 0
 //   h[35]       the register for h[33] then, and 16 more when it is one where values can wait
+//   h[37]       1 when the counter is not below 0 and far below 2^63 already in front of the loop
+//   h[38]       the question about the counter, when it has to be asked once by itself before all others, or 0. What is known in a pass need not be true
+//               yet, and a counter that is too large at the start would go round when the passes are added to it
 //   h[20]       the first of W_TURN_LABELS labels: where pass k goes that is not done, 4 the end, 5 the loop as it is, 6 the passes, 7 the question
 
 use "code.arcp";
@@ -162,6 +165,21 @@ fn w_with_sign(v: u64) -> (r: i64)
   return 4611686018427387904;
 }
 
+// Looks at the counter before anything is known from the condition of the loop. `last`: the last cell of its body.
+fn w_starts_small(h: [u64], n: [u64], s: [u64], last: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  r[37] = 0;
+  let step = w_of(n, last, 2);
+  if r[36] != 0 or last == 0 or w_kind(n, step) != 42 { return r; }
+  let from = w_of(n, w_of(n, step, 3), 2);
+  if w_kind(n, from) != 4 { return r; }
+  r = w_range(r, n, s, from, true);
+  if w_end_of(r[2]) >= 0 and w_end_of(r[3]) < W_LIMIT { r[37] = 1; }
+  return r;
+}
+
 // Can several passes of the loop x be written so? `last`: the last cell of its body. What is known is what is true in a pass.
 fn w_find_turns(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, last: u64) -> (r: [u64; h.len])
   requires h.len >= W_FACT
@@ -243,11 +261,12 @@ fn w_find_turns(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, last:
   r[16] = if up { 1 } else { 0 };
   r[17] = others;
   r[18] = if signed { 1 } else { 0 };
-  // With an end that is known the question is about another number.
+  // With an end that is known the question is about another number. Without a sign, an end from 2^63 up is a number below 0 here, and stays out.
   let more = 3 * (w_of(s, by, 2) % 65536) as i64;
   let v = w_with_sign(w_of(s, end, 2));
   let other = if up { v - more } else { v + more };
-  let near = w_is_known(s, end) and other >= -2147483648 and other <= 2147483647 and (other >= 0 or signed);
+  let near = w_is_known(s, end) and other >= -2147483648 and other <= 2147483647 and (v >= 0 and other >= 0 or signed);
+  r[38] = if near or r[37] == 1 { 0 } else { w_test };
   r[19] = 0;
   if near { r[19] = w_keep_end(other); }
   if not near {
@@ -290,6 +309,7 @@ fn w_find_two(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, by: u64
   r[13] = end;
   r[14] = w_kind(n, w_test);
   r[17] = 0;
+  r[38] = if r[37] == 1 { 0 } else { w_test };
   r[34] = place;
   r[11] = x + 1;
   return r;

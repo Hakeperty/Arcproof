@@ -1,0 +1,58 @@
+// expect: proven
+// Loops whose counter starts far behind its end, or whose end is near the highest number, run as often as they should, also with --fast.
+const STARTS: [u64; 8] = [0, 1, 2, 5, 9223372036854775807, 18446744073709551600, 18446744073709551611, 18446744073709551615];
+
+fn up(p: u64) -> (r: u64)
+  ensures r <= 2
+{
+  let mut n: u64 = 0;
+  let mut c = p;
+  while c < 2
+    invariant n <= 2 and (c <= 2 implies n <= c)
+    decreases 2 - c
+  {
+    n = n + 1;
+    c = c + 1;
+  }
+  return n;
+}
+
+fn up_by(p: u64, end: u64, by: u64) -> (r: u64)
+  requires 1 <= by and by <= 100 and end <= 1000
+{
+  let mut n: u64 = 7;
+  let mut c = p;
+  while c < end
+    invariant n < 1000003
+    decreases end - c
+  {
+    n = (n * 3 + 1) % 1000003;
+    c = c + by;
+  }
+  return n;
+}
+
+fn down(p: u64) -> (r: u64)
+{
+  let mut n: u64 = 7;
+  let mut c = p;
+  while c > 18446744073709551612
+    invariant n < 1000003
+    decreases c - 18446744073709551612
+  {
+    n = (n * 3 + 1) % 1000003;
+    c = c - 1;
+  }
+  return n;
+}
+
+fn main() {
+  let mut i: u64 = 0;
+  while i < STARTS.len
+    decreases STARTS.len - i
+  {
+    let p = STARTS[i];
+    print(up(p), " ", up_by(p, 10, 3), " ", down(p));
+    i = i + 1;
+  }
+}
