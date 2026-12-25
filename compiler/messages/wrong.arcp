@@ -1449,6 +1449,16 @@ fn j_lengths(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (
     r = e_add_text(r, "a length is a number, a constant, or `a.len` of an input `a`");
     return r;
   }
+  // A struct in which nothing is wrong, but `not_held` of t_types looks at 4096 structs and no more.
+  let input = j_element_of(m, n, token, 50);
+  let mut ty = if input != 0 { input } else { j_element_of(m, n, token, 69) };
+  if ty == 0 { ty = j_type(m, if x_kind(n, e) == 38 or x_kind(n, e) == 31 { w_usage_of(n, e, 2) } else { e }); }
+  if ty > T_HALF and ty < T_WORD {
+    r = e_add_text(r, "an array cannot hold a `");
+    r = j_ty(r, n, toks, t, ty);
+    r = j_both(r, "` yet, because it is made of too many structs", "it can hold a struct that is made of at most 4096 of them");
+    return r;
+  }
   r = j_both(r, "an array cannot hold arrays", "use one array, and find a place in it with `row * WIDTH + column`");
   return r;
 }

@@ -1,0 +1,4 @@
+// expect: refused AP0112
+struct Point { x: i32, y: i32 }
+fn f() -> (z: [[Point; 3]; 3]) { return 0; }
+fn main() { let mut b = [[Point { x: 1, y: 2 }; 3]; 3]; print(1); }

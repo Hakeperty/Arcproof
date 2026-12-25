@@ -437,12 +437,6 @@ fn q_end(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], k: u64, side: u64, c
   }
   if ft == P_X_ARRT or ft == P_X_PARRT {
     if c == P_K_RBRACK { r = j_both(r, "this array needs a length", "write it as in `[u8; 200]`. Only an input can be `[u8]`, and with an input `a` the type `[u8; a.len]` is as long as that"); return r; }
-    if code == 112 and p_is_name(c) {
-      r = e_add_text(r, "an array cannot hold a ");
-      r = j_mark(r, toks, t, k);
-      r = j_both(r, " yet", "make one array for each field, as in `xs: [i32; 10]` and `ys: [i32; 10]`, and use the same place in all of them");
-      return r;
-    }
     if code == 112 { r = j_both(r, "an array cannot hold arrays", "use one array, and find a place in it with `row * WIDTH + column`"); return r; }
     r = q_wrong(r, w, toks, t, k, "`;`");
     return r;
@@ -907,9 +901,7 @@ fn q_made(o: [u8], w: [u64], n: [u64], toks: [u64], t: [u8], k: u64, side: u64, 
     return r;
   }
   if code == 112 and c == P_K_LBRACK and p_is_name(q_k(w, k + 1)) {
-    r = e_add_text(r, "an array cannot hold a ");
-    r = j_mark(r, toks, t, k + 1);
-    r = j_both(r, " yet", "make one array for each field, as in `xs: [i32; 10]` and `ys: [i32; 10]`, and use the same place in all of them");
+    r = j_both(r, "an array cannot hold arrays", "use one array, and find a place in it with `row * WIDTH + column`");
     return r;
   }
   let ends = st == P_S_POST or st == P_S_AFTER or st == P_S_POSTM or st == P_S_ISEND or st == P_S_DONE or st == P_S_CLOSE;

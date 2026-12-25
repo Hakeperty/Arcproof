@@ -1,0 +1,4 @@
+// expect: refused AP0112
+struct Point { x: i32, y: i32 }
+fn f(a: [[Point; 3]; 3]) -> (z: i32) { return 0; }
+fn main() { print(1); }
