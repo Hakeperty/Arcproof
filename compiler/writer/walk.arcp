@@ -940,7 +940,6 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
         h = w_forget_changed(h, n, s, inside_it);
         h = w_learn_parts(h, n, s, w_of(n, b, 2), 0);
         let mark = h[0];
-        h = w_starts_small(h, n, s, last);
         h = w_learn(h, n, s, a, true, true);
         let mut turned: u64 = 0;
         let mut turns = false;
@@ -1010,16 +1009,10 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
             st = w_push(st, W_DO_HERE, w_again, 0);
             st = w_push_turns(st, h, a, mark, list, last);
             let first = h[20] % 1000000000;
-            if h[38] == 0 {
-              r = w_jump(r, first + W_QUESTION);
-              r = w_here(r, first + W_PASSES);
-            } else {
-              st = w_push(st, W_DO_LEARN, a, 1);
-              st = w_push(st, W_DO_HERE, first + W_PASSES, 0);
-              st = w_push(st, W_DO_JUMP, first + W_QUESTION, 0);
-              st = w_push(st, W_DO_TEST, h[38], w_target(first + W_SLOW, false));
-              st = w_push(st, W_END_LEARN, mark, 0);
-            }
+            // When one of the numbers is too large for several passes at once, the loop runs as it is written.
+            r = w_ask_all(r, h, s, p, first + W_SLOW);
+            r = w_jump(r, first + W_QUESTION);
+            r = w_here(r, first + W_PASSES);
           } else {
             // The condition is below the body, so that each pass has only one jump.
             r = w_jump(r, w_start);

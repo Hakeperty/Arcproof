@@ -11,7 +11,7 @@
 //   W_GIVES + 2 * f     what function f gives
 //   W_WORK + i          things to do of `w_range` and `w_learn`, and VALUES + 2 * i what `w_range` has worked out for them
 //   W_FACT + 4 * d      what is known about the name that is made at node d: two ends, and two numbers of writer/fast.arcp
-//   W_USES, W_TAKEN, W_TODO and h[4] to h[7]     and h[21] to h[32] see writer/fast.arcp; W_MADE, W_OTHERS, h[8] to h[20] h[33] to h[35], h[37] and h[38] writer/turns.arcp
+//   W_USES, W_TAKEN, W_TODO and h[4] to h[7]     and h[21] to h[32] see writer/fast.arcp; W_MADE, W_OTHERS, h[8] to h[20] h[33] to h[35] and h[37] writer/turns.arcp
 
 use "code.arcp";
 use "tree.arcp";

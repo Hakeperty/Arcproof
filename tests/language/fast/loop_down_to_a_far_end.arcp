@@ -1,0 +1,13 @@
+// expect: proven
+fn main(e: u64) {
+  let mut c: u64 = 20;
+  let mut n: u64 = 0;
+  while c > e
+    invariant c <= 20 and n + c == 20
+    decreases c
+  {
+    n = n + 1;
+    c = c - 1;
+  }
+  print(c, " ", n);
+}

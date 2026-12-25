@@ -11,9 +11,8 @@
 //   h[33]       1 more than the register that has what the counter will be, while the second pass of two is written
 //   h[34]       the place of the step when it is a name, and nobody knows how much it is: only two passes. Or 0
 //   h[35]       the register for h[33] then, and 16 more when it is one where values can wait
-//   h[37]       1 when the counter is not below 0 and far below 2^63 already in front of the loop
-//   h[38]       the question about the counter, when it has to be asked once by itself before all others, or 0. What is known in a pass need not be true
-//               yet, and a counter that is too large at the start would go round when the passes are added to it
+//   h[37]       which numbers the program has to ask once in front of the loop whether they are from 0 to 2^60: 1 the counter, 2 the end, 4 the step, or
+//               a sum of these. See `w_near_zero`
 //   h[20]       the first of W_TURN_LABELS labels: where pass k goes that is not done, 4 the end, 5 the loop as it is, 6 the passes, 7 the question
 
 use "code.arcp";
@@ -165,18 +164,56 @@ fn w_with_sign(v: u64) -> (r: i64)
   return 4611686018427387904;
 }
 
-// Looks at the counter before anything is known from the condition of the loop. `last`: the last cell of its body.
-fn w_starts_small(h: [u64], n: [u64], s: [u64], last: u64) -> (r: [u64; h.len])
-  requires h.len >= W_FACT
+// Several passes at once are asked for with one sum: the counter and the steps of these passes. It has 64 bits, and the comparison behind it has a sign. So the
+// counter, the end and the step have to be numbers for which such a sum cannot go round. What is known inside a pass, or from an invariant, a
+// `requires` or an `ensures`, says nothing about the moment in front of the loop. So nothing of that counts here, but only
+//   - a type with less than 64 bits: the sums stay below 2^35, with a sign or without. Only a step has to be 0 or more, so its type has no sign;
+//   - a number that stands there, from 0 to 2^60;
+//   - and otherwise the program asks it itself, in front of the loop: is it from 0 to 2^60? When it is not, the loop runs as it is written.
+// The end and the step do not change in the loop, and the counter is below 2^60 and a few steps when it is asked again.
+// Is e such a number? 0 it is, 1 it has to be asked, 2 it is not. `step`: it is a step.
+fn w_near_zero(s: [u64], e: u64, step: bool) -> (r: u64)
 {
-  let mut r = h;
-  r[37] = 0;
-  let step = w_of(n, last, 2);
-  if r[36] != 0 or last == 0 or w_kind(n, step) != 42 { return r; }
-  let from = w_of(n, w_of(n, step, 3), 2);
-  if w_kind(n, from) != 4 { return r; }
-  r = w_range(r, n, s, from, true);
-  if w_end_of(r[2]) >= 0 and w_end_of(r[3]) < W_LIMIT { r[37] = 1; }
+  let ty = w_of(s, e, 0);
+  let short = w_bits_of(ty) < 64;
+  if w_is_known(s, e) {
+    if short and not step { return 0; }
+    return if w_of(s, e, 2) < 1152921504606846976 { 0 } else { 2 };
+  }
+  return if short and (not w_is_signed(ty) or not step) { 0 } else { 1 };
+}
+
+// For these three: the sum for h[37], or 100 and more when one of them is not such a number. `by` is 0 when the step is a number.
+fn w_to_ask(s: [u64], from: u64, end: u64, by: u64) -> (r: u64)
+{
+  let a = w_near_zero(s, from, false);
+  let b = w_near_zero(s, end, false);
+  let c = if by == 0 { 0 } else { w_near_zero(s, by, true) };
+  if a >= 2 or b >= 2 or c >= 2 { return 100; }
+  return a + 2 * b + 4 * c;
+}
+
+// The question in front of the loop, for the number at this place: not from 0 to 2^60, then to l.
+fn w_ask_near(c: [u64], kept: u64, l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_with_place(r, 139, 0, kept);
+  r = w_put4(r, 72, 193, 232, 60);  // shr rax, 60
+  r = w_jump_if(r, 133, l);
+  return r;
+}
+
+// All that h[37] says.
+fn w_ask_all(c: [u64], h: [u64], s: [u64], p: [u64], l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and h.len >= W_FACT
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if h[37] % 2 == 1 { r = w_ask_near(r, w_of(p, h[12], 0), l); }
+  if h[37] / 2 % 2 == 1 { r = w_ask_near(r, w_of(p, w_of(s, h[13], 3), 0), l); }
+  if h[37] / 4 % 2 == 1 { r = w_ask_near(r, h[34], l); }
   return r;
 }
 
@@ -266,21 +303,20 @@ fn w_find_turns(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, last:
   let v = w_with_sign(w_of(s, end, 2));
   let other = if up { v - more } else { v + more };
   let near = w_is_known(s, end) and other >= -2147483648 and other <= 2147483647 and (v >= 0 and other >= 0 or signed);
-  r[38] = if near or r[37] == 1 { 0 } else { w_test };
+  r[37] = 0;
   r[19] = 0;
   if near { r[19] = w_keep_end(other); }
   if not near {
-    r = w_range(r, n, s, from, true);
-    let low = w_end_of(r[2]);
-    let high = w_end_of(r[3]);
-    r = w_range(r, n, s, end, true);
-    if low < 0 or high == W_LIMIT or w_end_of(r[3]) == W_LIMIT or w_where_is(n, s, end) == 0 { return r; }
+    // Otherwise it is about a sum with the counter.
+    let asks = w_to_ask(s, from, end, 0);
+    if asks >= 100 or w_where_is(n, s, end) == 0 { return r; }
+    r[37] = asks;
   }
   r[11] = x + 1;
   return r;
 }
 
-// The same when the step is not known, but a name that stays as it is and is not below 0. The sums stay far below 2^63.
+// The same when the step is not known, but a name that stays as it is. When it is below 0 the ordinary loop runs.
 fn w_find_two(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, by: u64, w_test: u64, others: u64) -> (r: [u64; h.len])
   requires h.len >= W_FACT and x <= 1000000000
 {
@@ -291,12 +327,8 @@ fn w_find_two(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, by: u64
   if w_kind(n, by) != 4 or w_is_known(s, by) or w_kind(n, w_of(n, step, 3)) != 12 or others != 0 or w_where_is(n, s, end) == 0 { return r; }
   let place = w_of(p, w_of(s, by, 3), 0);
   if w_register_of(place) > 15 or w_search(n, s, p, body, W_SETS, w_of(s, by, 3)) != 0 { return r; }
-  r = w_range(r, n, s, by, true);
-  if w_end_of(r[2]) < 0 or w_end_of(r[3]) == W_LIMIT { return r; }
-  r = w_range(r, n, s, from, true);
-  if w_end_of(r[2]) < 0 or w_end_of(r[3]) == W_LIMIT { return r; }
-  r = w_range(r, n, s, end, true);
-  if w_end_of(r[3]) == W_LIMIT { return r; }
+  let asks = w_to_ask(s, from, end, by);
+  if asks >= 100 { return r; }
   // The last two registers are free in here when only the rest of the outer loop copies arrays.
   if r[32] < 8 and w_free_registers(n, s, x) == 8 {
     r[35] = w_free_register(r[32]);
@@ -309,7 +341,7 @@ fn w_find_two(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, body: u64, by: u64
   r[13] = end;
   r[14] = w_kind(n, w_test);
   r[17] = 0;
-  r[38] = if r[37] == 1 { 0 } else { w_test };
+  r[37] = asks;
   r[34] = place;
   r[11] = x + 1;
   return r;
@@ -424,7 +456,7 @@ fn w_turns_ask(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64]) -> (r: [u64; c.
   return r;
 }
 
-// Less than nothing is only right with a sign. Both are far below 2^63 when the end is not known.
+// Less than nothing is only right with a sign. Both are far below 2^63 when the end is not known: see `w_near_zero`.
 fn w_turns_when(h: [u64]) -> (r: u8)
   requires h.len >= W_FACT
   ensures r <= 15

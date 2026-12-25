@@ -1,0 +1,27 @@
+// expect: proven
+// The end is far above a counter that goes down: no pass, also with --fast.
+fn count(e: u64) -> (n: u64)
+{
+  let mut c: u64 = 20;
+  let mut n: u64 = 0;
+  while c > e
+    invariant c <= 20 and n + c == 20
+    decreases c
+  {
+    n = n + 1;
+    c = c - 1;
+  }
+  return n;
+}
+
+const ENDS: [u64; 6] = [0, 5, 20, 21, 9223372036854775808, 18446744073709551615];
+
+fn main() {
+  let mut i: u64 = 0;
+  while i < ENDS.len
+    decreases ENDS.len - i
+  {
+    print(count(ENDS[i]));
+    i = i + 1;
+  }
+}

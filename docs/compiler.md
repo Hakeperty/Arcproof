@@ -55,6 +55,42 @@ out such a check, only what the program itself has asked.
 called trusted above is no longer noticed by the running program: it can go on with a wrong number, or read and change memory outside an
 array. The compiler in `bootstrap/` is built without `--fast`.
 
+## What the writer believes about a loop, and where
+
+To make a loop fast the writer uses what it knows about numbers: "this is below 100 here". Such a fact is true at one place of the program. Used at another
+place it can be false, and then the program does something else than its source says. This happened twice in one step, see below. So each step has to answer two
+questions: where is the fact true, and where is it used?
+
+**Several passes at once** (`compiler/writer/turns.arcp`, only with `--fast`). Four passes of a short loop stand one behind the other, or two when the step is a name, and
+one question stands for all of them: is the counter, with the steps of these passes added, still inside? That is one sum of 64 bits and one comparison with a
+sign, and it is asked in front of the loop for the first time. These are the conditions:
+
+- *The counter gets its step once, as the last thing in each pass, and nothing else in the pass gives it a value.* Otherwise the sum would not be what the counter will be.
+- *The end does not change in the loop, and neither does a step that is a name.* Otherwise the answer would be about another end.
+- *The loop goes towards its end: up with `<` or `<=`, down with `>` or `>=`, and the step is 1 or more. A step that is a name may be 0.* Then all passes in between are inside when the last one is.
+- *An end that stands there as a number, and is small: the counter itself is compared, with another number.* Nothing is added to it, so nothing can go round. Without a
+  sign, the end and that other number have to be 0 or more, because an end from 2^63 up would be a number below 0 in the instruction.
+- *Otherwise the counter, the end and a step that is a name have to be numbers for which the sum cannot go round and the comparison means the same with a sign and without.*
+  Only three things count for that: a type with less than 64 bits, because then all sums stay below 2^35 (a step also needs a type without a sign);
+  a number that stands there, from 0 to 2^60; or the answer of the program itself. It asks in front of the loop whether the value is from 0 to 2^60, and when it
+  is not, the loop runs as it is written.
+- *Nothing else counts there: no condition of the loop, no invariant, no `requires` and no `ensures`.* The condition `c > e` says inside a pass that `e` is smaller than `c`. In
+  front of the loop it says nothing yet.
+- *What else the loop asks is asked again in front of each pass, and the counter is only looked at as a place in an array.* In a later pass the place is written with the steps that the
+  counter is short of.
+
+The other steps, and why the place where a fact is true is the place where it is used:
+
+| Step | The fact | True where | Used where |
+|---|---|---|---|
+| Names in registers | none: which names a loop has, and where they are used | everywhere | in front of the loop and behind it the names are copied from and to their places |
+| The last `if` of a loop, with what stands behind it moved to the start of the next pass | the condition of the loop was true, but only for names that got no new value since | at the end of a pass | there, before the names get their new values |
+| Comparisons that are known | ranges of the two sides | at the comparison itself | there; what an `if` or a condition says ends with its block |
+| Division by a known number | the range of the value that is divided | at the division | there |
+| Contracts, only with `--fast` | an invariant | at the start of each pass and behind the loop | there; a name that gets a new value loses what was known |
+| | a `requires` | where the function starts, or where it is written in the place of its call | there |
+| | an `ensures` | behind the call | for the value of that call |
+
 ## Proven, and not proven
 
 The compiler goes through itself like any other program. So for its own source it is proven that every index is inside its array, no
@@ -88,6 +124,14 @@ The first version of ArcProof was written in Rust. Each part of this one was com
 - Random loops that start anywhere, also far behind their end, were proven, built in both modes and compared with Python: 1,000 programs, 24,384 runs. This
   found a mistake that versions 0.4.0 to 0.6.0 have with `--fast`: a counter of 64 bits that starts near the highest number could go round, and then a loop
   ran that must not run. Build such programs again. Without `--fast` they were right.
+- **The repair of that was not enough, and versions 0.4.0 to 0.6.1 have the same mistake for the end of a loop, with `--fast`.** `while c > e` with `e` from 2^63 up ran, or did not
+  end, although it must not run at all. The first test did not find it, because its counters always started at an input. Now the conditions above decide, not the facts. Then
+  10,000 random programs with loops were compared with Python, all built by this compiler: 5,000 that are proven, in 122,686 runs, and 5,000 without a proof, which
+  also have to stop at the right place, in 24,264 runs that end and 29,565 that stop. They have counters of all types that go up and down, starts, ends and steps that are inputs, numbers,
+  calculated values, fields of structs, elements of arrays or results of functions, ends that change in the loop, and loops in loops; most values are at the edges of their
+  types. There was no difference. The same test finds the mistakes in the versions before. Build programs that were made with `--fast` again.
+- The other steps that make programs faster were compared with Python in the same way: 1,000 proven programs, 20,000 runs, with short functions that return early, structs, small
+  arrays, division by fixed numbers, `as`, and comparisons whose answer is known, at the edges of all types. There was no difference.
 - With and without `--fast`, all programs in `tests/` and `examples/` get the same verdict, and those that run print the same.
 - Programs just above each size limit of the compiler, with a mistake at their end, are refused.
 

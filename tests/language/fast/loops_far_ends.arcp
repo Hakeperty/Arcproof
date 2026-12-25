@@ -1,0 +1,67 @@
+// expect: proven
+// Loops that go down to an end that is near the highest number, or by a step that is, run as often as they should, also with --fast: what the condition says in a
+// pass is not true in front of the loop.
+const ENDS: [u64; 7] = [0, 5, 19, 20, 9223372036854775808, 18446744073709551612, 18446744073709551615];
+const LOWS: [i64; 6] = [0, 7, 25, -5, 9223372036854775807, -9223372036854775808];
+
+fn down(e: u64) -> (r: u64)
+  ensures r <= 20
+{
+  let mut n: u64 = 0;
+  let mut c: u64 = 20;
+  while c > e
+    invariant c <= 20 and n + c == 20
+    decreases c
+  {
+    n = n + 1;
+    c = c - 1;
+  }
+  return n;
+}
+
+fn up(e: i64) -> (r: u64)
+  ensures r <= 20
+{
+  let mut n: u64 = 0;
+  let mut c: i64 = 0;
+  while c < e and n < 20
+    invariant c >= 0 and n <= 20 and n == c
+    decreases 20 - n
+  {
+    n = n + 1;
+    c = c + 1;
+  }
+  return n;
+}
+
+fn by(p: u64, end: u64, step: u64) -> (r: u64)
+  requires 1 <= step and end <= 100 and step <= 1000
+{
+  let mut s: u64 = 7;
+  let mut c = p;
+  while c < end
+    invariant s < 1000003
+    decreases end - c
+  {
+    s = (s * 3 + 1) % 1000003;
+    c = c + step;
+  }
+  return s;
+}
+
+fn main() {
+  let mut i: u64 = 0;
+  while i < ENDS.len
+    decreases ENDS.len - i
+  {
+    print(down(ENDS[i]), " ", by(ENDS[i], 10, 3), " ", by(0, 100, ENDS[i] % 7 + 1));
+    i = i + 1;
+  }
+  i = 0;
+  while i < LOWS.len
+    decreases LOWS.len - i
+  {
+    print(up(LOWS[i]));
+    i = i + 1;
+  }
+}
