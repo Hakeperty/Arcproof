@@ -111,14 +111,14 @@ fn p_word_code(t: [u8], from: u64, to: u64) -> (r: u64)
   return p_plain(t[from]);
 }
 
+const P_TABLE = 1000003;
+
 // For each token one number: 1 when it is the first of its line, + 2 * its code, + 256 * the first token with the same word.
-// `table` is room to find words in, all 0.
-fn p_words(t: [u8], toks: [u64], old: [u64], table: [u64]) -> (r: [u64; old.len])
+fn p_words(t: [u8], toks: [u64], old: [u64]) -> (r: [u64; old.len])
   requires 3 * old.len <= toks.len and toks.len <= 100000000 and 1 <= old.len
-  requires 1000003 <= table.len
 {
   let mut r = old;
-  let mut tab = table;
+  let mut tab = [0u64; P_TABLE];  // room to find words in
   let mut n: u64 = 0;
   let mut behind: u64 = 0;
   let mut going = true;

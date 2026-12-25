@@ -12,7 +12,7 @@ fn e_save(path: [u8; 4096], bin: [u8], n: u64) -> (r: i64)
 {
   let first = write_program(path, bin, n);
   if first != -17 { return first; }
-  let mut old = [0u8; 8388608];
+  let mut old = [0u8; 4194304];
   let mut size = 0;
   old, size = read_file(path);
   if size < 0 { return 1; }

@@ -253,20 +253,3 @@ fn known_name(y: [u64], x: u64, ty: u64, made: u64) -> (r: [u64; y.len])
   if x < y.len / 4 { r[4 * x] = ty; r[4 * x + 1] = made; }
   return r;
 }
-
-// What the writer reads of it: without the number at the functions, that only the conditions know.
-fn known_plain(y: [u64], n: [u64]) -> (r: [u64; y.len])
-  requires n.len >= 4 and n.len <= 1000000000 and y.len == n.len
-{
-  let mut r = y;
-  let many = if n[0] < n.len / 4 { n[0] } else { n.len / 4 };
-  let mut i: u64 = 1;
-  while i < many
-    invariant 1 <= i and many <= n.len / 4
-    decreases many - i
-  {
-    if n[4 * i] % 128 == 55 { r[4 * i + 2] = 0; }
-    i += 1;
-  }
-  return r;
-}

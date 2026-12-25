@@ -1229,8 +1229,9 @@ fn p_fields(kind: u64, vk: u64, long: u64) -> (r: u64)
 fn p_code_of(why: u64) -> (r: u64) = if why == 0 { 1 } else if why == 1 { 2 } else if why == 2 { 102 } else if why == 3 { 104 } else if why == 4 { 111 } else if why == 5 { 112 } else if why == 6 { 206 } else if why == 7 { 109 } else { 123 };
 
 // The tree of a program. w: the words (see `p_words`), the last one that counts is at `last`. The other arrays are only room:
-// `old` for the nodes, `stack` with 5 numbers for each frame, `marks` one for each word, all 0.
+// `old` is for the nodes, all 0.
 
+const P_STACK = 200000;
 const P_SLIPS = 202; // numbers at the end of the stack, and then of the nodes: for each slip its place and its code, 100 at most, and then two times 0
 
 // One slip more behind the `many` that are there.
@@ -1330,16 +1331,16 @@ fn p_note_place(note: u64, at: u64, ftok: u64) -> (r: u64)
   return 2 * at;
 }
 
-fn p_parse(w: [u64], last: u64, old: [u64], stack: [u64], marks: [u8]) -> (r: [u64; old.len])
-  requires last < w.len and w.len <= 10000000 and marks.len == w.len
-  requires 300 <= old.len and old.len <= 1000000000 and 300 <= stack.len and stack.len <= 1000000000
+fn p_parse(w: [u64], last: u64, old: [u64]) -> (r: [u64; old.len])
+  requires last < w.len and w.len <= 10000000
+  requires 300 <= old.len and old.len <= 1000000000
   ensures 1 <= r[0] and 4 * r[0] <= r.len
   ensures r[2] < r[0]
   ensures forall i in 1..r[0]: r[4 * i + 2] <= i and r[4 * i + 3] <= i and r[4 * i + 1] <= last
 {
   let mut o = old;
-  let mut s = [0u64; stack.len];
-  let mut c = [0u8; marks.len];
+  let mut s = [0u64; P_STACK];     // 5 numbers for each frame
+  let mut c = [0u8; w.len];      // one for each word
   let mut n: u64 = 1; // nodes, and the first is none
   let mut h: u64 = 5; // height of the stack
   let mut at: u64 = 0;

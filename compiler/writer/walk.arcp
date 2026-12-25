@@ -621,14 +621,16 @@ fn w_push_turns(st: [u64], h: [u64], w_test: u64, mark: u64, list: u64, last: u6
   return r;
 }
 
+const W_STACK = 300002;  // numbers for what is still to be done
+
 // The code of all functions of the program. `n` is the tree, `s` what is known of each node, `k` the tokens and `t` the source.
-// `main` is the number of the function `main`. `st0` and `p0` only say how much room there is to work in: p0 as long as n, st0 for the stack.
-fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: [u64], p0: [u64]) -> (r: [u64; c.len])
-  requires c.len >= W_CODE and st0.len >= 2
+// `main` is the number of the function `main`. `p0` only says how much room there is to work in, as long as n.
+fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
-  let mut st = [0u64; st0.len];
+  let mut st = [0u64; W_STACK];
   let mut p = [0u64; p0.len];
   st = w_push(st, W_DO_FILE, w_of(n, w_of(n, 0, 2), 3), 0);
   p = w_all_changes(n, s, p);
@@ -1585,8 +1587,8 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: 
 // The whole code of a program: the start, its inputs, what every program has, and its functions. `inputs`: the types of what
 // `main` takes, `many` of them. `u`: the text that says what `main` needs, in its first `long` bytes. `checks`: the program checks again what is
 // proven, and stops when it is wrong.
-fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: [u64], p0: [u64], u: [u8], long: u64, checks: bool) -> (r: [u64; c.len])
-  requires c.len >= W_CODE and st0.len >= 2
+fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [u64], u: [u8], long: u64, checks: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
@@ -1657,6 +1659,6 @@ fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, st0: [u
   }
   // Behind the inputs stands the result, when there is one.
   r = w_runtime(r, W_FIRST + main, w_kind(n, w_of(n, w_part, 2)) == 51);
-  r = w_functions(r, n, s, k, t, main, st0, p0);
+  r = w_functions(r, n, s, k, t, main, p0);
   return r;
 }

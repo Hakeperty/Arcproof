@@ -127,7 +127,7 @@ fn for_writer(n: [u64], y: [u64], old: [u64]) -> (r: [u64; old.len])
     if ty == 8 { code = 32; }
     if ty == 9 { code = 64; }
     r[4 * i] = code;
-    let flag = y[4 * i + 2];
+    let flag = if n[4 * i] % 128 == 55 { 0 } else { y[4 * i + 2] };  // of a function it says something for the conditions only
     let size = y[4 * i + 3];
     r[4 * i + 1] = if flag != 0 { 1 } else { 0 };
     r[4 * i + 2] = 0;

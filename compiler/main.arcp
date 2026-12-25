@@ -381,10 +381,9 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     last += 1;
   }
   let mut w = [0u64; TEXT + 1];
-  w = p_words(text, toks, w, [0; 1000003]);
+  w = p_words(text, toks, w);
   let mut n = [0u64; NODES];
-  let marks_room = [0u8; TEXT + 1];  // p_parse only asks how long it is
-  n = p_parse(w, last, n, [0; 200000], marks_room);
+  n = p_parse(w, last, n);
   if n[1] % 16 >= 2 { print_error("the parser has no room"); return 3; }
   // How many functions the text has, whatever happens to the list of the file later. All of them have to be proven.
   // The rules of a struct are a function too, made in the step that takes structs apart.
@@ -425,8 +424,8 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
       now += 1;
     }
     let tokens = f_same_tokens(marks, toks, last, now);
-    w = p_words(all, toks, w, [0; 1000003]);
-    n = p_parse(w, now, n, [0; 200000], marks_room);
+    w = p_words(all, toks, w);
+    n = p_parse(w, now, n);
     let tree = f_same_tree(m, n);
     if not letters or not tokens or not tree { print_error("fmt would change the program, which is a mistake in fmt, so the file is left as it was"); return 3; }
     if f_same_file(data, length, all, long) { print("already formatted: ", path[0..text_end(path)]); return 0; }
@@ -532,7 +531,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     main = z[H_RET];
     n = h_table_of(n, z, H_N0);
     y = h_table_of(y, z, H_Y0);
-    v = for_writer(n, known_plain(y, n), v);
+    v = for_writer(n, y, v);
     y = known_behind(y, n, toks);
   }
   if e_cell(errors, 0, 0) > 0 {
@@ -907,14 +906,15 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   }
   n = w_given_tree(n, toks, text);
   v = w_given_known(v, n, toks, text);
-  let mut plan = [0u64; L_ROOM + NODES / 4];
-  plan = l_plan(plan, n, v, main);
-  if plan[0] != 0 { print_error("no room for the lengths of arrays: ", plan[0]); return 3; }
-  v = l_known(v, n, plan);
-  n = l_tree(n, plan);
+  // Nothing was refused, so nobody needs the tree for messages any more. What is planned for the lengths of arrays stands in its place.
+  old_y = i_cleared(old_y);
+  old_y = l_plan(old_y, n, v, main);
+  if old_y[0] != 0 { print_error("no room for the lengths of arrays: ", old_y[0]); return 3; }
+  v = l_known(v, n, old_y);
+  n = l_tree(n, old_y);
   // Short functions are written where they are called.
   if parted { z = i_empty(z); }
-  z = i_inline(z, n, v, text, toks, plan[4], not fast);
+  z = i_inline(z, n, v, text, toks, old_y[4], not fast);
   if z[0] != 0 { print_error("no room to write functions where they are called: ", z[0]); return 3; }
   n = i_new_tree(n, z);
   v = i_new_known(v, z);
@@ -922,7 +922,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   // The machine code is made in the same array: it has more room than the largest program needs.
   z = i_cleared(z);
   if says[W_USAGE_WRONG] != 0 { print_error("cannot write what `main` requires yet"); return 3; }
-  z = w_program(z, n, v, toks, text, start, [0; 300002], n, says, w_usage_long(says), not fast);
+  z = w_program(z, n, v, toks, text, start, n, says, w_usage_long(says), not fast);
   z = w_close(z);
   if z[3] != 0 { print_error("the program cannot be written: ", z[3]); return 3; }
   let head = w_elf_head(z, [0; 232]);

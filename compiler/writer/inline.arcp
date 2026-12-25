@@ -86,10 +86,14 @@ fn i_empty(w: [u64]) -> (r: [u64; w.len]) {
 }
 
 // Nothing is in it any more, so that something else can use it. Memory that nobody has written yet stays so.
-fn i_cleared(w: [u64]) -> (r: [u64; w.len]) {
+fn i_cleared(w: [u64]) -> (r: [u64; w.len])
+  ensures forall k in 0..r.len: r[k] == 0
+{
   let mut r = w;
   let mut i: u64 = 0;
   while i < r.len
+    invariant i <= r.len
+    invariant forall k in 0..i: r[k] == 0
     decreases r.len - i
   {
     if r[i] != 0 { r[i] = 0; }
