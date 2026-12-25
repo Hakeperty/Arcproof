@@ -26,6 +26,9 @@ const I_FUNS = 13;    // how many functions there are
 const I_COPIED = 14;  // the first node of the copy that is made
 const I_ROUND = 15;   // counted over all functions
 
+const I_SPARE = 16;   // the first of the nodes that nobody needs any more, one behind the other in a, or 0: see `i_sweep`
+const I_SWEEPS = 17;
+
 const I_CHECKS = 28;  // 1 when the program checks again what is proven
 
 const I_FUN_AT = 32;  // 12 for each function
@@ -33,7 +36,7 @@ const I_F_NODE = 0;
 const I_F_BODY = 1;   // its block
 const I_F_CALLS = 2;  // how many calls of it there are
 const I_F_STATE = 3;  // 1 what it calls comes first, 2 done
-const I_F_READY = 4;  // it can be written where it is called
+const I_F_READY = 4;  // 1 it can be written where it is called, 2 the same, and each `return` gives new values to names
 const I_F_REACH = 5;  // 1 it reaches outside of the program, 2 it is one of those that the system does
 const I_F_MAKES = 6;  // it makes arrays
 const I_F_INPUT = 7;  // which input it changes in its place, counted from 1
@@ -53,6 +56,10 @@ const I_LONG_LOOP = 4000000000;
 // A function with at most so many parts is written in place of each call. One that is called once always is, when it has at most I_LONG.
 const I_SHORT = 80;
 const I_LONG = 4000;
+// One with several results or more than one `return` has at most so many, or so many in all its calls together: most of them are small and are called
+// everywhere, and a large program would get much larger.
+const I_TINY = 12;
+const I_TOGETHER = 200;
 
 fn i_at(w: [u64], i: u64) -> (r: u64) {
   if i < w.len { return w[i]; }
@@ -133,13 +140,20 @@ fn i_is_array(w: [u64], x: u64) -> (r: bool) {
 // A new node. Its number is w[I_LAST].
 fn i_new(w: [u64], what: u64, token: u64, a: u64, b: u64) -> (r: [u64; w.len]) {
   let mut r = w;
-  let x = i_at(r, I_FREE);
-  if x >= I_NODE_MOST - 1 {
-    r = i_full(r, 1);
-    r = i_put(r, I_LAST, 0);
-    return r;
+  let mut x = i_at(r, I_SPARE);
+  // A `let` below I_OLD is one that the function had before.
+  if x != 0 and what != 40 and what != 41 {
+    let next = i_of(r, x, 2);
+    r = i_put(r, I_SPARE, next);
+  } else {
+    x = i_at(r, I_FREE);
+    if x >= I_NODE_MOST - 1 {
+      r = i_full(r, 1);
+      r = i_put(r, I_LAST, 0);
+      return r;
+    }
+    r = i_put(r, I_FREE, x + 1);
   }
-  r = i_put(r, I_FREE, x + 1);
   r = i_put(r, I_LAST, x);
   r = i_put_of(r, x, 0, what);
   r = i_put_of(r, x, 1, token);
@@ -254,6 +268,7 @@ const I_NEXT = 8;      // each called function that is not done is put into the 
 const I_KEEP = 9;      // the same for those that are not kept yet
 const I_STORES = 10;   // does what `y` makes get another value?
 const I_DOES = 11;     // is there a call, or a block in an expression?
+const I_ENDS = 12;     // as I_RETURNS, where a `return` of several values is one like the others
 
 const I_OTHER = 1000000;
 
@@ -329,6 +344,7 @@ fn i_look(w: [u64], from: u64, what: u64, y: u64) -> (r: [u64; w.len]) {
     } else if k == 10 or k == 11 or k == 30 or k == 43 or k == 63 or k == 68 or k == 114 {
       second = b;
       if what == I_RETURNS and k == 114 { more = I_OTHER; }
+      if what == I_ENDS and k == 114 { more = 1; }
     } else if k == 66 {
       parts = 0;
       second = b;
@@ -356,17 +372,17 @@ fn i_look(w: [u64], from: u64, what: u64, y: u64) -> (r: [u64; w.len]) {
       }
     } else if k == 44 {
       second = b;
-      if what == I_RETURNS { more = 1; }
+      if what == I_RETURNS or what == I_ENDS { more = 1; }
       if what == I_GIVEN and i_kind(r, b) == 4 and i_name_of(r, b) == y { more = 1000000000; }
     } else if k == 64 {
       second = b;
-      if what == I_RETURNS { more = I_OTHER; }
+      if what == I_RETURNS or what == I_ENDS { more = I_OTHER; }
       if what == I_REACH { more = 1000000000; }
       if what == I_USED and i_name_of(r, i_of(r, a, 2)) == y { more = 1000000000; }
       if what == I_STORES and i_name_of(r, i_of(r, a, 3)) == y { more = 1000000000; }
     } else if k == 113 {
       second = b;
-      if what == I_RETURNS { more = I_OTHER; }
+      if what == I_RETURNS or what == I_ENDS { more = I_OTHER; }
     } else if k != 115 {
       // 105 has no code here, and nothing else can stand in code.
       r = i_full(r, 5);
@@ -419,7 +435,8 @@ fn i_copy(w: [u64], x: u64) -> (r: [u64; w.len]) {
     let place = i_last_look(r, 1);
     let a = i_of(r, from, 2);
     let b = i_of(r, from, 3);
-    r = i_new(r, 0, 0, 0, 0);
+    let what = i_kind(r, from);
+    r = i_new(r, what, 0, 0, 0);
     let y = i_at(r, I_LAST);
     if place == 0 { r = i_put(r, I_COPIED, y); } else { r = i_put_of(r, place / 2, 2 + place % 2, y); }
     r = i_become(r, y, from, false);
@@ -480,13 +497,295 @@ fn i_new_let(w: [u64], value: u64) -> (r: [u64; w.len]) {
   return r;
 }
 
+// The name that the `let` x makes, as a value. It is in w[I_LAST].
+fn i_new_name(w: [u64], x: u64, token: u64, ty: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  r = i_new(r, 4, token, 0, 0);
+  let name = i_at(r, I_LAST);
+  r = i_put_of(r, name, 4, ty);
+  r = i_put_of(r, name, 7, x);
+  return r;
+}
+
+// A number. It is in w[I_LAST].
+fn i_new_number(w: [u64], v: u64, token: u64, ty: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  r = i_new(r, 1, token, 0, 0);
+  let x = i_at(r, I_LAST);
+  r = i_put_of(r, x, 4, ty);
+  r = i_put_of(r, x, 5, 1);
+  r = i_put_of(r, x, 6, v);
+  return r;
+}
+
+// ---- functions with more than one `return`, or with several results ----
+// They stand on the things to do, on top of what `i_open_calls` has there.
+
+// The last statement of a block, or 0. An `if` behind `else` is its own block.
+fn i_last_of(w: [u64], block: u64) -> (r: u64) {
+  if i_kind(w, block) != 49 { return block; }
+  let mut cell = i_of(w, block, 3);
+  let mut last: u64 = 0;
+  let mut left: u64 = I_LONG_LOOP;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    last = i_of(w, cell, 2);
+    cell = i_of(w, cell, 3);
+  }
+  return last;
+}
+
+// Does every way through this block, or this `if`, end with a `return`? Yes when w[I_FOUND] is 1.
+fn i_always(w: [u64], block: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let base = i_at(r, I_TASKS);
+  let mut yes: u64 = 1;
+  r = i_todo(r, 0, block);
+  let mut left: u64 = I_LONG_LOOP;
+  while i_at(r, I_TASKS) > base and yes == 1 and left > 0 and i_at(r, 0) == 0
+    decreases left
+  {
+    left -= 1;
+    r = i_one_less(r, I_TASKS);
+    let x = i_last_task(r, 1);
+    let last = if x == 0 { 0 } else { i_last_of(r, x) };
+    let k = i_kind(r, last);
+    if last == 0 {
+      yes = 0;
+    } else if k == 45 {
+      let sides = i_of(r, last, 3);
+      let one = i_of(r, sides, 2);
+      let other = i_of(r, sides, 3);
+      r = i_todo(r, 0, other);
+      r = i_todo(r, 0, one);
+    } else if k != 44 and k != 114 {
+      yes = 0;
+    }
+  }
+  if left == 0 { r = i_full(r, 21); }
+  r = i_put(r, I_TASKS, base);
+  r = i_put(r, I_FOUND, yes);
+  return r;
+}
+
+// Can each `return` in this block give new values to names instead? What stands behind an `if` with a `return` in it has to go into
+// its other side, and every way has to end with one. Yes when w[I_FOUND] is 1.
+fn i_can_end(w: [u64], body: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let base = i_at(r, I_TASKS);
+  let mut yes: u64 = 1;
+  r = i_always(r, body);
+  let mut ends = i_at(r, I_FOUND) == 1;
+  r = i_todo(r, 0, body);
+  let mut left: u64 = I_LONG_LOOP;
+  while i_at(r, I_TASKS) > base and yes == 1 and left > 0 and i_at(r, 0) == 0
+    decreases left
+  {
+    left -= 1;
+    r = i_one_less(r, I_TASKS);
+    let x = i_last_task(r, 1);
+    let k = i_kind(r, x);
+    if x != 0 and k == 49 {
+      let mut cell = i_of(r, x, 3);
+      let mut more: u64 = I_LONG_LOOP;
+      while cell != 0 and more > 0
+        decreases more
+      {
+        more -= 1;
+        let stmt = i_of(r, cell, 2);
+        if i_kind(r, stmt) == 45 {
+          r = i_todo(r, 0, stmt);
+          if x == body {
+            r = i_always(r, stmt);
+            if i_at(r, I_FOUND) == 1 { ends = true; }
+          }
+        } else if i_kind(r, stmt) == 46 {
+          r = i_look(r, stmt, I_ENDS, 0);
+          if i_at(r, I_FOUND) != 0 { yes = 0; }
+        }
+        cell = i_of(r, cell, 3);
+      }
+    } else if x != 0 and k == 45 {
+      r = i_look(r, x, I_ENDS, 0);
+      if i_at(r, I_FOUND) != 0 {
+        let sides = i_of(r, x, 3);
+        let one = i_of(r, sides, 2);
+        let other = i_of(r, sides, 3);
+        r = i_always(r, one);
+        if i_at(r, I_FOUND) == 0 {
+          r = i_always(r, other);
+          if i_at(r, I_FOUND) == 0 { yes = 0; }
+        }
+        r = i_todo(r, 0, other);
+        r = i_todo(r, 0, one);
+      }
+    }
+  }
+  if left == 0 { r = i_full(r, 22); }
+  r = i_put(r, I_TASKS, base);
+  r = i_put(r, I_FOUND, if ends { yes } else { 0 });
+  return r;
+}
+
+// The statement x in a cell behind the cell (or the block) `before`. The new cell is in w[I_LAST].
+fn i_put_behind(w: [u64], before: u64, x: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let token = i_of(r, x, 1);
+  let next = i_of(r, before, 3);
+  r = i_new(r, 37, token, x, next);
+  let cell = i_at(r, I_LAST);
+  r = i_put_of(r, before, 3, cell);
+  return r;
+}
+
+// Side j (2 or 3) of an `if` becomes a block, with `rest` behind what it does.
+fn i_longer(w: [u64], sides: u64, j: u64, rest: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let mut block = i_of(r, sides, j);
+  if block == 0 or i_kind(r, block) != 49 {
+    let first = block;
+    let token = i_of(r, if first != 0 { first } else { rest }, 1);
+    r = i_new(r, 49, token, 0, 0);
+    block = i_at(r, I_LAST);
+    if first != 0 { r = i_put_behind(r, block, first); }
+    r = i_put_of(r, sides, j, block);
+  }
+  let mut last = block;
+  let mut left: u64 = I_LONG_LOOP;
+  while i_of(r, last, 3) != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    last = i_of(r, last, 3);
+  }
+  r = i_put_of(r, last, 3, rest);
+  return r;
+}
+
+// What the call does (w[I_HEAD] to w[I_TAIL]), where each `return` gives its values to `i_names`: a list of `let` without a value.
+// `make`: they are made here.
+fn i_ending(w: [u64], i_names: u64, make: bool) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let base = i_at(r, I_TASKS);
+  let head = i_at(r, I_HEAD);
+  r = i_new(r, 49, 0, 0, head);
+  let all = i_at(r, I_LAST);
+  r = i_todo(r, if make { 1 } else { 0 }, all);
+  let mut left: u64 = I_LONG_LOOP;
+  while i_at(r, I_TASKS) > base and left > 0 and i_at(r, 0) == 0
+    decreases left
+  {
+    left -= 1;
+    r = i_one_less(r, I_TASKS);
+    let first = i_last_task(r, 0) == 1;
+    let mut before = i_last_task(r, 1);
+    let mut cell = i_of(r, before, 3);
+    let mut more: u64 = I_LONG_LOOP;
+    while cell != 0 and more > 0 and i_at(r, 0) == 0
+      decreases more
+    {
+      more -= 1;
+      let stmt = i_of(r, cell, 2);
+      let next = i_of(r, cell, 3);
+      let token = i_of(r, stmt, 1);
+      let k = i_kind(r, stmt);
+      let mut some = false;
+      if k == 45 {
+        r = i_look(r, stmt, I_ENDS, 0);
+        some = i_at(r, I_FOUND) != 0;
+      }
+      if k == 44 or k == 114 {
+        // Nothing behind it is ever done.
+        r = i_put_of(r, before, 3, 0);
+        let mut value = i_of(r, stmt, 3);
+        let mut name = i_names;
+        let mut i_most: u64 = 1000000;
+        while name != 0 and value != 0 and i_most > 0
+          decreases i_most
+        {
+          i_most -= 1;
+          let made = i_of(r, name, 2);
+          let v = if k == 44 { value } else { i_of(r, value, 2) };
+          if first {
+            r = i_put_of(r, made, 3, v);
+            r = i_put_behind(r, before, made);
+          } else {
+            let ty = i_of(r, v, 4);
+            r = i_new_name(r, made, token, ty);
+            let i_to = i_at(r, I_LAST);
+            r = i_new(r, 42, token, i_to, v);
+            let store = i_at(r, I_LAST);
+            r = i_put_behind(r, before, store);
+          }
+          before = i_at(r, I_LAST);
+          name = i_of(r, name, 3);
+          value = if k == 44 { 0 } else { i_of(r, value, 3) };
+        }
+        cell = 0;
+      } else if some {
+        if first {
+          let mut name = i_names;
+          let mut i_most: u64 = 1000000;
+          while name != 0 and i_most > 0
+            decreases i_most
+          {
+            i_most -= 1;
+            let made = i_of(r, name, 2);
+            let ty = i_of(r, i_of(r, made, 2), 4);
+            r = i_new_number(r, 0, token, ty);
+            let zero = i_at(r, I_LAST);
+            if ty == 1 { r = i_put_of(r, zero, 0, 3); }
+            r = i_put_of(r, made, 3, zero);
+            r = i_put_behind(r, before, made);
+            before = i_at(r, I_LAST);
+            name = i_of(r, name, 3);
+          }
+        }
+        r = i_put_of(r, cell, 3, 0);
+        let sides = i_of(r, stmt, 3);
+        let one = i_of(r, sides, 2);
+        r = i_always(r, one);
+        let ends = i_at(r, I_FOUND) == 1;
+        r = i_longer(r, sides, 2, if ends { 0 } else { next });
+        if ends or i_of(r, sides, 3) != 0 { r = i_longer(r, sides, 3, if ends { next } else { 0 }); }
+        let side = i_of(r, sides, 3);
+        if side != 0 { r = i_todo(r, 0, side); }
+        let begins = i_of(r, sides, 2);
+        r = i_todo(r, 0, begins);
+        cell = 0;
+      } else {
+        before = cell;
+        cell = next;
+      }
+    }
+  }
+  if left == 0 { r = i_full(r, 23); }
+  r = i_put(r, I_TASKS, base);
+  let list = i_of(r, all, 3);
+  r = i_put(r, I_HEAD, list);
+  let mut last = list;
+  left = I_LONG_LOOP;
+  while i_of(r, last, 3) != 0 and last != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    last = i_of(r, last, 3);
+  }
+  r = i_put(r, I_TAIL, last);
+  return r;
+}
+
 // What the call e does (w[I_HEAD] to w[I_TAIL]), and what it gives (w[I_GIVES]). `same`: where the array is made that it changes in its
-// place, or 0. w[I_OPENED] is 0 when this cannot be done.
-fn i_open(w: [u64], e: u64, same: u64) -> (r: [u64; w.len]) {
+// place, or 0. `i_names`: where the values go when there are several or more than one `return`: a list of `let`, that are made here when
+// `make`, or 0 for a new name. w[I_OPENED] is 0 when this cannot be done.
+fn i_open(w: [u64], e: u64, same: u64, i_names: u64, make: bool) -> (r: [u64; w.len]) {
   let mut r = w;
   r = i_put(r, I_OPENED, 0);
   let f = i_of(r, e, 7);
-  if i_kind(r, e) != 29 or i_fun(r, f, I_F_READY) != 1 { return r; }
+  if i_kind(r, e) != 29 or i_fun(r, f, I_F_READY) == 0 { return r; }
+  let many = i_fun(r, f, I_F_READY) == 2;
   let now = i_at(r, I_INSTANCE);
   if now >= 100000000 { return r; }
   r = i_put(r, I_INSTANCE, now + 1);
@@ -567,7 +866,7 @@ fn i_open(w: [u64], e: u64, same: u64) -> (r: [u64; w.len]) {
     let next = i_of(r, cell, 3);
     if own != 0 and stmt == i_fun(r, f, I_F_NAME) {
       // `let mut r = a;`: that is the same array here.
-    } else if next == 0 and i_kind(r, stmt) == 44 {
+    } else if next == 0 and i_kind(r, stmt) == 44 and not many {
       let of_7 = i_of(r, stmt, 3);
       r = i_copy(r, of_7);
       let of_8 = i_at(r, I_FOUND);
@@ -578,6 +877,22 @@ fn i_open(w: [u64], e: u64, same: u64) -> (r: [u64; w.len]) {
       r = i_add(r, of_9);
     }
     cell = next;
+  }
+  if many {
+    let token = i_of(r, e, 1);
+    let mut list = i_names;
+    if list == 0 {
+      r = i_new_let(r, e);
+      let fresh = i_at(r, I_LAST);
+      r = i_new(r, 37, token, fresh, 0);
+      list = i_at(r, I_LAST);
+    }
+    r = i_ending(r, list, make or i_names == 0);
+    let first = i_of(r, list, 2);
+    let ty = i_of(r, e, 4);
+    r = i_new_name(r, first, token, ty);
+    let i_gives = i_at(r, I_LAST);
+    r = i_put(r, I_GIVES, i_gives);
   }
   return r;
 }
@@ -695,7 +1010,7 @@ fn i_do_cell(w: [u64], cell: u64) -> (r: [u64; w.len]) {
   let k = i_kind(r, x);
   let a = i_of(r, x, 2);
   let b = i_of(r, x, 3);
-  if k == 40 or k == 41 or k == 44 or k == 68 or (k == 42 and i_kind(r, a) != 27) {
+  if k == 40 or k == 41 or k == 44 or k == 68 or k == 113 or (k == 42 and i_kind(r, a) != 27) {
     r = i_todo(r, I_DO_STATEMENT, cell);
     r = i_todo(r, I_DO_INPUTS, b);
   } else if k == 42 {
@@ -710,7 +1025,7 @@ fn i_do_cell(w: [u64], cell: u64) -> (r: [u64; w.len]) {
     r = i_todo(r, I_DO_BLOCK, of_2);
   } else if k == 43 or k == 63 or k == 114 {
     r = i_do_list(r, b, I_DO_VALUE);
-  } else if k == 64 or k == 113 {
+  } else if k == 64 {
     r = i_todo(r, I_DO_INPUTS, b);
   }
   return r;
@@ -753,7 +1068,7 @@ fn i_do_value(w: [u64], x: u64) -> (r: [u64; w.len]) {
 fn i_do_open(w: [u64], x: u64) -> (r: [u64; w.len]) {
   let mut r = w;
   if i_is_array(r, x) and i_fun(r, i_of(r, x, 7), I_F_MAKES) == 1 { return r; }
-  r = i_open(r, x, 0);
+  r = i_open(r, x, 0, 0, true);
   let i_gives = i_at(r, I_GIVES);
   if i_at(r, I_OPENED) == 0 or i_gives == 0 { return r; }
   let list = i_at(r, I_HEAD);
@@ -806,16 +1121,24 @@ fn i_do_statement(w: [u64], cell: u64) -> (r: [u64; w.len]) {
   let e = i_of(r, x, 3);
   if i_kind(r, e) != 29 { return r; }
   let f = i_of(r, e, 7);
-  if i_fun(r, f, I_F_READY) != 1 { return r; }
-  if k == 68 {
-    r = i_open(r, e, 0);
+  if i_fun(r, f, I_F_READY) == 0 { return r; }
+  if k == 68 or k == 113 {
+    let i_names = if k == 113 { i_of(r, x, 2) } else { 0 };
+    r = i_open(r, e, 0, i_names, true);
     if i_at(r, I_OPENED) == 1 { r = i_splice(r, cell, false); }
     return r;
   }
   if k == 40 or k == 41 {
-    r = i_open(r, e, 0);
+    let token = i_of(r, x, 1);
+    r = i_new(r, 37, token, x, 0);
+    let i_names = i_at(r, I_LAST);
+    r = i_open(r, e, 0, i_names, true);
     let i_gives = i_at(r, I_GIVES);
     if i_at(r, I_OPENED) == 0 or i_gives == 0 { return r; }
+    if i_kind(r, i_gives) == 4 and i_name_of(r, i_gives) == x {
+      r = i_splice(r, cell, false);
+      return r;
+    }
     r = i_takes_over(r, x, i_gives);
     if i_at(r, I_FOUND) == 1 {
       r = i_splice(r, cell, false);
@@ -829,7 +1152,10 @@ fn i_do_statement(w: [u64], cell: u64) -> (r: [u64; w.len]) {
     let i_to = i_name_of(r, i_of(r, x, 2));
     r = i_changes(r, e, i_to);
     let input = i_at(r, I_FOUND);
-    r = i_open(r, e, if input != 0 { i_to } else { 0 });
+    let of_3 = i_of(r, x, 1);
+    r = i_new(r, 37, of_3, i_to, 0);
+    let i_names = i_at(r, I_LAST);
+    r = i_open(r, e, if input != 0 { i_to } else { 0 }, i_names, false);
     let i_gives = i_at(r, I_GIVES);
     if i_at(r, I_OPENED) == 0 or i_gives == 0 { return r; }
     if input != 0 and not (i_kind(r, input) == 4 and i_name_of(r, input) == i_to) {
@@ -847,7 +1173,7 @@ fn i_do_statement(w: [u64], cell: u64) -> (r: [u64; w.len]) {
       if i_at(r, I_HEAD) == 0 { r = i_put(r, I_TAIL, head); }
       r = i_put(r, I_HEAD, head);
     }
-    if input != 0 and i_kind(r, i_gives) == 4 and i_name_of(r, i_gives) == i_to {
+    if i_kind(r, i_gives) == 4 and i_name_of(r, i_gives) == i_to {
       r = i_splice(r, cell, false);
     } else {
       r = i_put_of(r, x, 3, i_gives);
@@ -878,7 +1204,7 @@ fn i_do_statement(w: [u64], cell: u64) -> (r: [u64; w.len]) {
       }
       if same == 0 { return r; }
     }
-    r = i_open(r, e, same);
+    r = i_open(r, e, same, 0, true);
     let i_gives = i_at(r, I_GIVES);
     if i_at(r, I_OPENED) == 0 or i_gives == 0 { return r; }
     r = i_put_of(r, x, 3, i_gives);
@@ -1141,27 +1467,6 @@ fn i_names_of(w: [u64], x: u64) -> (r: [u64; w.len]) {
   // An array of no elements has no names, and nobody asks which.
   r = i_put_to(r, x, if many == 0 { I_NODE_MOST } else { first });
   r = i_put(r, I_FOUND, if many == 0 { I_NODE_MOST } else { first });
-  return r;
-}
-
-// The name that the `let` x makes, as a value. It is in w[I_LAST].
-fn i_new_name(w: [u64], x: u64, token: u64, ty: u64) -> (r: [u64; w.len]) {
-  let mut r = w;
-  r = i_new(r, 4, token, 0, 0);
-  let name = i_at(r, I_LAST);
-  r = i_put_of(r, name, 4, ty);
-  r = i_put_of(r, name, 7, x);
-  return r;
-}
-
-// A number. It is in w[I_LAST].
-fn i_new_number(w: [u64], v: u64, token: u64, ty: u64) -> (r: [u64; w.len]) {
-  let mut r = w;
-  r = i_new(r, 1, token, 0, 0);
-  let x = i_at(r, I_LAST);
-  r = i_put_of(r, x, 4, ty);
-  r = i_put_of(r, x, 5, 1);
-  r = i_put_of(r, x, 6, v);
   return r;
 }
 
@@ -1796,6 +2101,21 @@ fn i_names(w: [u64], f: u64, t: [u8], k: [u64]) -> (r: [u64; w.len]) {
   return r;
 }
 
+// Is none of its results an array?
+fn i_gives_numbers(w: [u64], f: u64) -> (r: bool) {
+  let mut part = i_of(w, i_fun(w, f, I_F_NODE), 3);
+  let mut left: u64 = 1000000;
+  while part != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let one = i_of(w, part, 2);
+    if i_kind(w, one) == 51 and i_is_array(w, one) { return false; }
+    part = i_of(w, part, 3);
+  }
+  return true;
+}
+
 // Everything about function f, when all that it calls is done.
 fn i_finish(w: [u64], f: u64, t: [u8], k: [u64]) -> (r: [u64; w.len]) {
   let mut r = w;
@@ -1814,23 +2134,134 @@ fn i_finish(w: [u64], f: u64, t: [u8], k: [u64]) -> (r: [u64; w.len]) {
   r = i_look(r, body, I_RETURNS, 0);
   let returns = i_at(r, I_FOUND);
   // Its only `return` is the last thing it does.
-  let mut cell = i_of(r, body, 3);
-  let mut last: u64 = 0;
-  let mut left: u64 = I_LONG_LOOP;
-  while cell != 0 and left > 0
-    decreases left
-  {
-    left -= 1;
-    last = i_of(r, cell, 2);
-    cell = i_of(r, cell, 3);
-  }
+  let last = i_last_of(r, body);
   let ends = if i_fun(r, f, I_F_GIVES) == 1 { returns == 1 and i_kind(r, last) == 44 } else { returns == 0 };
-  let plain = f != i_at(r, I_MAIN) and i_fun(r, f, I_F_REACH) == 0 and ends;
+  let mine = f != i_at(r, I_MAIN) and i_fun(r, f, I_F_REACH) == 0;
+  let plain = mine and ends;
+  let mut several = false;
+  if mine and not plain and i_fun(r, f, I_F_GIVES) == 1 {
+    several = i_gives_numbers(r, f);
+    r = i_look(r, body, I_ENDS, 0);
+    if i_at(r, I_FOUND) >= I_OTHER { several = false; }
+    if several {
+      r = i_can_end(r, body);
+      several = i_at(r, I_FOUND) == 1;
+    }
+  }
   // Each array has a place of its own, so more of them would need more memory.
   let small = long <= I_SHORT and not makes;
-  if if plain and i_fun(r, f, I_F_CALLS) == 1 { long <= I_LONG } else { plain and small } {
-    r = i_find_input(r, f);
-    r = i_put_fun(r, f, I_F_READY, 1);
+  let calls = i_fun(r, f, I_F_CALLS);
+  let few = plain or long <= I_TINY or calls == 0 or (long <= I_SHORT and long <= I_TOGETHER / calls);
+  if (plain or several) and if calls == 1 { long <= I_LONG } else { small and few } {
+    if plain { r = i_find_input(r, f); }
+    r = i_put_fun(r, f, I_F_READY, if plain { 1 } else { 2 });
+  }
+  return r;
+}
+
+// Nobody needs node x any more. It counts as found.
+fn i_give_back(w: [u64], x: u64) -> (r: [u64; w.len]) {
+  let mut r = w;
+  if x >= I_NODE_MOST { return r; }
+  let spare = i_at(r, I_SPARE);
+  r = i_map(r, x, 0, I_A_NAME);
+  r = i_put_of(r, x, 0, 0);
+  r = i_put_of(r, x, 2, spare);
+  r = i_put_of(r, x, 3, 0);
+  r = i_put(r, I_GIVEN_AT + x, 0);
+  r = i_put(r, I_TO_AT + x, 0);
+  r = i_put(r, I_SPARE, x);
+  return r;
+}
+
+// Finds the nodes that nobody needs any more, when there are not many left: most are of functions that are written in the place of all their calls. What is
+// needed is `main`, the functions that are not done, and all that these call. No call is open while this runs.
+fn i_sweep(w: [u64]) -> (r: [u64; w.len]) {
+  let mut r = w;
+  let now = i_at(r, I_INSTANCE);
+  if now >= 100000000 { return r; }
+  // The map says of the nodes that are needed that they are. All others are found again.
+  r = i_put(r, I_SPARE, 0);
+  r = i_put(r, I_INSTANCE, now + 1);
+  r = i_put(r, I_LOOKS, 0);
+  let funs = i_at(r, I_FUNS);
+  let main = i_at(r, I_MAIN);
+  let mut f: u64 = 0;
+  while f < funs and f < I_MOST and i_at(r, 0) == 0
+    decreases I_MOST - f
+  {
+    if f == main or i_fun(r, f, I_F_STATE) != 2 {
+      let node = i_fun(r, f, I_F_NODE);
+      r = i_later(r, node, 0);
+    }
+    let mut left: u64 = I_LONG_LOOP;
+    while i_at(r, I_LOOKS) != 0 and left > 0 and i_at(r, 0) == 0
+      decreases left
+    {
+      left -= 1;
+      r = i_one_less(r, I_LOOKS);
+      let x = i_last_look(r, 0);
+      if x != 0 and i_mapped(r, x) == 0 {
+        r = i_map(r, x, 0, I_A_NAME);
+        let k = i_kind(r, x);
+        let more = i_of(r, x, 7);
+        if k == 29 {
+          let called = i_fun(r, more, I_F_NODE);
+          r = i_later(r, called, 0);
+        }
+        if k == 4 {
+          let made = i_made_by(r, more);
+          r = i_later(r, made, 0);
+          r = i_later(r, more, 0);
+        }
+        if k != 105 {
+          let b = i_of(r, x, 3);
+          let a = i_of(r, x, 2);
+          r = i_later(r, b, 0);
+          r = i_later(r, a, 0);
+        }
+      }
+    }
+    if left == 0 { r = i_full(r, 24); }
+    f += 1;
+  }
+  if i_at(r, 0) != 0 { return r; }
+  // Nobody comes to the other functions any more.
+  f = 0;
+  while f < funs and f < I_MOST and i_at(r, 0) == 0
+    decreases I_MOST - f
+  {
+    let body = i_fun(r, f, I_F_BODY);
+    if i_mapped(r, i_fun(r, f, I_F_NODE)) == 0 and body != 0 and i_fun(r, f, I_F_REACH) != 2 {
+      let first = i_of(r, body, 3);
+      r = i_put_of(r, body, 3, 0);
+      r = i_later(r, first, 0);
+      let mut left: u64 = I_LONG_LOOP;
+      while i_at(r, I_LOOKS) != 0 and left > 0 and i_at(r, 0) == 0
+        decreases left
+      {
+        left -= 1;
+        r = i_one_less(r, I_LOOKS);
+        let x = i_last_look(r, 0);
+        if x != 0 and i_mapped(r, x) == 0 {
+          let b = i_of(r, x, 3);
+          let a = i_of(r, x, 2);
+          r = i_later(r, b, 0);
+          r = i_later(r, a, 0);
+          r = i_give_back(r, x);
+        }
+      }
+      if left == 0 { r = i_full(r, 25); }
+    }
+    f += 1;
+  }
+  let end = i_at(r, I_FREE);
+  let mut x = i_at(r, I_OLD);
+  while x < end and x < I_NODE_MOST
+    decreases I_NODE_MOST - x
+  {
+    if i_mapped(r, x) == 0 { r = i_give_back(r, x); }
+    x += 1;
   }
   return r;
 }
@@ -2008,6 +2439,11 @@ fn i_inline(w: [u64], n: [u64], s: [u64], t: [u8], k: [u64], main: u64, checks: 
     } else {
       r = i_one_less(r, I_LINE_AT);
       if state != 2 {
+        let times = i_at(r, I_SWEEPS);
+        if i_at(r, I_SPARE) == 0 and i_at(r, I_FREE) > I_NODE_MOST - 65536 and times < 20 {
+          r = i_put(r, I_SWEEPS, times + 1);
+          r = i_sweep(r);
+        }
         r = i_finish(r, f, t, k);
         r = i_put_fun(r, f, I_F_STATE, 2);
       }

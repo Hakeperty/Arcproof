@@ -51,7 +51,7 @@ useful for more programs.
 ## 4. Fast and small
 
 - [~] The compiler needs less time and memory for itself. Today that is half a minute and 400 MB
-- [x] Names in registers, short functions written in place, several passes of a loop at once, and `--fast`
+- [x] Names in registers, short functions written in place (also with several results or a `return` in the middle), several passes of a loop at once, and `--fast`
 - [~] Faster and shorter machine code for all programs
 - [ ] Products of three factors settle fast
 - [ ] A `forall` over a large array after many branches settles fast

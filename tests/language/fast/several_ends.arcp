@@ -1,0 +1,24 @@
+// expect: proven
+// Functions with several results, or with a `return` in the middle, that are written where they are called.
+struct B { x: bool, y: u64, z: i32 }
+fn both(a: u64, b: u64) -> (r: B) {
+  if a > b { return B { x: true, y: a % 7, z: -5 }; }
+  if a == b { if a > 3 { return B { x: false, y: 1, z: 4 }; } else { return B { x: true, y: 2, z: 6 }; } }
+  let c = if a < 1000 { a } else { 1000 };
+  if c < 10 { return B { x: false, y: c, z: 7 }; } else if c < 20 { return B { x: true, y: c + 1, z: 8 }; }
+  return B { x: a > 100, y: c, z: 9 };
+}
+fn odd(a: u64) -> (r: bool) { if a > 1000 { return false; } return a % 2 == 1; }
+fn three(a: u64) -> (r: u64)
+  ensures r < 64
+{ if odd(a) { return 1; } let mut i = a % 64; while i > 5 invariant i < 64 decreases i { i -= 1; } if i == 5 { return 9; } return i; }
+fn main(n: u64, m: u64) {
+  let w = both(n, m); let p = w.x; let q = w.y; let s = w.z;
+  if p { print("yes ", q, " ", s); } else { print("no ", q, " ", s); }
+  let mut t: u64 = 0;
+  let mut o = odd(n);
+  o = odd(m);
+  let mut i: u64 = 0;
+  while i < 20 invariant t < 100000 decreases 20 - i { t = (t + three(i) + three((n % 1000) + i)) % 100000; if odd(i) and o { t = (t * 3) % 100000; } i += 1; }
+  print(t, " ", odd(t + 1), " ", o);
+}

@@ -564,9 +564,77 @@ fn w_base_in(h: [u64], n: [u64], s: [u64], a: u64) -> (r: u8)
   return if b > 15 { 2 } else { b as u8 };
 }
 
-// `a[i]`, where e is that expression. i is in rax, when `w_index_of` gives 0 for it.
-fn w_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u64; c.len])
-  requires c.len >= W_CODE
+// Is this expression a number that is known, or a name? Then one instruction puts it in a register.
+fn w_is_simple(n: [u64], s: [u64], e: u64) -> (r: bool)
+{
+  return (w_of(s, e, 0) < 1000 and w_of(s, e, 1) == 1) or w_kind(n, e) == 4;
+}
+
+// The element that this is, when one instruction gets it, also where the value of something else is in rax. Or 0. Without what stands around it
+// for its type, because it fits: a program that checks again
+// what is proven has to ask for that.
+fn w_direct(h: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: u64)
+{
+  let w_again = if h.len > 40 { h[36] != 0 } else { false };
+  let mut e = x;
+  let mut left: u64 = 1000;
+  while w_kind(n, e) == 26 and not w_again and left > 0
+    decreases left
+  {
+    e = w_of(n, e, 2);
+    left = left - 1;
+  }
+  if w_kind(n, e) != 27 or w_index_of(h, n, s, p, w_of(n, e, 3)) == 0 { return 0; }
+  return e;
+}
+
+// Can this be worked out while something waits in rcx? Only what surely does not touch it.
+fn w_leaves_rcx(h: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: bool)
+{
+  // The questions of a program that checks again what is proven need registers too.
+  if h.len > 40 { if h[36] != 0 { return false; } }
+  let mut e = x;
+  let mut left: u64 = 1000;
+  while left > 0
+    decreases left
+  {
+    left = left - 1;
+    if w_is_simple(n, s, e) { return true; }
+    let k = w_kind(n, e);
+    let a = w_of(n, e, 2);
+    let b = w_of(n, e, 3);
+    if k == 26 {
+      e = a;
+    } else if k == 10 or k == 11 {
+      e = b;
+    } else if k == 27 {
+      if w_index_of(h, n, s, p, b) != 0 { return true; }
+      e = b;
+    } else if k >= 12 and k <= 14 and w_where_is(n, s, b) != 0 {
+      e = a;
+    } else if (k == 12 or k == 14) and w_where_is(n, s, a) != 0 {
+      e = b;
+    } else {
+      return false;
+    }
+  }
+  return false;
+}
+
+// How the two sides a and b of a sum or product come into rax and rcx, where it does not matter which is where: 1 b is an element that comes straight
+// into rcx, 2 a is, 3 a waits in rcx, 4 b does. 0: one of them has to wait somewhere else. `spare`: there is a register for that.
+fn w_sides_of(h: [u64], n: [u64], s: [u64], p: [u64], a: u64, b: u64, spare: bool) -> (r: u64)
+{
+  if w_direct(h, n, s, p, b) != 0 { return 1; }
+  if w_direct(h, n, s, p, a) != 0 { return 2; }
+  if spare { return 0; }
+  if w_leaves_rcx(h, n, s, p, b) { return 3; }
+  return if w_leaves_rcx(h, n, s, p, a) { 4 } else { 0 };
+}
+
+// `a[i]`, where e is that expression, into rax (0) or rcx (1). i is in rax, when `w_index_of` gives 0 for it; not for rcx.
+fn w_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, reg: u8) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and reg <= 1
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
@@ -579,9 +647,9 @@ fn w_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u
   r = w_fetch_base(r, h, n, s, p, a);
   let base = w_base_in(h, n, s, a);
   let what = 1 + base as u64 + 16 * index as u64 + 256 * (off as i64 + 2147483648) as u64;
-  if w_element_is(r) == what { return r; }
-  r = w_memory(r, 0, ty, 0, base, index, off);
-  if base != 2 and index != 0 { r = w_element_has(r, what); }
+  if reg == 0 and w_element_is(r) == what { return r; }
+  r = w_memory(r, 0, ty, reg, base, index, off);
+  if reg == 0 and base != 2 and index != 0 { r = w_element_has(r, what); }
   return r;
 }
 

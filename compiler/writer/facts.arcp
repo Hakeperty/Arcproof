@@ -658,6 +658,23 @@ fn w_is_near(s: u64, b: u64, left: i64, d: i64) -> (r: bool)
   return s - b >= 32 or d - left < w_power(s - b);
 }
 
+// Which power of two is this, from 2^31 to 2^62? 0 when it is none of them.
+fn w_large_power(d: u64) -> (r: u64)
+  ensures r == 0 or (31 <= r and r <= 62)
+{
+  let mut bits: u64 = 31;
+  let mut v: u64 = 2147483648;
+  while bits < 63
+    invariant 31 <= bits and bits <= 63 and v <= 9223372036854775808
+    decreases 63 - bits
+  {
+    if v == d { return bits; }
+    v = if v <= 4611686018427387904 { 2 * v } else { v };
+    bits = bits + 1;
+  }
+  return 0;
+}
+
 // How rax is divided by the known number d, when it is between low and high: which way, m and s. 0 with a division; 1 with bits, because d
 // is a power of two; 2 it is the rest already; 3 d is taken away once at most; 4 it is rax * m >> s, which fits 64 bits; 5 the same, and s
 // is 64 or more. `rest`: what is left is asked for.

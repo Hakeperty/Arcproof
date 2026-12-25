@@ -1,6 +1,6 @@
 # How the compiler works, and what you have to trust
 
-The compiler is about 49,900 lines of ArcProof, not counting comments, in 71 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
+The compiler is about 50,400 lines of ArcProof, not counting comments, in 71 files. They are in `compiler/`, and it starts at `compiler/main.arcp`. This page
 says what the parts do, which of them can make a false program count as proven, and what has been done to find such mistakes.
 
 ## The way of a program
@@ -82,7 +82,9 @@ The first version of ArcProof was written in Rust. Each part of this one was com
   This found a mistake in the Rust version, not in this one: it did not ask whether a 0 that comes out of a struct is divided by.
 - About 2,000 random programs with mistakes in them, most with false contracts too, were built by a copy of the compiler with its proofs taken out,
   and started 25,000 times. Built without `--fast`, they stopped in the same runs as those of the version before, which left out no check. In two programs with
-  more than one mistake another one of them came first.
+  more than one mistake another one of them came first. Since then functions that return
+  early are written in place too. That version was compared with the one before in the same way: 3,458 programs, 1,392 of them with functions that
+  return early, and 41,000 runs, without a difference.
 - With and without `--fast`, all programs in `tests/` and `examples/` get the same verdict, and those that run print the same.
 - Programs just above each size limit of the compiler, with a mistake at their end, are refused.
 

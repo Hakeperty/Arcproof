@@ -576,6 +576,34 @@ fn w_divide_by(c: [u64], d: i64, rest: bool, way: i64, m: i64, s: i64, below: bo
   return r;
 }
 
+// rax divided by 2^bits, or (`rest`) what is left. rax is not below 0.
+fn w_divide_large(c: [u64], bits: u64, rest: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and 31 <= bits and bits <= 62
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if not rest {
+    r = w_put4(r, 72, 193, 232, bits as u8);  // shr rax, n
+  } else if bits <= 32 {
+    r = w_put1(r, 37);  // and eax, n: clears the upper half
+    r = w_put32(r, if bits == 31 { 2147483647 } else { -1 });
+  } else {
+    r = w_put4(r, 72, 193, 224, (64 - bits) as u8);  // shl rax, n
+    r = w_put4(r, 72, 193, 232, (64 - bits) as u8);  // shr rax, n
+  }
+  return r;
+}
+
+// xchg rax, rcx
+fn w_swap(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_put2(r, 72, 145);
+  return r;
+}
+
 // The same as `w_with_place` for an instruction of two bytes.
 fn w_with_place2(c: [u64], code: u8, second: u8, reg: u8, kept: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE

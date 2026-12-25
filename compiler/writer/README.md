@@ -16,7 +16,7 @@ Takes the tree of a proven program and makes the bytes of the program file, for 
 | given.arcp | adds the functions for write_file, replace_file and write_program behind the tree; needs room for 36 nodes |
 | usage.arcp | the text that a program prints when its inputs are wrong, with `requires` of `main` |
 | walk.arcp | the walk over the tree, with a stack of things to do |
-| inline.arcp | runs before the others: writes short functions where they are called, and small arrays as names |
+| inline.arcp | runs before the others: writes short functions where they are called, also those with several results or a `return` in the middle, and small arrays as names |
 | facts.arcp | what numbers can be, and how to divide by a known number without a division |
 | fast.arcp | keeps the names of a loop in registers |
 | turns.arcp | does several passes of a loop with one question whether it goes on |
