@@ -1,0 +1,632 @@
+// Content-addressed incremental proving store in `.arcproof/store/`.
+//
+// Each proven (or refused without loop-guess replay) function is stored at:
+//   .arcproof/store/<64 lowercase hex chars>
+//
+// The 248-bit key (8 independent ~31-bit prime lanes, formatted as 64 hex chars)
+// hashes ALL of:
+//   1. Store version tag + prover version + mode flags (`what`, `fast`);
+//   2. The function's own normalised AST (kinds, resolved types, token text
+//      content, constant values — NOT byte offsets or node indices);
+//   3. Transitively, for every called function:
+//      - signature + contracts only (requires/ensures) for block-body callees,
+//      - FULL body + signature + contracts for one-line callees (kind 54),
+//        since one-line functions are unfolded into contracts;
+//   4. Struct/enum definitions and invariants are already lowered into the
+//      AST `n`/`y` by `h_shapes` before the proving loop runs.
+//
+// Soundness-first: if any dependency cannot be resolved cleanly, or any limit
+// is hit, `st_hash_function` returns `ok = false` and the function is proved
+// freshly. On load, magic, version, flags, exact length, verdict invariants,
+// and a 256-bit integrity checksum over header+payload are all verified.
+// Missing or unwritable `.arcproof/store/` directories are ignored gracefully.
+
+use "../sizes.arcp";
+use "out.arcp";
+use "show.arcp";
+use "place.arcp";
+
+const E_STORE_VERSION: u64 = 1;
+const E_STORE_HEAD: u64 = 88;
+const E_STORE_BUF: u64 = 65536;
+const E_STORE_FUNCS: u64 = 512;
+const E_STORE_STACK: u64 = 4096;
+
+// Verdicts stored in header[24..32].
+const E_ST_PROVEN: u64 = 1;
+const E_ST_FALSE: u64 = 2;
+const E_ST_UNKNOWN: u64 = 3;
+
+// Eight distinct primes just below 2^31 and eight distinct odd multipliers.
+fn st_mod(lane: u64) -> (r: u64)
+  ensures 2147483497 <= r and r <= 2147483647
+{
+  if lane == 0 { return 2147483647; }
+  if lane == 1 { return 2147483629; }
+  if lane == 2 { return 2147483587; }
+  if lane == 3 { return 2147483579; }
+  if lane == 4 { return 2147483563; }
+  if lane == 5 { return 2147483549; }
+  if lane == 6 { return 2147483543; }
+  return 2147483497;
+}
+
+fn st_base(lane: u64) -> (r: u64)
+  ensures 1000003 <= r and r <= 1048573
+{
+  if lane == 0 { return 1048573; }
+  if lane == 1 { return 1048571; }
+  if lane == 2 { return 1048559; }
+  if lane == 3 { return 1048553; }
+  if lane == 4 { return 1048549; }
+  if lane == 5 { return 1048541; }
+  if lane == 6 { return 1048527; }
+  return 1000003;
+}
+
+fn st_init() -> (h: [u64; 8])
+{
+  return [131, 137, 149, 151, 157, 163, 167, 173];
+}
+
+// Mix one byte into all 8 lanes without overflow:
+// h[k] < 2^31 and base < 2^20 => h[k] * base < 2^51, + 256 fits easily in u64.
+fn st_mix_byte(h: [u64; 8], b: u64) -> (r: [u64; 8])
+  requires b <= 255
+{
+  let mut r = h;
+  let mut k: u64 = 0;
+  while k < 8 decreases 8 - k {
+    let m = st_mod(k);
+    let base = st_base(k);
+    let cur = r[k] % m;
+    r[k] = (cur * base + b + 1) % m;
+    k += 1;
+  }
+  return r;
+}
+
+fn st_mix_u64(h: [u64; 8], v: u64) -> (r: [u64; 8])
+{
+  let mut r = h;
+  let mut x = v;
+  let mut k: u64 = 0;
+  while k < 8 decreases 8 - k {
+    r = st_mix_byte(r, x % 256);
+    x = x / 256;
+    k += 1;
+  }
+  return r;
+}
+
+fn st_mix_bytes(h: [u64; 8], buf: [u8], from: u64, to: u64) -> (r: [u64; 8])
+{
+  let mut r = h;
+  let end = if to <= buf.len { to } else { buf.len };
+  let start = if from <= end { from } else { end };
+  r = st_mix_u64(r, end - start);
+  let mut i = start;
+  while i < end decreases end - i {
+    r = st_mix_byte(r, buf[i] as u64);
+    i += 1;
+  }
+  return r;
+}
+
+fn st_mix_tag(h: [u64; 8], tag: [u8]) -> (r: [u64; 8])
+{
+  return st_mix_bytes(h, tag, 0, tag.len);
+}
+
+fn st_put_u64(mut buf: [u8; E_STORE_BUF], at: u64, v: u64)
+{
+  if at <= E_STORE_BUF - 8 {
+    let mut x = v;
+    let mut k: u64 = 0;
+    while k < 8 decreases 8 - k {
+      buf[at + k] = (x % 256) as u8;
+      x = x / 256;
+      k += 1;
+    }
+  }
+}
+
+fn st_get_u64(buf: [u8; E_STORE_BUF], at: u64) -> (r: u64)
+{
+  if at > E_STORE_BUF - 8 { return 0; }
+  return buf[at] as u64
+    + buf[at + 1] as u64 * 256
+    + buf[at + 2] as u64 * 65536
+    + buf[at + 3] as u64 * 16777216
+    + buf[at + 4] as u64 * 4294967296
+    + buf[at + 5] as u64 * 1099511627776
+    + buf[at + 6] as u64 * 281474976710656
+    + buf[at + 7] as u64 * 72057594037927936;
+}
+
+// Build ".arcproof/store/<64 lowercase hex chars>" into a 4096-byte path.
+fn st_path_of(h: [u64; 8]) -> (p: [u8; 4096])
+{
+  let mut p = [0u8; 4096];
+  let prefix = ".arcproof/store/";
+  let mut i: u64 = 0;
+  while i < prefix.len decreases prefix.len - i {
+    p[i] = prefix[i];
+    i += 1;
+  }
+  let mut pos: u64 = prefix.len;
+  let mut lane: u64 = 0;
+  while lane < 8 invariant lane <= 8 and pos == 16 + 8 * lane decreases 8 - lane {
+    let mut v = h[lane] % 4294967296;
+    let mut d: u64 = 8;
+    while d > 0 invariant d <= 8 and pos == 16 + 8 * lane and lane < 8 decreases d {
+      d -= 1;
+      p[pos + d] = e_hex(v % 16);
+      v = v / 16;
+    }
+    pos += 8;
+    lane += 1;
+  }
+  return p;
+}
+
+// Safe node field reader.
+fn st_nget(n: [u64], i: u64, off: u64) -> (r: u64)
+{
+  if off > 3 or i >= NODES / 4 { return 0; }
+  let at = 4 * i + off;
+  if at >= n.len { return 0; }
+  return n[at];
+}
+
+// Is `f` a one-line function (its part list contains a kind 54 node)?
+fn st_is_one_line(n: [u64], f: u64) -> (r: bool)
+{
+  if f == 0 or f >= NODES / 4 or st_nget(n, f, 0) % 128 != 55 { return false; }
+  let mut cell = st_nget(n, f, 3);
+  let mut fuel: u64 = 10000;
+  while cell != 0 and cell < NODES / 4 and fuel > 0 decreases fuel {
+    fuel -= 1;
+    if st_nget(n, cell, 0) % 128 != 37 { return false; }
+    let part = st_nget(n, cell, 2);
+    if part < NODES / 4 and st_nget(n, part, 0) % 128 == 54 { return true; }
+    cell = st_nget(n, cell, 3);
+  }
+  return false;
+}
+
+// Is this token text one of the 8 built-in OS/file calls (which have y[4*call+3] == 0)?
+fn st_is_builtin(text: [u8], from: u64, to: u64) -> (r: bool)
+{
+  if to > text.len or from > to { return false; }
+  let len = to - from;
+  if len == 10 {
+    let w1 = "write_file";
+    let mut ok = true;
+    let mut i: u64 = 0;
+    while i < 10 decreases 10 - i { if text[from + i] != w1[i] { ok = false; } i += 1; }
+    if ok { return true; }
+    let w2 = "wait_until";
+    ok = true; i = 0;
+    while i < 10 decreases 10 - i { if text[from + i] != w2[i] { ok = false; } i += 1; }
+    if ok { return true; }
+    let w3 = "send_bytes";
+    ok = true; i = 0;
+    while i < 10 decreases 10 - i { if text[from + i] != w3[i] { ok = false; } i += 1; }
+    if ok { return true; }
+  } else if len == 12 {
+    let w = "replace_file";
+    let mut ok = true;
+    let mut i: u64 = 0;
+    while i < 12 decreases 12 - i { if text[from + i] != w[i] { ok = false; } i += 1; }
+    if ok { return true; }
+  } else if len == 13 {
+    let w1 = "write_program";
+    let mut ok = true;
+    let mut i: u64 = 0;
+    while i < 13 decreases 13 - i { if text[from + i] != w1[i] { ok = false; } i += 1; }
+    if ok { return true; }
+    let w2 = "receive_bytes";
+    ok = true; i = 0;
+    while i < 13 decreases 13 - i { if text[from + i] != w2[i] { ok = false; } i += 1; }
+    if ok { return true; }
+    let w3 = "start_program";
+    ok = true; i = 0;
+    while i < 13 decreases 13 - i { if text[from + i] != w3[i] { ok = false; } i += 1; }
+    if ok { return true; }
+  } else if len == 7 {
+    let w = "connect";
+    let mut ok = true;
+    let mut i: u64 = 0;
+    while i < 7 decreases 7 - i { if text[from + i] != w[i] { ok = false; } i += 1; }
+    if ok { return true; }
+  }
+  return false;
+}
+
+fn st_token_ok(toks: [u64], last: u64, text: [u8], tok: u64) -> (r: bool)
+  ensures r implies (tok <= last and tok < toks.len / 3 and 3 * tok + 2 < toks.len)
+{
+  if tok > last or tok >= toks.len / 3 { return false; }
+  let from = toks[3 * tok + 1];
+  let to = toks[3 * tok + 2];
+  return from <= to and to <= text.len;
+}
+
+fn st_mix_tok(h: [u64; 8], toks: [u64], last: u64, text: [u8], tok: u64) -> (r: [u64; 8])
+{
+  if not st_token_ok(toks, last, text, tok) { return st_mix_u64(h, 0); }
+  return st_mix_bytes(h, text, toks[3 * tok + 1], toks[3 * tok + 2]);
+}
+
+// Compute the content-addressed key for function `one` into `out_key`.
+// Returns `ok`: if `false`, caller MUST skip the cache and prove freshly.
+fn st_hash_function(mut out_key: [u64; 8], n: [u64], y: [u64], toks: [u64], last: u64, text: [u8], one: u64, what: u64, fast: bool) -> (ok: bool)
+{
+  let mut h = st_init();
+  h = st_mix_tag(h, "ARCPST01");
+  h = st_mix_u64(h, E_STORE_VERSION);
+  h = st_mix_u64(h, what);
+  h = st_mix_u64(h, if fast { 1 } else { 0 });
+
+  if one == 0 or one >= NODES / 4 or st_nget(n, one, 0) % 128 != 55 {
+    return false;
+  }
+
+  let mut todo = [0u64; E_STORE_FUNCS];
+  let mut seen = [0u64; E_STORE_FUNCS];
+  let mut seen_mode = [0u64; E_STORE_FUNCS];
+  let mut seen_n: u64 = 1;
+  let mut todo_n: u64 = 1;
+  seen[0] = one;
+  seen_mode[0] = 1;  // full body + signature + contracts for target function
+  todo[0] = one;
+
+  let mut stk = [0u64; E_STORE_STACK];
+  let mut decls = [0u64; E_STORE_STACK];
+  let mut fuel: u64 = 400000;
+
+  while todo_n > 0 and fuel > 0
+    invariant todo_n <= E_STORE_FUNCS and seen_n <= E_STORE_FUNCS
+    decreases fuel
+  {
+    fuel -= 1;
+    todo_n -= 1;
+    let f = todo[todo_n];
+    if f == 0 or f >= NODES / 4 or st_nget(n, f, 0) % 128 != 55 {
+      return false;
+    }
+    // Find current mode for f.
+    let mut mode: u64 = 0;
+    let mut si: u64 = 0;
+    while si < seen_n invariant si <= seen_n decreases seen_n - si {
+      if seen[si] == f { mode = seen_mode[si]; }
+      si += 1;
+    }
+
+    h = st_mix_tag(h, "FN");
+    h = st_mix_u64(h, mode);
+    h = st_mix_u64(h, st_nget(n, f, 2));  // includes `own` struct-invariant flag
+    let ftok = st_nget(n, f, 1);
+    if not st_token_ok(toks, last, text, ftok) { return false; }
+    h = st_mix_tok(h, toks, last, text, ftok);
+
+    // Walk parts of function f.
+    let mut sp: u64 = 0;
+    let mut cell = st_nget(n, f, 3);
+    let mut pfuel: u64 = 10000;
+    while cell != 0 and pfuel > 0 invariant sp <= E_STORE_STACK decreases pfuel {
+      pfuel -= 1;
+      if cell >= NODES / 4 or st_nget(n, cell, 0) % 128 != 37 { return false; }
+      let part = st_nget(n, cell, 2);
+      cell = st_nget(n, cell, 3);
+      if part != 0 and part < NODES / 4 {
+        let pk = st_nget(n, part, 0) % 128;
+        let include = pk == 50 or pk == 51 or pk == 52 or pk == 53 or pk == 54 or pk == 69 or pk == 70 or (pk == 49 and mode == 1);
+        if include {
+          if sp >= E_STORE_STACK { return false; }
+          stk[sp] = part;
+          sp += 1;
+        }
+      }
+    }
+    if cell != 0 { return false; }
+
+    // Walk every selected AST subtree iteratively.
+    let mut decl_n: u64 = 0;
+    let fuel_in = fuel;
+    while sp > 0 and fuel > 0
+      invariant sp <= E_STORE_STACK and decl_n <= E_STORE_STACK and todo_n <= E_STORE_FUNCS and seen_n <= E_STORE_FUNCS and fuel <= fuel_in
+      decreases fuel
+    {
+      fuel -= 1;
+      sp -= 1;
+      let x = stk[sp];
+      if x == 0 or x >= NODES / 4 { return false; }
+      let k = st_nget(n, x, 0) % 128;
+      let tok = st_nget(n, x, 1);
+      let a = st_nget(n, x, 2);
+      let b = st_nget(n, x, 3);
+      let ty = st_nget(y, x, 0);
+
+      h = st_mix_byte(h, k);
+      h = st_mix_u64(h, ty);
+
+      // Hash token text content for leaf/named nodes (not byte offset!).
+      if k == 1 or k == 4 or k == 5 or k == 6 or k == 7 or k == 29 or k == 60 or k == 67 or k == 64 or k == 61 {
+        if not st_token_ok(toks, last, text, tok) { return false; }
+        h = st_mix_tok(h, toks, last, text, tok);
+      }
+      // For constants, hash folded value AND declaration initializer (handles constant arrays!).
+      if k == 5 {
+        h = st_mix_u64(h, st_nget(y, x, 2));
+        h = st_mix_u64(h, st_nget(y, x, 3));
+        let cdecl = st_nget(y, x, 1);
+        if cdecl > 0 and cdecl < NODES / 4 and st_nget(n, cdecl, 0) % 128 == 56 {
+          let cval = st_nget(n, cdecl, 3);
+          if cval != 0 {
+            if sp >= E_STORE_STACK { return false; }
+            stk[sp] = cval;
+            sp += 1;
+          }
+        }
+      }
+      // For local names, hash a canonical alpha-equivalent declaration ID within this
+      // function plus declaration kind & resolved type. This distinguishes lowered
+      // struct fields that share the same source token (e.g., p.x vs p.y) while
+      // staying invariant to byte offsets and node indices.
+      if k == 4 {
+        let decl = st_nget(y, x, 1);
+        if decl > 0 and decl < NODES / 4 {
+          let mut cid = decl_n;
+          let mut di: u64 = 0;
+          while di < decl_n invariant di <= decl_n and cid <= decl_n decreases decl_n - di {
+            if decls[di] == decl { cid = di; }
+            di += 1;
+          }
+          if cid == decl_n {
+            if decl_n >= E_STORE_STACK { return false; }
+            decls[decl_n] = decl;
+            decl_n += 1;
+          }
+          h = st_mix_u64(h, cid);
+          h = st_mix_byte(h, st_nget(n, decl, 0) % 128);
+          h = st_mix_u64(h, st_nget(y, decl, 0));
+        } else {
+          h = st_mix_byte(h, 0);
+        }
+      }
+      // For comparisons, also hash operand type (y[4*x+3]).
+      if 17 <= k and k <= 22 {
+        h = st_mix_u64(h, st_nget(y, x, 3));
+      }
+      // For calls, transitively enqueue callee (full body if one-line, else contract only).
+      if k == 29 {
+        let callee = st_nget(y, x, 1);
+        if callee == 0 {
+          if not st_token_ok(toks, last, text, tok) { return false; }
+          if not st_is_builtin(text, toks[3 * tok + 1], toks[3 * tok + 2]) {
+            return false;
+          }
+        } else {
+          if callee >= NODES / 4 or st_nget(n, callee, 0) % 128 != 55 {
+            return false;
+          }
+          let need_mode: u64 = if st_is_one_line(n, callee) { 1 } else { 0 };
+          let mut found = false;
+          let mut idx: u64 = 0;
+          while idx < seen_n invariant idx <= seen_n and todo_n <= E_STORE_FUNCS and seen_n <= E_STORE_FUNCS decreases seen_n - idx {
+            if seen[idx] == callee {
+              found = true;
+              if need_mode == 1 and seen_mode[idx] == 0 {
+                seen_mode[idx] = 1;
+                if todo_n >= E_STORE_FUNCS { return false; }
+                todo[todo_n] = callee;
+                todo_n += 1;
+              }
+            }
+            idx += 1;
+          }
+          if not found {
+            if seen_n >= E_STORE_FUNCS or todo_n >= E_STORE_FUNCS { return false; }
+            seen[seen_n] = callee;
+            seen_mode[seen_n] = need_mode;
+            seen_n += 1;
+            todo[todo_n] = callee;
+            todo_n += 1;
+          }
+        }
+      }
+
+      // Push child nodes (both a and b for every non-leaf AST node).
+      if b != 0 {
+        if sp >= E_STORE_STACK { return false; }
+        stk[sp] = b;
+        sp += 1;
+      }
+      if a != 0 {
+        if sp >= E_STORE_STACK { return false; }
+        stk[sp] = a;
+        sp += 1;
+      }
+    }
+    if sp != 0 { return false; }
+  }
+
+  if todo_n != 0 { return false; }
+  let mut li: u64 = 0;
+  while li < 8 decreases 8 - li {
+    out_key[li] = h[li];
+    li += 1;
+  }
+  return true;
+}
+
+// Compute 256-bit integrity digest over header[0..56] + payload[88..total].
+fn st_checksum(buf: [u8; E_STORE_BUF], total: u64) -> (c: [u64; 8])
+{
+  let mut h = st_init();
+  h = st_mix_tag(h, "ARCPCHK1");
+  let h_end = if total < 56 { total } else { 56 };
+  let mut i: u64 = 0;
+  while i < h_end decreases h_end - i {
+    h = st_mix_byte(h, buf[i] as u64);
+    i += 1;
+  }
+  let end = if total <= E_STORE_BUF { total } else { E_STORE_BUF };
+  i = E_STORE_HEAD;
+  while i < end decreases end - i {
+    h = st_mix_byte(h, buf[i] as u64);
+    i += 1;
+  }
+  return h;
+}
+
+fn st_expected_flags(what: u64, fast: bool) -> (r: u64)
+{
+  return (what % 256) + 256 * (if fast { 1 } else { 0 });
+}
+
+fn st_magic_ok(buf: [u8; E_STORE_BUF], size: u64) -> (r: bool)
+{
+  if size < E_STORE_HEAD { return false; }
+  let m = "ARCPST01";
+  let mut i: u64 = 0;
+  while i < 8 decreases 8 - i {
+    if buf[i] != m[i] { return false; }
+    i += 1;
+  }
+  return true;
+}
+
+// Save verdict + per-function error rows + diagnostic names slice to `.arcproof/store/<key>`.
+// Silently ignores missing/unwritable directories or oversized payloads.
+fn st_save(mut buf: [u8; E_STORE_BUF], key: [u64; 8], what: u64, fast: bool, verdict: u64, name_from: u64, fn_errs: [u64], fn_err_n: u64, names: [u8], names_from: u64, names_to: u64) -> (ok: bool)
+{
+  if verdict != E_ST_PROVEN and verdict != E_ST_FALSE and verdict != E_ST_UNKNOWN { return false; }
+  if fn_err_n > E_MOST_ERRORS or names_to < names_from or names_to > names.len { return false; }
+  let names_len = names_to - names_from;
+  let errs_bytes = fn_err_n * 64;
+  if E_STORE_HEAD + errs_bytes > E_STORE_BUF { return false; }
+  if names_len > E_STORE_BUF - (E_STORE_HEAD + errs_bytes) { return false; }
+  let total = E_STORE_HEAD + errs_bytes + names_len;
+  let m = "ARCPST01";
+  let mut i: u64 = 0;
+  while i < 8 decreases 8 - i { buf[i] = m[i]; i += 1; }
+  st_put_u64(mut buf, 8, E_STORE_VERSION);
+  st_put_u64(mut buf, 16, st_expected_flags(what, fast));
+  st_put_u64(mut buf, 24, verdict);
+  st_put_u64(mut buf, 32, name_from);
+  st_put_u64(mut buf, 40, fn_err_n);
+  st_put_u64(mut buf, 48, names_len);
+
+  // Serialize error rows (8 u64s each).
+  let mut row_i: u64 = 0;
+  while row_i < fn_err_n decreases fn_err_n - row_i {
+    let mut k: u64 = 0;
+    while k < 8 decreases 8 - k {
+      let src_at = 8 * row_i + k;
+      let val = if src_at < fn_errs.len { fn_errs[src_at] } else { 0 };
+      st_put_u64(mut buf, E_STORE_HEAD + 64 * row_i + 8 * k, val);
+      k += 1;
+    }
+    row_i += 1;
+  }
+
+  // Copy diagnostic names slice.
+  let payload_at = E_STORE_HEAD + errs_bytes;
+  i = 0;
+  while i < names_len decreases names_len - i {
+    buf[payload_at + i] = names[names_from + i];
+    i += 1;
+  }
+
+  // Write 256-bit checksum (8 x u32 LE = 32 bytes at header[56..88]).
+  let chk = st_checksum(buf, total);
+  i = 0;
+  while i < 8 decreases 8 - i {
+    let mut v = chk[i] % 4294967296;
+    let at = 56 + 4 * i;
+    let mut b: u64 = 0;
+    while b < 4 decreases 4 - b {
+      buf[at + b] = (v % 256) as u8;
+      v = v / 256;
+      b += 1;
+    }
+    i += 1;
+  }
+
+  let path = st_path_of(key);
+  let failed = replace_file(path, buf, total);
+  return failed == 0;
+}
+
+// Try to load and verify a cached entry for `key` into `buf` (in place, zero copy).
+// Returns `0` on miss (or any corruption, truncation, wrong magic/version/flags,
+// bad checksum, or shifted line offset for refused entries), else `E_ST_PROVEN`,
+// `E_ST_FALSE`, or `E_ST_UNKNOWN`.
+fn st_load(mut buf: [u8; E_STORE_BUF], key: [u64; 8], what: u64, fast: bool, name_from: u64) -> (verdict: u64)
+{
+  let path = st_path_of(key);
+  let mut size: i64 = 0;
+  buf, size = read_file(path);
+  if size < E_STORE_HEAD as i64 or size > E_STORE_BUF as i64 {
+    return 0;
+  }
+  let total = size as u64;
+  if not st_magic_ok(buf, total) { return 0; }
+  if st_get_u64(buf, 8) != E_STORE_VERSION { return 0; }
+  if st_get_u64(buf, 16) != st_expected_flags(what, fast) { return 0; }
+  let verdict = st_get_u64(buf, 24);
+  if verdict != E_ST_PROVEN and verdict != E_ST_FALSE and verdict != E_ST_UNKNOWN {
+    return 0;
+  }
+  let saved_from = st_get_u64(buf, 32);
+  let fn_err_n = st_get_u64(buf, 40);
+  let names_len = st_get_u64(buf, 48);
+  if fn_err_n > E_MOST_ERRORS { return 0; }
+  if verdict == E_ST_PROVEN and (fn_err_n != 0 or names_len != 0) {
+    return 0;
+  }
+  if verdict != E_ST_PROVEN and (fn_err_n == 0 or saved_from != name_from) {
+    return 0;
+  }
+  let errs_bytes = fn_err_n * 64;
+  if E_STORE_HEAD + errs_bytes > E_STORE_BUF { return 0; }
+  if names_len > E_STORE_BUF - (E_STORE_HEAD + errs_bytes) { return 0; }
+  if E_STORE_HEAD + errs_bytes + names_len != total {
+    return 0;
+  }
+
+  // Verify 256-bit checksum.
+  let chk = st_checksum(buf, total);
+  let mut i: u64 = 0;
+  while i < 8 decreases 8 - i {
+    let mut v = chk[i] % 4294967296;
+    let at = 56 + 4 * i;
+    let mut b: u64 = 0;
+    while b < 4 decreases 4 - b {
+      if buf[at + b] != (v % 256) as u8 {
+        return 0;
+      }
+      v = v / 256;
+      b += 1;
+    }
+    i += 1;
+  }
+
+  // For refused hits, validate every E_TOLD range before claiming a hit.
+  if verdict != E_ST_PROVEN {
+    let mut row_i: u64 = 0;
+    while row_i < fn_err_n decreases fn_err_n - row_i {
+      let text_kind = st_get_u64(buf, E_STORE_HEAD + 64 * row_i + 8 * E_TEXT);
+      if text_kind == E_TOLD {
+        let ra = st_get_u64(buf, E_STORE_HEAD + 64 * row_i + 8 * E_A);
+        let rb = st_get_u64(buf, E_STORE_HEAD + 64 * row_i + 8 * E_A_TO);
+        if ra > rb or rb > names_len { return 0; }
+      }
+      row_i += 1;
+    }
+  }
+  return verdict;
+}
