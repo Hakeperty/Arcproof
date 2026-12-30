@@ -521,9 +521,15 @@ fn w_divide_by(c: [u64], d: i64, rest: bool, way: i64, m: i64, s: i64, below: bo
   }
   if way == 1 {
     if not rest {
-      if d > 1 { r = w_put4(r, 72, 193, 232, m as u8); }  // shr rax, n
+      if d == 2 and m == 1 {
+        r = w_put3(r, 72, 209, 232);  // shr rax, 1
+      } else if d > 1 {
+        r = w_put4(r, 72, 193, 232, m as u8);  // shr rax, n
+      }
     } else if d == 1 {
       r = w_put2(r, 49, 192);
+    } else if d <= 128 {
+      r = w_put3(r, 131, 224, (d - 1) as u8);  // and eax, n
     } else {
       r = w_put1(r, 37);  // and eax, n
       r = w_put_number(r, d - 1);
@@ -542,8 +548,12 @@ fn w_divide_by(c: [u64], d: i64, rest: bool, way: i64, m: i64, s: i64, below: bo
       // One more is one more time n away, which is ready before the product is.
       r = w_put3(r, 72, 137, 194);  // mov rdx, rax
       r = w_put4(r, 72, 193, 250, 63);  // sar rdx, 63
-      r = w_put2(r, 129, 226);  // and edx, n
-      r = w_put_number(r, d);
+      if d <= 127 {
+        r = w_put3(r, 131, 226, d as u8);  // and edx, n
+      } else {
+        r = w_put2(r, 129, 226);  // and edx, n
+        r = w_put_number(r, d);
+      }
       r = w_put3(r, 72, 41, 209);  // sub rcx, rdx
     } else if below {
       r = w_put3(r, 72, 137, 194);  // mov rdx, rax
@@ -568,8 +578,12 @@ fn w_divide_by(c: [u64], d: i64, rest: bool, way: i64, m: i64, s: i64, below: bo
     }
   }
   if rest {
-    r = w_put3(r, 72, 105, 192);  // imul rax, rax, n
-    r = w_put_number(r, d);
+    if d <= 127 {
+      r = w_put4(r, 72, 107, 192, d as u8);  // imul rax, rax, n
+    } else {
+      r = w_put3(r, 72, 105, 192);  // imul rax, rax, n
+      r = w_put_number(r, d);
+    }
     r = w_put3(r, 72, 41, 193);  // sub rcx, rax
     r = w_put3(r, 72, 137, 200);  // mov rax, rcx
   }
@@ -646,6 +660,33 @@ fn w_multiply(c: [u64], kept: u64, n: i32) -> (r: [u64; c.len])
   if kept > 4294967295 {
     r = w_wrong(r, 14);
     return r;
+  }
+  if n == 0 {
+    r = w_put2(r, 49, 192);  // xor eax, eax
+    return r;
+  }
+  if n == 1 {
+    if kept != 0 { r = w_use_place(r, 0, kept); }
+    return r;
+  }
+  if kept == 0 and n == 2 {
+    r = w_put3(r, 72, 1, 192);  // add rax, rax
+    return r;
+  }
+  if kept == 0 and n >= 4 {
+    let mut p: i64 = 4;
+    let mut shift: u8 = 2;
+    while p < n as i64 and p <= 536870912 and shift < 30
+      invariant 4 <= p and p <= 1073741824 and 2 <= shift and shift <= 30
+      decreases 30 - shift
+    {
+      p = p * 2;
+      shift = shift + 1;
+    }
+    if p == n as i64 {
+      r = w_put4(r, 72, 193, 224, shift);  // shl rax, shift
+      return r;
+    }
   }
   let short = n >= -128 and n <= 127;
   let at = if kept == 0 { 1 } else { (kept as i64 - 2147483648) as i32 };
