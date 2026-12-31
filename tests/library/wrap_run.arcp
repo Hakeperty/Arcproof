@@ -1,0 +1,61 @@
+// expect: proven
+// 3000 texts of letters, spaces and line breaks. The numbers come from a Python version that goes word by word.
+use "library/wrap.arcp";
+
+struct Done {
+  seed: u64,
+    sum: u64,
+    lines: u64,
+    }
+
+fn round(seed: u64, before: u64) -> (r: Done)
+  requires seed < 1000000 and before < 1000003
+  ensures r.seed < 1000000 and r.sum < 1000003 and r.lines <= 24
+{
+  let mut t = [97u8; 24];
+  let mut s = (seed * 7621 + 1) % 999983;
+  let width = 1 + s % 7;
+  let mut k: u64 = 0;
+  while k < 24
+    invariant s < 1000000
+    decreases 24 - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    let x = s % 10;
+    if x < 3 { t[k] = 32; }
+    if x == 3 { t[k] = 10; }
+    k += 1;
+  }
+  let mut sum = before;
+  let mut at: u64 = 0;
+  while at < 24
+    invariant at <= 24 and sum < 1000003
+    decreases 24 - at
+  {
+    let line = wrap_line(t, at, 24, width);
+    at = line.next;
+    sum = (sum * 31 + line.end) % 1000003;
+    sum = (sum * 31 + at) % 1000003;
+  }
+  return Done {
+    seed: s, sum: sum, lines: wrap_count(t, 0, 24, width) }
+  ;
+}
+
+fn main() {
+  let mut s: u64 = 21;
+  let mut sum: u64 = 0;
+  let mut lines: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 3000
+    invariant s < 1000000 and sum < 1000003 and k <= 3000 and lines <= 24 * k
+    decreases 3000 - k
+  {
+    let r = round(s, sum);
+    s = r.seed;
+    sum = r.sum;
+    lines += r.lines;
+    k += 1;
+  }
+  print(lines, " ", sum);
+}

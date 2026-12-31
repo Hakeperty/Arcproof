@@ -1033,6 +1033,43 @@ age true 42
 
 **Tested, not proven:** that every valid JSON input is accepted and every invalid one is refused (covered by `tests/library/json_cases.arcp`, 48 inputs).
 
+## wrap: breaking a text into lines
+
+| Function | What it does |
+|---|---|
+| `wrap_line(t, from, to, width)` | the next line of `t[from..to]`, as a `WrapLine { end, next }`: the line is `t[from..end]`, and the one behind it starts at `next` |
+| `wrap_count(t, from, to, width)` | how many lines there will be |
+| `wrap_trim(t, from, to)` | the end of the part without the spaces that stand there |
+| `wrap_skip(t, from, to)` | the first place in the part that has no space, or `to` |
+
+A line takes as many words as fit, has no spaces at its end, and ends early at a line break of the text. Only a word that is longer than the width alone is cut. The width counts bytes, so letters outside ASCII count for more than one, and a long word of them can be cut inside a letter.
+
+```arcp file=wrap.arcp
+use "library/wrap.arcp";
+
+fn main() {
+  let t = "Every line has as many words as fit.\nA line break stays.";
+  let mut at: u64 = 0;
+  while at < t.len
+    decreases t.len - at
+  {
+    let line = wrap_line(t, at, t.len, 16);
+    print("|", t[at..line.end]);
+    at = line.next;
+  }
+}
+```
+
+```text
+|Every line has
+|as many words as
+|fit.
+|A line break
+|stays.
+```
+
+**Proven**: all of this for `wrap_line`, and `arcproof contract` says that its contract allows exactly one answer. **Tested, not proven:** that `wrap_count` is the number of lines that the loop above gives.
+
 ## http: HTTP/1.1 heads and paths
 
 `library/http.arcp` parses HTTP/1.1 request and response heads from bytes, writes heads into a byte array requiring room, and percent-decodes request target paths while refusing `..` traversal past the root.

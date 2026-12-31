@@ -1,0 +1,18 @@
+// expect: proven
+// A line does not end in the middle of a word when the word would fit.
+use "library/wrap.arcp";
+
+fn next(t: [u8; 10]) -> (r: u64)
+  requires t[4] == 32 and t[0] != 32 and t[0] != 10 and t[1] != 10 and t[2] != 10 and t[3] != 32 and t[3] != 10
+  requires t[5] != 32 and t[5] != 10 and t[6] != 32 and t[6] != 10
+  requires t[7] != 32 and t[7] != 10
+  ensures r == 5
+{
+  let line = wrap_line(t, 0, 10, 6);
+  if line.next == 5 { return 5; }
+  return line.next;
+}
+
+fn main() {
+  print(next("abcd efghi"));
+}

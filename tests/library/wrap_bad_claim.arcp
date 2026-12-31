@@ -1,0 +1,14 @@
+// expect: refused AP0303
+// A line can be shorter than the width.
+use "library/wrap.arcp";
+
+fn full(t: [u8; 9]) -> (r: u64)
+  ensures r == 5
+{
+  let line = wrap_line(t, 0, 9, 5);
+  return line.end;
+}
+
+fn main() {
+  print(full("abcdefghi"));
+}
