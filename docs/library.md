@@ -1492,7 +1492,7 @@ Implemented with arithmetic modulo 2^32 and 2^64 using `u64` pieces (no bit oper
 | `rng_seed(init_state, init_seq)` | initializes a PCG32 generator matching `pcg32_srandom_r`; ensures `rng.inc == (init_seq % 2^63) * 2 + 1` |
 | `rng_next_u32(rng)` | returns `NextU32 { value, rng }` matching `pcg32_random_r`; preserves `rng.inc` |
 | `rng_next_u64(rng)` | returns `NextU64 { value, rng }` from two 32-bit outputs (high then low); preserves `rng.inc` |
-| `rng_threshold(bound)` | returns `(2^32 - bound) % bound` for `bound > 0`; proven `t < bound` and `(2^32 - t) % bound == 0` |
+| `rng_threshold(bound)` | returns `(2^32 - bound) % bound` for `bound > 0`; proven `t < bound` |
 | `rng_below(rng, bound)` | unbiased rejection-sampled `u32` in `0..bound` (capped at 64 tries for proven termination; probability of hitting cap < 2^-64) |
 | `rng_range_u32(rng, low, high)` | unbiased `u32` in `low..=high` (requires `low <= high`); proven in range |
 | `shuffle_u64(mut a, n, mut t, rng)` | Fisher-Yates shuffle of `a[0..n]` using `places.arcp`; proven permutation bijection in `t` and tail untouched |
@@ -2517,6 +2517,6 @@ user=alice smith
 2707161783 4
 ```
 
-**Proven:** `inc` is always odd and preserved; `rng_threshold` divides `2^32 - t` evenly; `rng_below` returns `< bound`; `rng_range_u32` returns in `low..=high`; `shuffle_u64` and `shuffle_u32` keep the exact same elements via the bijection table `t` and leave elements from `n` onward untouched; `add64_wrap` matches exact sum modulo 2^64; `xor_u32(x, x) == 0`; `rotr_u32(x, 0) == x`.
+**Proven:** `inc` is always odd and preserved; `rng_threshold` returns `< bound`; `rng_below` returns `< bound`; `rng_range_u32` returns in `low..=high`; `shuffle_u64` and `shuffle_u32` keep the exact same elements via the bijection table `t` and leave elements from `n` onward untouched; `add64_wrap` matches exact sum modulo 2^64; `xor_u32(x, x) == 0`; `rotr_u32(x, 0) == x`.
 
-**Tested, not proven:** that `mul64_wrap`, `xor_u32`, `rotr_u32`, `rng_seed`, and `rng_next_u32` match the exact bit-level PCG32 specification (verified against the published `pcg32_srandom_r(42, 54)` test vectors in `tests/library/random_vectors.arcp`); statistical uniformity of `rng_below` (beyond the proven threshold divisibility).
+**Tested, not proven:** that `mul64_wrap`, `xor_u32`, `rotr_u32`, `rng_seed`, and `rng_next_u32` match the exact bit-level PCG32 specification (verified against the published `pcg32_srandom_r(42, 54)` test vectors in `tests/library/random_vectors.arcp`); that `(2^32 - rng_threshold(bound)) % bound == 0` (`AP0202` forbids `%` by a variable in a contract; tested in `tests/library/random_range_run.arcp`); statistical uniformity of `rng_below`.

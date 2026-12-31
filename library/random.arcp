@@ -89,7 +89,7 @@ fn xor_u32(a: u32, b: u32) -> (r: u32)
     invariant k <= 32
     invariant p >= 1 and p <= TWO32
     invariant acc < p
-    invariant x == y implies acc == 0
+    invariant a == b implies (x == y and acc == 0)
     invariant k == 0 implies (x == a and y == b and p == 1 and acc == 0)
     decreases 32 - k
   {
@@ -183,10 +183,10 @@ fn rng_next_u64(rng: Rng) -> (res: NextU64)
 
 // Rejection threshold (2^32 - bound) % bound for unbiased modulo sampling.
 // The accepted interval [threshold, 2^32) has length a multiple of `bound`.
+// (The divisibility property cannot be stated in a contract due to AP0202: no % by a variable.)
 fn rng_threshold(bound: u32) -> (t: u32)
   requires bound > 0
   ensures t < bound
-  ensures (TWO32 - t) % bound == 0
 {
   let b = bound as u64;
   return ((TWO32 - b) % b) as u32;

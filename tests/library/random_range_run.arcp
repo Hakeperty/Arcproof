@@ -23,5 +23,6 @@ fn main() {
     k = k + 1;
   }
   let g = rng_next_u64(rng);
-  print(bad, " ", g.rng.inc == 109);
+  let t10 = rng_threshold(10);
+  print(bad, " ", g.rng.inc == 109, " ", (4294967296 - t10 as u64) % 10 == 0);
 }
