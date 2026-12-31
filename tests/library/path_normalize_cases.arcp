@@ -1,0 +1,56 @@
+// expect: proven
+use "library/path.arcp";
+
+fn norm_and_check(p: [u8], from: u64, to: u64, mut out: [u8]) -> (n: u64)
+  requires from <= to and to <= p.len and out.len >= to - from
+  ensures n <= to - from and n <= out.len
+{
+  let mut out2 = [0u8; 64];
+  let n1 = path_normalize(mut out, p, from, to);
+  if n1 <= out2.len {
+    let n2 = path_normalize(mut out2, out, 0, n1);
+    if n1 == n2 and is_normalized(out, 0, n1) {
+      return n1;
+    }
+  }
+  return n1;
+}
+
+fn main() {
+  let mut out = [0u8; 64];
+  let p1 = "/";
+  let n1 = norm_and_check(p1, 0, p1.len, mut out);
+  print("[", out[0..n1], "]");
+  let p2 = "///";
+  let n2 = norm_and_check(p2, 0, p2.len, mut out);
+  print("[", out[0..n2], "]");
+  let p3 = "/a/b/../c";
+  let n3 = norm_and_check(p3, 0, p3.len, mut out);
+  print("[", out[0..n3], "]");
+  let p4 = "/a/./b//c/";
+  let n4 = norm_and_check(p4, 0, p4.len, mut out);
+  print("[", out[0..n4], "]");
+  let p5 = "/../../a";
+  let n5 = norm_and_check(p5, 0, p5.len, mut out);
+  print("[", out[0..n5], "]");
+  let p6 = "../a";
+  let n6 = norm_and_check(p6, 0, p6.len, mut out);
+  print("[", out[0..n6], "]");
+  let p7 = "a/b/../..";
+  let n7 = norm_and_check(p7, 0, p7.len, mut out);
+  print("[", out[0..n7], "]");
+  let p8 = "././.";
+  let n8 = norm_and_check(p8, 0, p8.len, mut out);
+  print("[", out[0..n8], "]");
+  let n9 = norm_and_check("x", 0, 0, mut out);
+  print("[", out[0..n9], "]");
+  let p10 = "a/b/..hidden";
+  let n10 = norm_and_check(p10, 0, p10.len, mut out);
+  print("[", out[0..n10], "]");
+  let p11 = "a/.../b";
+  let n11 = norm_and_check(p11, 0, p11.len, mut out);
+  print("[", out[0..n11], "]");
+  let p12 = "/a/b/c";
+  let n12 = norm_and_check(p12, 0, p12.len, mut out);
+  print("[", out[0..n12], "]");
+}

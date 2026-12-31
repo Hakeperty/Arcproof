@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/path.arcp";
+
+fn main() {
+  let p = "/a/b/c/d";
+  let mut out = [0u8; 4];
+  let _ = path_normalize(mut out, p, 0, p.len);
+}

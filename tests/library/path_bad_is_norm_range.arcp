@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/path.arcp";
+
+fn main() {
+  let p = "/a/b";
+  let _ = is_normalized(p, 3, 2);
+}

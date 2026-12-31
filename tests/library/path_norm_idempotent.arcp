@@ -1,0 +1,28 @@
+// expect: proven
+use "library/path.arcp";
+
+fn check_idempotent(p: [u8], from: u64, to: u64, mut out1: [u8], mut out2: [u8]) -> (ok: bool)
+  requires from <= to and to <= p.len and out1.len >= to - from and out2.len >= to - from
+  ensures ok
+{
+  let n1 = path_normalize(mut out1, p, from, to);
+  let n2 = path_normalize(mut out2, out1, 0, n1);
+  if not is_normalized(out1, 0, n1) { return false; }
+  if n2 != n1 { return false; }
+  let mut k: u64 = 0;
+  while k < n1
+    invariant k <= n1
+    decreases n1 - k
+  {
+    if out2[k] != out1[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+fn main() {
+  let p = "/a/./b/../c//d/";
+  let mut out1 = [0u8; 32];
+  let mut out2 = [0u8; 32];
+  let _ = check_idempotent(p, 0, p.len, mut out1, mut out2);
+}

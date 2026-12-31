@@ -1,0 +1,19 @@
+// expect: proven
+use "library/path.arcp";
+
+fn check_dir(p: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= p.len
+  ensures from <= r and r <= to
+  ensures r > from + 1 implies p[r - 1] != 47
+{
+  return path_dir_end(p, from, to);
+}
+
+fn main() {
+  let p = "/a/b/c.txt";
+  let r1 = check_dir(p, 0, p.len);
+  let root = "/";
+  let r2 = check_dir(root, 0, root.len);
+  let r3 = check_dir(root, 0, 0);
+  print(r1, " ", r2, " ", r3);
+}

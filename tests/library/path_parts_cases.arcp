@@ -1,0 +1,44 @@
+// expect: proven
+use "library/path.arcp";
+
+fn main() {
+  let p1 = "/a/b/file.txt";
+  let d1 = path_dir_end(p1, 0, p1.len); let bs1 = path_base_start(p1, 0, p1.len); let be1 = path_base_end(p1, 0, p1.len); let es1 = path_ext_start(p1, 0, p1.len);
+  if bs1 <= be1 and es1 <= be1 { print("dir=[", p1[0..d1], "] base=[", p1[bs1..be1], "] ext=[", p1[es1..be1], "]"); }
+
+  let p2 = "/a/b/archive.tar.gz";
+  let d2 = path_dir_end(p2, 0, p2.len); let bs2 = path_base_start(p2, 0, p2.len); let be2 = path_base_end(p2, 0, p2.len); let es2 = path_ext_start(p2, 0, p2.len);
+  if bs2 <= be2 and es2 <= be2 { print("dir=[", p2[0..d2], "] base=[", p2[bs2..be2], "] ext=[", p2[es2..be2], "]"); }
+
+  let p3 = "/a/b/.gitignore";
+  let d3 = path_dir_end(p3, 0, p3.len); let bs3 = path_base_start(p3, 0, p3.len); let be3 = path_base_end(p3, 0, p3.len); let es3 = path_ext_start(p3, 0, p3.len);
+  if bs3 <= be3 and es3 <= be3 { print("dir=[", p3[0..d3], "] base=[", p3[bs3..be3], "] ext=[", p3[es3..be3], "]"); }
+
+  let p4 = "/a/b/";
+  let d4 = path_dir_end(p4, 0, p4.len); let bs4 = path_base_start(p4, 0, p4.len); let be4 = path_base_end(p4, 0, p4.len); let es4 = path_ext_start(p4, 0, p4.len);
+  if bs4 <= be4 and es4 <= be4 { print("dir=[", p4[0..d4], "] base=[", p4[bs4..be4], "] ext=[", p4[es4..be4], "]"); }
+
+  let p5 = "///";
+  let d5 = path_dir_end(p5, 0, p5.len); let bs5 = path_base_start(p5, 0, p5.len); let be5 = path_base_end(p5, 0, p5.len); let es5 = path_ext_start(p5, 0, p5.len);
+  if bs5 <= be5 and es5 <= be5 { print("dir=[", p5[0..d5], "] base=[", p5[bs5..be5], "] ext=[", p5[es5..be5], "]"); }
+
+  let p6 = "file.rs";
+  let d6 = path_dir_end(p6, 0, p6.len); let bs6 = path_base_start(p6, 0, p6.len); let be6 = path_base_end(p6, 0, p6.len); let es6 = path_ext_start(p6, 0, p6.len);
+  if bs6 <= be6 and es6 <= be6 { print("dir=[", p6[0..d6], "] base=[", p6[bs6..be6], "] ext=[", p6[es6..be6], "]"); }
+
+  let p7 = "noext";
+  let d7 = path_dir_end(p7, 0, p7.len); let bs7 = path_base_start(p7, 0, p7.len); let be7 = path_base_end(p7, 0, p7.len); let es7 = path_ext_start(p7, 0, p7.len);
+  if bs7 <= be7 and es7 <= be7 { print("dir=[", p7[0..d7], "] base=[", p7[bs7..be7], "] ext=[", p7[es7..be7], "]"); }
+
+  let p8 = "x";
+  let d8 = path_dir_end(p8, 0, 0); let bs8 = path_base_start(p8, 0, 0); let be8 = path_base_end(p8, 0, 0); let es8 = path_ext_start(p8, 0, 0);
+  if bs8 <= be8 and es8 <= be8 { print("dir=[", p8[0..d8], "] base=[", p8[bs8..be8], "] ext=[", p8[es8..be8], "]"); }
+
+  let mut j = [0u8; 32];
+  let n = path_join(mut j, "/usr", 0, 4, "local/bin", 0, 9);
+  print("join=[", j[0..n], "]");
+  let n2 = path_join(mut j, "/usr/", 0, 5, "bin", 0, 3);
+  print("join2=[", j[0..n2], "]");
+  let n3 = path_join(mut j, "/usr", 0, 4, "/etc", 0, 4);
+  print("join3=[", j[0..n3], "]");
+}

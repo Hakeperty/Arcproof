@@ -1,0 +1,23 @@
+// expect: proven
+use "library/path.arcp";
+
+fn check_base(p: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= p.len
+  ensures r <= to - from
+{
+  let b_from = path_base_start(p, from, to);
+  let b_to = path_base_end(p, from, to);
+  if b_from <= b_to {
+    return b_to - b_from;
+  }
+  return 0;
+}
+
+fn main() {
+  let p = "/a/b/file.txt";
+  let r1 = check_base(p, 0, p.len);
+  let root = "///";
+  let r2 = check_base(root, 0, root.len);
+  let r3 = check_base(root, 0, 0);
+  print(r1, " ", r2, " ", r3);
+}

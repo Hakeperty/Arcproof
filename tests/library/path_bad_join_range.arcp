@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/path.arcp";
+
+fn main() {
+  let mut out = [0u8; 16];
+  let _ = path_join(mut out, "abc", 2, 1, "def", 0, 3);
+}

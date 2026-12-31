@@ -1,0 +1,26 @@
+// expect: proven
+use "library/path.arcp";
+
+fn check_join_basic(mut out: [u8]) -> (end: u64)
+  requires out.len >= 14
+  ensures end == 14 and out[4] == 47
+{
+  return path_join(mut out, "/usr", 0, 4, "local/bin", 0, 9);
+}
+
+fn check_join_abs(mut out: [u8]) -> (end: u64)
+  requires out.len >= 4
+  ensures end == 4 and out[0] == 47
+{
+  return path_join(mut out, "/usr", 0, 4, "/etc", 0, 4);
+}
+
+fn main() {
+  let mut out = [0u8; 32];
+  let r1 = check_join_basic(mut out);
+  let r2 = check_join_abs(mut out);
+  let r3 = path_join(mut out, "/usr/", 0, 5, "bin", 0, 3);
+  let r4 = path_join(mut out, "x", 0, 0, "rel", 0, 3);
+  let r5 = path_join(mut out, "dir", 0, 3, "x", 0, 0);
+  print(r1, " ", r2, " ", r3, " ", r4, " ", r5);
+}

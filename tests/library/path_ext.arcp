@@ -1,0 +1,20 @@
+// expect: proven
+use "library/path.arcp";
+
+fn check_ext(p: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= p.len
+  ensures from <= r and r <= to
+  ensures (r < to and p[r] != 47) implies p[r] == 46
+{
+  return path_ext_start(p, from, to);
+}
+
+fn main() {
+  let p = "/a/b/archive.tar.gz";
+  let r1 = check_ext(p, 0, p.len);
+  let b = ".gitignore";
+  let r2 = path_ext_in_base(b, 0, b.len);
+  let c = "notes.md";
+  let r3 = path_ext_in_base(c, 0, c.len);
+  print(r1, " ", r2, " ", r3);
+}

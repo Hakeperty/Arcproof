@@ -1,0 +1,422 @@
+// File paths as parts of byte arrays (t, from, to).
+// Slashes are '/' (47) and dots are '.' (46).
+// Every function checks its bounds; path_normalize proves that its output has no "//",
+// no trailing "/" (except for "/"), no "." segment, no ".." segment, preserves whether
+// the path is absolute or relative, and is idempotent.
+use "text.arcp";
+use "write.arcp";
+
+// Is byte `c` a slash '/' (47)?
+fn is_slash(c: u8) -> (r: bool) = c == 47;
+
+// Is the path part p[from..to] absolute (starts with '/')?
+fn path_is_abs(p: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= p.len
+  ensures r == (from < to and p[from] == 47)
+{
+  return from < to and p[from] == 47;
+}
+
+// End of p[from..to] with any trailing slashes removed.
+// Returns `from` if the whole slice is empty or contains only slashes.
+fn trim_trailing_slashes(p: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= p.len
+  ensures from <= r and r <= to
+  ensures forall i in r..to: p[i] == 47
+  ensures r > from implies p[r - 1] != 47
+{
+  let mut k = to;
+  while k > from and p[k - 1] == 47
+    invariant from <= k and k <= to
+    invariant forall i in k..to: p[i] == 47
+    decreases k - from
+  {
+    k = k - 1;
+  }
+  return k;
+}
+
+// One past the last slash in p[from..to], or `from` if there is no slash.
+fn after_last_slash(p: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= p.len
+  ensures from <= r and r <= to
+  ensures forall i in r..to: p[i] != 47
+  ensures r > from implies p[r - 1] == 47
+{
+  let mut k = to;
+  while k > from and p[k - 1] != 47
+    invariant from <= k and k <= to
+    invariant forall i in k..to: p[i] != 47
+    decreases k - from
+  {
+    k = k - 1;
+  }
+  return k;
+}
+
+// Index of the last '.' (46) in p[from..to], or `to` if there is none.
+fn last_dot(p: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= p.len
+  ensures from <= r and r <= to
+  ensures r < to implies p[r] == 46
+  ensures r < to implies forall i in r + 1..to: p[i] != 46
+  ensures r == to implies forall i in from..to: p[i] != 46
+{
+  let mut k = to;
+  while k > from
+    invariant from <= k and k <= to
+    invariant forall i in k..to: p[i] != 46
+    decreases k - from
+  {
+    k = k - 1;
+    if p[k] == 46 {
+      return k;
+    }
+  }
+  return to;
+}
+
+// End of the base name of p[from..to] (trailing slashes removed).
+// For "/" or "///", returns from + 1 ("/"). For "", returns `from`.
+fn path_base_end(p: [u8], from: u64, to: u64) -> (b_to: u64)
+  requires from <= to and to <= p.len
+  ensures from <= b_to and b_to <= to
+  ensures from == to implies b_to == from
+  ensures (from < to and forall i in from..to: p[i] == 47) implies b_to == from + 1
+  ensures (b_to > from and (b_to > from + 1 or p[from] != 47)) implies (
+    p[b_to - 1] != 47 and forall i in b_to..to: p[i] == 47
+  )
+{
+  let e = trim_trailing_slashes(p, from, to);
+  if e == from {
+    if from < to {
+      return from + 1;
+    }
+    return from;
+  }
+  return e;
+}
+
+// Start of the base name of p[from..to].
+// For "/" or "///", returns `from`. For "", returns `from`.
+fn path_base_start(p: [u8], from: u64, to: u64) -> (b_from: u64)
+  requires from <= to and to <= p.len
+  ensures from <= b_from and b_from <= to
+  ensures from == to implies b_from == from
+  ensures (from < to and forall i in from..to: p[i] == 47) implies b_from == from
+  ensures (from < to and not (forall i in from..to: p[i] == 47)) implies (
+    b_from < to and p[b_from] != 47 and
+    (b_from == from or p[b_from - 1] == 47)
+  )
+{
+  let e = trim_trailing_slashes(p, from, to);
+  if e == from {
+    return from;
+  }
+  return after_last_slash(p, from, e);
+}
+
+// End index `d_end` of the folder part p[from..d_end] of p[from..to].
+// Trailing slashes are stripped. For "/" or "/a", returns from + 1 ("/").
+// For relative paths with no slash ("a", "a/"), returns `from` (empty).
+fn path_dir_end(p: [u8], from: u64, to: u64) -> (d_end: u64)
+  requires from <= to and to <= p.len
+  ensures from <= d_end and d_end <= to
+  ensures from == to implies d_end == from
+  ensures d_end > from + 1 implies p[d_end - 1] != 47
+  ensures (d_end == from + 1 and p[from] == 47) implies p[d_end - 1] == 47
+{
+  let e = trim_trailing_slashes(p, from, to);
+  if e == from {
+    if from < to {
+      return from + 1;
+    }
+    return from;
+  }
+  let s = after_last_slash(p, from, e);
+  if s == from {
+    return from;
+  }
+  // There is a slash at s - 1. Trim any repeated slashes right before it.
+  let d = trim_trailing_slashes(p, from, s);
+  if d == from {
+    // Only leading slashes before the base name: keep root "/".
+    return from + 1;
+  }
+  return d;
+}
+
+// Start index of the extension inside a base name p[b_from..b_to], including the leading '.'.
+// A leading dot (e.g. ".gitignore") is not an extension. Returns `b_to` when there is none.
+fn path_ext_in_base(p: [u8], b_from: u64, b_to: u64) -> (e_from: u64)
+  requires b_from <= b_to and b_to <= p.len
+  ensures b_from <= e_from and e_from <= b_to
+  ensures e_from < b_to implies e_from > b_from
+  ensures e_from < b_to implies p[e_from] == 46
+  ensures e_from < b_to implies forall i in e_from + 1..b_to: p[i] != 46
+{
+  if b_to - b_from <= 1 {
+    return b_to;
+  }
+  let d = last_dot(p, b_from, b_to);
+  if d == b_to or d == b_from {
+    return b_to;
+  }
+  return d;
+}
+
+// Start index of the file extension of p[from..to], including the leading '.'.
+// The extension is p[path_ext_start(p, from, to)..path_base_end(p, from, to)].
+// A leading dot in the base name (e.g. ".gitignore") is not an extension.
+// When there is no extension, returns path_base_end(p, from, to).
+fn path_ext_start(p: [u8], from: u64, to: u64) -> (e_from: u64)
+  requires from <= to and to <= p.len
+  ensures from <= e_from and e_from <= to
+  ensures (e_from < to and p[e_from] != 47) implies p[e_from] == 46
+{
+  let e = trim_trailing_slashes(p, from, to);
+  if e == from {
+    if from < to {
+      return from + 1;
+    }
+    return from;
+  }
+  let s = after_last_slash(p, from, e);
+  let r = path_ext_in_base(p, s, e);
+  return r;
+}
+
+// Join two paths a[a_from..a_to] and b[b_from..b_to] into `out`.
+// If `b` is absolute, returns `b`. If either is empty, returns the other.
+// Otherwise inserts '/' between them unless `a` already ends with '/'.
+// Saturates at `out.len` if the buffer is too small.
+fn path_join(mut out: [u8], a: [u8], a_from: u64, a_to: u64, b: [u8], b_from: u64, b_to: u64) -> (end: u64)
+  requires a_from <= a_to and a_to <= a.len and b_from <= b_to and b_to <= b.len
+  ensures end <= out.len
+  ensures (b_from < b_to and b[b_from] == 47 and b_to - b_from <= out.len) implies (
+    end == b_to - b_from and forall i in 0..end: out[i] == b[b_from + i]
+  )
+  ensures (a_from == a_to and b_to - b_from <= out.len) implies (
+    end == b_to - b_from and forall i in 0..end: out[i] == b[b_from + i]
+  )
+  ensures (b_from == b_to and a_to - a_from <= out.len) implies (
+    end == a_to - a_from and forall i in 0..end: out[i] == a[a_from + i]
+  )
+  ensures (a_from < a_to and b_from < b_to and b[b_from] != 47 and a[a_to - 1] == 47 and (a_to - a_from) <= out.len and (b_to - b_from) <= out.len - (a_to - a_from)) implies (
+    end == (a_to - a_from) + (b_to - b_from) and
+    (forall i in 0..a_to - a_from: out[i] == a[a_from + i]) and
+    (forall i in 0..b_to - b_from: out[(a_to - a_from) + i] == b[b_from + i])
+  )
+  ensures (a_from < a_to and b_from < b_to and b[b_from] != 47 and a[a_to - 1] != 47 and (a_to - a_from) < out.len and (b_to - b_from) <= out.len - (a_to - a_from) - 1) implies (
+    end == (a_to - a_from) + 1 + (b_to - b_from) and
+    (forall i in 0..a_to - a_from: out[i] == a[a_from + i]) and
+    out[a_to - a_from] == 47 and
+    (forall i in 0..b_to - b_from: out[(a_to - a_from) + 1 + i] == b[b_from + i])
+  )
+{
+  if b_from < b_to and b[b_from] == 47 {
+    return put_part(mut out, 0, b, b_from, b_to);
+  }
+  if a_from == a_to {
+    return put_part(mut out, 0, b, b_from, b_to);
+  }
+  if b_from == b_to {
+    return put_part(mut out, 0, a, a_from, a_to);
+  }
+  let mut end = put_part(mut out, 0, a, a_from, a_to);
+  if a[a_to - 1] != 47 {
+    end = put_byte(mut out, end, 47);
+  }
+  end = put_part(mut out, end, b, b_from, b_to);
+  return end;
+}
+
+// Does p[from..to] satisfy all normalization invariants?
+// No "//", no trailing "/" (except "/"), no "." segment, no ".." segment.
+fn is_normalized(p: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= p.len
+  ensures r == (
+    (forall i in from..to: (i + 1 < to) implies not (p[i] == 47 and p[i + 1] == 47)) and
+    (to - from > 1 implies p[to - 1] != 47) and
+    (forall i in from..to: not (p[i] == 46 and (i == from or p[i - 1] == 47) and (i + 1 == to or p[i + 1] == 47))) and
+    (forall i in from..to: not (i + 1 < to and p[i] == 46 and p[i + 1] == 46 and (i == from or p[i - 1] == 47) and (i + 2 == to or p[i + 2] == 47)))
+  )
+{
+  if to - from > 1 and p[to - 1] == 47 {
+    return false;
+  }
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    invariant forall i in from..k: (i + 1 < to) implies not (p[i] == 47 and p[i + 1] == 47)
+    invariant forall i in from..k: not (p[i] == 46 and (i == from or p[i - 1] == 47) and (i + 1 == to or p[i + 1] == 47))
+    invariant forall i in from..k: not (i + 1 < to and p[i] == 46 and p[i + 1] == 46 and (i == from or p[i - 1] == 47) and (i + 2 == to or p[i + 2] == 47))
+    decreases to - k
+  {
+    if k + 1 < to and p[k] == 47 and p[k + 1] == 47 {
+      return false;
+    }
+    if p[k] == 46 and (k == from or p[k - 1] == 47) and (k + 1 == to or p[k + 1] == 47) {
+      return false;
+    }
+    if k + 1 < to and p[k] == 46 and p[k + 1] == 46 and (k == from or p[k - 1] == 47) and (k + 2 == to or p[k + 2] == 47) {
+      return false;
+    }
+    k = k + 1;
+  }
+  return true;
+}
+
+// Pop the last segment from out[0..w], keeping at least `min_w` bytes (1 for "/", 0 for relative).
+fn pop_segment(out: [u8], min_w: u64, w: u64) -> (nw: u64)
+  requires min_w <= w and w <= out.len
+  requires min_w == 0 or (min_w == 1 and out[0] == 47)
+  requires forall i in 0..w: (i + 1 < w) implies not (out[i] == 47 and out[i + 1] == 47)
+  requires w > 1 implies out[w - 1] != 47
+  ensures min_w <= nw and nw <= w
+  ensures nw == min_w or (nw > min_w and nw < w and out[nw] == 47)
+  ensures nw > 1 implies out[nw - 1] != 47
+{
+  if w == min_w {
+    return w;
+  }
+  let s = after_last_slash(out, min_w, w);
+  if s > min_w {
+    return s - 1;
+  }
+  return min_w;
+}
+
+// Append a normal segment p[seg_start..seg_start + seg_len] (containing no '/',
+// and not equal to "." or "..") to the normalized path in out[0..w].
+fn append_segment(mut out: [u8], min_w: u64, w: u64, p: [u8], seg_start: u64, seg_len: u64) -> (nw: u64)
+  requires min_w <= 1 and min_w <= w and w <= out.len
+  requires seg_len >= 1 and seg_start <= p.len and seg_len <= p.len - seg_start
+  requires forall i in 0..seg_len: p[seg_start + i] != 47
+  requires not (seg_len == 1 and p[seg_start] == 46)
+  requires not (seg_len == 2 and p[seg_start] == 46 and p[seg_start + 1] == 46)
+  requires min_w == 0 or (min_w == 1 and out[0] == 47)
+  requires min_w == 0 implies (w == 0 or out[0] != 47)
+  requires forall i in 0..w: (i + 1 < w) implies not (out[i] == 47 and out[i + 1] == 47)
+  requires w > 1 implies out[w - 1] != 47
+  requires forall i in 0..w: not (out[i] == 46 and (i == 0 or out[i - 1] == 47) and (i + 1 == w or out[i + 1] == 47))
+  requires forall i in 0..w: not (i + 1 < w and out[i] == 46 and out[i + 1] == 46 and (i == 0 or out[i - 1] == 47) and (i + 2 == w or out[i + 2] == 47))
+  requires (if w > min_w { 1 } else { 0 }) + seg_len <= out.len - w
+  ensures nw == w + (if w > min_w { 1 } else { 0 }) + seg_len
+  ensures nw <= out.len
+  ensures min_w == 0 or (min_w == 1 and out[0] == 47)
+  ensures min_w == 0 implies (nw == 0 or out[0] != 47)
+  ensures forall i in 0..w: out[i] == old(out)[i]
+  ensures w > min_w implies out[w] == 47
+  ensures forall i in 0..seg_len: out[w + (if w > min_w { 1 } else { 0 }) + i] == p[seg_start + i]
+  ensures forall i in 0..nw: (i + 1 < nw) implies not (out[i] == 47 and out[i + 1] == 47)
+  ensures nw > 1 implies out[nw - 1] != 47
+  ensures forall i in 0..nw: not (out[i] == 46 and (i == 0 or out[i - 1] == 47) and (i + 1 == nw or out[i + 1] == 47))
+  ensures forall i in 0..nw: not (i + 1 < nw and out[i] == 46 and out[i + 1] == 46 and (i == 0 or out[i - 1] == 47) and (i + 2 == nw or out[i + 2] == 47))
+{
+  let mut at = w;
+  if w > min_w {
+    out[at] = 47;
+    at = at + 1;
+  }
+  let mut j: u64 = 0;
+  while j < seg_len
+    invariant j <= seg_len and at + j <= out.len
+    invariant forall i in 0..w: out[i] == old(out)[i]
+    invariant w > min_w implies out[w] == 47
+    invariant forall i in 0..j: out[at + i] == p[seg_start + i]
+    decreases seg_len - j
+  {
+    out[at + j] = p[seg_start + j];
+    j = j + 1;
+  }
+  return at + seg_len;
+}
+
+// Normalise p[from..to] into `out`:
+// - Collapse repeated slashes ("//").
+// - Remove "." segments.
+// - Resolve ".." segments by popping the previous segment, without going above root.
+// - Remove trailing slashes (except for root "/").
+// - Absolute paths stay absolute; relative paths stay relative (empty when reduced to nothing).
+// Requires `out.len >= to - from` so the result always fits.
+fn path_normalize(mut out: [u8], p: [u8], from: u64, to: u64) -> (end: u64)
+  requires from <= to and to <= p.len and out.len >= to - from
+  ensures end <= to - from
+  ensures from < to and p[from] == 47 implies (end >= 1 and out[0] == 47)
+  ensures (from == to or p[from] != 47) implies (end == 0 or out[0] != 47)
+  ensures forall i in 0..end: (i + 1 < end) implies not (out[i] == 47 and out[i + 1] == 47)
+  ensures end > 1 implies out[end - 1] != 47
+  ensures forall i in 0..end: not (out[i] == 46 and (i == 0 or out[i - 1] == 47) and (i + 1 == end or out[i + 1] == 47))
+  ensures forall i in 0..end: not (i + 1 < end and out[i] == 46 and out[i + 1] == 46 and (i == 0 or out[i - 1] == 47) and (i + 2 == end or out[i + 2] == 47))
+  ensures (
+    (forall i in from..to: (i + 1 < to) implies not (p[i] == 47 and p[i + 1] == 47)) and
+    (to - from > 1 implies p[to - 1] != 47) and
+    (forall i in from..to: not (p[i] == 46 and (i == from or p[i - 1] == 47) and (i + 1 == to or p[i + 1] == 47))) and
+    (forall i in from..to: not (i + 1 < to and p[i] == 46 and p[i + 1] == 46 and (i == from or p[i - 1] == 47) and (i + 2 == to or p[i + 2] == 47)))
+  ) implies (
+    end == to - from and forall i in 0..end: out[i] == p[from + i]
+  )
+{
+  let abs = from < to and p[from] == 47;
+  let min_w: u64 = if abs { 1 } else { 0 };
+  let mut w: u64 = 0;
+  if abs {
+    out[0] = 47;
+    w = 1;
+  }
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    invariant min_w <= w and w <= to - from
+    invariant (w == min_w) or (w <= k - from)
+    invariant (k > from and k < to) implies p[k] == 47
+    invariant (w > min_w) implies k > from
+    invariant abs implies (w >= 1 and out[0] == 47)
+    invariant not abs implies (w == 0 or out[0] != 47)
+    invariant forall i in 0..w: (i + 1 < w) implies not (out[i] == 47 and out[i + 1] == 47)
+    invariant w > 1 implies out[w - 1] != 47
+    invariant forall i in 0..w: not (out[i] == 46 and (i == 0 or out[i - 1] == 47) and (i + 1 == w or out[i + 1] == 47))
+    invariant forall i in 0..w: not (i + 1 < w and out[i] == 46 and out[i + 1] == 46 and (i == 0 or out[i - 1] == 47) and (i + 2 == w or out[i + 2] == 47))
+    invariant (
+      (forall i in from..to: (i + 1 < to) implies not (p[i] == 47 and p[i + 1] == 47)) and
+      (to - from > 1 implies p[to - 1] != 47) and
+      (forall i in from..to: not (p[i] == 46 and (i == from or p[i - 1] == 47) and (i + 1 == to or p[i + 1] == 47))) and
+      (forall i in from..to: not (i + 1 < to and p[i] == 46 and p[i + 1] == 46 and (i == from or p[i - 1] == 47) and (i + 2 == to or p[i + 2] == 47)))
+    ) implies (
+      w == (if k == from { min_w } else { k - from }) and
+      forall i in 0..w: out[i] == p[from + i]
+    )
+    decreases to - k
+  {
+    let k0 = k;
+    // Skip slashes.
+    while k < to and p[k] == 47
+      invariant k0 <= k and k <= to
+      invariant (w == min_w) or (w <= k0 - from)
+      invariant (w > min_w) implies (k > k0 or (k < to and p[k] == 47))
+      invariant (abs and k0 == from) implies (k > from or (k < to and p[k] == 47))
+      invariant forall i in k0..k: p[i] == 47
+      decreases to - k
+    {
+      k = k + 1;
+    }
+    if k == to {
+      return w;
+    }
+    let seg_start = k;
+    let seg_end = find_byte(p, seg_start, to, 47);
+    let seg_len = seg_end - seg_start;
+    if seg_len == 1 and p[seg_start] == 46 {
+      // Skip "." segment.
+    } else if seg_len == 2 and p[seg_start] == 46 and p[seg_start + 1] == 46 {
+      // Pop last segment if any.
+      w = pop_segment(out, min_w, w);
+    } else {
+      // Normal segment: append separator if needed, then copy segment bytes.
+      w = append_segment(mut out, min_w, w, p, seg_start, seg_len);
+    }
+    k = seg_end;
+  }
+  return w;
+}

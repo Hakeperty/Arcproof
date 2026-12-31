@@ -997,3 +997,42 @@ true 4
 **Proven:** `utf8_encode` followed by `utf8_decode` returns the original `cp` and `utf8_len_of(cp)` (`tests/library/utf8_roundtrip_proof.arcp`); `utf8_decode` matches exact RFC 3629 byte formulas and rejects overlongs, surrogates, and code points above U+10FFFF; `utf8_validate_table` proves via a two-variable `forall` that every step `pos[i]..pos[i + 1]` decodes cleanly under RFC 3629 and gives the exact code point count `count`; `utf8_validate_and` proves every position marked `step[i - from] in 1..4` decodes cleanly; all indices and arithmetic are safe.
 
 **Tested, not proven:** `utf8_validate` and `utf8_find_invalid` only prove that the first step at `from` is valid (when `err > from`) and that `err` is invalid (when `err < to`), not that every intermediate step in `from..err` decodes; `utf8_count` only bounds `count <= to - from` rather than proving it equals the exact number of step starts. Covered by `tests/library/utf8_run_vectors.arcp`, `tests/library/utf8_invalid_cases.arcp`, and `tests/library/utf8_run_roundtrip_all.arcp`.
+
+## path: file paths
+
+Paths are parts of byte arrays `(p, from, to)` with `/` (47) as the separator and `.` (46) for dots.
+
+| Function | What it gives |
+|---|---|
+| `is_slash(c)` | whether byte `c` is `/` (47) |
+| `path_is_abs(p, from, to)` | whether `p[from..to]` starts with `/` |
+| `path_base_start(p, from, to)` | start index of the base name (trailing slashes ignored) |
+| `path_base_end(p, from, to)` | end index of the base name (`/` for all-slash paths, empty for `""`) |
+| `path_dir_end(p, from, to)` | end index of the folder part `p[from..d_end]` (trailing slashes stripped; `/` kept for root) |
+| `path_ext_in_base(p, b_from, b_to)` | start index of the extension inside a base name (including `.`; leading dot ignored) |
+| `path_ext_start(p, from, to)` | start index of the extension in `p[from..to]` (ends at `path_base_end`) |
+| `path_join(mut out, a, a_from, a_to, b, b_from, b_to)` | joins `a` and `b` into `out`; absolute `b` replaces `a`; saturates at `out.len` |
+| `is_normalized(p, from, to)` | whether `p[from..to]` has no `//`, no trailing `/` (except `/`), no `.` part, and no `..` part |
+| `path_normalize(mut out, p, from, to)` | normalises `p[from..to]` into `out`: collapses `//`, drops `.`, resolves `..` without going above root, drops trailing `/` |
+
+```arcp file=path.arcp
+use "library/path.arcp";
+
+fn main() {
+  let mut out = [0u8; 64];
+  let n = path_normalize(mut out, "/a/./b/../c//d/", 0, 15);
+  let bs = path_base_start(out, 0, n);
+  let be = path_base_end(out, 0, n);
+  let d = path_dir_end(out, 0, n);
+  let mut joined = [0u8; 64];
+  let j = path_join(mut joined, out, 0, n, "file.txt", 0, 8);
+  let es = path_ext_start(joined, 0, j);
+  print(out[0..n], " dir=", out[0..d], " base=", out[bs..be], " join=", joined[0..j], " ext=", joined[es..j]);
+}
+```
+
+```text
+/a/c/d dir=/a/c base=d join=/a/c/d/file.txt ext=.txt
+```
+
+Proven: `path_normalize` always produces output with no `//`, no trailing `/` (except `/`), no `.` segment, no `..` segment, preserves absolute vs relative, has length `<= to - from`, and is proven idempotent (if the input is already normalized, the exact same bytes and length are returned). `path_join` proves exact output bytes for all five cases when `out` has room. `path_dir_end`, `path_base_start`, `path_base_end`, and `path_ext_start` prove all index bounds and delimiter properties.

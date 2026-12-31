@@ -1,0 +1,20 @@
+// expect: proven
+use "library/path.arcp";
+
+fn check_abs(p: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= p.len
+  ensures r == (from < to and p[from] == 47)
+{
+  return path_is_abs(p, from, to);
+}
+
+fn main() {
+  let p = "/usr/local/bin/app";
+  let a = check_abs(p, 0, p.len);
+  let r = "usr/bin/app";
+  let b = check_abs(r, 0, r.len);
+  let c = check_abs(r, 0, 0);
+  if a and not b and not c {
+    print("ok");
+  }
+}
