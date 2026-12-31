@@ -594,6 +594,11 @@ fn c_t_read(m: [i64; C_SIZE], flags: i64) -> (r: [i64; C_SIZE])
   let v = c_rd(r, C_RET);
   let k = c_rd(r, C_RET2);
   r = c_push(r, k, v);
+  // An element at a place that depends on a name of the `forall` depends on it too, and so does what is read at a place with that
+  // element in it. What was read before is marked already, so one step is enough here.
+  if flags / 8 % 2 == 1 and k == 1 {
+    if not c_sum_has(r, v, c_rd(r, C_DEPENDS)) and c_depends_on_name(r, v) { r = c_add_depends(r, v); }
+  }
   if flags % 2 == 1 or k != 1 { return r; }
   // Each value was proven to fit when it was put in this array, on the way to here. Only here that is known.
   let elem = c_rd(r, rec + 1);

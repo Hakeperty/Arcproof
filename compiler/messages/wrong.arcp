@@ -1516,19 +1516,7 @@ fn j_in_forall(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) ->
   if inner != 0 { r = e_add_text(r, "a `forall` cannot stand in another one. One with two names is `forall i in 0..n, j in i..n: ...`"); }
   else if whole and j_kept(m, T_ABOUT) != 0 { r = e_add_text(r, "where the second name starts and ends cannot be an element that depends on the first"); }
   else if kind == 27 {
-    let mut reads = false;
-    let place = w_usage_of(n, e, 3);
-    let mut k = place;
-    if k < 1000000000 { k += 1; }
-    while k > 0
-      decreases k
-    {
-      k -= 1;
-      if x_kind(n, k) == 55 { k = 0; }
-      else if x_kind(n, k) == 27 { if x_is_in(n, k, place, f) { reads = true; } }
-    }
-    if reads { r = e_add_text(r, "an index in a `forall` cannot be an element itself"); }
-    else { r = e_add_text(r, "an index can have only one name of the `forall` in it. For every cell of a grid, write `forall i in 0..a.len: ...`; its row is `i / WIDTH` and its column `i % WIDTH`"); }
+    r = e_add_text(r, "an index can have only one name of the `forall` in it. For every cell of a grid, write `forall i in 0..a.len: ...`; its row is `i / WIDTH` and its column `i % WIDTH`");
   }
   else if kind == 29 { r = e_add_text(r, "a function that is called here cannot get a name of the `forall`. Write out what it calculates"); }
   else { r = e_add_text(r, "the names of a `forall` can be compared, added, subtracted, multiplied or divided by a fixed number, and used as an index"); }

@@ -1,0 +1,7 @@
+// expect: proven
+fn deep(a: [i32; 9], p: [i32; 9], q: [i32; 9]) -> (r: bool)
+  requires forall i in 0..9: 0 <= p[i] and p[i] < 9 and 0 <= q[i] and q[i] < 9
+  requires forall i in 0..9: a[p[q[i]]] > 3 and a[p[i] / 2] > 1 and a[p[p[i]] / 2] > 1
+  requires forall i in 0..9, j in i..9: a[p[i]] <= a[p[j]]
+  ensures a[p[q[4]]] > 3 and a[p[p[2]] / 2] > 1 and a[p[2]] <= a[p[7]]
+{ return true; }

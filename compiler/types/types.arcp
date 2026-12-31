@@ -1724,7 +1724,8 @@ fn t_look_in_forall(m: [u32], x: u64) -> (r: [u32; m.len]) {
   }
   if kind == 27 {
     let f = t_both_flags(t_both_flags(fa, fb), 4);
-    if fb % 4 == 3 or t_has(fb, 4) { return t_put_flags(r, x, f, here); }
+    // An element may stand in the index, as in `net[wire[k]]`, but never both names: not `a[i + j]`, and not `a[p[i] + j]`.
+    if fb % 4 == 3 { return t_put_flags(r, x, f, here); }
     return t_put_flags(r, x, f, rb);
   }
   if (kind == 28 or kind == 81) and t_nget(r, T_KIND, t_place_base(r, b)) == 27 { return t_put_flags(r, x, t_both_flags(fb, 0), rb); }
