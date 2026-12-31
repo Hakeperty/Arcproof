@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/dotenv.arcp";
+
+fn main() {
+  let src = "hello\\nworld";
+  let mut out = [0u8; 4];
+  let u = dotenv_unescape_double(src, 0, src.len, mut out);
+  let _ = u;
+}

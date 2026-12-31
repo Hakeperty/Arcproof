@@ -1,0 +1,17 @@
+// expect: proven
+use "library/dotenv.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let src = "HOST=localhost\nPORT=8080\n";
+  let mut ks = [0u64; 8];
+  let mut ke = [0u64; 8];
+  let mut vs = [0u64; 8];
+  let mut ve = [0u64; 8];
+  let mut vq = [0u8; 8];
+  let r = dotenv_parse(src, 0, src.len, mut ks, mut ke, mut vs, mut ve, mut vq);
+  let _c1 = check(r.count <= 8 and r.pos <= src.len);
+  let idx = dotenv_find(src, ks, ke, r.count, "HOST");
+  let _c2 = check(idx <= r.count);
+}

@@ -1,0 +1,363 @@
+// .env (KEY=value) file parser, lookup, unescaper, and writer.
+// Supports blank lines, `#` comments, optional `export ` prefix, unquoted values (with trailing inline `#` comment stripping),
+// single-quoted literal values, and double-quoted values with `\n`, `\r`, `\t`, `\"`, `\\` escapes.
+// Proven: all key and value spans lie inside `from..to`; `count` never exceeds the caller's arrays;
+// `dotenv_find` returns a matching key length or `count`; unescaper and writer never write past `out.len`.
+// Tested, not proven: full `.env` grammar acceptance and write/parse/unescape round trip.
+use "text.arcp";
+
+// Parse result codes.
+const DOTENV_OK: u8 = 0;
+const DOTENV_BAD: u8 = 1;
+const DOTENV_TOO_MANY: u8 = 2;
+const DOTENV_UNCLOSED: u8 = 3;
+
+// Value quoting styles.
+const DOTENV_RAW: u8 = 0;
+const DOTENV_SINGLE: u8 = 1;
+const DOTENV_DOUBLE: u8 = 2;
+
+struct DotenvResult {
+  count: u64,
+  err: u8,
+  pos: u64,
+}
+
+struct DotenvOut {
+  len: u64,
+  ok: bool,
+  err_pos: u64,
+}
+
+fn dotenv_is_hws(c: u8) -> (r: bool) = c == 32 or c == 9;
+
+fn dotenv_is_key_start(c: u8) -> (r: bool)
+  = (65 <= c and c <= 90) or (97 <= c and c <= 122) or c == 95;
+
+fn dotenv_is_key_char(c: u8) -> (r: bool)
+  = dotenv_is_key_start(c) or (48 <= c and c <= 57);
+
+fn dotenv_skip_hws(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = from;
+  while k < to and dotenv_is_hws(t[k])
+    invariant from <= k and k <= to
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn dotenv_trim_end(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = to;
+  while k > from and (dotenv_is_hws(t[k - 1]) or t[k - 1] == 13)
+    invariant from <= k and k <= to
+    decreases k - from
+  {
+    k = k - 1;
+  }
+  return k;
+}
+
+fn dotenv_scan_key(t: [u8], from: u64, to: u64) -> (end: u64)
+  requires from <= to and to <= t.len
+  ensures from <= end and end <= to
+{
+  if from >= to or not dotenv_is_key_start(t[from]) { return from; }
+  let mut k = from + 1;
+  while k < to and dotenv_is_key_char(t[k])
+    invariant from + 1 <= k and k <= to
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// Strip a trailing inline `# comment` from an unquoted value (only when `#` is preceded by space or tab).
+fn dotenv_strip_comment(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    decreases to - k
+  {
+    if t[k] == 35 and k > from and dotenv_is_hws(t[k - 1]) {
+      return dotenv_trim_end(t, from, k);
+    }
+    k = k + 1;
+  }
+  return dotenv_trim_end(t, from, to);
+}
+
+// Parse `.env` entries from `t[from..to]` into parallel key/value span arrays.
+fn dotenv_parse(
+  t: [u8],
+  from: u64,
+  to: u64,
+  mut k_start: [u64],
+  mut k_end: [u64],
+  mut v_start: [u64],
+  mut v_end: [u64],
+  mut v_quoted: [u8]
+) -> (r: DotenvResult)
+  requires from <= to and to <= t.len
+  requires k_start.len == k_end.len and k_start.len == v_start.len
+  requires k_start.len == v_end.len and k_start.len == v_quoted.len
+  ensures r.count <= k_start.len
+  ensures r.pos <= to
+  ensures forall i in 0..r.count: from <= k_start[i] and k_start[i] <= k_end[i] and k_end[i] <= to
+  ensures forall i in 0..r.count: from <= v_start[i] and v_start[i] <= v_end[i] and v_end[i] <= to
+{
+  let cap = k_start.len;
+  let mut line_start = from;
+  let mut count: u64 = 0;
+
+  while line_start < to
+    invariant from <= line_start and line_start <= to
+    invariant count <= cap
+    invariant forall i in 0..count: from <= k_start[i] and k_start[i] <= k_end[i] and k_end[i] <= to
+    invariant forall i in 0..count: from <= v_start[i] and v_start[i] <= v_end[i] and v_end[i] <= to
+    decreases to - line_start
+  {
+    let nl = find_byte(t, line_start, to, 10);
+    let line_end = dotenv_trim_end(t, line_start, nl);
+    let mut p = dotenv_skip_hws(t, line_start, line_end);
+
+    if p < line_end and t[p] != 35 {
+      // Optional `export ` prefix.
+      if stands_at(t, p, line_end, "export") and p + 6 < line_end and dotenv_is_hws(t[p + 6]) {
+        p = dotenv_skip_hws(t, p + 6, line_end);
+      }
+
+      let ks = p;
+      let ke = dotenv_scan_key(t, ks, line_end);
+      if ke == ks {
+        return DotenvResult { count: count, err: DOTENV_BAD, pos: ks };
+      }
+
+      let eq_p = dotenv_skip_hws(t, ke, line_end);
+      if eq_p >= line_end or t[eq_p] != 61 {
+        return DotenvResult { count: count, err: DOTENV_BAD, pos: eq_p };
+      }
+
+      let vp = dotenv_skip_hws(t, eq_p + 1, line_end);
+      if count >= cap {
+        return DotenvResult { count: count, err: DOTENV_TOO_MANY, pos: ks };
+      }
+
+      if vp < line_end and t[vp] == 39 {
+        // Single-quoted literal value (may span lines).
+        let vs = vp + 1;
+        let q_end = find_byte(t, vs, to, 39);
+        if q_end >= to {
+          return DotenvResult { count: count, err: DOTENV_UNCLOSED, pos: vp };
+        }
+        k_start[count] = ks;
+        k_end[count] = ke;
+        v_start[count] = vs;
+        v_end[count] = q_end;
+        v_quoted[count] = DOTENV_SINGLE;
+        count = count + 1;
+        let after = find_byte(t, q_end + 1, to, 10);
+        let tail = dotenv_trim_end(t, q_end + 1, after);
+        let tail_ns = dotenv_skip_hws(t, q_end + 1, tail);
+        if tail_ns < tail and t[tail_ns] != 35 {
+          return DotenvResult { count: count, err: DOTENV_BAD, pos: tail_ns };
+        }
+        line_start = if after < to { after + 1 } else { to };
+      } else if vp < line_end and t[vp] == 34 {
+        // Double-quoted value with backslash escapes (may span lines).
+        let vs = vp + 1;
+        let mut q = vs;
+        let mut found = false;
+        while q < to and not found
+          invariant vs <= q and q <= to
+          invariant found implies q < to
+          decreases (to - q) + (if found { 0 } else { 1 })
+        {
+          if t[q] == 92 and q + 1 < to {
+            q = q + 2;
+          } else if t[q] == 34 {
+            found = true;
+          } else {
+            q = q + 1;
+          }
+        }
+        if not found {
+          return DotenvResult { count: count, err: DOTENV_UNCLOSED, pos: vp };
+        }
+        k_start[count] = ks;
+        k_end[count] = ke;
+        v_start[count] = vs;
+        v_end[count] = q;
+        v_quoted[count] = DOTENV_DOUBLE;
+        count = count + 1;
+        let after = find_byte(t, q + 1, to, 10);
+        let tail = dotenv_trim_end(t, q + 1, after);
+        let tail_ns = dotenv_skip_hws(t, q + 1, tail);
+        if tail_ns < tail and t[tail_ns] != 35 {
+          return DotenvResult { count: count, err: DOTENV_BAD, pos: tail_ns };
+        }
+        line_start = if after < to { after + 1 } else { to };
+      } else {
+        let ve = dotenv_strip_comment(t, vp, line_end);
+        k_start[count] = ks;
+        k_end[count] = ke;
+        v_start[count] = vp;
+        v_end[count] = ve;
+        v_quoted[count] = DOTENV_RAW;
+        count = count + 1;
+        line_start = if nl < to { nl + 1 } else { to };
+      }
+    } else {
+      line_start = if nl < to { nl + 1 } else { to };
+    }
+  }
+
+  return DotenvResult { count: count, err: DOTENV_OK, pos: line_start };
+}
+
+// Find the last entry matching `key` (standard .env override order). Returns `count` when missing.
+fn dotenv_find(
+  t: [u8],
+  k_start: [u64],
+  k_end: [u64],
+  count: u64,
+  key: [u8]
+) -> (r: u64)
+  requires count <= k_start.len and k_start.len == k_end.len
+  requires forall i in 0..count: k_start[i] <= k_end[i] and k_end[i] <= t.len
+  ensures r <= count
+  ensures r < count implies (k_end[r] - k_start[r] == key.len)
+{
+  let mut i = count;
+  while i > 0
+    invariant i <= count
+    decreases i
+  {
+    let idx = i - 1;
+    if k_end[idx] - k_start[idx] == key.len and same_part(t, k_start[idx], key, 0, key.len) {
+      return idx;
+    }
+    i = i - 1;
+  }
+  return count;
+}
+
+// Unescape a double-quoted `.env` value `t[from..to]` into `out`.
+// Supports `\n`, `\r`, `\t`, `\"`, `\\`.
+fn dotenv_unescape_double(t: [u8], from: u64, to: u64, mut out: [u8]) -> (r: DotenvOut)
+  requires from <= to and to <= t.len and to - from <= out.len
+  ensures r.len <= to - from and r.len <= out.len
+  ensures r.err_pos <= to
+{
+  let mut k = from;
+  let mut w: u64 = 0;
+  while k < to
+    invariant from <= k and k <= to
+    invariant w <= k - from and w <= out.len
+    decreases to - k
+  {
+    let c = t[k];
+    if c == 92 {
+      if k + 1 >= to {
+        return DotenvOut { len: w, ok: false, err_pos: k };
+      }
+      let e = t[k + 1];
+      if e == 110 {
+        out[w] = 10;
+      } else if e == 114 {
+        out[w] = 13;
+      } else if e == 116 {
+        out[w] = 9;
+      } else if e == 34 {
+        out[w] = 34;
+      } else if e == 92 {
+        out[w] = 92;
+      } else {
+        return DotenvOut { len: w, ok: false, err_pos: k + 1 };
+      }
+      w = w + 1;
+      k = k + 2;
+    } else {
+      out[w] = c;
+      w = w + 1;
+      k = k + 1;
+    }
+  }
+  return DotenvOut { len: w, ok: true, err_pos: to };
+}
+
+// Write `KEY="escaped_value"\n` into `out` at `at`.
+// Worst case size: `key.len + 4 + 2 * val.len`.
+fn dotenv_put_entry(mut out: [u8], at: u64, key: [u8], val: [u8]) -> (end: u64)
+  requires at + 4 <= out.len and key.len <= out.len - at - 4 and val.len <= (out.len - at - 4 - key.len) / 2
+  ensures at + key.len + 4 <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = at;
+  let mut i: u64 = 0;
+  while i < key.len
+    invariant i <= key.len
+    invariant p == at + i
+    invariant forall j in 0..at: out[j] == old(out)[j]
+    invariant forall j in p..out.len: out[j] == old(out)[j]
+    decreases key.len - i
+  {
+    out[p] = key[i];
+    p = p + 1;
+    i = i + 1;
+  }
+  out[p] = 61;
+  out[p + 1] = 34;
+  p = p + 2;
+
+  let mut k: u64 = 0;
+  while k < val.len
+    invariant k <= val.len
+    invariant at + key.len + 2 <= p and p + 2 + 2 * (val.len - k) <= out.len
+    invariant forall j in 0..at: out[j] == old(out)[j]
+    invariant forall j in p..out.len: out[j] == old(out)[j]
+    decreases val.len - k
+  {
+    let c = val[k];
+    if c == 10 {
+      out[p] = 92;
+      out[p + 1] = 110;
+      p = p + 2;
+    } else if c == 13 {
+      out[p] = 92;
+      out[p + 1] = 114;
+      p = p + 2;
+    } else if c == 9 {
+      out[p] = 92;
+      out[p + 1] = 116;
+      p = p + 2;
+    } else if c == 34 {
+      out[p] = 92;
+      out[p + 1] = 34;
+      p = p + 2;
+    } else if c == 92 {
+      out[p] = 92;
+      out[p + 1] = 92;
+      p = p + 2;
+    } else {
+      out[p] = c;
+      p = p + 1;
+    }
+    k = k + 1;
+  }
+  out[p] = 34;
+  out[p + 1] = 10;
+  return p + 2;
+}

@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/dotenv.arcp";
+
+fn main() {
+  let mut out = [0u8; 8];
+  let e = dotenv_put_entry(mut out, 0, "KEY", "value");
+  let _ = e;
+}

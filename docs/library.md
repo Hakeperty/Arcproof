@@ -1519,6 +1519,26 @@ right 74, wall 0
 down 9, wall 2
 ```
 
+## dotenv: `.env` (`KEY=value`) files
+
+`library/dotenv.arcp` parses, searches, unescapes, and writes `.env` (`KEY=value`) files. Supports blank lines, `#` comments, optional `export ` prefix, unquoted values (stripping inline `# comment` after whitespace), single-quoted literal values, and double-quoted values with `\n`, `\r`, `\t`, `\"`, and `\\` escapes.
+
+| Constant | Meaning |
+|---|---|
+| `DOTENV_OK`, `DOTENV_BAD`, `DOTENV_TOO_MANY`, `DOTENV_UNCLOSED` | parse result codes (`u8`: 0 to 3) |
+| `DOTENV_RAW`, `DOTENV_SINGLE`, `DOTENV_DOUBLE` | value quoting styles (`u8`: 0 to 2) |
+
+| Function | What it does |
+|---|---|
+| `dotenv_parse(t, from, to, mut k_start, mut k_end, mut v_start, mut v_end, mut v_quoted)` | parses `t[from..to]` into parallel key/value span arrays; returns `DotenvResult { count, err, pos }` |
+| `dotenv_find(t, k_start, k_end, count, key)` | finds the last entry matching `key` (override order); returns `count` when missing |
+| `dotenv_unescape_double(t, from, to, mut out)` | decodes `\n`, `\r`, `\t`, `\"`, `\\` in a double-quoted value; requires `to - from <= out.len` |
+| `dotenv_put_entry(mut out, at, key, val)` | writes `KEY="escaped_val"\n`; requires `key.len + 4 + 2 * val.len <= out.len - at` |
+
+**Proven:** all key and value spans lie inside `from..to`; `count` never exceeds the caller's arrays; `dotenv_find` returns a matching key length or `count`; unescaper and writer never write past `out.len`.
+
+**Tested, not proven:** full `.env` grammar acceptance and write/parse/unescape round trip (covered by `tests/library/dotenv_cases.arcp`).
+
 ## vector: growable list of numbers
 
 A growable list of `u64` numbers stored in a fixed array `a` given by the caller, with active count `n` (`n <= a.len`). Active elements live in `a[0..n]`.

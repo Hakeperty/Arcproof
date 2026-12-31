@@ -1,0 +1,9 @@
+parse 0 5
+HOST example.com
+PORT 8080
+SINGLE true a\nb
+DOUBLE true true 13
+missing true
+rt true true true
+unclosed true
+bad true
