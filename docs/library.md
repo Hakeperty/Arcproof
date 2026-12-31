@@ -635,6 +635,58 @@ fn main() {
 
 Every function carries its full correctness contract and is proven.
 
+## tiles: what can be reached on a map, and the shortest way
+
+A map of tiles is one array of `bool`, row behind row: the tile in column x of row y is number `y * width + x`, and `true` is a tile that is open. A step goes left, right, up or down, from an open tile to an open one.
+
+| Function | What it does |
+|---|---|
+| `tiles_distances(open, n, width, start, mut dist, mut q, mut at)` | `dist[p]` is the least number of steps from start to p, or `TILES_FAR` when there is no way. The result is how many tiles can be reached, with the start |
+| `tiles_way(open, n, width, start, dist, p, mut way)` | a shortest way: `way[0]` is start, `way[r]` is p, and r, the result, is the number of steps. Needs `dist[p] != TILES_FAR` |
+| `tiles_back(n, width, start, dist, p)` | only the next tile on the way from p back to start |
+
+All arrays need n places; `q` and `at` are places to work in. **The first and the last row have to be closed**, and the prover asks for that. Close the first or the last column too: otherwise a step to the right of the last column comes out at the start of the next row, because that is the next number.
+
+To fill an area, as with the paint bucket of a drawing program, ask for the distances and change every tile whose `dist` is not `TILES_FAR`. For many figures that walk to one goal, make the goal the start, and let each of them follow `tiles_back`.
+
+```arcp file=tiles.arcp
+use "library/tiles.arcp";
+
+fn main() {
+  let map = "#########..#...###...#.#########";
+  let mut open = [false; 32];
+  let mut p: u64 = 8;
+  while p < 24
+    invariant 8 <= p and p <= 24
+    invariant forall v in 0..8: not open[v]
+    invariant forall v in 24..32: not open[v]
+    decreases 24 - p
+  {
+    open[p] = map[p] == 46;
+    p += 1;
+  }
+  let mut dist = [0u64; 32];
+  let mut q = [0u64; 32];
+  let mut at = [0u64; 32];
+  let mut way = [0u64; 32];
+  if open[9] {
+    let count = tiles_distances(open, 32, 8, 9, mut dist, mut q, mut at);
+    print(count, " tiles");
+    if dist[14] == TILES_FAR { print("no way to 14"); } else {
+      let steps = tiles_way(open, 32, 8, 9, dist, 14, mut way);
+      print(steps, " steps to 14, the first to ", way[1]);
+    }
+  }
+}
+```
+
+```text
+9 tiles
+7 steps to 14, the first to 10
+```
+
+**Proven**: the distances are exact. The start has 0; next to a tile that can be reached, every open tile can be reached and is at most one step farther; and every other tile that can be reached has one next to it that is one step nearer. **Tested, not proven:** that it takes about n steps.
+
 ## builder: text builder
 
 A text builder over a fixed byte array `buf` with current length `n` (`n <= buf.len`). Built on `write.arcp`: bytes already in `buf[0..n]` stay unchanged, and writing stops at `buf.len` when full.

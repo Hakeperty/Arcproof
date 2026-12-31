@@ -1,0 +1,15 @@
+// expect: refused AP0302
+// The distances were never made, so there is no way to follow.
+use "library/tiles.arcp";
+
+fn main() {
+  let mut open = [false; 20];
+  let mut dist = [0u64; 20];
+  let mut q = [0u64; 20];
+  let mut at = [0u64; 20];
+  open[6] = true;
+  open[7] = true;
+  let mut way = [0u64; 20];
+  let count = tiles_way(open, 20, 5, 6, dist, 7, mut way);
+  print(count);
+}

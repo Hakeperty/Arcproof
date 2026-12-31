@@ -1,0 +1,23 @@
+// expect: proven
+// An open tile next to the start is at most one step away.
+use "library/tiles.arcp";
+
+fn next(open: [bool; 20]) -> (r: u64)
+  requires forall v in 0..5: not open[v]
+  requires forall v in 15..20: not open[v]
+  requires open[6] and open[7]
+  ensures r <= 1
+{
+  let mut dist = [0u64; 20];
+  let mut q = [0u64; 20];
+  let mut at = [0u64; 20];
+  let count = tiles_distances(open, 20, 5, 6, mut dist, mut q, mut at);
+  return dist[7];
+}
+
+fn main() {
+  let mut open = [false; 20];
+  open[6] = true;
+  open[7] = true;
+  print(next(open));
+}

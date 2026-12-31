@@ -1,0 +1,22 @@
+// expect: proven
+// A closed tile is never reached.
+use "library/tiles.arcp";
+
+fn closed(open: [bool; 20], p: u64) -> (r: bool)
+  requires forall v in 0..5: not open[v]
+  requires forall v in 15..20: not open[v]
+  requires open[6] and p < 20 and not open[p]
+  ensures r
+{
+  let mut dist = [0u64; 20];
+  let mut q = [0u64; 20];
+  let mut at = [0u64; 20];
+  let count = tiles_distances(open, 20, 5, 6, mut dist, mut q, mut at);
+  return dist[p] == TILES_FAR;
+}
+
+fn main() {
+  let mut open = [false; 20];
+  open[6] = true;
+  print(closed(open, 7));
+}

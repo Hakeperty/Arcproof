@@ -1,0 +1,27 @@
+// expect: proven
+// A way starts at the start, ends at the goal, and has only open tiles.
+use "library/tiles.arcp";
+
+fn way_open(open: [bool; 20], goal: u64) -> (r: bool)
+  requires forall v in 0..5: not open[v]
+  requires forall v in 15..20: not open[v]
+  requires open[6] and goal < 20
+  ensures r
+{
+  let mut dist = [0u64; 20];
+  let mut q = [0u64; 20];
+  let mut at = [0u64; 20];
+  let mut way = [0u64; 20];
+  let count = tiles_distances(open, 20, 5, 6, mut dist, mut q, mut at);
+  if dist[goal] == TILES_FAR { return true; }
+  let steps = tiles_way(open, 20, 5, 6, dist, goal, mut way);
+  let middle = way[steps / 2];
+  return way[0] == 6 and way[steps] == goal and open[middle];
+}
+
+fn main() {
+  let mut open = [false; 20];
+  open[6] = true;
+  open[11] = true;
+  print(way_open(open, 11));
+}
