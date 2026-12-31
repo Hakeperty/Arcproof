@@ -1,0 +1,10 @@
+// expect: refused AP0302
+// The map has 4 places at most.
+use "library/sorted_map.arcp";
+
+fn main() {
+  let mut keys = [0u64; 4];
+  let mut values = [0u64; 4];
+  let p = map_remove(mut keys, mut values, 5, 1);
+  print(p.count);
+}

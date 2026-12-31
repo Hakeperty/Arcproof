@@ -1,0 +1,11 @@
+// expect: refused AP0302
+// The same key twice.
+use "library/sorted_map.arcp";
+
+fn main() {
+  let mut keys = [0u64; 4];
+  let mut values = [0u64; 4];
+  keys[0] = 5;
+  keys[1] = 5;
+  print(map_get(keys, values, 2, 5, 0));
+}

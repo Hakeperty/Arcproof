@@ -1,0 +1,11 @@
+// expect: refused AP0302
+// The keys are not in order.
+use "library/sorted_map.arcp";
+
+fn main() {
+  let mut keys = [0u64; 4];
+  let mut values = [0u64; 4];
+  keys[0] = 5;
+  keys[1] = 3;
+  print(map_has(keys, 2, 3));
+}
