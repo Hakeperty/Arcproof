@@ -726,3 +726,75 @@ fn dc_kcl_residual(
   }
   return RatRes { ok: true, val: sum };
 }
+
+// Verifies an exact rational certificate `A * x == rhs` on the original (unmutated) MNA matrix.
+// Writes each row residual `(sum_c A[r, c] * x[c]) - rhs[r]` into `res_num` / `res_den`.
+// Returns DC_OK when every row residual is exactly 0/1, DC_INVALID when any row is non-zero,
+// or DC_OVERFLOW when an intermediate rational calculation exceeds i64 bounds.
+fn dc_verify_ax_eq_rhs(
+  dim: u64,
+  a_num: [i64],
+  a_den: [i64],
+  rhs_num: [i64],
+  rhs_den: [i64],
+  x_num: [i64],
+  x_den: [i64],
+  mut res_num: [i64],
+  mut res_den: [i64],
+) -> (status: u8)
+  requires 1 <= dim and dim <= DC_MAX_DIM
+  requires dim * dim <= a_num.len and dim * dim <= a_den.len
+  requires dim <= rhs_num.len and dim <= rhs_den.len
+  requires dim <= x_num.len and dim <= x_den.len
+  requires dim <= res_num.len and dim <= res_den.len
+  requires forall i in 0..dim * dim: a_den[i] > 0
+  requires forall i in 0..dim: rhs_den[i] > 0
+  requires forall i in 0..dim: x_den[i] > 0
+  ensures status == DC_OK or status == DC_INVALID or status == DC_OVERFLOW
+  ensures status == DC_OK implies forall r in 0..dim: res_num[r] == 0 and res_den[r] == 1
+  ensures forall r in 0..dim: res_den[r] > 0 or status != DC_OK
+{
+  let sz = dim * dim;
+  let mut r: u64 = 0;
+  let mut all_zero = true;
+  while r < dim
+    invariant r <= dim
+    invariant forall i in 0..sz: a_den[i] > 0
+    invariant forall i in 0..dim: rhs_den[i] > 0
+    invariant forall i in 0..dim: x_den[i] > 0
+    invariant all_zero implies forall k in 0..r: res_num[k] == 0 and res_den[k] == 1
+    invariant forall k in 0..r: res_den[k] > 0
+    decreases dim - r
+  {
+    let mut sum = rat_zero();
+    let mut c: u64 = 0;
+    while c < dim
+      invariant c <= dim
+      invariant sum.den > 0
+      invariant forall i in 0..sz: a_den[i] > 0
+      invariant forall i in 0..dim: x_den[i] > 0
+      decreases dim - c
+    {
+      let idx = r * dim + c;
+      let a_entry = Rat { num: a_num[idx], den: a_den[idx] };
+      let x_entry = Rat { num: x_num[c], den: x_den[c] };
+      let prod = rat_mul(a_entry, x_entry);
+      if not prod.ok { return DC_OVERFLOW; }
+      let next_sum = rat_add(sum, prod.val);
+      if not next_sum.ok { return DC_OVERFLOW; }
+      sum = next_sum.val;
+      c = c + 1;
+    }
+    let b_entry = Rat { num: rhs_num[r], den: rhs_den[r] };
+    let diff = rat_sub(sum, b_entry);
+    if not diff.ok { return DC_OVERFLOW; }
+    res_num[r] = diff.val.num;
+    res_den[r] = diff.val.den;
+    if diff.val.num != 0 or diff.val.den != 1 {
+      all_zero = false;
+    }
+    r = r + 1;
+  }
+  if all_zero { return DC_OK; }
+  return DC_INVALID;
+}

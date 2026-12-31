@@ -2527,6 +2527,7 @@ Node `0` is ground (`0 V`); unknown node voltages are `1..n_nodes`. Dimension is
 | `dc_branch_power(v1, v2, current)` | `(v1 - v2) * current` |
 | `dc_check_power_rating(power, max_power)` | `0` within rating, `1` over rating, `2` overflow |
 | `dc_kcl_residual(...)` | exact sum of currents leaving a node (equals `0/1` for an exact solution) |
+| `dc_verify_ax_eq_rhs(dim, a_num, a_den, rhs_num, rhs_den, x_num, x_den, mut res_num, mut res_den)` | verifies `A * x == rhs` on the original MNA matrix; proven `DC_OK` implies every row residual is `0/1` |
 
 **Tested, not proven:** that `dc_solve_linear`'s output vector satisfies `A * x == rhs` (Kirchhoff's current law at every node) for arbitrary `dim`, because expressing nested sums over matrix products is not supported in contracts yet. Proven: termination, array bounds, zero-denominator safety, overflow checks on every `i64` operation (`i64_mul_chk` uses the proven bound `[-3037000499, 3037000499]`), and `den > 0` on every rational. `dc_kcl_residual` checks KCL exactly at run time.
 
