@@ -13,13 +13,13 @@ struct Box {
     }
 
 // The part that two boxes have in common. any is false when there is none, and then the box says nothing.
-struct Common {
+struct BoxCommon {
   any: bool,
     box: Box,
     }
 
 // How far a box went, and the number of the wall that stopped it.
-struct Slide {
+struct BoxSlide {
   way: i64,
     wall: u64,
     }
@@ -44,7 +44,7 @@ fn box_touch(a: Box, b: Box) -> (r: bool)
 }
 
 // The part that both boxes have: exactly the points that are in a and in b.
-fn box_common(a: Box, b: Box) -> (r: Common)
+fn box_common(a: Box, b: Box) -> (r: BoxCommon)
   requires box_fits(a) and box_fits(b)
   ensures box_fits(r.box)
   ensures r.any == (a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and b.y < a.y + a.height)
@@ -54,7 +54,7 @@ fn box_common(a: Box, b: Box) -> (r: Common)
   ensures not r.any implies forall x in a.x..a.x + a.width, y in a.y..a.y + a.height: not (b.x <= x and x < b.x + b.width and b.y <= y and y < b.y + b.height)
   ensures r.any implies forall x in a.x..a.x + a.width, y in a.y..a.y + a.height: (b.x <= x and x < b.x + b.width and b.y <= y and y < b.y + b.height) == (r.box.x <= x and x < r.box.x + r.box.width and r.box.y <= y and y < r.box.y + r.box.height)
 {
-  if not box_touch(a, b) { return Common { any: false, box: a }; }
+  if not box_touch(a, b) { return BoxCommon { any: false, box: a }; }
   let mut left = a.x;
   if b.x > left { left = b.x; }
   let mut top = a.y;
@@ -63,7 +63,7 @@ fn box_common(a: Box, b: Box) -> (r: Common)
   if b.x + b.width < right { right = b.x + b.width; }
   let mut bottom = a.y + a.height;
   if b.y + b.height < bottom { bottom = b.y + b.height; }
-  return Common {
+  return BoxCommon {
     any: true, box: Box {
       x: left, y: top, width: right - left, height: bottom - top }
   }
@@ -91,7 +91,7 @@ fn box_keep(box: Box, area: Box) -> (r: Box)
 
 // Moves a box to the right (or to the left, when way is below 0), until it stands at a wall. It starts in no wall, and is in none on the way: that is
 // proven for every single step, so it cannot jump through a thin wall. wall is the one that stopped it, or count when it went all the way.
-fn box_slide_x(box: Box, way: i64, walls: [Box], count: u64) -> (r: Slide)
+fn box_slide_x(box: Box, way: i64, walls: [Box], count: u64) -> (r: BoxSlide)
   requires count <= walls.len and -BOX_MOST <= way and way <= BOX_MOST
   requires box_fits(box)
   requires forall i in 0..count: -BOX_MOST <= walls[i].x and walls[i].x <= BOX_MOST and -BOX_MOST <= walls[i].y and walls[i].y <= BOX_MOST
@@ -137,14 +137,14 @@ fn box_slide_x(box: Box, way: i64, walls: [Box], count: u64) -> (r: Slide)
     }
     k += 1;
   }
-  return Slide {
+  return BoxSlide {
     way: go, wall: wall }
   ;
 }
 
 // Moves a box down (or up, when way is below 0), until it stands at a wall. It starts in no wall, and is in none on the way: that is
 // proven for every single step, so it cannot jump through a thin wall. wall is the one that stopped it, or count when it went all the way.
-fn box_slide_y(box: Box, way: i64, walls: [Box], count: u64) -> (r: Slide)
+fn box_slide_y(box: Box, way: i64, walls: [Box], count: u64) -> (r: BoxSlide)
   requires count <= walls.len and -BOX_MOST <= way and way <= BOX_MOST
   requires box_fits(box)
   requires forall i in 0..count: -BOX_MOST <= walls[i].x and walls[i].x <= BOX_MOST and -BOX_MOST <= walls[i].y and walls[i].y <= BOX_MOST
@@ -190,7 +190,7 @@ fn box_slide_y(box: Box, way: i64, walls: [Box], count: u64) -> (r: Slide)
     }
     k += 1;
   }
-  return Slide {
+  return BoxSlide {
     way: go, wall: wall }
   ;
 }

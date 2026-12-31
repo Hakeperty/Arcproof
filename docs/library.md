@@ -596,10 +596,10 @@ Boxes for games and screens, in whole numbers. A box has the points from `x` on 
 | Function | What it does |
 |---|---|
 | `box_touch(a, b)` | whether the boxes have a point in common |
-| `box_common(a, b)` | `Common { any, box }`: the part that both have |
+| `box_common(a, b)` | `BoxCommon { any, box }`: the part that both have |
 | `box_has(box, x, y)` | whether the point is in the box |
 | `box_keep(box, area)` | the box, put back into the area over the shortest way |
-| `box_slide_x(box, way, walls, count)` | `Slide { way, wall }`: how far the box can go to the right (or to the left, when `way` is below 0), and the number of the wall that stopped it, or `count` |
+| `box_slide_x(box, way, walls, count)` | `BoxSlide { way, wall }`: how far the box can go to the right (or to the left, when `way` is below 0), and the number of the wall that stopped it, or `count` |
 | `box_slide_y(box, way, walls, count)` | the same down, or up |
 | `box_fits(box)` | the limits: a place up to 1,000,000,000 from 0, and sizes from 1 to 1,000,000,000 |
 
