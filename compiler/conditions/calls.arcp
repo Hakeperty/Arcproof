@@ -1149,7 +1149,7 @@ fn c_t_cres(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, n: i64) -> (r: [i64
   if results > 90 { r = c_fail(r, 2); return r; }
   let many = if results == 0 { 1 } else { results };
   let known = c_fn_flags(y, g);
-  if known == 0 or results == 0 and not c_changes(o, g) { r = c_fail(r, 3); return r; }
+  if known == 0 or results == 0 and not c_changes(o, g) and known / 2 % 2 == 0 { r = c_fail(r, 3); return r; }
   let calculates = known / 2 % 2 == 0 and not c_changes(o, g);
   if c_changes(o, g) { r = c_new_arrays(r, o, y, node, g); }
   // The inputs stand below the three values of `c_scope`.

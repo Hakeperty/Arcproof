@@ -195,7 +195,7 @@ fn st_is_one_line(n: [u64], f: u64) -> (r: bool)
   return false;
 }
 
-// Is this token text one of the 8 built-in OS/file calls (which have y[4*call+3] == 0)?
+// Is this token text one of the 11 built-in OS/file/process calls (which have y[4*call+3] == 0)?
 fn st_is_builtin(text: [u8], from: u64, to: u64) -> (r: bool)
 {
   if to > text.len or from > to { return false; }
@@ -214,11 +214,21 @@ fn st_is_builtin(text: [u8], from: u64, to: u64) -> (r: bool)
     ok = true; i = 0;
     while i < 10 decreases 10 - i { if text[from + i] != w3[i] { ok = false; } i += 1; }
     if ok { return true; }
-  } else if len == 12 {
-    let w = "replace_file";
+  } else if len == 11 {
+    let w = "end_program";
     let mut ok = true;
     let mut i: u64 = 0;
-    while i < 12 decreases 12 - i { if text[from + i] != w[i] { ok = false; } i += 1; }
+    while i < 11 decreases 11 - i { if text[from + i] != w[i] { ok = false; } i += 1; }
+    if ok { return true; }
+  } else if len == 12 {
+    let w1 = "replace_file";
+    let mut ok = true;
+    let mut i: u64 = 0;
+    while i < 12 decreases 12 - i { if text[from + i] != w1[i] { ok = false; } i += 1; }
+    if ok { return true; }
+    let w2 = "wait_process";
+    ok = true; i = 0;
+    while i < 12 decreases 12 - i { if text[from + i] != w2[i] { ok = false; } i += 1; }
     if ok { return true; }
   } else if len == 13 {
     let w1 = "write_program";
@@ -233,6 +243,10 @@ fn st_is_builtin(text: [u8], from: u64, to: u64) -> (r: bool)
     let w3 = "start_program";
     ok = true; i = 0;
     while i < 13 decreases 13 - i { if text[from + i] != w3[i] { ok = false; } i += 1; }
+    if ok { return true; }
+    let w4 = "split_process";
+    ok = true; i = 0;
+    while i < 13 decreases 13 - i { if text[from + i] != w4[i] { ok = false; } i += 1; }
     if ok { return true; }
   } else if len == 7 {
     let w = "connect";

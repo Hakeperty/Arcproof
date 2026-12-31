@@ -1,0 +1,2 @@
+// expect: refused AP0116
+fn main() { let x = end_program(0); }

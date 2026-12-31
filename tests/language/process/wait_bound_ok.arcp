@@ -1,0 +1,6 @@
+// expect: proven
+fn f(pid: i64) -> (c: i64) ensures -4095 <= c and c <= 383 {
+  let c = wait_process(pid);
+  return c;
+}
+fn main() { let x = f(1); }
