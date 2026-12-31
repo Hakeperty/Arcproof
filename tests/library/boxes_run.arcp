@@ -11,15 +11,13 @@ fn step(s: u64) -> (r: u64)
 
 struct Made {
   box: Box,
-    seed: u64,
-    }
+  seed: u64,
+}
 
 fn make(a: u64, b: u64, c: u64, d: u64) -> (r: Box)
   ensures box_fits(r)
 {
-  return Box {
-    x: (a % 30) as i64 - 15, y: (b % 30) as i64 - 15, width: 1 + (c % 6) as i64, height: 1 + (d % 6) as i64 }
-  ;
+  return Box { x: (a % 30) as i64 - 15, y: (b % 30) as i64 - 15, width: 1 + (c % 6) as i64, height: 1 + (d % 6) as i64 };
 }
 
 fn next_box(seed: u64) -> (r: Made)
@@ -30,23 +28,20 @@ fn next_box(seed: u64) -> (r: Made)
   let b = step(a);
   let c = step(b);
   let d = step(c);
-  return Made {
-    box: make(a, b, c, d), seed: d }
-  ;
+  return Made { box: make(a, b, c, d), seed: d };
 }
 
 struct Round {
   seed: u64,
-    sum: u64,
-    start: u64,
-    }
+  sum: u64,
+  start: u64,
+}
 
 fn round(seed: u64, before: u64) -> (r: Round)
   requires seed < 1000000 and before < 1000003
   ensures r.seed < 1000000 and r.sum < 1000003 and r.start <= 1
 {
-  let mut walls = [Box {
-    x: 0, y: 0, width: 1, height: 1 };
+  let mut walls = [Box { x: 0, y: 0, width: 1, height: 1 };
     5];
     let first = next_box(seed);
     let box = first.box;
@@ -87,9 +82,7 @@ fn round(seed: u64, before: u64) -> (r: Round)
     sum = (sum * 31 + (x.way + 30) as u64) % 1000003;
     let y = box_slide_y(box, way, walls, 5);
     sum = (sum * 31 + (y.way + 30) as u64) % 1000003;
-    return Round {
-      seed: s, sum: sum, start: 1 }
-    ;
+    return Round { seed: s, sum: sum, start: 1 };
   }
 
   fn main() {
