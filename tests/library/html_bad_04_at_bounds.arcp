@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/html.arcp";
+
+fn main() {
+  let mut buf = [0u8; 8];
+  let _ = html_escape(mut buf, 9, "a");
+}

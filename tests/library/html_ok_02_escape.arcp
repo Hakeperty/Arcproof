@@ -1,0 +1,35 @@
+// expect: proven
+use "library/html.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn check_no_raw(out: [u8], end: u64) -> (r: bool)
+  requires end <= out.len
+  requires forall i in 0..end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+= true;
+
+fn check_amp_entities(out: [u8], end: u64) -> (r: bool)
+  requires end <= out.len
+  requires forall i in 0..end: out[i] == 38 implies ((end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+= true;
+
+fn main() {
+  let src = "<a href=\"x\">'&'</a>";
+  let mut out = [0u8; 256];
+  let r1 = html_escape(mut out, 0, src);
+  let _c1 = check(r1.ok);
+  let _c2 = check(r1.read == src.len);
+  let _c3 = check(html_is_escaped(out, 0, r1.end));
+
+  let r2 = html_escape_text(mut out, 0, src);
+  let _c4 = check(r2.ok);
+  let _c5 = check_no_raw(out, r2.end);
+
+  let r3 = html_escape_attr(mut out, 0, src);
+  let _c6 = check(r3.ok);
+  let _c7 = check_amp_entities(out, r3.end);
+
+  let end = html_escape_must(mut out, 0, src, 0, src.len);
+  let _c8 = check(end <= out.len);
+  let _c9 = check(html_is_escaped(out, 0, end));
+}

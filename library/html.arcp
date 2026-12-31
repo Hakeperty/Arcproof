@@ -1,0 +1,384 @@
+// HTML escaping for text and attribute values, plus entity checking and unescaping.
+// Escapes all five HTML-significant ASCII bytes:
+//   & (38) -> &amp;   < (60) -> &lt;   > (62) -> &gt;   " (34) -> &quot;   ' (39) -> &#39;
+// Proven: in every escaped output slice out[at..end], no raw <, >, ", or ' appears,
+// and every & starts one of the five valid entities above inside at..end.
+// No partial entity is ever written; writers never write past out.len and preserve out[0..at] and out[end..out.len].
+
+const HTML_AMP: u8 = 38;
+const HTML_LT: u8 = 60;
+const HTML_GT: u8 = 62;
+const HTML_QUOT: u8 = 34;
+const HTML_APOS: u8 = 39;
+
+struct HtmlEscape {
+  end: u64,
+  read: u64,
+  ok: bool,
+}
+
+struct HtmlLen {
+  len: u64,
+  ok: bool,
+}
+
+// Whether `c` is one of the five bytes that must be escaped in HTML text and attributes.
+fn html_is_special(c: u8) -> (r: bool)
+  = c == 38 or c == 60 or c == 62 or c == 34 or c == 39;
+
+// Exact number of bytes needed to write `c` escaped in HTML.
+fn html_escaped_len_byte(c: u8) -> (r: u64)
+  = if c == 34 { 6 }
+    else if c == 38 or c == 39 { 5 }
+    else if c == 60 or c == 62 { 4 }
+    else { 1 };
+
+// Whether `out[i..end]` begins with one of the five escaped HTML entities.
+fn html_entity_at(out: [u8], i: u64, end: u64) -> (r: bool)
+  requires i <= end and end <= out.len
+  = (end - i >= 5 and out[i] == 38 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59)
+    or (end - i >= 4 and out[i] == 38 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59)
+    or (end - i >= 4 and out[i] == 38 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59)
+    or (end - i >= 6 and out[i] == 38 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59)
+    or (end - i >= 5 and out[i] == 38 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59);
+
+// Exact length of an entity starting at `src[i..to]`, or 0 if none of the five entities starts there.
+fn html_entity_len_at(src: [u8], i: u64, to: u64) -> (r: u64)
+  requires i <= to and to <= src.len
+  ensures r == 0 or r == 4 or r == 5 or r == 6
+  ensures r > 0 implies to - i >= r
+{
+  if to - i >= 5 and src[i] == 38 and src[i + 1] == 97 and src[i + 2] == 109 and src[i + 3] == 112 and src[i + 4] == 59 {
+    return 5;
+  }
+  if to - i >= 4 and src[i] == 38 and src[i + 1] == 108 and src[i + 2] == 116 and src[i + 3] == 59 {
+    return 4;
+  }
+  if to - i >= 4 and src[i] == 38 and src[i + 1] == 103 and src[i + 2] == 116 and src[i + 3] == 59 {
+    return 4;
+  }
+  if to - i >= 6 and src[i] == 38 and src[i + 1] == 113 and src[i + 2] == 117 and src[i + 3] == 111 and src[i + 4] == 116 and src[i + 5] == 59 {
+    return 6;
+  }
+  if to - i >= 5 and src[i] == 38 and src[i + 1] == 35 and src[i + 2] == 51 and src[i + 3] == 57 and src[i + 4] == 59 {
+    return 5;
+  }
+  return 0;
+}
+
+// Compute the exact number of bytes required to HTML-escape `src[from..to]`.
+// Returns ok = false only if the result would exceed `max_len`.
+fn html_escaped_len_part(src: [u8], from: u64, to: u64, max_len: u64) -> (r: HtmlLen)
+  requires from <= to and to <= src.len
+  ensures r.len <= max_len
+  ensures r.ok implies (to - from <= r.len and r.len <= 6 * (to - from))
+  ensures to - from <= max_len / 6 implies r.ok
+{
+  let mut k: u64 = from;
+  let mut n: u64 = 0;
+  while k < to
+    invariant from <= k and k <= to
+    invariant n <= max_len
+    invariant k - from <= n
+    invariant n <= 6 * (k - from)
+    decreases to - k
+  {
+    let step = html_escaped_len_byte(src[k]);
+    if step > max_len - n {
+      return HtmlLen { len: n, ok: false };
+    }
+    n = n + step;
+    k = k + 1;
+  }
+  return HtmlLen { len: n, ok: true };
+}
+
+// Write the HTML-escaped form of one byte `c` at `out[at..]`.
+fn html_escape_byte(mut out: [u8], at: u64, c: u8) -> (end: u64)
+  requires at + html_escaped_len_byte(c) <= out.len
+  ensures end == at + html_escaped_len_byte(c)
+  ensures end <= out.len
+  ensures c == 38 implies (out[at] == 38 and out[at + 1] == 97 and out[at + 2] == 109 and out[at + 3] == 112 and out[at + 4] == 59)
+  ensures c == 60 implies (out[at] == 38 and out[at + 1] == 108 and out[at + 2] == 116 and out[at + 3] == 59)
+  ensures c == 62 implies (out[at] == 38 and out[at + 1] == 103 and out[at + 2] == 116 and out[at + 3] == 59)
+  ensures c == 34 implies (out[at] == 38 and out[at + 1] == 113 and out[at + 2] == 117 and out[at + 3] == 111 and out[at + 4] == 116 and out[at + 5] == 59)
+  ensures c == 39 implies (out[at] == 38 and out[at + 1] == 35 and out[at + 2] == 51 and out[at + 3] == 57 and out[at + 4] == 59)
+  ensures not html_is_special(c) implies out[at] == c
+  ensures forall i in at..end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+  ensures forall i in at..end: out[i] == 38 implies ((end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if c == 38 {
+    out[at] = 38;
+    out[at + 1] = 97;
+    out[at + 2] = 109;
+    out[at + 3] = 112;
+    out[at + 4] = 59;
+    return at + 5;
+  }
+  if c == 60 {
+    out[at] = 38;
+    out[at + 1] = 108;
+    out[at + 2] = 116;
+    out[at + 3] = 59;
+    return at + 4;
+  }
+  if c == 62 {
+    out[at] = 38;
+    out[at + 1] = 103;
+    out[at + 2] = 116;
+    out[at + 3] = 59;
+    return at + 4;
+  }
+  if c == 34 {
+    out[at] = 38;
+    out[at + 1] = 113;
+    out[at + 2] = 117;
+    out[at + 3] = 111;
+    out[at + 4] = 116;
+    out[at + 5] = 59;
+    return at + 6;
+  }
+  if c == 39 {
+    out[at] = 38;
+    out[at + 1] = 35;
+    out[at + 2] = 51;
+    out[at + 3] = 57;
+    out[at + 4] = 59;
+    return at + 5;
+  }
+  out[at] = c;
+  return at + 1;
+}
+
+// Escape `src[from..to]` into `out[at..]`, escaping all of &, <, >, ", '.
+// Stops cleanly without writing a partial entity if `out` runs out of space (`r.ok == false`).
+fn html_escape_part(mut out: [u8], at: u64, src: [u8], from: u64, to: u64) -> (r: HtmlEscape)
+  requires at <= out.len and from <= to and to <= src.len
+  ensures at <= r.end and r.end <= out.len
+  ensures r.read <= to - from
+  ensures r.ok == (r.read == to - from)
+  ensures r.end - at <= 6 * r.read
+  ensures to - from <= (out.len - at) / 6 implies r.ok
+  ensures forall i in at..r.end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+  ensures forall i in at..r.end: out[i] == 38 implies ((r.end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (r.end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (r.end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.end..out.len: out[i] == old(out)[i]
+{
+  let mut k: u64 = from;
+  let mut p: u64 = at;
+  while k < to
+    invariant from <= k and k <= to
+    invariant at <= p and p <= out.len
+    invariant p - at <= 6 * (k - from)
+    invariant forall i in at..p: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+    invariant forall i in at..p: out[i] == 38 implies ((p - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (p - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (p - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (p - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (p - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in p..out.len: out[i] == old(out)[i]
+    decreases to - k
+  {
+    let c = src[k];
+    let need = html_escaped_len_byte(c);
+    if need > out.len - p {
+      return HtmlEscape { end: p, read: k - from, ok: false };
+    }
+    p = html_escape_byte(mut out, p, c);
+    k = k + 1;
+  }
+  return HtmlEscape { end: p, read: k - from, ok: true };
+}
+
+// Escape all of `src` into `out[at..]`.
+fn html_escape(mut out: [u8], at: u64, src: [u8]) -> (r: HtmlEscape)
+  requires at <= out.len
+  ensures at <= r.end and r.end <= out.len
+  ensures r.read <= src.len
+  ensures r.ok == (r.read == src.len)
+  ensures r.end - at <= 6 * r.read
+  ensures src.len <= (out.len - at) / 6 implies r.ok
+  ensures forall i in at..r.end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+  ensures forall i in at..r.end: out[i] == 38 implies ((r.end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (r.end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (r.end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.end..out.len: out[i] == old(out)[i]
+{
+  return html_escape_part(mut out, at, src, 0, src.len);
+}
+
+// Escape `src[from..to]` for HTML text content (all of &, <, >, ", ' are escaped).
+fn html_escape_text_part(mut out: [u8], at: u64, src: [u8], from: u64, to: u64) -> (r: HtmlEscape)
+  requires at <= out.len and from <= to and to <= src.len
+  ensures at <= r.end and r.end <= out.len
+  ensures r.read <= to - from
+  ensures r.ok == (r.read == to - from)
+  ensures r.end - at <= 6 * r.read
+  ensures to - from <= (out.len - at) / 6 implies r.ok
+  ensures forall i in at..r.end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+  ensures forall i in at..r.end: out[i] == 38 implies ((r.end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (r.end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (r.end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.end..out.len: out[i] == old(out)[i]
+{
+  return html_escape_part(mut out, at, src, from, to);
+}
+
+// Escape all of `src` for HTML text content.
+fn html_escape_text(mut out: [u8], at: u64, src: [u8]) -> (r: HtmlEscape)
+  requires at <= out.len
+  ensures at <= r.end and r.end <= out.len
+  ensures r.read <= src.len
+  ensures r.ok == (r.read == src.len)
+  ensures r.end - at <= 6 * r.read
+  ensures src.len <= (out.len - at) / 6 implies r.ok
+  ensures forall i in at..r.end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+  ensures forall i in at..r.end: out[i] == 38 implies ((r.end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (r.end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (r.end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.end..out.len: out[i] == old(out)[i]
+{
+  return html_escape_part(mut out, at, src, 0, src.len);
+}
+
+// Escape `src[from..to]` for HTML attribute values (all of &, <, >, ", ' are escaped).
+fn html_escape_attr_part(mut out: [u8], at: u64, src: [u8], from: u64, to: u64) -> (r: HtmlEscape)
+  requires at <= out.len and from <= to and to <= src.len
+  ensures at <= r.end and r.end <= out.len
+  ensures r.read <= to - from
+  ensures r.ok == (r.read == to - from)
+  ensures r.end - at <= 6 * r.read
+  ensures to - from <= (out.len - at) / 6 implies r.ok
+  ensures forall i in at..r.end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+  ensures forall i in at..r.end: out[i] == 38 implies ((r.end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (r.end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (r.end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.end..out.len: out[i] == old(out)[i]
+{
+  return html_escape_part(mut out, at, src, from, to);
+}
+
+// Escape all of `src` for HTML attribute values.
+fn html_escape_attr(mut out: [u8], at: u64, src: [u8]) -> (r: HtmlEscape)
+  requires at <= out.len
+  ensures at <= r.end and r.end <= out.len
+  ensures r.read <= src.len
+  ensures r.ok == (r.read == src.len)
+  ensures r.end - at <= 6 * r.read
+  ensures src.len <= (out.len - at) / 6 implies r.ok
+  ensures forall i in at..r.end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+  ensures forall i in at..r.end: out[i] == 38 implies ((r.end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (r.end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (r.end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (r.end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.end..out.len: out[i] == old(out)[i]
+{
+  return html_escape_part(mut out, at, src, 0, src.len);
+}
+
+// Escape `src[from..to]` when the caller has already proven 6x room is available.
+fn html_escape_must(mut out: [u8], at: u64, src: [u8], from: u64, to: u64) -> (end: u64)
+  requires at <= out.len and from <= to and to <= src.len
+  requires to - from <= (out.len - at) / 6
+  ensures at <= end and end <= out.len
+  ensures end - at <= 6 * (to - from)
+  ensures forall i in at..end: out[i] != 60 and out[i] != 62 and out[i] != 34 and out[i] != 39
+  ensures forall i in at..end: out[i] == 38 implies ((end - i >= 5 and out[i + 1] == 97 and out[i + 2] == 109 and out[i + 3] == 112 and out[i + 4] == 59) or (end - i >= 4 and out[i + 1] == 108 and out[i + 2] == 116 and out[i + 3] == 59) or (end - i >= 4 and out[i + 1] == 103 and out[i + 2] == 116 and out[i + 3] == 59) or (end - i >= 6 and out[i + 1] == 113 and out[i + 2] == 117 and out[i + 3] == 111 and out[i + 4] == 116 and out[i + 5] == 59) or (end - i >= 5 and out[i + 1] == 35 and out[i + 2] == 51 and out[i + 3] == 57 and out[i + 4] == 59))
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let r = html_escape_part(mut out, at, src, from, to);
+  return r.end;
+}
+
+// Check whether `s[from..to]` contains no raw <, >, ", ', and every & starts one of the five valid entities.
+fn html_is_escaped(s: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= s.len
+  ensures r == (forall i in from..to: s[i] != 60 and s[i] != 62 and s[i] != 34 and s[i] != 39 and (s[i] == 38 implies ((to - i >= 5 and s[i + 1] == 97 and s[i + 2] == 109 and s[i + 3] == 112 and s[i + 4] == 59) or (to - i >= 4 and s[i + 1] == 108 and s[i + 2] == 116 and s[i + 3] == 59) or (to - i >= 4 and s[i + 1] == 103 and s[i + 2] == 116 and s[i + 3] == 59) or (to - i >= 6 and s[i + 1] == 113 and s[i + 2] == 117 and s[i + 3] == 111 and s[i + 4] == 116 and s[i + 5] == 59) or (to - i >= 5 and s[i + 1] == 35 and s[i + 2] == 51 and s[i + 3] == 57 and s[i + 4] == 59))))
+{
+  let mut k: u64 = from;
+  while k < to
+    invariant from <= k and k <= to
+    invariant forall i in from..k: s[i] != 60 and s[i] != 62 and s[i] != 34 and s[i] != 39 and (s[i] == 38 implies ((to - i >= 5 and s[i + 1] == 97 and s[i + 2] == 109 and s[i + 3] == 112 and s[i + 4] == 59) or (to - i >= 4 and s[i + 1] == 108 and s[i + 2] == 116 and s[i + 3] == 59) or (to - i >= 4 and s[i + 1] == 103 and s[i + 2] == 116 and s[i + 3] == 59) or (to - i >= 6 and s[i + 1] == 113 and s[i + 2] == 117 and s[i + 3] == 111 and s[i + 4] == 116 and s[i + 5] == 59) or (to - i >= 5 and s[i + 1] == 35 and s[i + 2] == 51 and s[i + 3] == 57 and s[i + 4] == 59)))
+    decreases to - k
+  {
+    let c = s[k];
+    if c == 60 or c == 62 or c == 34 or c == 39 {
+      return false;
+    }
+    if c == 38 and not html_entity_at(s, k, to) {
+      return false;
+    }
+    k = k + 1;
+  }
+  return true;
+}
+
+// Decode the five HTML entities (&amp;, &lt;, &gt;, &quot;, &#39;) in `src[from..to]` into `out[at..]`.
+// Any other byte (including unrecognized &) is copied verbatim.
+fn html_unescape_part(mut out: [u8], at: u64, src: [u8], from: u64, to: u64) -> (r: HtmlEscape)
+  requires at <= out.len and from <= to and to <= src.len
+  ensures at <= r.end and r.end <= out.len
+  ensures r.read <= to - from
+  ensures r.ok == (r.read == to - from)
+  ensures r.end - at <= r.read
+  ensures to - from <= out.len - at implies r.ok
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.end..out.len: out[i] == old(out)[i]
+{
+  let mut k: u64 = from;
+  let mut p: u64 = at;
+  while k < to
+    invariant from <= k and k <= to
+    invariant at <= p and p <= out.len
+    invariant p - at <= k - from
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in p..out.len: out[i] == old(out)[i]
+    decreases to - k
+  {
+    if p >= out.len {
+      return HtmlEscape { end: p, read: k - from, ok: false };
+    }
+    let c = src[k];
+    if c == 38 {
+      let elen = html_entity_len_at(src, k, to);
+      if elen == 5 and src[k + 1] == 97 {
+        out[p] = 38;
+        p = p + 1;
+        k = k + 5;
+      } else if elen == 4 and src[k + 1] == 108 {
+        out[p] = 60;
+        p = p + 1;
+        k = k + 4;
+      } else if elen == 4 and src[k + 1] == 103 {
+        out[p] = 62;
+        p = p + 1;
+        k = k + 4;
+      } else if elen == 6 {
+        out[p] = 34;
+        p = p + 1;
+        k = k + 6;
+      } else if elen == 5 and src[k + 1] == 35 {
+        out[p] = 39;
+        p = p + 1;
+        k = k + 5;
+      } else {
+        out[p] = c;
+        p = p + 1;
+        k = k + 1;
+      }
+    } else {
+      out[p] = c;
+      p = p + 1;
+      k = k + 1;
+    }
+  }
+  return HtmlEscape { end: p, read: k - from, ok: true };
+}
+
+// Decode the five HTML entities in all of `src` into `out[at..]`.
+fn html_unescape(mut out: [u8], at: u64, src: [u8]) -> (r: HtmlEscape)
+  requires at <= out.len
+  ensures at <= r.end and r.end <= out.len
+  ensures r.read <= src.len
+  ensures r.ok == (r.read == src.len)
+  ensures r.end - at <= r.read
+  ensures src.len <= out.len - at implies r.ok
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.end..out.len: out[i] == old(out)[i]
+{
+  return html_unescape_part(mut out, at, src, 0, src.len);
+}

@@ -1,0 +1,21 @@
+// expect: proven
+use "library/html.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let src = "a&b<c>d\"e'f";
+  let l = html_escaped_len_part(src, 0, src.len, 1000);
+  let _c1 = check(l.ok);
+  let _c2 = check(l.len >= src.len and l.len <= 6 * src.len);
+
+  let mut esc = [0u8; 128];
+  let r = html_escape_part(mut esc, 0, src, 0, src.len);
+  let _c3 = check(r.ok);
+  let _c4 = check(html_is_escaped(esc, 0, r.end));
+
+  let mut back = [0u8; 128];
+  let u = html_unescape_part(mut back, 0, esc, 0, r.end);
+  let _c5 = check(u.ok);
+  let _c6 = check(u.end <= r.end);
+}

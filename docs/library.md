@@ -1456,3 +1456,32 @@ user=alice smith
 **Proven:** all returned byte ranges lie inside `from..to`; counts never exceed caller array lengths; `hdr_from[i] <= hdr_to[i] <= body_from[i] <= body_to[i]`; decoded values never exceed `out.len`.
 
 **Tested, not proven:** full acceptance/rejection of arbitrary urlencoded and multipart inputs (covered by `tests/library/form_cases.arcp`).
+
+## html: escaping HTML text and attributes
+
+`library/html.arcp` escapes all five HTML-significant ASCII bytes (`&` to `&amp;`, `<` to `&lt;`, `>` to `&gt;`, `"` to `&quot;`, `'` to `&#39;`), checks whether a byte slice is already escaped, computes exact escaped lengths, and decodes those five entities back.
+
+| Constant | Meaning |
+|---|---|
+| `HTML_AMP`, `HTML_LT`, `HTML_GT`, `HTML_QUOT`, `HTML_APOS` | byte values of `&`, `<`, `>`, `"`, `'` (`u8`: 38, 60, 62, 34, 39) |
+
+| Function | What it does |
+|---|---|
+| `html_is_special(c)` | whether `c` is `&`, `<`, `>`, `"`, or `'` |
+| `html_escaped_len_byte(c)` | exact escaped byte count for one byte (`1`, `4`, `5`, or `6`) |
+| `html_entity_at(out, i, end)` | whether `out[i..end]` starts with `&amp;`, `&lt;`, `&gt;`, `&quot;`, or `&#39;` |
+| `html_entity_len_at(src, i, to)` | length of the escaped entity starting at `i` (`4`, `5`, or `6`), or `0` |
+| `html_escaped_len_part(src, from, to, max_len)` | computes exact escaped byte length of `src[from..to]`; returns `HtmlLen { len, ok }` (`ok == false` if it would exceed `max_len`) |
+| `html_escape_byte(mut out, at, c)` | writes the escaped form of `c`; requires `at + html_escaped_len_byte(c) <= out.len` |
+| `html_escape_part(mut out, at, src, from, to)` | escapes `src[from..to]` into `out[at..]`; returns `HtmlEscape { end, read, ok }`. Never writes a partial entity if `out` fills up |
+| `html_escape(mut out, at, src)` | escapes all of `src` into `out[at..]` |
+| `html_escape_text_part`, `html_escape_text` | escaping for HTML text content (escapes all five bytes) |
+| `html_escape_attr_part`, `html_escape_attr` | escaping for HTML attribute values (escapes all five bytes) |
+| `html_escape_must(mut out, at, src, from, to)` | escapes `src[from..to]` and returns `end`; requires `to - from <= (out.len - at) / 6` |
+| `html_is_escaped(s, from, to)` | whether `s[from..to]` has no raw `<`, `>`, `"`, `'`, and every `&` starts one of the five valid entities |
+| `html_unescape_part(mut out, at, src, from, to)` | decodes the five entities in `src[from..to]`; copies all other bytes (including unrecognized `&`) verbatim |
+| `html_unescape(mut out, at, src)` | decodes the five entities in all of `src` |
+
+**Proven:** in every escaped output slice `out[at..end]`, no raw `<`, `>`, `"`, or `'` appears, and every `&` starts one of the five valid entities inside `at..end`; no partial entity is ever written; writers never write past `out.len` and leave `out[0..at]` and `out[end..out.len]` unchanged; `html_escape_byte` writes the exact entity bytes for each special character and copies every other byte verbatim; `html_is_escaped` is equivalent to the quantified escaping property.
+
+**Tested, not proven:** the full-slice round trip `html_unescape(html_escape(s)) == s` across arbitrary byte sequences is tested in `tests/library/html_cases.arcp` rather than proven in a single contract.

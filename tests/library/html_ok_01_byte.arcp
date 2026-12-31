@@ -1,0 +1,27 @@
+// expect: proven
+use "library/html.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut buf = [0u8; 32];
+  let p1 = html_escape_byte(mut buf, 0, 38);
+  let p2 = html_escape_byte(mut buf, p1, 60);
+  let p3 = html_escape_byte(mut buf, p2, 62);
+  let p4 = html_escape_byte(mut buf, p3, 34);
+  let p5 = html_escape_byte(mut buf, p4, 39);
+  let p6 = html_escape_byte(mut buf, p5, 65);
+  let _c1 = check(p1 == 5);
+  let _c2 = check(p2 == 9);
+  let _c3 = check(p3 == 13);
+  let _c4 = check(p4 == 19);
+  let _c5 = check(p5 == 24);
+  let _c6 = check(p6 == 25);
+  let _c7 = check(buf[0] == 38 and buf[1] == 97 and buf[2] == 109 and buf[3] == 112 and buf[4] == 59);
+  let _c8 = check(buf[5] == 38 and buf[6] == 108 and buf[7] == 116 and buf[8] == 59);
+  let _c9 = check(buf[9] == 38 and buf[10] == 103 and buf[11] == 116 and buf[12] == 59);
+  let _c10 = check(buf[13] == 38 and buf[14] == 113 and buf[15] == 117 and buf[16] == 111 and buf[17] == 116 and buf[18] == 59);
+  let _c11 = check(buf[19] == 38 and buf[20] == 35 and buf[21] == 51 and buf[22] == 57 and buf[23] == 59);
+  let _c12 = check(buf[24] == 65);
+  let _c13 = check(html_is_escaped(buf, 0, p6));
+}

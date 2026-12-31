@@ -1,0 +1,15 @@
+plain:true:hello world
+special:true:24:true:24:&amp;&lt;&gt;&quot;&#39;
+round2:true:true:&<>"'
+xss:true:true:&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;
+round3:true:true
+trunc:false:1:1:a
+chk_raw_lt:false
+chk_raw_gt:false
+chk_raw_q:false
+chk_raw_ap:false
+chk_bare_amp:false
+chk_bad_ent:false
+chk_trunc_ent:false
+chk_ok_ent:true
+unesc_keep:true:a&b <c> &foo;

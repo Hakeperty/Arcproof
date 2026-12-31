@@ -1,0 +1,40 @@
+use "library/html.arcp";
+use "library/text.arcp";
+
+fn main() {
+  let mut out = [0u8; 256];
+  let mut back = [0u8; 256];
+
+  let s1 = "hello world";
+  let r1 = html_escape(mut out, 0, s1);
+  print("plain:", r1.ok, ":", out[0..r1.end]);
+
+  let s2 = "&<>\"'";
+  let l2 = html_escaped_len_part(s2, 0, s2.len, 100);
+  let r2 = html_escape_text(mut out, 0, s2);
+  print("special:", l2.ok, ":", l2.len, ":", r2.ok, ":", r2.end, ":", out[0..r2.end]);
+  let u2 = html_unescape_part(mut back, 0, out, 0, r2.end);
+  print("round2:", u2.ok, ":", same_part(back, 0, s2, 0, s2.len), ":", back[0..u2.end]);
+
+  let s3 = "<script>alert('xss')</script>";
+  let r3 = html_escape_attr(mut out, 0, s3);
+  print("xss:", r3.ok, ":", html_is_escaped(out, 0, r3.end), ":", out[0..r3.end]);
+  let u3 = html_unescape_part(mut back, 0, out, 0, r3.end);
+  print("round3:", u3.ok, ":", u3.end == s3.len and same_part(back, 0, s3, 0, s3.len));
+
+  let mut small = [0u8; 5];
+  let r4 = html_escape(mut small, 0, "a\"b");
+  print("trunc:", r4.ok, ":", r4.read, ":", r4.end, ":", small[0..r4.end]);
+
+  print("chk_raw_lt:", html_is_escaped("a<b", 0, 3));
+  print("chk_raw_gt:", html_is_escaped("a>b", 0, 3));
+  print("chk_raw_q:", html_is_escaped("a\"b", 0, 3));
+  print("chk_raw_ap:", html_is_escaped("a'b", 0, 3));
+  print("chk_bare_amp:", html_is_escaped("a&b", 0, 3));
+  print("chk_bad_ent:", html_is_escaped("&foo;", 0, 5));
+  print("chk_trunc_ent:", html_is_escaped("&am", 0, 3));
+  print("chk_ok_ent:", html_is_escaped("&amp;&lt;&gt;&quot;&#39;", 0, 24));
+
+  let u_raw = html_unescape(mut back, 0, "a&b &lt;c&gt; &foo;");
+  print("unesc_keep:", u_raw.ok, ":", back[0..u_raw.end]);
+}
