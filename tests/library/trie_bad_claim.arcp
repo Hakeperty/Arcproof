@@ -1,0 +1,28 @@
+// expect: refused AP0303
+// Not every word is known.
+use "library/trie.arcp";
+
+fn all(word: [u8; 2]) -> (r: u64)
+  ensures r == 2
+{
+  let mut parent = [0u64; 8];
+  let mut letter = [0u8; 8];
+  let mut first = [0u64; 8];
+  let mut link = [0u64; 8];
+  let mut way = [0u64; 6];
+  let one = trie_start(mut first);
+  return trie_walk_in(parent, letter, first, link, one, word);
+}
+
+fn trie_walk_in(parent: [u64; 8], letter: [u8; 8], first: [u64; 8], link: [u64; 8], count: u64, word: [u8; 2]) -> (r: u64)
+  requires count == 1 and first[0] == 0
+  ensures r <= 2
+{
+  let mut way = [0u64; 6];
+  let known = trie_walk(parent, letter, first, link, count, word, 0, 2, mut way);
+  return known;
+}
+
+fn main() {
+  print(all("hi"));
+}

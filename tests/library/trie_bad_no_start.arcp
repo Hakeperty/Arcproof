@@ -3,8 +3,11 @@
 use "library/trie.arcp";
 
 fn main() {
-  let mut next = [0u64; 2048];
+  let mut parent = [0u64; 8];
+  let mut letter = [0u8; 8];
+  let mut first = [0u64; 8];
+  let mut link = [0u64; 8];
   let mut way = [0u64; 6];
-  let known = trie_walk(next, 0, "hello", 0, 5, mut way);
+  let known = trie_walk(parent, letter, first, link, 0, "hello", 0, 5, mut way);
   print(known);
 }

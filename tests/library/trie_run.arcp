@@ -1,5 +1,5 @@
 // expect: proven
-// 150 words of up to 6 letters go in, and 1000 are looked for. The numbers come from a Python version with dictionaries.
+// 1500 words of up to 6 letters go in, and 20000 are looked for. The numbers come from a Python version with dictionaries.
 use "library/trie.arcp";
 
 fn make_word(mut w: [u8; 6], seed: u64) -> (r: u64)
@@ -20,48 +20,66 @@ fn make_word(mut w: [u8; 6], seed: u64) -> (r: u64)
 }
 
 // The node of the word; the tree has to have room.
-fn put(mut next: [u64; 240640], count: u64, w: [u8; 6], n: u64, mut way: [u64; 7]) -> (r: u64)
-  requires 1 <= count and count <= 933 and n <= 6
-  requires forall k in 0..count * TRIE_ROW: next[k] < count
-  requires forall k in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+fn put(mut parent: [u64; 9010], mut letter: [u8; 9010], mut first: [u64; 9010], mut link: [u64; 9010], count: u64, w: [u8; 6], n: u64, mut way: [u64; 7]) -> (r: u64)
+  requires 1 <= count and count <= 9001 and n <= 6
+  requires forall y in 0..count: first[y] < count
+  requires forall x in 1..count: link[x] < x and parent[x] < x
+  requires forall x in 1..count, y in 0..count: parent[x] == y implies x <= first[y]
+  requires forall y in 0..count, x in 1..count: first[y] == x implies parent[x] == y
+  requires forall y in 1..count, x in 1..count: link[y] == x implies parent[x] == parent[y]
+  requires forall u in 1..count, x in 1..count: (parent[u] == parent[x] and u < x) implies u <= link[x]
+  requires forall u in 1..count, x in 1..count: (parent[u] == parent[x] and letter[u] == letter[x]) implies u == x
   ensures count <= r and r <= count + 6 and way[n] < r
-  ensures forall k in 0..r * TRIE_ROW: next[k] < r
-  ensures forall k in 0..r * TRIE_ROW, l in 0..r * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures forall y in 0..r: first[y] < r
+  ensures forall x in 1..r: link[x] < x and parent[x] < x
+  ensures forall x in 1..r, y in 0..r: parent[x] == y implies x <= first[y]
+  ensures forall y in 0..r, x in 1..r: first[y] == x implies parent[x] == y
+  ensures forall y in 1..r, x in 1..r: link[y] == x implies parent[x] == parent[y]
+  ensures forall u in 1..r, x in 1..r: (parent[u] == parent[x] and u < x) implies u <= link[x]
+  ensures forall u in 1..r, x in 1..r: (parent[u] == parent[x] and letter[u] == letter[x]) implies u == x
 {
-  let r = trie_add(mut next, count, w, 0, n, mut way);
+  let r = trie_add(mut parent, mut letter, mut first, mut link, count, w, 0, n, mut way);
   return r;
 }
 
 fn main() {
-  let mut next = [0u64; 240640];
+  let mut parent = [0u64; 9010];
+  let mut letter = [0u8; 9010];
+  let mut first = [0u64; 9010];
+  let mut link = [0u64; 9010];
   let mut way = [0u64; 7];
   let mut w = [97u8; 6];
-  let mut count = trie_start(mut next);
+  let mut count = trie_start(mut first);
   let mut s: u64 = 17;
   let mut sum: u64 = 0;
   let mut k: u64 = 0;
-  while k < 150
-    invariant k <= 150 and s < 1000000 and sum < 1000003 and 1 <= count and count <= 1 + 6 * k
-    invariant forall i in 0..count * TRIE_ROW: next[i] < count
-    invariant forall i in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[i] == next[l] and next[i] != 0) implies i == l
-    decreases 150 - k
+  while k < 1500
+    invariant k <= 1500 and s < 1000000 and sum < 1000003 and 1 <= count and count <= 1 + 6 * k
+    invariant forall y in 0..count: first[y] < count
+    invariant forall x in 1..count: link[x] < x and parent[x] < x
+    invariant forall x in 1..count, y in 0..count: parent[x] == y implies x <= first[y]
+    invariant forall y in 0..count, x in 1..count: first[y] == x implies parent[x] == y
+    invariant forall y in 1..count, x in 1..count: link[y] == x implies parent[x] == parent[y]
+    invariant forall u in 1..count, x in 1..count: (parent[u] == parent[x] and u < x) implies u <= link[x]
+    invariant forall u in 1..count, x in 1..count: (parent[u] == parent[x] and letter[u] == letter[x]) implies u == x
+    decreases 1500 - k
   {
     s = (s * 7621 + 1) % 999983;
     let n = s % 7;
     s = make_word(mut w, s);
-    count = put(mut next, count, w, n, mut way);
+    count = put(mut parent, mut letter, mut first, mut link, count, w, n, mut way);
     sum = (sum * 31 + way[n]) % 1000003;
     k += 1;
   }
   k = 0;
-  while k < 1000
-    invariant s < 1000000 and sum < 1000003 and 1 <= count and count <= 901
-    decreases 1000 - k
+  while k < 20000
+    invariant s < 1000000 and sum < 1000003 and 1 <= count and count <= 9001
+    decreases 20000 - k
   {
     s = (s * 7621 + 1) % 999983;
     let n = s % 7;
     s = make_word(mut w, s);
-    let known = trie_walk(next, count, w, 0, n, mut way);
+    let known = trie_walk(parent, letter, first, link, count, w, 0, n, mut way);
     sum = (sum * 31 + known * 1000 + way[known]) % 1000003;
     k += 1;
   }
