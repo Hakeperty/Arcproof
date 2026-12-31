@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/utf8.arcp";
+
+fn main() {
+  let buf = [65u8; 2];
+  let ok = utf8_validate(buf, 0, 3);
+  print(ok);
+}

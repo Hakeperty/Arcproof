@@ -52,8 +52,7 @@ fn utf8_valid_4(b0: u8, b1: u8, b2: u8, b3: u8) -> (r: bool)
       (b0 == 244 and 128 <= b1 and b1 <= 143)
     );
 
-// Is the sequence of length `n` starting at `at` in `t[at..to]` valid UTF-8?
-// Wait: one-line helper for each exact length so contracts stay simple and fast.
+// One-line helpers for each exact UTF-8 sequence length (1..4) at `at` in `t[at..to]`.
 fn utf8_ok_1(t: [u8], at: u64, to: u64) -> (r: bool)
   requires at <= to and to <= t.len
   = at < to and utf8_valid_1(t[at]);

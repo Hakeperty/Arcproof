@@ -993,4 +993,6 @@ true 4
 128512 4
 ```
 
-All contracts above are fully proven (zero proof debt): `utf8_encode` followed by `utf8_decode` is proven to return the original `cp` and `utf8_len_of(cp)`, and `utf8_validate_and` proves that every step from `from` to `err` decodes cleanly under RFC 3629.
+**Proven:** `utf8_encode` followed by `utf8_decode` returns the original `cp` and `utf8_len_of(cp)` (`tests/library/utf8_roundtrip_proof.arcp`); `utf8_decode` matches exact RFC 3629 byte formulas and rejects overlongs, surrogates, and code points above U+10FFFF; `utf8_validate_and` proves every position marked `step[i - from] in 1..4` decodes cleanly under RFC 3629; all indices and arithmetic are safe.
+
+**Tested, not proven:** `utf8_validate` and `utf8_find_invalid` only prove that the first step at `from` is valid (when `err > from`) and that `err` is invalid (when `err < to`), not that every intermediate step in `from..err` decodes; `utf8_count` only bounds `count <= to - from` rather than proving it equals the exact number of step starts. Covered by `tests/library/utf8_run_vectors.arcp`, `tests/library/utf8_invalid_cases.arcp`, and `tests/library/utf8_run_roundtrip_all.arcp`.
