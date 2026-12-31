@@ -18,7 +18,7 @@ that is not right yet. What must never happen, gap or not: a program that has to
 | `programs/` | whole programs. The `.txt` beside each has what it prints, or the messages when it is refused | 14 |
 | `library/` | tests for `library/*.arcp` (uses a `library -> ../../library` symlink) | 27 |
 
-Of the 1,773 programs with `// expect:`, 1,757 give what is expected and 16 have a known gap. No program is proven that has to be refused.
+Of the 1,800 programs with `// expect:`, 1,785 give what is expected and 15 have a known gap. No program is proven that has to be refused.
 
 ## Run them
 
