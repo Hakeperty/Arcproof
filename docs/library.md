@@ -858,6 +858,66 @@ start means 2
 
 **Proven**: a walk follows the tree exactly, and stops only where there is no way on. After `trie_add` the tree has the whole word, and the nodes that were there stay as they are. No two nodes behind the same one have the same letter, so a word has only one way. `tests/library/trie_ok_found.arcp` proves with it that a word that was put in is found.
 
+## ways: shortest ways when edges have a length
+
+Dijkstra's method, for a graph made as for [graph](#graph-distances-ways-and-an-order). Each edge has a length from 1 to `WAYS_MOST` (1,000,000,000,000), and there can be up to `WAYS_POINTS` (10,000,000) points.
+
+| Function | What it gives |
+|---|---|
+| `ways_distances(from, to, weight, m, start, n, source, mut dist, mut via, mut edge, mut keys, mut vals)` | in `dist`: the length of a shortest way from `source` to each point, or `GRAPH_FAR` when there is none. `via` is the last edge of such a way |
+| `ways_path(from, to, weight, m, n, source, dist, via, edge, v, mut path, mut points, mut at)` | a shortest way to v: its edges in `path[0..r]`, its points in `points[0..r + 1]`. Requires `dist[v] != GRAPH_FAR` |
+
+`start` is what `graph_starts` gave. All arrays belong to the caller: `edge` needs m places, `keys` and `vals` need m + 1 and at least n, and the others n. `keys`, `vals` and `at` are only room to work in.
+
+```arcp file=ways.arcp
+use "library/ways.arcp";
+use "library/graph.arcp";
+
+// Roads between 5 towns: from, to, and how long each is.
+const FROM: [u64; 6] = [0, 0, 1, 1, 2, 3];
+const TO: [u64; 6] = [1, 2, 2, 3, 3, 0];
+const LONG: [u64; 6] = [4, 9, 3, 11, 5, 1];
+
+fn main() {
+  let mut start = [0u64; 6];
+  let mut dist = [0u64; 5];
+  let mut via = [0u64; 5];
+  let mut edge = [0u64; 6];
+  let mut keys = [0u64; 7];
+  let mut vals = [0u64; 7];
+  let mut path = [0u64; 5];
+  let mut points = [0u64; 5];
+  graph_starts(FROM, 6, 5, mut start);
+  ways_distances(FROM, TO, LONG, 6, start, 5, 0, mut dist, mut via, mut edge, mut keys, mut vals);
+  print("to 2: ", dist[2], ", to 3: ", dist[3], ", town 4 reached: ", dist[4] != GRAPH_FAR);
+  if dist[3] != GRAPH_FAR {
+    let r = ways_path(FROM, TO, LONG, 6, 5, 0, dist, via, edge, 3, mut path, mut points, mut vals);
+    let mut i: u64 = 0;
+    while i < r
+      invariant i <= r
+      decreases r - i
+    {
+      print(points[i], " to ", points[i + 1], ": ", LONG[path[i]]);
+      i += 1;
+    }
+  }
+}
+```
+
+```text
+to 2: 7, to 3: 12, town 4 reached: false
+0 to 1: 4
+1 to 2: 3
+2 to 3: 5
+```
+
+**Proven**, for every graph:
+
+- `ways_distances`: `dist[source] == 0`; no edge offers a shorter way to where it leads, so no way is shorter than `dist` says; and every other point that was reached has an edge, `via`, whose start and length give exactly its distance. Edges are at least 1 long, so going back over them gets nearer to `source` each time and ends there.
+- `ways_path`: the edges follow each other from `source` to v, each is the `via` of the point it leads to, and there are fewer than n of them.
+
+The search uses the heap, and nothing is proven about it except that it is safe. When it is done, one look at every edge and point tells whether its answer is right (`ways_right`), and that look is proven. If the answer were ever wrong, `ways_slow` would run, which is proven from start to end but looks at all points for each point. So the answer does not depend on the heap, only the speed does.
+
 ## time: dates and HTTP dates
 
 Pure arithmetic for the proleptic Gregorian calendar, years 1 to 9999 (`MIN_DAYS` = -719162 to `MAX_DAYS` = 2932896, `MIN_SECONDS` = -62135596800 to `MAX_SECONDS` = 253402300799).

@@ -1,0 +1,32 @@
+// expect: proven
+// What a program knows about a way.
+use "library/ways.arcp";
+use "library/graph.arcp";
+
+fn first(points: [u64; 3], r: u64) -> (p: u64)
+  requires r < 3 and points[0] == 0 and points[r] == 2
+  ensures p == 0
+{
+  return points[0];
+}
+
+fn main() {
+  let from = [0u64, 0, 1];
+  let to = [1u64, 2, 2];
+  let weight = [5u64, 9, 2];
+  let mut start = [0u64; 4];
+  graph_starts(from, 3, 3, mut start);
+  let mut dist = [0u64; 3];
+  let mut via = [0u64; 3];
+  let mut edge = [0u64; 3];
+  let mut keys = [0u64; 4];
+  let mut vals = [0u64; 4];
+  let mut path = [0u64; 3];
+  let mut points = [0u64; 3];
+  let mut at = [0u64; 3];
+  ways_distances(from, to, weight, 3, start, 3, 0, mut dist, mut via, mut edge, mut keys, mut vals);
+  if dist[2] != GRAPH_FAR {
+    let r = ways_path(from, to, weight, 3, 3, 0, dist, via, edge, 2, mut path, mut points, mut at);
+    print(first(points, r), " ", points[r]);
+  }
+}
