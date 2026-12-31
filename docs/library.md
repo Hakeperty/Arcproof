@@ -457,3 +457,77 @@ fn main() {
 ```
 
 **Tested, not proven:** the round trip `days_from_date(date_from_days(days)) == days` is not proven in the contract of `date_from_days`, because the prover times out on the nested integer divisions. It is tested for every single day from year 1 to year 9999 in `tests/library/time_roundtrip.arcp` (0 mismatches). The exact weekday and month name bytes written by `put_http_date` are also tested rather than proven; the length (29), separators, `GMT`, and digit ranges are proven.
+
+## json: reading and writing JSON
+
+`library/json.arcp` parses JSON (RFC 8259: objects, arrays, strings with escapes including `\uXXXX` and surrogate pairs, numbers, `true`, `false`, `null`, white space) into flat parallel arrays using an explicit stack instead of recursion.
+
+| Constant | Meaning |
+|---|---|
+| `JSON_NULL`, `JSON_BOOL`, `JSON_NUMBER`, `JSON_STRING`, `JSON_ARRAY`, `JSON_OBJECT` | token kinds (`u8`: 0 to 5) |
+| `JSON_OK`, `JSON_BAD`, `JSON_TOO_DEEP`, `JSON_TOO_MANY` | parse result codes (`u8`: 0 to 3) |
+| `JSON_NO_PARENT` | `parent` of the root token (`18446744073709551615`) |
+
+| Function | What it does |
+|---|---|
+| `json_parse(t, from, to, max_depth, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state)` | parses `t[from..to]` into flat token arrays; returns `JsonResult { count, err, pos }`. Each object's direct children are its key strings (`children[key] == 1`), and each key's value follows it immediately with `parent[val] == key` |
+| `json_find_key(t, kind, start, end, parent, count, obj, key)` | finds `key` (after escapes) in object token `obj`; returns the index of its value token, or `count` when missing |
+| `json_same_text(t, from, to, w)` | whether the quoted JSON string `t[from..to]` equals the UTF-8 bytes `w` after decoding escapes |
+| `json_as_i64(t, from, to)` | reads a JSON number token as `JsonInt { val, ok }`; refuses floats, exponents, leading zeros, and numbers that do not fit in `i64` |
+| `json_put_obj_start(mut out, at)`, `json_put_obj_end(mut out, at)` | writes `{` or `}`; requires `at + 1 <= out.len` |
+| `json_put_arr_start(mut out, at)`, `json_put_arr_end(mut out, at)` | writes `[` or `]`; requires `at + 1 <= out.len` |
+| `json_put_comma(mut out, at)`, `json_put_colon(mut out, at)` | writes `,` or `:`; requires `at + 1 <= out.len` |
+| `json_put_null(mut out, at)` | writes `null`; requires `at + 4 <= out.len` |
+| `json_put_bool(mut out, at, b)` | writes `true` or `false`; requires `at + 5 <= out.len` |
+| `json_put_i64(mut out, at, x)` | writes an `i64` as a JSON integer; requires `at + 33 <= out.len` |
+| `json_put_string(mut out, at, s)` | writes a quoted JSON string with escapes for `"`, `\`, and control bytes `< 32`; requires `at + 2 <= out.len and s.len <= (out.len - at - 2) / 6` |
+| `json_put_string_part(mut out, at, s, from, to)` | the same for `s[from..to]` |
+
+```arcp file=json.arcp
+use "library/json.arcp";
+
+fn main() {
+  let doc = "{\"name\":\"caf\\u00e9\",\"age\":42}";
+  let mut kind = [0u8; 16];
+  let mut start = [0u64; 16];
+  let mut end = [0u64; 16];
+  let mut parent = [0u64; 16];
+  let mut children = [0u64; 16];
+  let mut stack = [0u64; 8];
+  let mut state = [0u8; 8];
+  let r = json_parse(doc, 0, doc.len, 8, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state);
+  if r.err == JSON_OK and r.count > 0 {
+    let name_i = json_find_key(doc, kind, start, end, parent, r.count, 0, "name");
+    if name_i < r.count {
+      print("name ", json_same_text(doc, start[name_i], end[name_i], "café"));
+    }
+    let age_i = json_find_key(doc, kind, start, end, parent, r.count, 0, "age");
+    if age_i < r.count {
+      let age = json_as_i64(doc, start[age_i], end[age_i]);
+      print("age ", age.ok, " ", age.val);
+    }
+  }
+  let mut out = [0u8; 128];
+  let mut p: u64 = 0;
+  p = json_put_obj_start(mut out, p);
+  p = json_put_string(mut out, p, "ok");
+  p = json_put_colon(mut out, p);
+  p = json_put_bool(mut out, p, true);
+  p = json_put_comma(mut out, p);
+  p = json_put_string(mut out, p, "n");
+  p = json_put_colon(mut out, p);
+  p = json_put_i64(mut out, p, -7);
+  p = json_put_obj_end(mut out, p);
+  print(out[0..p]);
+}
+```
+
+```text
+name true
+age true 42
+{"ok":true,"n":-7}
+```
+
+**Proven:** every token lies inside `from..to`; a parent index is always smaller than its child's index (or `JSON_NO_PARENT` for the root); the nesting depth never goes above `max_depth`; writing never goes past `out.len`.
+
+**Tested, not proven:** that every valid JSON input is accepted and every invalid one is refused (covered by `tests/library/json_cases.arcp`, 48 inputs).

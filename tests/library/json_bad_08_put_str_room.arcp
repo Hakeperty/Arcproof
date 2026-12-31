@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/json.arcp";
+
+fn main() {
+  let mut out = [0u8; 10];
+  // worst case for 2 bytes is 2 + 6*2 = 14 > 10
+  let p = json_put_string(mut out, 0, "ab");
+  let _ = p;
+}

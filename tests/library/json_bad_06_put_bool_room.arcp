@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/json.arcp";
+
+fn main() {
+  let mut out = [0u8; 4];
+  // json_put_bool needs 5 bytes
+  let p = json_put_bool(mut out, 0, true);
+  let _ = p;
+}

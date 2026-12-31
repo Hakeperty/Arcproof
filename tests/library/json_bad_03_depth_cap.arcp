@@ -1,0 +1,16 @@
+// expect: refused AP0302
+use "library/json.arcp";
+
+fn main() {
+  let doc = "null";
+  let mut kind = [0u8; 4];
+  let mut start = [0u64; 4];
+  let mut end = [0u64; 4];
+  let mut parent = [0u64; 4];
+  let mut children = [0u64; 4];
+  let mut stack = [0u64; 2];
+  let mut state = [0u8; 2];
+  // max_depth > stack.len
+  let r = json_parse(doc, 0, doc.len, 5, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state);
+  let _ = r;
+}

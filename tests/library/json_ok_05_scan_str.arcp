@@ -1,0 +1,12 @@
+// expect: proven
+use "library/json.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let s = "\"hello\"";
+  let r = json_scan_string(s, 0, s.len);
+  if r.ok {
+    let _c1 = check(r.end >= 2 and s[0] == 34 and s[r.end - 1] == 34);
+  }
+}

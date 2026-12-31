@@ -1,0 +1,3 @@
+{"msg":"hi \"q\"\n\\ok","n":-12345,"a":[true,false,null]}
+roundtrip 0 10
+msg_eq true

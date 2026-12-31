@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/json.arcp";
+
+fn main() {
+  let mut out = [0u8; 4];
+  // no room at index 4
+  let p = json_put_obj_start(mut out, 4);
+  let _ = p;
+}

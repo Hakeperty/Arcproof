@@ -1,0 +1,11 @@
+// expect: proven
+use "library/json.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut out = [0u8; 64];
+  let p = json_put_string_part(mut out, 0, "abcdef", 1, 4);
+  let _c1 = check(p >= 2 and p <= 20);
+  let _c2 = check(out[0] == 34 and out[p - 1] == 34);
+}

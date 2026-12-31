@@ -1,0 +1,780 @@
+// JSON (RFC 8259) parser, helpers and writer.
+// Parsing writes tokens into parallel arrays given by the caller with `mut`, using an explicit stack instead of recursion.
+// Proven: every token lies inside `from..to`; a parent comes before its children; depth never goes above `max_depth`;
+// writing never goes past `out.len`. Tested, not proven: that every valid JSON text is accepted and every wrong one is refused.
+use "text.arcp";
+use "read.arcp";
+use "write.arcp";
+
+// Token kinds.
+const JSON_NULL: u8 = 0;
+const JSON_BOOL: u8 = 1;
+const JSON_NUMBER: u8 = 2;
+const JSON_STRING: u8 = 3;
+const JSON_ARRAY: u8 = 4;
+const JSON_OBJECT: u8 = 5;
+
+// Parse result codes.
+const JSON_OK: u8 = 0;
+const JSON_BAD: u8 = 1;
+const JSON_TOO_DEEP: u8 = 2;
+const JSON_TOO_MANY: u8 = 3;
+
+// Parent value of the root token.
+const JSON_NO_PARENT: u64 = 18446744073709551615;
+
+// Internal stack states for open arrays and objects.
+const JSON_ST_ARR_FIRST: u8 = 0;
+const JSON_ST_ARR_COMMA: u8 = 1;
+const JSON_ST_ARR_VALUE: u8 = 2;
+const JSON_ST_OBJ_FIRST: u8 = 3;
+const JSON_ST_OBJ_COLON: u8 = 4;
+const JSON_ST_OBJ_VALUE: u8 = 5;
+const JSON_ST_OBJ_COMMA: u8 = 6;
+const JSON_ST_OBJ_KEY: u8 = 7;
+
+struct JsonScan {
+  end: u64,
+  ok: bool,
+  err_pos: u64,
+}
+
+struct JsonHex4 {
+  val: u64,
+  ok: bool,
+}
+
+struct JsonChar {
+  code: u64,
+  next: u64,
+  ok: bool,
+  is_raw: bool,
+}
+
+struct JsonResult {
+  count: u64,
+  err: u8,
+  pos: u64,
+}
+
+struct JsonInt {
+  val: i64,
+  ok: bool,
+}
+
+// Is `c` a hexadecimal digit (0-9, A-F, a-f)?
+fn json_is_hex(c: u8) -> (r: bool) = (48 <= c and c <= 57) or (65 <= c and c <= 70) or (97 <= c and c <= 102);
+
+// Numeric value (0..15) of a hexadecimal digit.
+fn json_hex_val(c: u8) -> (r: u64)
+  requires json_is_hex(c)
+  ensures r <= 15
+{
+  if 48 <= c and c <= 57 { return (c - 48) as u64; }
+  if 65 <= c and c <= 70 { return (c - 55) as u64; }
+  return (c - 87) as u64;
+}
+
+// Lowercase hexadecimal byte for a value in 0..15.
+fn json_hex_digit(v: u8) -> (r: u8)
+  requires v <= 15
+{
+  if v < 10 { return 48 + v; }
+  return 87 + v;
+}
+
+// Is `c` a simple single-character JSON escape after `\`?
+fn json_is_simple_escape(c: u8) -> (r: bool)
+  = c == 34 or c == 92 or c == 47 or c == 98 or c == 102 or c == 110 or c == 114 or c == 116;
+
+// Scan a JSON string starting at `from` (which must be `"`). Returns `end` right behind the closing `"`.
+fn json_scan_string(t: [u8], from: u64, to: u64) -> (r: JsonScan)
+  requires from <= to and to <= t.len
+  ensures from <= r.end and r.end <= to
+  ensures r.ok implies (from + 2 <= r.end and t[from] == 34 and t[r.end - 1] == 34)
+  ensures r.err_pos <= to
+{
+  if from >= to or t[from] != 34 { return JsonScan { end: from, ok: false, err_pos: from }; }
+  let mut k = from + 1;
+  while k < to
+    invariant from + 1 <= k and k <= to
+    decreases to - k
+  {
+    let c = t[k];
+    if c == 34 {
+      return JsonScan { end: k + 1, ok: true, err_pos: k + 1 };
+    }
+    if c < 32 {
+      return JsonScan { end: k, ok: false, err_pos: k };
+    }
+    if c == 92 {
+      if k + 1 >= to { return JsonScan { end: k, ok: false, err_pos: k }; }
+      let e = t[k + 1];
+      if json_is_simple_escape(e) {
+        k = k + 2;
+      } else if e == 117 {
+        if to - k < 6 { return JsonScan { end: k + 1, ok: false, err_pos: k + 1 }; }
+        if not json_is_hex(t[k + 2]) { return JsonScan { end: k + 2, ok: false, err_pos: k + 2 }; }
+        if not json_is_hex(t[k + 3]) { return JsonScan { end: k + 3, ok: false, err_pos: k + 3 }; }
+        if not json_is_hex(t[k + 4]) { return JsonScan { end: k + 4, ok: false, err_pos: k + 4 }; }
+        if not json_is_hex(t[k + 5]) { return JsonScan { end: k + 5, ok: false, err_pos: k + 5 }; }
+        k = k + 6;
+      } else {
+        return JsonScan { end: k + 1, ok: false, err_pos: k + 1 };
+      }
+    } else {
+      k = k + 1;
+    }
+  }
+  return JsonScan { end: to, ok: false, err_pos: to };
+}
+
+// Scan a JSON number (RFC 8259: [minus] int [frac] [exp]) starting at `from`.
+fn json_scan_number(t: [u8], from: u64, to: u64) -> (r: JsonScan)
+  requires from <= to and to <= t.len
+  ensures from <= r.end and r.end <= to
+  ensures r.ok implies from < r.end
+  ensures r.err_pos <= to
+{
+  if from >= to { return JsonScan { end: from, ok: false, err_pos: from }; }
+  let mut k = from;
+  if t[k] == 45 {
+    k = k + 1;
+    if k >= to { return JsonScan { end: k, ok: false, err_pos: k }; }
+  }
+  if t[k] == 48 {
+    k = k + 1;
+  } else if 49 <= t[k] and t[k] <= 57 {
+    k = digits_end(t, k, to);
+  } else {
+    return JsonScan { end: k, ok: false, err_pos: k };
+  }
+  if k < to and t[k] == 46 {
+    k = k + 1;
+    let d_end = digits_end(t, k, to);
+    if d_end == k { return JsonScan { end: k, ok: false, err_pos: k }; }
+    k = d_end;
+  }
+  if k < to and (t[k] == 101 or t[k] == 69) {
+    k = k + 1;
+    if k < to and (t[k] == 43 or t[k] == 45) {
+      k = k + 1;
+    }
+    let e_end = digits_end(t, k, to);
+    if e_end == k { return JsonScan { end: k, ok: false, err_pos: k }; }
+    k = e_end;
+  }
+  return JsonScan { end: k, ok: true, err_pos: k };
+}
+
+// Read 4 hexadecimal digits at `pos..pos+4`.
+fn json_read_hex4(t: [u8], pos: u64) -> (r: JsonHex4)
+  requires pos + 4 <= t.len
+  ensures r.ok implies r.val <= 65535
+{
+  if not json_is_hex(t[pos]) or not json_is_hex(t[pos + 1]) or not json_is_hex(t[pos + 2]) or not json_is_hex(t[pos + 3]) {
+    return JsonHex4 { val: 0, ok: false };
+  }
+  let v = json_hex_val(t[pos]) * 4096 + json_hex_val(t[pos + 1]) * 256 + json_hex_val(t[pos + 2]) * 16 + json_hex_val(t[pos + 3]);
+  return JsonHex4 { val: v, ok: true };
+}
+
+// Decode one code point (or raw byte >= 128) from inside a JSON string slice `t[pos..to]`.
+fn json_unescape_next(t: [u8], pos: u64, to: u64) -> (r: JsonChar)
+  requires pos < to and to <= t.len
+  ensures pos < r.next and r.next <= to
+  ensures r.code <= 1114111
+{
+  let c = t[pos];
+  if c != 92 {
+    return JsonChar { code: c as u64, next: pos + 1, ok: true, is_raw: true };
+  }
+  if pos + 1 >= to { return JsonChar { code: 0, next: pos + 1, ok: false, is_raw: false }; }
+  let e = t[pos + 1];
+  if e == 34 { return JsonChar { code: 34, next: pos + 2, ok: true, is_raw: false }; }
+  if e == 92 { return JsonChar { code: 92, next: pos + 2, ok: true, is_raw: false }; }
+  if e == 47 { return JsonChar { code: 47, next: pos + 2, ok: true, is_raw: false }; }
+  if e == 98 { return JsonChar { code: 8, next: pos + 2, ok: true, is_raw: false }; }
+  if e == 102 { return JsonChar { code: 12, next: pos + 2, ok: true, is_raw: false }; }
+  if e == 110 { return JsonChar { code: 10, next: pos + 2, ok: true, is_raw: false }; }
+  if e == 114 { return JsonChar { code: 13, next: pos + 2, ok: true, is_raw: false }; }
+  if e == 116 { return JsonChar { code: 9, next: pos + 2, ok: true, is_raw: false }; }
+  if e == 117 {
+    if to - pos < 6 { return JsonChar { code: 0, next: pos + 1, ok: false, is_raw: false }; }
+    let hi = json_read_hex4(t, pos + 2);
+    if not hi.ok { return JsonChar { code: 0, next: pos + 2, ok: false, is_raw: false }; }
+    if 55296 <= hi.val and hi.val <= 56319 and to - pos >= 12 and t[pos + 6] == 92 and t[pos + 7] == 117 {
+      let lo = json_read_hex4(t, pos + 8);
+      if lo.ok and 56320 <= lo.val and lo.val <= 57343 {
+        let cp = 65536 + (hi.val - 55296) * 1024 + (lo.val - 56320);
+        return JsonChar { code: cp, next: pos + 12, ok: true, is_raw: false };
+      }
+    }
+    return JsonChar { code: hi.val, next: pos + 6, ok: true, is_raw: false };
+  }
+  return JsonChar { code: 0, next: pos + 1, ok: false, is_raw: false };
+}
+
+// Compare a JSON string token `t[from..to]` (with surrounding quotes) with plain UTF-8 bytes `w`, after decoding escapes.
+fn json_same_text(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
+  requires from <= to and to <= t.len
+{
+  if to - from < 2 or t[from] != 34 or t[to - 1] != 34 { return false; }
+  let inner_end = to - 1;
+  let mut k = from + 1;
+  let mut wi: u64 = 0;
+  while k < inner_end
+    invariant from + 1 <= k and k <= inner_end and wi <= w.len
+    decreases inner_end - k
+  {
+    let ch = json_unescape_next(t, k, inner_end);
+    if not ch.ok { return false; }
+    if ch.is_raw or ch.code < 128 {
+      if wi >= w.len or w[wi] as u64 != ch.code { return false; }
+      wi = wi + 1;
+    } else if ch.code < 2048 {
+      if w.len - wi < 2 { return false; }
+      if w[wi] as u64 != 192 + ch.code / 64 { return false; }
+      if w[wi + 1] as u64 != 128 + ch.code % 64 { return false; }
+      wi = wi + 2;
+    } else if ch.code < 65536 {
+      if w.len - wi < 3 { return false; }
+      if w[wi] as u64 != 224 + ch.code / 4096 { return false; }
+      if w[wi + 1] as u64 != 128 + (ch.code / 64) % 64 { return false; }
+      if w[wi + 2] as u64 != 128 + ch.code % 64 { return false; }
+      wi = wi + 3;
+    } else {
+      if w.len - wi < 4 { return false; }
+      if w[wi] as u64 != 240 + ch.code / 262144 { return false; }
+      if w[wi + 1] as u64 != 128 + (ch.code / 4096) % 64 { return false; }
+      if w[wi + 2] as u64 != 128 + (ch.code / 64) % 64 { return false; }
+      if w[wi + 3] as u64 != 128 + ch.code % 64 { return false; }
+      wi = wi + 4;
+    }
+    k = ch.next;
+  }
+  return wi == w.len;
+}
+
+// Parse JSON from `t[from..to]` into flat token arrays.
+// Each object's direct children are its key strings (`children[key] == 1`), and each key's value immediately follows it with `parent[val] == key`.
+// `stack` and `state` hold the open container stack up to `max_depth`.
+// Returns `JsonResult { count, err, pos }` where `err` is `JSON_OK`, `JSON_BAD`, `JSON_TOO_DEEP`, or `JSON_TOO_MANY`.
+fn json_parse(
+  t: [u8],
+  from: u64,
+  to: u64,
+  max_depth: u64,
+  mut kind: [u8],
+  mut start: [u64],
+  mut end: [u64],
+  mut parent: [u64],
+  mut children: [u64],
+  mut stack: [u64],
+  mut state: [u8]
+) -> (r: JsonResult)
+  requires from <= to and to <= t.len
+  requires kind.len == start.len and kind.len == end.len and kind.len == parent.len and kind.len == children.len
+  requires max_depth <= stack.len and max_depth <= state.len
+  ensures r.count <= kind.len
+  ensures r.err == JSON_OK implies r.count > 0
+  ensures r.pos <= to
+  ensures forall i in 0..r.count: from <= start[i] and start[i] <= end[i] and end[i] <= to
+  ensures forall i in 0..r.count: parent[i] == JSON_NO_PARENT or parent[i] < i
+{
+  let cap = kind.len;
+  let mut k = skip_spaces(t, from, to);
+  let mut count: u64 = 0;
+  let mut sp: u64 = 0;
+  let mut last_key: u64 = 0;
+  let mut root_done = false;
+
+  if k >= to { return JsonResult { count: 0, err: JSON_BAD, pos: k }; }
+
+  while not root_done
+    invariant from <= k and k <= to
+    invariant count <= cap
+    invariant sp <= max_depth
+    invariant count == 0 implies (sp == 0 and last_key == 0)
+    invariant count > 0 implies last_key < count
+    invariant root_done implies (count > 0 and sp == 0)
+    invariant forall i in 0..sp: stack[i] < count
+    invariant forall i in 0..count: from <= start[i] and start[i] <= end[i] and end[i] <= k
+    invariant forall i in 0..count: parent[i] == JSON_NO_PARENT or parent[i] < i
+    invariant forall i in 0..count: children[i] < count
+    decreases (to - k) + (if root_done { 0 } else { 1 })
+  {
+    k = skip_spaces(t, k, to);
+    if k >= to { return JsonResult { count: count, err: JSON_BAD, pos: k }; }
+    let c = t[k];
+
+    if sp > 0 and state[sp - 1] == JSON_ST_OBJ_FIRST {
+      if c == 125 {
+        let tok = stack[sp - 1];
+        end[tok] = k + 1;
+        sp = sp - 1;
+        k = k + 1;
+        if sp == 0 {
+          root_done = true;
+        }
+      } else if c == 34 {
+        let s = json_scan_string(t, k, to);
+        if not s.ok { return JsonResult { count: count, err: JSON_BAD, pos: s.err_pos }; }
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        let obj_tok = stack[sp - 1];
+        kind[count] = JSON_STRING;
+        start[count] = k;
+        end[count] = s.end;
+        parent[count] = obj_tok;
+        children[count] = 0;
+        children[obj_tok] = children[obj_tok] + 1;
+        last_key = count;
+        count = count + 1;
+        state[sp - 1] = JSON_ST_OBJ_COLON;
+        k = s.end;
+      } else {
+        return JsonResult { count: count, err: JSON_BAD, pos: k };
+      }
+    } else if sp > 0 and state[sp - 1] == JSON_ST_OBJ_KEY {
+      if c == 34 {
+        let s = json_scan_string(t, k, to);
+        if not s.ok { return JsonResult { count: count, err: JSON_BAD, pos: s.err_pos }; }
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        let obj_tok = stack[sp - 1];
+        kind[count] = JSON_STRING;
+        start[count] = k;
+        end[count] = s.end;
+        parent[count] = obj_tok;
+        children[count] = 0;
+        children[obj_tok] = children[obj_tok] + 1;
+        last_key = count;
+        count = count + 1;
+        state[sp - 1] = JSON_ST_OBJ_COLON;
+        k = s.end;
+      } else {
+        return JsonResult { count: count, err: JSON_BAD, pos: k };
+      }
+    } else if sp > 0 and state[sp - 1] == JSON_ST_OBJ_COLON {
+      if c == 58 {
+        state[sp - 1] = JSON_ST_OBJ_VALUE;
+        k = k + 1;
+      } else {
+        return JsonResult { count: count, err: JSON_BAD, pos: k };
+      }
+    } else if sp > 0 and state[sp - 1] == JSON_ST_OBJ_COMMA {
+      if c == 44 {
+        state[sp - 1] = JSON_ST_OBJ_KEY;
+        k = k + 1;
+      } else if c == 125 {
+        let tok = stack[sp - 1];
+        end[tok] = k + 1;
+        sp = sp - 1;
+        k = k + 1;
+        if sp == 0 {
+          root_done = true;
+        }
+      } else {
+        return JsonResult { count: count, err: JSON_BAD, pos: k };
+      }
+    } else if sp > 0 and state[sp - 1] == JSON_ST_ARR_COMMA {
+      if c == 44 {
+        state[sp - 1] = JSON_ST_ARR_VALUE;
+        k = k + 1;
+      } else if c == 93 {
+        let tok = stack[sp - 1];
+        end[tok] = k + 1;
+        sp = sp - 1;
+        k = k + 1;
+        if sp == 0 {
+          root_done = true;
+        }
+      } else {
+        return JsonResult { count: count, err: JSON_BAD, pos: k };
+      }
+    } else if sp > 0 and state[sp - 1] == JSON_ST_ARR_FIRST and c == 93 {
+      let tok = stack[sp - 1];
+      end[tok] = k + 1;
+      sp = sp - 1;
+      k = k + 1;
+      if sp == 0 {
+        root_done = true;
+      }
+    } else {
+      // Expecting a value: at root (sp == 0), after `[`, after array `,`, or after object `:`.
+      let mut par = JSON_NO_PARENT;
+      let mut val_is_obj = false;
+      if sp > 0 {
+        if state[sp - 1] == JSON_ST_OBJ_VALUE {
+          par = last_key;
+          val_is_obj = true;
+        } else {
+          par = stack[sp - 1];
+        }
+      }
+      if c == 123 {
+        if sp >= max_depth { return JsonResult { count: count, err: JSON_TOO_DEEP, pos: k }; }
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        if sp > 0 {
+          if val_is_obj {
+            children[last_key] = children[last_key] + 1;
+            state[sp - 1] = JSON_ST_OBJ_COMMA;
+          } else {
+            children[par] = children[par] + 1;
+            state[sp - 1] = JSON_ST_ARR_COMMA;
+          }
+        }
+        kind[count] = JSON_OBJECT;
+        start[count] = k;
+        end[count] = k + 1;
+        parent[count] = par;
+        children[count] = 0;
+        stack[sp] = count;
+        state[sp] = JSON_ST_OBJ_FIRST;
+        sp = sp + 1;
+        count = count + 1;
+        k = k + 1;
+      } else if c == 91 {
+        if sp >= max_depth { return JsonResult { count: count, err: JSON_TOO_DEEP, pos: k }; }
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        if sp > 0 {
+          if val_is_obj {
+            children[last_key] = children[last_key] + 1;
+            state[sp - 1] = JSON_ST_OBJ_COMMA;
+          } else {
+            children[par] = children[par] + 1;
+            state[sp - 1] = JSON_ST_ARR_COMMA;
+          }
+        }
+        kind[count] = JSON_ARRAY;
+        start[count] = k;
+        end[count] = k + 1;
+        parent[count] = par;
+        children[count] = 0;
+        stack[sp] = count;
+        state[sp] = JSON_ST_ARR_FIRST;
+        sp = sp + 1;
+        count = count + 1;
+        k = k + 1;
+      } else if c == 34 {
+        let s = json_scan_string(t, k, to);
+        if not s.ok { return JsonResult { count: count, err: JSON_BAD, pos: s.err_pos }; }
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        if sp > 0 {
+          if val_is_obj {
+            children[last_key] = children[last_key] + 1;
+            state[sp - 1] = JSON_ST_OBJ_COMMA;
+          } else {
+            children[par] = children[par] + 1;
+            state[sp - 1] = JSON_ST_ARR_COMMA;
+          }
+        }
+        kind[count] = JSON_STRING;
+        start[count] = k;
+        end[count] = s.end;
+        parent[count] = par;
+        children[count] = 0;
+        count = count + 1;
+        k = s.end;
+        if sp == 0 { root_done = true; }
+      } else if c == 45 or (48 <= c and c <= 57) {
+        let num = json_scan_number(t, k, to);
+        if not num.ok { return JsonResult { count: count, err: JSON_BAD, pos: num.err_pos }; }
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        if sp > 0 {
+          if val_is_obj {
+            children[last_key] = children[last_key] + 1;
+            state[sp - 1] = JSON_ST_OBJ_COMMA;
+          } else {
+            children[par] = children[par] + 1;
+            state[sp - 1] = JSON_ST_ARR_COMMA;
+          }
+        }
+        kind[count] = JSON_NUMBER;
+        start[count] = k;
+        end[count] = num.end;
+        parent[count] = par;
+        children[count] = 0;
+        count = count + 1;
+        k = num.end;
+        if sp == 0 { root_done = true; }
+      } else if stands_at(t, k, to, "true") {
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        if sp > 0 {
+          if val_is_obj {
+            children[last_key] = children[last_key] + 1;
+            state[sp - 1] = JSON_ST_OBJ_COMMA;
+          } else {
+            children[par] = children[par] + 1;
+            state[sp - 1] = JSON_ST_ARR_COMMA;
+          }
+        }
+        kind[count] = JSON_BOOL;
+        start[count] = k;
+        end[count] = k + 4;
+        parent[count] = par;
+        children[count] = 0;
+        count = count + 1;
+        k = k + 4;
+        if sp == 0 { root_done = true; }
+      } else if stands_at(t, k, to, "false") {
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        if sp > 0 {
+          if val_is_obj {
+            children[last_key] = children[last_key] + 1;
+            state[sp - 1] = JSON_ST_OBJ_COMMA;
+          } else {
+            children[par] = children[par] + 1;
+            state[sp - 1] = JSON_ST_ARR_COMMA;
+          }
+        }
+        kind[count] = JSON_BOOL;
+        start[count] = k;
+        end[count] = k + 5;
+        parent[count] = par;
+        children[count] = 0;
+        count = count + 1;
+        k = k + 5;
+        if sp == 0 { root_done = true; }
+      } else if stands_at(t, k, to, "null") {
+        if count >= cap { return JsonResult { count: count, err: JSON_TOO_MANY, pos: k }; }
+        if sp > 0 {
+          if val_is_obj {
+            children[last_key] = children[last_key] + 1;
+            state[sp - 1] = JSON_ST_OBJ_COMMA;
+          } else {
+            children[par] = children[par] + 1;
+            state[sp - 1] = JSON_ST_ARR_COMMA;
+          }
+        }
+        kind[count] = JSON_NULL;
+        start[count] = k;
+        end[count] = k + 4;
+        parent[count] = par;
+        children[count] = 0;
+        count = count + 1;
+        k = k + 4;
+        if sp == 0 { root_done = true; }
+      } else {
+        return JsonResult { count: count, err: JSON_BAD, pos: k };
+      }
+    }
+  }
+
+  k = skip_spaces(t, k, to);
+  if k != to { return JsonResult { count: count, err: JSON_BAD, pos: k }; }
+  return JsonResult { count: count, err: JSON_OK, pos: k };
+}
+
+// Find a key in an object token `obj`. Returns the index of the value token, or `count` when not found.
+fn json_find_key(
+  t: [u8],
+  kind: [u8],
+  start: [u64],
+  end: [u64],
+  parent: [u64],
+  count: u64,
+  obj: u64,
+  key: [u8]
+) -> (r: u64)
+  requires obj < count and count <= kind.len
+  requires kind.len == start.len and kind.len == end.len and kind.len == parent.len
+  requires forall i in 0..count: start[i] <= end[i] and end[i] <= t.len
+  ensures r <= count
+  ensures r < count implies (obj < r and kind[r - 1] == JSON_STRING and parent[r - 1] == obj)
+{
+  let mut i = obj + 1;
+  while i < count
+    invariant obj + 1 <= i and i <= count
+    decreases count - i
+  {
+    if parent[i] == obj and kind[i] == JSON_STRING and i + 1 < count {
+      if json_same_text(t, start[i], end[i], key) {
+        return i + 1;
+      }
+    }
+    i = i + 1;
+  }
+  return count;
+}
+
+// Read a JSON number token `t[from..to]` as a whole number (i64). Refuses floats, exponents, leading zeros, and values that do not fit.
+fn json_as_i64(t: [u8], from: u64, to: u64) -> (r: JsonInt)
+  requires from <= to and to <= t.len
+{
+  if from >= to { return JsonInt { val: 0, ok: false }; }
+  let num = json_scan_number(t, from, to);
+  if not num.ok or num.end != to { return JsonInt { val: 0, ok: false }; }
+  if not is_whole(t, from, to) { return JsonInt { val: 0, ok: false }; }
+  return JsonInt { val: whole_of(t, from, to), ok: true };
+}
+
+// Writers: each requires enough room and returns the new end position. Never writes past `out.len`.
+
+fn json_put_obj_start(mut out: [u8], at: u64) -> (end: u64)
+  requires at + 1 <= out.len
+  ensures end == at + 1 and out[at] == 123
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = 123;
+  return at + 1;
+}
+
+fn json_put_obj_end(mut out: [u8], at: u64) -> (end: u64)
+  requires at + 1 <= out.len
+  ensures end == at + 1 and out[at] == 125
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = 125;
+  return at + 1;
+}
+
+fn json_put_arr_start(mut out: [u8], at: u64) -> (end: u64)
+  requires at + 1 <= out.len
+  ensures end == at + 1 and out[at] == 91
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = 91;
+  return at + 1;
+}
+
+fn json_put_arr_end(mut out: [u8], at: u64) -> (end: u64)
+  requires at + 1 <= out.len
+  ensures end == at + 1 and out[at] == 93
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = 93;
+  return at + 1;
+}
+
+fn json_put_comma(mut out: [u8], at: u64) -> (end: u64)
+  requires at + 1 <= out.len
+  ensures end == at + 1 and out[at] == 44
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = 44;
+  return at + 1;
+}
+
+fn json_put_colon(mut out: [u8], at: u64) -> (end: u64)
+  requires at + 1 <= out.len
+  ensures end == at + 1 and out[at] == 58
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = 58;
+  return at + 1;
+}
+
+fn json_put_null(mut out: [u8], at: u64) -> (end: u64)
+  requires at + 4 <= out.len
+  ensures end == at + 4
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, "null");
+}
+
+fn json_put_bool(mut out: [u8], at: u64, b: bool) -> (end: u64)
+  requires at + 5 <= out.len
+  ensures b implies end == at + 4
+  ensures not b implies end == at + 5
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if b { return put_text(mut out, at, "true"); }
+  return put_text(mut out, at, "false");
+}
+
+// Write an `i64` as a JSON integer. Requires 33 bytes of room (as `put_number` promises at most 33).
+fn json_put_i64(mut out: [u8], at: u64, x: i64) -> (end: u64)
+  requires at + 33 <= out.len
+  ensures at < end and end <= at + 33 and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_number(mut out, at, x);
+}
+
+// Write a quoted JSON string with escapes for `"`, `\`, and control characters (`< 32`).
+// Requires room for the worst case (`2 + 6 * (to - from)` bytes).
+fn json_put_string_part(mut out: [u8], at: u64, s: [u8], from: u64, to: u64) -> (end: u64)
+  requires from <= to and to <= s.len
+  requires at + 2 <= out.len and to - from <= (out.len - at - 2) / 6
+  ensures at + 2 <= end and end <= out.len and end <= at + 2 + 6 * (to - from)
+  ensures out[at] == 34 and out[end - 1] == 34
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = 34;
+  let mut p = at + 1;
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    invariant at + 1 <= p and p + 1 + 6 * (to - k) <= out.len and p <= at + 1 + 6 * (k - from)
+    invariant out[at] == 34
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in p..out.len: out[i] == old(out)[i]
+    decreases to - k
+  {
+    let c = s[k];
+    if c == 34 {
+      out[p] = 92;
+      out[p + 1] = 34;
+      p = p + 2;
+    } else if c == 92 {
+      out[p] = 92;
+      out[p + 1] = 92;
+      p = p + 2;
+    } else if c == 8 {
+      out[p] = 92;
+      out[p + 1] = 98;
+      p = p + 2;
+    } else if c == 12 {
+      out[p] = 92;
+      out[p + 1] = 102;
+      p = p + 2;
+    } else if c == 10 {
+      out[p] = 92;
+      out[p + 1] = 110;
+      p = p + 2;
+    } else if c == 13 {
+      out[p] = 92;
+      out[p + 1] = 114;
+      p = p + 2;
+    } else if c == 9 {
+      out[p] = 92;
+      out[p + 1] = 116;
+      p = p + 2;
+    } else if c < 32 {
+      out[p] = 92;
+      out[p + 1] = 117;
+      out[p + 2] = 48;
+      out[p + 3] = 48;
+      out[p + 4] = json_hex_digit(c / 16);
+      out[p + 5] = json_hex_digit(c % 16);
+      p = p + 6;
+    } else {
+      out[p] = c;
+      p = p + 1;
+    }
+    k = k + 1;
+  }
+  out[p] = 34;
+  return p + 1;
+}
+
+// Write a whole byte slice `s` as a quoted JSON string with escapes.
+fn json_put_string(mut out: [u8], at: u64, s: [u8]) -> (end: u64)
+  requires at + 2 <= out.len and s.len <= (out.len - at - 2) / 6
+  ensures at + 2 <= end and end <= out.len and end <= at + 2 + 6 * s.len
+  ensures out[at] == 34 and out[end - 1] == 34
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return json_put_string_part(mut out, at, s, 0, s.len);
+}

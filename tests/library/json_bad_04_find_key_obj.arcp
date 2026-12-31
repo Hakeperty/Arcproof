@@ -1,0 +1,13 @@
+// expect: refused AP0302
+use "library/json.arcp";
+
+fn main() {
+  let doc = "[]";
+  let kind = [0u8; 4];
+  let start = [0u64; 4];
+  let end = [0u64; 4];
+  let parent = [0u64; 4];
+  // obj == count (out of bounds)
+  let r = json_find_key(doc, kind, start, end, parent, 0, 0, "a");
+  let _ = r;
+}

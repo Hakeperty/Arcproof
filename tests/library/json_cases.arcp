@@ -1,0 +1,99 @@
+// expect: proven
+// Tests json_parse on 48 small RFC 8259 inputs (valid and invalid).
+use "library/json.arcp";
+
+fn run_case(input: [u8], max_depth: u64) -> (r: JsonResult)
+  requires max_depth <= 16
+{
+  let mut kind = [0u8; 32];
+  let mut start = [0u64; 32];
+  let mut end = [0u64; 32];
+  let mut parent = [0u64; 32];
+  let mut children = [0u64; 32];
+  let mut stack = [0u64; 16];
+  let mut state = [0u8; 16];
+  return json_parse(input, 0, input.len, max_depth, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state);
+}
+
+fn run_cap(input: [u8]) -> (r: JsonResult) {
+  let mut kind = [0u8; 2];
+  let mut start = [0u64; 2];
+  let mut end = [0u64; 2];
+  let mut parent = [0u64; 2];
+  let mut children = [0u64; 2];
+  let mut stack = [0u64; 8];
+  let mut state = [0u8; 8];
+  return json_parse(input, 0, input.len, 8, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state);
+}
+
+fn run_empty() -> (r: JsonResult) {
+  let buf = [0u8; 1];
+  let mut kind = [0u8; 4];
+  let mut start = [0u64; 4];
+  let mut end = [0u64; 4];
+  let mut parent = [0u64; 4];
+  let mut children = [0u64; 4];
+  let mut stack = [0u64; 4];
+  let mut state = [0u8; 4];
+  return json_parse(buf, 0, 0, 4, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state);
+}
+
+fn main() {
+  // Valid values (26 cases)
+  let r01 = run_case("null", 8); print("01 ", r01.err, " ", r01.count, " ", r01.pos);
+  let r02 = run_case("true", 8); print("02 ", r02.err, " ", r02.count, " ", r02.pos);
+  let r03 = run_case("false", 8); print("03 ", r03.err, " ", r03.count, " ", r03.pos);
+  let r04 = run_case("0", 8); print("04 ", r04.err, " ", r04.count, " ", r04.pos);
+  let r05 = run_case("-0", 8); print("05 ", r05.err, " ", r05.count, " ", r05.pos);
+  let r06 = run_case("42", 8); print("06 ", r06.err, " ", r06.count, " ", r06.pos);
+  let r07 = run_case("-12345", 8); print("07 ", r07.err, " ", r07.count, " ", r07.pos);
+  let r08 = run_case("3.14159", 8); print("08 ", r08.err, " ", r08.count, " ", r08.pos);
+  let r09 = run_case("1e10", 8); print("09 ", r09.err, " ", r09.count, " ", r09.pos);
+  let r10 = run_case("1.5E-3", 8); print("10 ", r10.err, " ", r10.count, " ", r10.pos);
+  let r11 = run_case("-0.25e+2", 8); print("11 ", r11.err, " ", r11.count, " ", r11.pos);
+  let r12 = run_case("\"\"", 8); print("12 ", r12.err, " ", r12.count, " ", r12.pos);
+  let r13 = run_case("\"hello\"", 8); print("13 ", r13.err, " ", r13.count, " ", r13.pos);
+  let r14 = run_case("\"a\\nb\\tc\"", 8); print("14 ", r14.err, " ", r14.count, " ", r14.pos);
+  let r15 = run_case("\"\\\"\\\\\\/\\b\\f\\r\"", 8); print("15 ", r15.err, " ", r15.count, " ", r15.pos);
+  let r16 = run_case("\"\\u0041\\u00e9\"", 8); print("16 ", r16.err, " ", r16.count, " ", r16.pos);
+  let r17 = run_case("\"\\uD83D\\uDE00\"", 8); print("17 ", r17.err, " ", r17.count, " ", r17.pos);
+  let r18 = run_case("[]", 8); print("18 ", r18.err, " ", r18.count, " ", r18.pos);
+  let r19 = run_case("[1, 2, 3]", 8); print("19 ", r19.err, " ", r19.count, " ", r19.pos);
+  let r20 = run_case("[1, [2, [3]]]", 8); print("20 ", r20.err, " ", r20.count, " ", r20.pos);
+  let r21 = run_case("{}", 8); print("21 ", r21.err, " ", r21.count, " ", r21.pos);
+  let r22 = run_case("{\"a\":1}", 8); print("22 ", r22.err, " ", r22.count, " ", r22.pos);
+  let r23 = run_case("{\"a\":1,\"b\":[true,false,null]}", 8); print("23 ", r23.err, " ", r23.count, " ", r23.pos);
+  let mut ws_doc = [32u8; 19];
+  ws_doc[0] = 32; ws_doc[1] = 9; ws_doc[2] = 13; ws_doc[3] = 10;
+  ws_doc[4] = 123; ws_doc[5] = 32; ws_doc[6] = 34; ws_doc[7] = 107;
+  ws_doc[8] = 34; ws_doc[9] = 32; ws_doc[10] = 58; ws_doc[11] = 32;
+  ws_doc[12] = 34; ws_doc[13] = 118; ws_doc[14] = 34; ws_doc[15] = 32;
+  ws_doc[16] = 125; ws_doc[17] = 10; ws_doc[18] = 32;
+  let r24 = run_case(ws_doc, 8); print("24 ", r24.err, " ", r24.count, " ", r24.pos);
+  let r25 = run_case("[{\"x\":1},{\"y\":2}]", 8); print("25 ", r25.err, " ", r25.count, " ", r25.pos);
+  let r26 = run_case("{\"a\":{\"b\":{}}}", 8); print("26 ", r26.err, " ", r26.count, " ", r26.pos);
+
+  // Invalid values (22 cases)
+  let r27 = run_empty(); print("27 ", r27.err, " ", r27.count, " ", r27.pos);
+  let r28 = run_case("   ", 8); print("28 ", r28.err, " ", r28.count, " ", r28.pos);
+  let r29 = run_case("01", 8); print("29 ", r29.err, " ", r29.count, " ", r29.pos);
+  let r30 = run_case("-01", 8); print("30 ", r30.err, " ", r30.count, " ", r30.pos);
+  let r31 = run_case("+1", 8); print("31 ", r31.err, " ", r31.count, " ", r31.pos);
+  let r32 = run_case(".5", 8); print("32 ", r32.err, " ", r32.count, " ", r32.pos);
+  let r33 = run_case("1.", 8); print("33 ", r33.err, " ", r33.count, " ", r33.pos);
+  let r34 = run_case("1e", 8); print("34 ", r34.err, " ", r34.count, " ", r34.pos);
+  let r35 = run_case("1e+", 8); print("35 ", r35.err, " ", r35.count, " ", r35.pos);
+  let r36 = run_case("-", 8); print("36 ", r36.err, " ", r36.count, " ", r36.pos);
+  let r37 = run_case("\"unterminated", 8); print("37 ", r37.err, " ", r37.count, " ", r37.pos);
+  let r38 = run_case("\"bad\\x\"", 8); print("38 ", r38.err, " ", r38.count, " ", r38.pos);
+  let r39 = run_case("\"\\u123\"", 8); print("39 ", r39.err, " ", r39.count, " ", r39.pos);
+  let r40 = run_case("\"\\u123g\"", 8); print("40 ", r40.err, " ", r40.count, " ", r40.pos);
+  let r41 = run_case("\"a\nb\"", 8); print("41 ", r41.err, " ", r41.count, " ", r41.pos);
+  let r42 = run_case("[1,]", 8); print("42 ", r42.err, " ", r42.count, " ", r42.pos);
+  let r43 = run_case("{\"a\":1,}", 8); print("43 ", r43.err, " ", r43.count, " ", r43.pos);
+  let r44 = run_case("{a:1}", 8); print("44 ", r44.err, " ", r44.count, " ", r44.pos);
+  let r45 = run_case("{\"a\" 1}", 8); print("45 ", r45.err, " ", r45.count, " ", r45.pos);
+  let r46 = run_case("true false", 8); print("46 ", r46.err, " ", r46.count, " ", r46.pos);
+  let r47 = run_case("[[[]]]", 2); print("47 ", r47.err, " ", r47.count, " ", r47.pos);
+  let r48 = run_cap("[1,2]"); print("48 ", r48.err, " ", r48.count, " ", r48.pos);
+}

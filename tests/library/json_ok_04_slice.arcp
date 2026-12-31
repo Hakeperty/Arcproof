@@ -1,0 +1,20 @@
+// expect: proven
+use "library/json.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let doc = "xx{\"k\":9}yy";
+  let mut kind = [0u8; 8];
+  let mut start = [0u64; 8];
+  let mut end = [0u64; 8];
+  let mut parent = [0u64; 8];
+  let mut children = [0u64; 8];
+  let mut stack = [0u64; 4];
+  let mut state = [0u8; 4];
+  let r = json_parse(doc, 2, 9, 4, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state);
+  if r.err == JSON_OK {
+    let k = json_find_key(doc, kind, start, end, parent, r.count, 0, "k");
+    let _c1 = check(k <= r.count);
+  }
+}

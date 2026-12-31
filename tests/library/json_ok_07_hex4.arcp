@@ -1,0 +1,11 @@
+// expect: proven
+use "library/json.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let h = json_read_hex4("0aFf", 0);
+  if h.ok {
+    let _c1 = check(h.val <= 65535);
+  }
+}

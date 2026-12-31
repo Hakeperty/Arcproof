@@ -1,0 +1,44 @@
+// expect: proven
+// Tests JSON writer functions and round-trips the output through json_parse.
+use "library/json.arcp";
+
+fn main() {
+  let mut out = [0u8; 256];
+  let mut p: u64 = 0;
+  p = json_put_obj_start(mut out, p);
+  p = json_put_string(mut out, p, "msg");
+  p = json_put_colon(mut out, p);
+  p = json_put_string(mut out, p, "hi \"q\"\n\\ok");
+  p = json_put_comma(mut out, p);
+  p = json_put_string(mut out, p, "n");
+  p = json_put_colon(mut out, p);
+  p = json_put_i64(mut out, p, -12345);
+  p = json_put_comma(mut out, p);
+  p = json_put_string(mut out, p, "a");
+  p = json_put_colon(mut out, p);
+  p = json_put_arr_start(mut out, p);
+  p = json_put_bool(mut out, p, true);
+  p = json_put_comma(mut out, p);
+  p = json_put_bool(mut out, p, false);
+  p = json_put_comma(mut out, p);
+  p = json_put_null(mut out, p);
+  p = json_put_arr_end(mut out, p);
+  p = json_put_obj_end(mut out, p);
+  print(out[0..p]);
+
+  let mut kind = [0u8; 32];
+  let mut start = [0u64; 32];
+  let mut end = [0u64; 32];
+  let mut parent = [0u64; 32];
+  let mut children = [0u64; 32];
+  let mut stack = [0u64; 8];
+  let mut state = [0u8; 8];
+  let r = json_parse(out, 0, p, 8, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state);
+  print("roundtrip ", r.err, " ", r.count);
+  if r.err == JSON_OK and r.count > 0 {
+    let km = json_find_key(out, kind, start, end, parent, r.count, 0, "msg");
+    if km < r.count {
+      print("msg_eq ", json_same_text(out, start[km], end[km], "hi \"q\"\n\\ok"));
+    }
+  }
+}

@@ -1,0 +1,7 @@
+// expect: proven
+use "library/json.arcp";
+
+fn main() {
+  let ok = json_same_text("\"abc\"", 0, 5, "abc");
+  let _ = ok;
+}

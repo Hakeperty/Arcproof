@@ -1,0 +1,51 @@
+// expect: proven
+// Tests json_find_key, json_as_i64, json_same_text, and token parent/children structure.
+use "library/json.arcp";
+
+fn main() {
+  let doc = "{\"name\":\"caf\\u00e9\",\"age\":42,\"neg\":-7,\"big\":9223372036854775808,\"flt\":1.5,\"arr\":[10,20],\"ok\":true}";
+  let mut kind = [0u8; 32];
+  let mut start = [0u64; 32];
+  let mut end = [0u64; 32];
+  let mut parent = [0u64; 32];
+  let mut children = [0u64; 32];
+  let mut stack = [0u64; 8];
+  let mut state = [0u8; 8];
+  let r = json_parse(doc, 0, doc.len, 8, mut kind, mut start, mut end, mut parent, mut children, mut stack, mut state);
+  print("err ", r.err, " count ", r.count, " root_kids ", children[0]);
+
+  if r.err == JSON_OK and r.count > 0 {
+    let k_name = json_find_key(doc, kind, start, end, parent, r.count, 0, "name");
+    if k_name < r.count {
+      print("name_eq ", json_same_text(doc, start[k_name], end[k_name], "café"));
+      print("name_raw ", doc[start[k_name]..end[k_name]]);
+    }
+    let k_age = json_find_key(doc, kind, start, end, parent, r.count, 0, "age");
+    if k_age < r.count {
+      let v = json_as_i64(doc, start[k_age], end[k_age]);
+      print("age ", v.ok, " ", v.val);
+    }
+    let k_neg = json_find_key(doc, kind, start, end, parent, r.count, 0, "neg");
+    if k_neg < r.count {
+      let v = json_as_i64(doc, start[k_neg], end[k_neg]);
+      print("neg ", v.ok, " ", v.val);
+    }
+    let k_big = json_find_key(doc, kind, start, end, parent, r.count, 0, "big");
+    if k_big < r.count {
+      let v = json_as_i64(doc, start[k_big], end[k_big]);
+      print("big ", v.ok);
+    }
+    let k_flt = json_find_key(doc, kind, start, end, parent, r.count, 0, "flt");
+    if k_flt < r.count {
+      let v = json_as_i64(doc, start[k_flt], end[k_flt]);
+      print("flt ", v.ok);
+    }
+    let k_arr = json_find_key(doc, kind, start, end, parent, r.count, 0, "arr");
+    if k_arr < r.count {
+      print("arr ", kind[k_arr], " kids ", children[k_arr]);
+    }
+    let k_miss = json_find_key(doc, kind, start, end, parent, r.count, 0, "nope");
+    print("miss ", k_miss == r.count);
+  }
+  print("surrogate ", json_same_text("\"\\uD83D\\uDE00\"", 0, 14, "😀"));
+}

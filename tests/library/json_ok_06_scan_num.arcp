@@ -1,0 +1,12 @@
+// expect: proven
+use "library/json.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let s = "-12.34e+5";
+  let r = json_scan_number(s, 0, s.len);
+  if r.ok {
+    let _c1 = check(r.end > 0 and r.end <= s.len);
+  }
+}

@@ -1,0 +1,10 @@
+err 0 count 17 root_kids 7
+name_eq true
+name_raw "caf\u00e9"
+age true 42
+neg true -7
+big false
+flt false
+arr 4 kids 2
+miss true
+surrogate true
