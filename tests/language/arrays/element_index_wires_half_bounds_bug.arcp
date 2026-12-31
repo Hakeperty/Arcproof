@@ -1,0 +1,19 @@
+// expect: refused AP0311
+// Every wire joins two pads of the same net. A wire holds the numbers of its two pads.
+struct Wire { a: i32, b: i32 }
+
+fn joined(net: [i32], w: [Wire]) -> (r: bool)
+  requires forall k in 0..w.len: 0 <= w[k].a and w[k].a < net.len and 0 <= w[k].b
+  ensures  r == forall k in 0..w.len: net[w[k].a] == net[w[k].b]
+{
+  let mut k = 0;
+  while k < w.len
+    invariant 0 <= k and k <= w.len
+    invariant forall m in 0..k: net[w[m].a] == net[w[m].b]
+    decreases w.len - k
+  {
+    if net[w[k].a] != net[w[k].b] { return false; }
+    k = k + 1;
+  }
+  return true;
+}

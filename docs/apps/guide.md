@@ -75,7 +75,7 @@ Loops
 - After a loop only the invariants and the opposite of the test are known. Say in them: how far the counter can be (`k <= a.len`),
   what is done for `0..k`, and for a changed array what is still as before for `k..a.len`.
 - `decreases` is a number that is 0 or more while the loop runs and smaller after each pass: `a.len - k`.
-- `forall`: an index in it has one of its names and fixed numbers, `a[i + 1]`. "Some element is x" is `not forall i in 0..n: a[i] != x`.
+- `forall`: an index in it has one of its names, `a[i + 1]`, also through an element, `net[wire[k].a]` (say first that `wire[k].a` is inside). "Some element is x" is `not forall i in 0..n: a[i] != x`.
 
 When it is refused, look at the line and at the example values, and change the body. Never change the signature, `requires` or `ensures`
 you were given; you can add functions.

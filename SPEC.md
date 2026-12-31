@@ -353,8 +353,11 @@ Inside it, three rules:
 
 1. The names can be compared, added, subtracted, and multiplied or divided by a fixed number (also `%`). Not multiplied with each
    other or with another name. No `if` about them.
-2. An index has at most one of the names in it, and no element. So not `a[y * WIDTH + x]` with both x and y from the `forall`: a rule
-   about all cells is written with one name, with `i / WIDTH` for the row and `i % WIDTH` for the column.
+2. An index has at most one of the names in it. So not `a[y * WIDTH + x]` with both x and y from the `forall`: a rule
+   about all cells is written with one name, with `i / WIDTH` for the row and `i % WIDTH` for the column. An element can stand in
+   an index: `forall k in 0..wire.len: net[wire[k].a] == net[wire[k].b]` says that every wire joins two pads of the same net. That
+   each such element is a place inside the array has to be known, for example from a `requires` with a `forall` in front of it. Where
+   the second name starts and ends cannot be an element that depends on the first.
 3. No `forall` in a `forall`. "For every row there is a cell" cannot be said. And no name of the `forall` goes into a function that is
    called: write out what that function calculates. `forall i in 0..half(n): ...` is allowed.
 

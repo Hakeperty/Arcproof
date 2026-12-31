@@ -727,7 +727,8 @@ fn c_lk_found(m: [i64; C_SIZE], names: i64) -> (r: [i64; C_SIZE])
   return r;
 }
 
-// Is it so that every element in it moves one place when a name moves one, and that nothing is divided?
+// Is it so that every element in it moves one place when a name moves one, and that nothing is divided? An index can also be made of
+// elements alone, as in `a[p[i]]`: it stays the same between two places where `p[i]` changes. With a name beside the element it does not.
 fn c_lk_simple(m: [i64; C_SIZE], f: i64) -> (yes: bool)
   requires -C_BASE < f and f < C_BASE
 {
@@ -749,6 +750,7 @@ fn c_lk_simple(m: [i64; C_SIZE], f: i64) -> (yes: bool)
     {
       let by = c_lk_factor(m, at, c_rd(m, f + 4 + 3 * i));
       if by != 0 {
+        if c_lk_has_part(m, f, at) { return false; }
         if c_lk_small(m, by) != 1 and not (c_rd(m, by) == -1 and c_big_cmp(m, by + 1, C_LN_ONE + 1) == 0) { return false; }
       }
       i = i + 1;
@@ -975,8 +977,8 @@ fn c_lk_divided(m: [i64; C_SIZE], s: i64, by: i64) -> (r: [i64; C_SIZE])
   return r;
 }
 
-// Does the sum have a quotient or a rest in it that depends on a name of the `forall`?
-fn c_lk_has_division(m: [i64; C_SIZE], f: i64, s: i64) -> (yes: bool)
+// Does the sum have an element, a quotient or a rest in it that depends on a name of the `forall`?
+fn c_lk_has_part(m: [i64; C_SIZE], f: i64, s: i64) -> (yes: bool)
   requires -C_BASE < f and f < C_BASE and -C_BASE < s and s < C_BASE
 {
   let mut p = c_rd(m, f + 3);
@@ -987,6 +989,9 @@ fn c_lk_has_division(m: [i64; C_SIZE], f: i64, s: i64) -> (yes: bool)
   {
     fuel = fuel - 1;
     let d = c_rd(m, p);
+    if c_rd(m, d) == 1 {
+      if c_lk_factor(m, s, c_rd(m, c_rd(m, d + 1) + 2)) != 0 { return true; }
+    }
     if c_rd(m, d) == 2 {
       if c_lk_factor(m, s, c_rd(m, d + 3)) != 0 or c_lk_factor(m, s, c_rd(m, d + 4)) != 0 { return true; }
     }
@@ -1044,7 +1049,7 @@ fn c_lk_terms(m: [i64; C_SIZE], f: i64, name: i64) -> (r: [i64; C_SIZE])
       r = c_big_copy(r, by, one + 2 + C_W, false);
       r = c_sum_plus(r, at, one, true);
       let rest = c_rd(r, C_RET);
-      if not c_lk_has_division(r, f, rest) {
+      if not c_lk_has_part(r, f, rest) {
         let rec = c_rd(r, e);
         r = c_lk_family(r, rec);
         r = c_lk_meets(r);
@@ -1081,8 +1086,8 @@ fn c_lk_terms(m: [i64; C_SIZE], f: i64, name: i64) -> (r: [i64; C_SIZE])
   }
   let lo = c_rd(r, f + 5 + 3 * name);
   let hi = c_rd(r, f + 6 + 3 * name);
-  if not c_lk_has_division(r, f, lo) { r = c_lk_term(r, name, lo); }
-  if not c_lk_has_division(r, f, hi) {
+  if not c_lk_has_part(r, f, lo) { r = c_lk_term(r, name, lo); }
+  if not c_lk_has_part(r, f, hi) {
     r = c_sum_num(r, C_LN_ONE);
     let one = c_rd(r, C_RET);
     r = c_sum_plus(r, hi, one, true);
@@ -1259,6 +1264,7 @@ fn c_lk_marked(m: [i64; C_SIZE], s: i64) -> (yes: bool)
 }
 
 // Marks at C_L_USED the variables that the condition is about. A product that it is about is also about what is multiplied in it.
+// An element that it is about is also about its place: in `a[p[1]]` the value of `p[1]` counts, though no comparison has it.
 fn c_lk_uses(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
 {
   let mut r = m;
@@ -1300,6 +1306,19 @@ fn c_lk_uses(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
       }
       p = c_rd(r, p + 3);
       n = n - 1;
+    }
+    let mut k = c_rd(r, C_KN_READS);
+    while k > 0
+      decreases k
+    {
+      k = k - 1;
+      let e = c_known_read(r, k);
+      let v = c_rd(r, e + 2);
+      let at = c_rd(r, e + 1);
+      if v >= 0 and v < C_VARS and c_rd(r, C_L_USED + v) == 1 and not c_lk_all_marked(r, at) {
+        r = c_lk_use(r, at);
+        more = true;
+      }
     }
   }
   return r;

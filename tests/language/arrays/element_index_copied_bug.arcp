@@ -1,0 +1,15 @@
+// expect: refused AP0307
+struct Pin { net: i32, volt: i32 }
+fn copy_volt(limit: [i32], pin: [Pin], mut out: [i32]) -> (done: bool)
+  requires out.len == pin.len
+  requires forall k in 0..pin.len: 0 <= pin[k].net and pin[k].net < limit.len
+  ensures forall k in 0..pin.len: out[k] == limit[pin[k].net]
+{
+  let mut k = 0;
+  while k < pin.len
+    invariant 0 <= k and k <= pin.len
+    invariant forall m in 0..k: out[m] == limit[pin[m].net]
+    decreases pin.len - k
+  { out[k] = limit[pin[0].net]; k = k + 1; }
+  return true;
+}

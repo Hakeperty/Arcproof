@@ -1,0 +1,5 @@
+// expect: refused AP0303
+fn f(a: [i32; 3], p: [i32; 3]) -> (r: bool)
+  requires forall i in 0..3: p[i] == 0
+  ensures  a[2 - p[1]] == a[p[1]]
+{ return true; }

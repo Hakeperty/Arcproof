@@ -1,0 +1,7 @@
+// expect: proven
+struct Pin { net: i32, volt: i32 }
+fn through(limit: [i32], pin: [Pin]) -> (r: bool)
+  requires forall k in 0..pin.len: 0 <= pin[k].net and pin[k].net < limit.len
+  requires forall n in 0..limit.len: limit[n] >= 5
+  ensures forall k in 0..pin.len: limit[pin[k].net] >= 5
+{ return true; }

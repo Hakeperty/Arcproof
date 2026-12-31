@@ -1,0 +1,8 @@
+// expect: proven
+struct Pin { net: i32, volt: i32 }
+fn safe(limit: [i32], pin: [Pin], i: i32) -> (r: bool)
+  requires 0 <= i and i < pin.len
+  requires forall k in 0..pin.len: 0 <= pin[k].net and pin[k].net < limit.len
+  requires forall k in 0..pin.len: pin[k].volt <= limit[pin[k].net]
+  ensures r
+{ return pin[i].volt <= limit[pin[i].net]; }
