@@ -1,0 +1,9 @@
+// expect: refused AP0320
+struct Range { low: i32, high: i32 }
+  invariant low <= high
+
+fn break_range() -> (r: i32) {
+  let mut rs = [Range { low: 1, high: 5 }; 2];
+  rs[0].low = 10;
+  return rs[0].low;
+}

@@ -1,0 +1,19 @@
+// expect: proven
+enum Token { Number(i64), Plus, Minus }
+
+fn fill_tokens(n: i64) -> (r: i64) {
+  let mut a = [Token::Plus; 4];
+  let mut k: u64 = 0;
+  while k < 4
+    invariant k <= 4
+    decreases 4 - k
+  {
+    a[k] = Token::Number(n);
+    k += 1;
+  }
+  match a[0] {
+    Token::Number(v) => { return v; }
+    Token::Plus => { return 0; }
+    Token::Minus => { return -1; }
+  }
+}

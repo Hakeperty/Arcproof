@@ -1061,6 +1061,7 @@ const H_END_ALWAYS = 48;    // the kind, base, token
 const H_DO_CONTRACT = 49;   // 0 or 1
 const H_DO_CHECKS = 50;     // base, token
 const H_DO_LOOP_RULE = 51;
+const H_END_ARRAY_RULES = 52; // base, ranges, token, old H_CON
 
 const H_DO_STMTS = 60;      // a cell
 const H_DO_STMT = 61;       // x, the cell behind it
@@ -1092,6 +1093,7 @@ const H_FN_LAST = 87;       // x
 const H_FN_SAME = 88;       // x, the result
 const H_FN_GIVES = 89;      // x
 const H_DO_BARE = 90;
+const H_FN_MUT_OUT = 91;    // a cell
 
 // ---- values ----
 
@@ -1455,7 +1457,8 @@ fn h_do_store(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u
   let count = h_count_of(r, h_type_at(n, y, a));
   let end = h_rd(r, H_VP);
   if arrays == 0 or end != base + 1 + count { r = h_fail(r, 2); return r; }
-  if count > 1 { r = h_once(r, base, end, false); }
+  let check_inv = h_is_field(n, y, a);
+  if count > 1 or check_inv { r = h_once(r, base, end, false); }
   let mut i: u64 = 0;
   while i < count and r[H_ERR] == 0
     decreases count - i
@@ -1473,6 +1476,34 @@ fn h_do_store(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u
     let set = h_rd(r, H_RET);
     r = h_say(r, set);
     i += 1;
+  }
+  if check_inv and r[H_ERR] == 0 {
+    let elem_ty = h_type_at(n, y, root);
+    let elem_count = h_count_of(r, elem_ty);
+    let saved_place = h_rd(r, base);
+    r = h_wr(r, H_VP, base);
+    r = h_room(r, elem_count);
+    let elem_at = h_rd(r, H_RET);
+    let mut j: u64 = 0;
+    while j < elem_count and r[H_ERR] == 0
+      decreases elem_count - j
+    {
+      let part = h_rd(r, arrays + j);
+      r = h_again(r, part, h_token(n, name));
+      let array = h_rd(r, H_RET);
+      r = h_again(r, saved_place, h_token(n, root));
+      let place = h_rd(r, H_RET);
+      let ty = h_new_type(r, array) % H_ARRAY;
+      r = h_node(r, 27, h_token(n, root), array, place, ty, 0, 0, 1);
+      let elem_part = h_rd(r, H_RET);
+      r = h_wr(r, elem_at + j, elem_part);
+      j += 1;
+    }
+    let first = h_token(n, name);
+    r = h_wr(r, H_PLACE, first);
+    r = h_task(r, H_DO_CHECKS, base, first, 0, 0);
+    r = h_task(r, H_DO_RULES, root, elem_at, 0, 0);
+    return r;
   }
   r = h_wr(r, H_VP, base);
   return r;
@@ -2198,11 +2229,104 @@ fn h_do_piece(z: [u64; H_SIZE], n: [u64], y: [u64], e: u64) -> (r: [u64; H_SIZE]
 
 // ---- rules ----
 
+// Rules for an array of structs/enums: emit `forall idx in 0..a.0.len: <rules of element at idx>`.
+// If the element type has no rules (e.g. a plain struct without `invariant`), nothing is emitted.
+fn h_do_array_rules(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, at: u64, full: u64) -> (r: [u64; H_SIZE])
+  requires x < H_FAR and at < H_FAR
+{
+  let mut r = z;
+  let ty = h_type_at(n, y, x);
+  if ty < H_ARRAY { return r; }
+  let elem_ty = ty % H_ARRAY;
+  if not h_is_made(elem_ty) or elem_ty >= 2 * H_MADE { return r; }
+  let d = elem_ty - H_MADE;
+  if d == 0 or d >= H_LIM { return r; }
+  let count = h_count_of(r, ty);
+  if count == 0 or count > 64 { return r; }
+  let tok = h_rd(r, H_PLACE);
+  let base = h_rd(r, H_VP);
+  let was_con = h_rd(r, H_CON);
+  r = h_wr(r, H_CON, 1);
+  r = h_node(r, 4, tok, 0, 0, 5, 0, 0, 0);
+  let idx_name = h_rd(r, H_RET);
+  r = h_number(r, tok, 0, 5);
+  let zero = h_rd(r, H_RET);
+  r = h_node(r, 35, tok, idx_name, zero, 0, 0, 0, 0);
+  let rfrom = h_rd(r, H_RET);
+  let first_arr = h_rd(r, at);
+  r = h_again(r, first_arr, tok);
+  let arr0 = h_rd(r, H_RET);
+  r = h_node(r, 28, tok, 0, arr0, 9, 0, 0, 0);
+  let hi = h_rd(r, H_RET);
+  r = h_node(r, 36, tok, rfrom, hi, 0, 0, 0, 0);
+  let range = h_rd(r, H_RET);
+  r = h_node(r, 37, tok, range, 0, 0, 0, 0, 0);
+  let ranges = h_rd(r, H_RET);
+  r = h_room(r, count);
+  let elem_at = h_rd(r, H_RET);
+  let mut i: u64 = 0;
+  while i < count and r[H_ERR] == 0
+    decreases count - i
+  {
+    let arr_orig = h_rd(r, at + i);
+    r = h_again(r, arr_orig, tok);
+    let arr_i = h_rd(r, H_RET);
+    r = h_node(r, 4, tok, 0, 0, 5, rfrom, 0, 0);
+    let idx_i = h_rd(r, H_RET);
+    let p_ty = h_part_type(r, elem_ty, i);
+    r = h_node(r, 27, tok, arr_i, idx_i, p_ty, 0, 0, 1);
+    let elem_i = h_rd(r, H_RET);
+    r = h_wr(r, elem_at + i, elem_i);
+    i += 1;
+  }
+  r = h_task(r, H_END_ARRAY_RULES, base, ranges, tok, was_con);
+  if h_kind(n, d) == 71 {
+    r = h_task(r, H_DO_OWN, d, elem_at, 0, 0);
+    r = h_task(r, H_DO_FIELDS, h_kb(n, d), elem_at, full, 0);
+  } else if full == 1 {
+    let first = h_rd(r, elem_at);
+    r = h_again(r, first, tok);
+    let a = h_rd(r, H_RET);
+    r = h_number(r, tok, h_cases_of(n, d), 8);
+    let b = h_rd(r, H_RET);
+    r = h_node(r, 19, tok, a, b, 1, 0, 0, 8);
+    let v = h_rd(r, H_RET);
+    r = h_push(r, v);
+    r = h_task(r, H_DO_CASES, d, 0, elem_at, 0);
+  }
+  return r;
+}
+
+fn h_end_array_rules(z: [u64; H_SIZE], base: u64, ranges: u64, tok: u64, was_con: u64) -> (r: [u64; H_SIZE])
+  requires base < H_FAR
+{
+  let mut r = z;
+  r = h_wr(r, H_CON, was_con);
+  let end = h_rd(r, H_VP);
+  if end <= base { return r; }
+  let mut all = h_rd(r, base);
+  let mut p = base + 1;
+  while p < end and r[H_ERR] == 0
+    decreases end - p
+  {
+    let v = h_rd(r, p);
+    r = h_both(r, 23, tok, all, v);
+    all = h_rd(r, H_RET);
+    p += 1;
+  }
+  r = h_wr(r, H_VP, base);
+  r = h_node(r, 34, tok, ranges, all, 1, 0, 0, 0);
+  let f = h_rd(r, H_RET);
+  r = h_push(r, f);
+  return r;
+}
+
 // What is true of every value of the type that node x has, as conditions on the stack. Without `full` only the rules of structs.
 fn h_do_rules(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, at: u64, full: u64) -> (r: [u64; H_SIZE])
   requires x < H_FAR and at < H_FAR
 {
   let mut r = z;
+  if h_type_at(n, y, x) >= H_ARRAY { return h_do_array_rules(r, n, y, x, at, full); }
   let d = h_declared(n, y, x);
   if d == 0 { return r; }
   if h_kind(n, d) == 71 {
@@ -2595,7 +2719,7 @@ fn h_do_let(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, base: u64) -> (r: [u64
     word = h_token(n, if h_kind(n, name) == 39 { h_ka(n, name) } else { name });
   }
   r = h_declare(r, x, h_kind(n, x), h_token(n, x), word, base);
-  if h_kind(n, x) == 41 and h_is_type(n, y, x) and not array {
+  if h_kind(n, x) == 41 and h_is_type(n, y, x) {
     let i = h_rd(r, H_NAMES);
     if i >= 4 * H_NAMEMOST { r = h_fail(r, 1); return r; }
     r = h_wr(r, H_NAME0 + i, x);
@@ -2790,8 +2914,14 @@ fn h_changes(n: [u64], y: [u64], made: u64, from: u64, body: u64) -> (r: bool)
   while x <= body
     decreases body + 1 - x
   {
-    if h_kind(n, x) == 42 and h_kind(n, h_ka(n, x)) != 27 {
-      if h_ref_at(y, h_root_of(n, y, h_ka(n, x))) == made { return true; }
+    if h_kind(n, x) == 42 {
+      if h_is_element(n, y, h_ka(n, x)) {
+        if h_ref_at(y, h_ka(n, h_root_of(n, y, h_ka(n, x)))) == made { return true; }
+      } else if h_kind(n, h_ka(n, x)) != 27 {
+        if h_ref_at(y, h_root_of(n, y, h_ka(n, x))) == made { return true; }
+      }
+    } else if h_kind(n, x) == 66 and h_ref_at(y, x) == made {
+      return true;
     }
     x += 1;
   }
@@ -2989,6 +3119,7 @@ fn h_function_starts(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, start: u64, m
   if line != 0 { r = h_task(r, H_FN_GIVES, line, 0, 0, 0); }
   let given = h_parts_of(r, result);
   if result != 0 { r = h_task(r, H_DO_ALWAYS, result, given, 53, h_token(n, h_ka(n, result))); }
+  r = h_task(r, H_FN_MUT_OUT, h_kb(n, x), 0, 0, 0);
   r = h_task(r, H_FN_CLAIMS, h_kb(n, x), 53, 0, 0);
   if line != 0 { r = h_task(r, H_FN_SAME, line, result, 0, 0); }
   r = h_task(r, H_FN_INPUTS, h_kb(n, x), 0, 0, 0);
@@ -3026,6 +3157,12 @@ fn h_made_input(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64) -> (r: [u64; H_SIZ
     i += 1;
   }
   r = h_name_is(r, x, at);
+  if h_kind(n, x) == 69 {
+    let ni = h_rd(r, H_NAMES);
+    if ni >= 4 * H_NAMEMOST { r = h_fail(r, 1); return r; }
+    r = h_wr(r, H_NAME0 + ni, x);
+    r = h_wr(r, H_NAMES, ni + 1);
+  }
   return r;
 }
 
@@ -3051,7 +3188,19 @@ fn h_fn_inputs(z: [u64; H_SIZE], n: [u64], y: [u64], c: u64) -> (r: [u64; H_SIZE
   let e = h_ka(n, c);
   r = h_task(r, H_FN_INPUTS, h_kb(n, c), 0, 0, 0);
   let parts = h_parts_of(r, e);
-  if h_kind(n, e) == 50 and h_is_type(n, y, e) { r = h_task(r, H_DO_ALWAYS, e, parts, 52, h_token(n, h_ka(n, e))); }
+  if (h_kind(n, e) == 50 or h_kind(n, e) == 69) and h_is_type(n, y, e) { r = h_task(r, H_DO_ALWAYS, e, parts, 52, h_token(n, h_ka(n, e))); }
+  return r;
+}
+
+fn h_fn_mut_out(z: [u64; H_SIZE], n: [u64], y: [u64], c: u64) -> (r: [u64; H_SIZE])
+  requires c < H_FAR
+{
+  let mut r = z;
+  if c == 0 { return r; }
+  let e = h_ka(n, c);
+  r = h_task(r, H_FN_MUT_OUT, h_kb(n, c), 0, 0, 0);
+  let parts = h_parts_of(r, e);
+  if h_kind(n, e) == 69 and h_is_type(n, y, e) { r = h_task(r, H_DO_ALWAYS, e, parts, 53, h_token(n, h_ka(n, e))); }
   return r;
 }
 
@@ -3300,6 +3449,7 @@ fn h_exec_rules(z: [u64; H_SIZE], n: [u64], y: [u64], op: u64, a: u64, b: u64, c
   else if op == H_END_ALWAYS { r = h_end_always(r, a, b, c); }
   else if op == H_DO_CHECKS { r = h_do_checks(r, a, b); }
   else if op == H_DO_LOOP_RULE { r = h_do_loop_rule(r); }
+  else if op == H_END_ARRAY_RULES { r = h_end_array_rules(r, a, b, c, d); }
   else { r = h_fail(r, 2); }
   return r;
 }
@@ -3337,6 +3487,7 @@ fn h_exec_parts(z: [u64; H_SIZE], n: [u64], y: [u64], op: u64, a: u64, b: u64, c
   if op == H_FN_CLAIMS { r = h_fn_claims(r, n, a, b); }
   else if op == H_FN_CLAIM { r = h_rules_end(r, n, a, b, c); }
   else if op == H_FN_INPUTS { r = h_fn_inputs(r, n, y, a); }
+  else if op == H_FN_MUT_OUT { r = h_fn_mut_out(r, n, y, a); }
   else if op == H_FN_LINE { r = h_fn_line(r, n, a, b, c); }
   else if op == H_FN_EQUAL { r = h_fn_equal(r, n, a, b, c); }
   else if op == H_FN_END { r = h_fn_end(r, n, y, a, b); }

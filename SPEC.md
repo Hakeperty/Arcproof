@@ -617,10 +617,9 @@ fn value(t: Token) -> (r: i64)
   part of the `match` for that case, and there is no other way to read them. They are copies, so they stay the same when the value that was looked
   at changes. `_` is for a field that is not used. Another case can use the same names again.
 - A `match` that is a statement has a block after each `=>`. One that gives a value has a value and a comma.
-- An array can hold structs: `let mut a = [Point { x: 1, y: 2 }; 10];`, `a[i].x += 1;`, `a[i] = p;`, and in a contract
-  `forall i in 0..a.len: a[i].x >= 0`. Each field becomes an array of its own, so every question about places in an array is asked as for
-  numbers. The struct can hold numbers, `bool` and structs of those. Not there yet (AP0112): arrays of enums and of structs with an
-  `invariant`, a function that gives back an array of structs (change it in place with `mut`), and a struct that holds an array.
+- An array can hold structs and enums: `let mut a = [Point { x: 1, y: 2 }; 10];`, `let mut t = [Token::Plus; 4];`, `a[i].x += 1;`, `a[i] = p;`, and in a contract
+  `forall i in 0..a.len: a[i].x >= 0`. Each field (and each enum tag/case field) becomes an array of its own, so every question about places in an array is asked as for
+  numbers. Type rules of enums and of structs with an `invariant` are checked for every element (`forall`). Not there yet (AP0112): a function that gives back an array of structs (change it in place with `mut`), and a struct that holds an array.
 - `main` takes no structs, because its inputs are numbers, `bool`s and texts (AP0109).
 - A type is known in the whole file, also above the line where it stands, and in files that `use` this one. Its name belongs to it alone in the whole program, and a
   field cannot have the name of a constant that stands above it (AP0102). A field can be called like an input or another name.
