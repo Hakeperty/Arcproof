@@ -1,0 +1,11 @@
+// expect: proven
+// Bounded product with same signs is non-negative and fits in i64.
+fn prod_same_sign_ok(a: i64, b: i64) -> (r: i64)
+  requires -1000 <= a and a <= 0
+  requires -1000 <= b and b <= 0
+  ensures r >= 0 and r <= 1000000
+{
+  return a * b;
+}
+
+fn main() {}

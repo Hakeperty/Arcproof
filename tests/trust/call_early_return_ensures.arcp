@@ -1,0 +1,12 @@
+// expect: refused AP0303
+// Early return that violates ensures must be refused.
+fn early_return_bug(x: i64) -> (r: i64)
+  ensures r >= 0
+{
+  if x < 0 {
+    return x;
+  }
+  return x;
+}
+
+fn main() {}

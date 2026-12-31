@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// Two-variable forall fails when diagonal elements may violate strict inequality.
+fn forall_two_vars_bug(a: [i64; 3]) -> (r: i64)
+  requires forall i in 0..3, j in 0..3: i != j implies a[i] <= a[j]
+  ensures forall i in 0..3, j in 0..3: a[i] < a[j]
+{
+  return a[0];
+}
+
+fn main() {}

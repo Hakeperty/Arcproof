@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// Mutating an array element must invalidate a contract that relied on the old value.
+fn mutate_breaks_ensures(mut a: [i64; 3])
+  requires a[1] == 5
+  ensures a[1] == 5
+{
+  a[1] = 6;
+}
+
+fn main() {}

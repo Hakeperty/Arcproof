@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// Forall claim over 0..4 fails when only 0..3 is established.
+fn forall_off_by_one(a: [i64; 4]) -> (r: i64)
+  requires forall k in 0..3: a[k] == 0
+  ensures forall k in 0..4: a[k] == 0
+{
+  return a[0];
+}
+
+fn main() {}

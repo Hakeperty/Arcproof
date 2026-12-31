@@ -1,0 +1,11 @@
+// expect: refused AP0303
+// Product sign rule must not claim a * b >= 0 when signs can differ.
+fn prod_mixed_sign_bug(a: i64, b: i64) -> (r: i64)
+  requires -10 <= a and a <= 10
+  requires -10 <= b and b <= 10
+  ensures r >= 0
+{
+  return a * b;
+}
+
+fn main() {}

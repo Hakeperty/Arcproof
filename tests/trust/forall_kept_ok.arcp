@@ -1,0 +1,11 @@
+// expect: proven
+// Mutating an element to a non-negative value keeps the forall invariant.
+fn forall_kept_by_write(mut a: [i64; 4], i: i64)
+  requires 0 <= i and i < 4
+  requires forall k in 0..4: a[k] >= 0
+  ensures forall k in 0..4: a[k] >= 0
+{
+  a[i] = 7;
+}
+
+fn main() {}

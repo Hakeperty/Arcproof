@@ -1,0 +1,16 @@
+// expect: refused AP0302
+// Violating callee requires must be refused.
+fn need_pos(x: i64) -> (r: i64)
+  requires x > 0
+  ensures r == x
+{
+  return x;
+}
+
+fn caller(x: i64) -> (r: i64)
+  requires x >= 0
+{
+  return need_pos(x);
+}
+
+fn main() {}

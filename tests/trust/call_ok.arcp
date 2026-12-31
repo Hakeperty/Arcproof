@@ -1,0 +1,17 @@
+// expect: proven
+// Caller meeting callee requires and using ensures passes.
+fn inc(x: i64) -> (r: i64)
+  requires 0 <= x and x < 100
+  ensures r == x + 1
+{
+  return x + 1;
+}
+
+fn caller_ok(x: i64) -> (r: i64)
+  requires 0 <= x and x < 99
+  ensures r > 0 and r <= 99
+{
+  return inc(x);
+}
+
+fn main() {}

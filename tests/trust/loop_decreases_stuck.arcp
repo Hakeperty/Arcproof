@@ -1,0 +1,16 @@
+// expect: refused AP0309
+// Loop decreases expression that does not decrease must be refused.
+fn loop_decreases_stuck(n: i64) -> (r: i64)
+  requires n >= 0 and n <= 10
+{
+  let mut i = 0;
+  while i < n
+    invariant 0 <= i and i <= n
+    decreases n - i
+  {
+    i = i + 0;
+  }
+  return i;
+}
+
+fn main() {}

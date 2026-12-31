@@ -1,0 +1,7 @@
+// expect: refused AP0311
+// Array read at index equal to len must be refused.
+fn read_end(a: [i64; 4]) -> (r: i64) {
+  return a[4];
+}
+
+fn main() {}

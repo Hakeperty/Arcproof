@@ -1,0 +1,10 @@
+// expect: refused AP0301
+// Signed product overflow (positive * positive) must be refused.
+fn prod_pos_overflow(a: i64, b: i64) -> (r: i64)
+  requires 0 <= a and a <= 4000000000
+  requires 0 <= b and b <= 4000000000
+{
+  return a * b;
+}
+
+fn main() {}

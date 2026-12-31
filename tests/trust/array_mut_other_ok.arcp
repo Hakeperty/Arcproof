@@ -1,0 +1,10 @@
+// expect: proven
+// Mutating index 0 preserves a contract about index 1.
+fn mutate_other_keeps_ensures(mut a: [i64; 3])
+  requires a[1] == 5
+  ensures a[1] == 5
+{
+  a[0] = 6;
+}
+
+fn main() {}

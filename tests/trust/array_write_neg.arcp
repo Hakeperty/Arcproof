@@ -1,0 +1,9 @@
+// expect: refused AP0311
+// Array write at negative index must be refused.
+fn write_neg(mut a: [i64; 4], i: i64)
+  requires -1 <= i and i < 4
+{
+  a[i] = 1;
+}
+
+fn main() {}

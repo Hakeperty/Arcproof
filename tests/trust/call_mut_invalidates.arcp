@@ -1,0 +1,16 @@
+// expect: refused AP0303
+// Callee with mut array must not break caller's contract after call.
+fn zero_first(mut a: [i64; 3])
+  ensures a[0] == 0
+{
+  a[0] = 0;
+}
+
+fn caller_mut_bug(mut a: [i64; 3])
+  requires a[0] == 5
+  ensures a[0] == 5
+{
+  zero_first(mut a);
+}
+
+fn main() {}
