@@ -1,0 +1,20 @@
+// Negative cases: none of these should trigger AP0403 or AP0404.
+// expect: proven
+fn half_ok(a: i32) -> (r: i32) = a / 2;
+
+fn copy_small(a: [i32; 4]) -> (r: [i32; 4])
+  ensures r[1] == r[0]
+{
+  let mut r = a;
+  r[1] = r[0];
+  return r;
+}
+
+fn copy_reuses_input(a: [i32]) -> (r: [i32; a.len])
+  requires a.len > 1
+  ensures r[1] == a[0]
+{
+  let mut r = a;
+  r[1] = a[0];
+  return r;
+}

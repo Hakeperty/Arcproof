@@ -1,0 +1,286 @@
+// Advisory remarks for proven programs (AP0403, AP0404, AP0405).
+// These never change whether a program is proven or its exit number.
+
+use text;
+use "../sizes.arcp";
+use "out.arcp";
+use "place.arcp";
+use "show.arcp";
+
+fn r_kind(n: [u64], x: u64) -> (r: u64) ensures r < 128 {
+  if x < n.len / 4 { return n[4 * x] % 128; }
+  return 0;
+}
+
+fn r_tok(n: [u64], x: u64) -> (r: u64) {
+  if x < n.len / 4 { return n[4 * x + 1]; }
+  return 0;
+}
+
+fn r_a(n: [u64], x: u64) -> (r: u64) {
+  if x < n.len / 4 { return n[4 * x + 2]; }
+  return 0;
+}
+
+fn r_b(n: [u64], x: u64) -> (r: u64) {
+  if x < n.len / 4 { return n[4 * x + 3]; }
+  return 0;
+}
+
+fn r_tok_from(toks: [u64], last: u64, t: u64) -> (r: u64) {
+  if t <= last and t < toks.len / 3 { return toks[3 * t + 1]; }
+  return 0;
+}
+
+fn r_tok_to(toks: [u64], last: u64, t: u64) -> (r: u64) {
+  if t <= last and t < toks.len / 3 { return toks[3 * t + 2]; }
+  return 0;
+}
+
+fn r_tok_is_word(t: [u8], toks: [u64], last: u64, tok: u64, w: [u8]) -> (r: bool) {
+  if tok > last or tok >= toks.len / 3 { return false; }
+  let from = toks[3 * tok + 1];
+  let to = toks[3 * tok + 2];
+  if from <= to and to <= t.len { return is_word(t, from, to, w); }
+  return false;
+}
+
+fn r_same_tok(t: [u8], toks: [u64], last: u64, t1: u64, t2: u64) -> (r: bool) {
+  if t1 > last or t2 > last or t1 >= toks.len / 3 or t2 >= toks.len / 3 { return false; }
+  let f1 = toks[3 * t1 + 1];
+  let e1 = toks[3 * t1 + 2];
+  let f2 = toks[3 * t2 + 1];
+  let e2 = toks[3 * t2 + 2];
+  if f1 > e1 or e1 > t.len or f2 > e2 or e2 > t.len { return false; }
+  if e1 - f1 != e2 - f2 { return false; }
+  let mut k: u64 = 0;
+  let len = e1 - f1;
+  while k < len decreases len - k {
+    if t[f1 + k] != t[f2 + k] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+// Does the subtree at `start` contain a name node (kind 4) matching `target_tok`?
+fn r_tree_uses(n: [u64], toks: [u64], last: u64, t: [u8], start: u64, target_tok: u64) -> (r: bool) {
+  if start == 0 or start >= n.len / 4 { return false; }
+  let mut st = [0u64; 512];
+  let mut sp: u64 = 1;
+  st[0] = start;
+  let mut steps: u64 = 0;
+  while sp > 0 and steps < 20000 invariant sp <= 512 decreases 20000 - steps {
+    sp -= 1;
+    let x = st[sp];
+    steps += 1;
+    let k = r_kind(n, x);
+    if k == 4 {
+      if r_same_tok(t, toks, last, r_tok(n, x), target_tok) { return true; }
+    } else if k != 1 and k != 2 and k != 3 and k != 5 and k != 6 and k != 7 and k != 8 and k != 58 and k != 60 {
+      let a = r_a(n, x);
+      let b = r_b(n, x);
+      if b != 0 and b < x and sp < 512 { st[sp] = b; sp += 1; }
+      if a != 0 and a < x and sp < 512 { st[sp] = a; sp += 1; }
+    }
+  }
+  return false;
+}
+
+// Element size in bytes for primitive type node `elem` (kind 7), or 0 if unknown.
+fn r_elem_bytes(t: [u8], toks: [u64], last: u64, n: [u64], elem: u64) -> (r: u64) ensures r <= 8 {
+  if r_kind(n, elem) != 7 { return 0; }
+  let tok = r_tok(n, elem);
+  if r_tok_is_word(t, toks, last, tok, "u8") or r_tok_is_word(t, toks, last, tok, "i8") or r_tok_is_word(t, toks, last, tok, "bool") { return 1; }
+  if r_tok_is_word(t, toks, last, tok, "u16") or r_tok_is_word(t, toks, last, tok, "i16") { return 2; }
+  if r_tok_is_word(t, toks, last, tok, "u32") or r_tok_is_word(t, toks, last, tok, "i32") { return 4; }
+  if r_tok_is_word(t, toks, last, tok, "u64") or r_tok_is_word(t, toks, last, tok, "i64") { return 8; }
+  return 0;
+}
+
+// Parse a decimal number node (kind 1), capped at 1000000000. Returns 0 when not a literal number.
+fn r_num_value(t: [u8], toks: [u64], last: u64, n: [u64], x: u64) -> (r: u64) ensures r <= 1000000000 {
+  if r_kind(n, x) != 1 { return 0; }
+  let tok = r_tok(n, x);
+  if tok > last or tok >= toks.len / 3 { return 0; }
+  let from = toks[3 * tok + 1];
+  let to = toks[3 * tok + 2];
+  if from >= to or to > t.len { return 0; }
+  let mut v: u64 = 0;
+  let mut k = from;
+  while k < to invariant v <= 1000000000 decreases to - k {
+    let c = t[k];
+    if c >= 48 and c <= 57 {
+      if v > 99999999 { return 1000000000; }
+      v = v * 10 + (c - 48) as u64;
+    } else if c != 95 {
+      return 0;
+    }
+    k += 1;
+  }
+  return v;
+}
+
+// Return the node of the name binding of a `let mut` LHS (kind 4 or kind 39).
+fn r_lhs_name(n: [u64], x: u64) -> (r: u64) {
+  let k = r_kind(n, x);
+  if k == 4 { return x; }
+  if k == 39 {
+    let a = r_a(n, x);
+    if r_kind(n, a) == 4 { return a; }
+  }
+  return 0;
+}
+
+// Check whether an input node `inp` (kind 50) is a non-mut array of >= 256 bytes (or unsized slice).
+fn r_is_big_array_input(n: [u64], toks: [u64], last: u64, t: [u8], inp: u64) -> (r: bool) {
+  if r_kind(n, inp) != 50 { return false; }
+  let ty = r_b(n, inp);
+  if r_kind(n, ty) != 38 { return false; }
+  let len_node = r_b(n, ty);
+  if len_node == 0 { return true; }
+  let eb = r_elem_bytes(t, toks, last, n, r_a(n, ty));
+  if eb == 0 { return false; }
+  let cnt = r_num_value(t, toks, last, n, len_node);
+  if cnt == 0 { return false; }
+  return eb * cnt >= 256;
+}
+
+// Check AP0404 on a function's block body: starts with `let mut r = a;`, returns `r`, never uses `a` after line 1.
+fn r_can_mutate_in_place(n: [u64], toks: [u64], last: u64, t: [u8], fn_node: u64, body_node: u64, res_tok: u64) -> (r: bool) {
+  if r_kind(n, body_node) != 49 { return false; }
+  let first_cell = r_b(n, body_node);
+  if r_kind(n, first_cell) != 37 { return false; }
+  let first_stmt = r_a(n, first_cell);
+  if r_kind(n, first_stmt) != 41 { return false; }
+  let lhs = r_lhs_name(n, r_a(n, first_stmt));
+  if lhs == 0 or not r_same_tok(t, toks, last, r_tok(n, lhs), res_tok) { return false; }
+  let rhs = r_b(n, first_stmt);
+  if r_kind(n, rhs) != 4 { return false; }
+  let a_tok = r_tok(n, rhs);
+  // Confirm `a_tok` is a non-mut big array (or unsized slice) input of this function.
+  let mut found_input = false;
+  let mut p = r_b(n, fn_node);
+  let mut left: u64 = 1000;
+  while p != 0 and left > 0 decreases left {
+    let e = r_a(n, p);
+    if r_kind(n, e) == 50 and r_same_tok(t, toks, last, r_tok(n, r_a(n, e)), a_tok) {
+      if r_is_big_array_input(n, toks, last, t, e) { found_input = true; }
+    }
+    p = r_b(n, p);
+    left -= 1;
+  }
+  if not found_input { return false; }
+  // Walk the remaining statements: `a_tok` must not be used, and last statement must be `return r;`.
+  let mut cur = r_b(n, first_cell);
+  let mut last_ret_r = false;
+  let mut steps: u64 = 0;
+  while cur != 0 and steps < 5000 decreases 5000 - steps {
+    let stmt = r_a(n, cur);
+    if r_tree_uses(n, toks, last, t, stmt, a_tok) { return false; }
+    if r_kind(n, cur) == 37 and r_b(n, cur) == 0 {
+      if r_kind(n, stmt) == 44 {
+        let rv = r_b(n, stmt);
+        if r_kind(n, rv) == 4 and r_same_tok(t, toks, last, r_tok(n, rv), res_tok) {
+          last_ret_r = true;
+        }
+      }
+    }
+    cur = r_b(n, cur);
+    steps += 1;
+  }
+  return last_ret_r;
+}
+
+// Inspect one function (kind 55) and append AP0403 / AP0404 remarks if they apply.
+fn r_check_function(remarks: [u64], n: [u64], toks: [u64], last: u64, t: [u8], whole: u64, f: u64) -> (r: [u64; remarks.len]) {
+  let mut out = remarks;
+  if r_kind(n, f) != 55 { return out; }
+  let name_tok = r_tok(n, f);
+  let place = r_tok_from(toks, last, name_tok);
+  if place >= whole { return out; }
+  if r_tok_is_word(t, toks, last, name_tok, "main") { return out; }
+
+  let mut has_result = false;
+  let mut res_tok: u64 = 0;
+  let mut res_is_array = false;
+  let mut is_oneline = false;
+  let mut body_node: u64 = 0;
+  let mut mentions_result = false;
+
+  let mut p = r_b(n, f);
+  let mut left: u64 = 2000;
+  while p != 0 and left > 0 decreases left {
+    let e = r_a(n, p);
+    let k = r_kind(n, e);
+    if k == 51 {
+      has_result = true;
+      res_tok = r_tok(n, r_a(n, e));
+      res_is_array = r_kind(n, r_b(n, e)) == 38;
+    } else if k == 54 {
+      is_oneline = true;
+    } else if k == 49 {
+      body_node = e;
+    }
+    p = r_b(n, p);
+    left -= 1;
+  }
+
+  if not has_result or is_oneline { return out; }
+
+  // Second pass over `ensures` clauses (now that `res_tok` is known).
+  p = r_b(n, f);
+  left = 2000;
+  while p != 0 and left > 0 decreases left {
+    let e = r_a(n, p);
+    if r_kind(n, e) == 53 {
+      if r_tree_uses(n, toks, last, t, r_b(n, e), res_tok) {
+        mentions_result = true;
+      }
+    }
+    p = r_b(n, p);
+    left -= 1;
+  }
+
+  if not mentions_result {
+    out = e_add_error(out, [403, place, 0, 0, 0, 0, 0, 0]);
+  }
+  if res_is_array and body_node != 0 {
+    if r_can_mutate_in_place(n, toks, last, t, f, body_node, res_tok) {
+      out = e_add_error(out, [404, place, 0, 0, 0, 0, 0, 0]);
+    }
+  }
+  return out;
+}
+
+// Collect all AP0403, AP0404 and AP0405 remarks for a proven program.
+fn e_remarks(n: [u64], root: u64, toks: [u64], last: u64, t: [u8], whole: u64, starts: u64) -> (r: [u64; 1608]) {
+  let mut out = [0u64; 1608];
+  if starts < TEXT {
+    out = e_add_error(out, [405, starts, 0, 0, 0, 0, 0, 0]);
+  }
+  if root != 0 and r_kind(n, root) == 59 {
+    let mut p = r_b(n, root);
+    let mut left: u64 = 50000;
+    while p != 0 and left > 0 decreases left {
+      let item = r_a(n, p);
+      if r_kind(n, item) == 55 {
+        out = r_check_function(out, n, toks, last, t, whole, item);
+      }
+      p = r_b(n, p);
+      left -= 1;
+    }
+  }
+  return out;
+}
+
+// Append all remarks in human-readable form.
+fn e_add_remarks(o: [u8], remarks: [u64], parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let total = e_cell(remarks, 0, 0);
+  let mut i: u64 = 1;
+  while i <= total and i <= E_MOST_SHOWN decreases E_MOST_SHOWN + 1 - i {
+    r = e_add_error_text(r, remarks, i, parts, all, names, true);
+    i += 1;
+  }
+  return r;
+}
