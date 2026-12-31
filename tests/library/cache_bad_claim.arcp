@@ -1,0 +1,18 @@
+// expect: refused AP0303
+// A key is not always in the cache.
+use "library/cache.arcp";
+
+fn there(mut keys: [u64; 2], mut values: [u64; 2], key: u64) -> (r: bool)
+  requires keys[0] != keys[1]
+  ensures r
+{
+  let found = cache_use(mut keys, mut values, 2, key);
+  return found;
+}
+
+fn main() {
+  let mut keys: [u64; 2] = [1, 2];
+  let mut values = [0u64; 2];
+  let r = there(mut keys, mut values, 1);
+  print(r);
+}

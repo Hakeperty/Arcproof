@@ -1,0 +1,62 @@
+// expect: proven
+// 5000 uses of a cache for 5 keys. The numbers come from a Python version.
+use "library/cache.arcp";
+
+struct Done {
+  count: u64,
+  add: u64,
+}
+
+fn change(mut keys: [u64; 5], mut values: [u64; 5], n: u64, key: u64, value: u64, what: u64) -> (r: Done)
+  requires n <= 5
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]
+  ensures r.count <= 5 and r.add < 1000003
+  ensures forall i in 0..r.count, j in 0..r.count: i < j implies keys[i] != keys[j]
+{
+  if what < 4 {
+    let p = cache_put(mut keys, mut values, n, 5, key, value);
+    if p.full { return Done { count: p.count, add: (p.key % 1000003 + p.value % 1000003 + 1) % 1000003 }; }
+    return Done { count: p.count, add: 0 };
+  }
+  if what < 7 {
+    let found = cache_use(mut keys, mut values, n, key);
+    if found { return Done { count: n, add: (values[0] % 1000003 + 1) % 1000003 }; }
+    return Done { count: n, add: 0 };
+  }
+  let less = cache_forget(mut keys, mut values, n, key);
+  return Done { count: less, add: 0 };
+}
+
+fn main() {
+  let mut keys = [0u64; 5];
+  let mut values = [0u64; 5];
+  let mut n: u64 = 0;
+  let mut s: u64 = 9;
+  let mut sum: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 5000
+    invariant s < 1000000 and sum < 1000003 and n <= 5
+    invariant forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]
+    decreases 5000 - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    let key = s % 12;
+    s = (s * 7621 + 1) % 999983;
+    let value = s;
+    s = (s * 7621 + 1) % 999983;
+    let done = change(mut keys, mut values, n, key, value, s % 8);
+    n = done.count;
+    sum = (sum * 31 + done.add + n) % 1000003;
+    k += 1;
+  }
+  k = 0;
+  while k < n
+    invariant sum < 1000003 and n <= 5
+    decreases n - k
+  {
+    sum = (sum * 31 + keys[k] % 1000003) % 1000003;
+    sum = (sum * 31 + values[k] % 1000003) % 1000003;
+    k += 1;
+  }
+  print(n, " ", sum);
+}
