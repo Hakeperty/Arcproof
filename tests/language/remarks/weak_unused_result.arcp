@@ -1,0 +1,8 @@
+// AP0403: an ensures clause that does not mention the result is still proven (remark only, exit 0).
+// expect: proven
+fn keep(a: i32) -> (r: i32)
+  requires a >= 0
+  ensures a >= 0
+{
+  return a;
+}

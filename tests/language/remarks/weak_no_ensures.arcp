@@ -1,0 +1,5 @@
+// AP0403: a function with no ensures clause is still proven (remark only, exit 0).
+// expect: proven
+fn half(a: i32) -> (r: i32) {
+  return a / 2;
+}

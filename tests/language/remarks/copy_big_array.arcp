@@ -1,0 +1,9 @@
+// AP0404: a function that copies a >= 256-byte array without reusing the input (remark only, exit 0).
+// expect: proven
+fn copy_big(a: [i32; 64]) -> (r: [i32; 64])
+  ensures r[1] == r[0]
+{
+  let mut r = a;
+  r[1] = r[0];
+  return r;
+}
