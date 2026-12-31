@@ -1246,3 +1246,79 @@ fn main() {
 ```
 
 Proven: `path_normalize` always produces output with no `//`, no trailing `/` (except `/`), no `.` segment, no `..` segment, preserves absolute vs relative, has length `<= to - from`, and is proven idempotent (if the input is already normalized, the exact same bytes and length are returned). `path_join` proves exact output bytes for all five cases when `out` has room. `path_dir_end`, `path_base_start`, `path_base_end`, and `path_ext_start` prove all index bounds and delimiter properties.
+
+## search_text: fast text search (Boyer-Moore-Horspool)
+
+Finds a byte pattern inside a text slice using Boyer-Moore-Horspool.
+
+| Function | What it gives |
+|---|---|
+| `search_text(t, from, to, pat)` | first place in `t[from..to]` where `pat` stands, or `to` |
+| `search_text_part(t, from, to, pat, p_from, p_to)` | same, for a slice `pat[p_from..p_to]` |
+| `bmh_build_skip(pat, p_from, p_to, mut skip)` | builds the 256-entry Boyer-Moore-Horspool shift table for non-empty `pat[p_from..p_to]` |
+| `bmh_find_skip(t, from, to, pat, p_from, p_to, skip)` | searches using a prebuilt `skip` table |
+| `bmh_find_skip_and(t, from, to, pat, p_from, p_to, skip, asked)` | same, proving no match at any caller-chosen `asked < r` |
+| `bmh_find_part_and(t, from, to, pat, p_from, p_to, asked)` | builds `skip` and searches, proving no match at `asked < r` |
+| `bmh_find_and(t, from, to, pat, asked)` | searches for `pat`, proving no match at `asked < r` |
+| `bmh_count(t, from, to, pat)` | counts non-overlapping occurrences of non-empty `pat` in `t[from..to]` |
+
+```arcp file=search_text.arcp
+use "library/search_text.arcp";
+
+fn main() {
+  let hay = "GCATCGCAGAGAGTATACAGTACG";
+  let r = search_text(hay, 0, hay.len, "GCAGAGAG");
+  print(r);
+  print(bmh_count("abababa", 0, 7, "ab"));
+}
+```
+
+```text
+5
+3
+```
+
+**Proven:** the shift-table soundness property (`1 <= skip[c] <= m` and no earlier byte in `pat[m - skip[c] .. m - 1]` equals `c`); that a returned index `< to` is a match; and (in `bmh_find_and`, `bmh_find_part_and`, `bmh_find_skip_and`) that no earlier index `asked` matches.
+
+## regex: Thompson NFA regular expressions
+
+Compiles a regular expression into a Thompson NFA in caller-provided parallel arrays (no recursion: explicit stacks) and matches in strictly linear time `O((to - from) * nfa_len)` with no exponential backtracking.
+
+Supported syntax: literals, escapes (`\.`, `\*`, `\+`, `\?`, `\|`, `\(`, `\)`, `\[`, `\]`, `\^`, `\$`, `\\`, `\n`, `\r`, `\t`, `\d`, `\w`, `\s`, `\D`, `\W`, `\S`), dot (`.`, any byte except `\n`), character classes (`[...]`, `[^...]`, ranges `a-z`), quantifiers (`*`, `+`, `?`), alternation (`|`), groups (`(...)`), and anchors (`^` start of slice, `$` end of slice).
+
+| Function | What it gives |
+|---|---|
+| `regex_compile(pat, from, to, mut kind, mut ch, mut out1, mut out2, mut cls_start, mut cls_end, mut cls_neg, mut rng_lo, mut rng_hi)` | compiles `pat[from..to]` into parallel NFA arrays; returns `RegexProg { ok, err, err_pos, start, match_state, nfa_len, rng_len }` |
+| `regex_match_full(..., t, from, to)` | whether the whole slice `t[from..to]` matches (`nfa_len <= 256`) |
+| `regex_match_prefix(..., t, from, to)` | longest match starting at `from` within `t[from..to]` (`RegexMatch`) |
+| `regex_find(..., t, from, to)` | leftmost-longest match anywhere in `t[from..to]` (`RegexMatch`) |
+| `re_class_matches(c, start, end, neg, rng_lo, rng_hi)` | whether byte `c` matches a range-list character class |
+
+```arcp file=regex.arcp
+use "library/regex.arcp";
+
+fn main() {
+  let mut kind = [0u8; 64];
+  let mut ch = [0u8; 64];
+  let mut out1 = [0u64; 64];
+  let mut out2 = [0u64; 64];
+  let mut cs = [0u64; 64];
+  let mut ce = [0u64; 64];
+  let mut cn = [false; 64];
+  let mut rlo = [0u8; 64];
+  let mut rhi = [0u8; 64];
+  let prog = regex_compile("[a-z]+", 0, 6, mut kind, mut ch, mut out1, mut out2, mut cs, mut ce, mut cn, mut rlo, mut rhi);
+  if prog.ok {
+    let m = regex_find(kind, ch, out1, out2, cs, ce, cn, rlo, rhi, prog.start, prog.match_state, prog.nfa_len, prog.rng_len, "123abc456", 0, 9);
+    if m.found { print(m.start, " ", m.end); }
+  }
+}
+```
+
+```text
+3 6
+```
+
+**Proven:** all compiled state indices, edge targets (`RE_NONE` or `< nfa_len`), class ranges (`lo <= hi`, `cls_start <= cls_end <= rng_len`), and stack bounds; termination of compile and match; exact single-character class/step semantics; returned match spans satisfy `from <= start <= end <= to`.
+
+**Tested, not proven:** full equivalence between the regex grammar, the compiled Thompson NFA, and reported matches including leftmost-longest semantics (covered by `tests/library/regex_run.arcp`).

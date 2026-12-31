@@ -1,0 +1,134 @@
+// expect: proven
+use "library/regex.arcp";
+
+fn check_full_part(pat: [u8], p_from: u64, p_to: u64, text: [u8], t_from: u64, t_to: u64, want: bool) -> (bad: u64)
+  requires p_from <= p_to and p_to <= pat.len
+  requires t_from <= t_to and t_to <= text.len
+  ensures bad <= 1
+{
+  let mut kind = [0u8; 128];
+  let mut ch = [0u8; 128];
+  let mut out1 = [0u64; 128];
+  let mut out2 = [0u64; 128];
+  let mut cs = [0u64; 128];
+  let mut ce = [0u64; 128];
+  let mut cn = [false; 128];
+  let mut rlo = [0u8; 64];
+  let mut rhi = [0u8; 64];
+  let prog = regex_compile(pat, p_from, p_to, mut kind, mut ch, mut out1, mut out2, mut cs, mut ce, mut cn, mut rlo, mut rhi);
+  if not prog.ok { return 1; }
+  if prog.nfa_len > RE_DEFAULT_CAP { return 1; }
+  let got = regex_match_full(kind, ch, out1, out2, cs, ce, cn, rlo, rhi, prog.start, prog.match_state, prog.nfa_len, prog.rng_len, text, t_from, t_to);
+  if got != want { return 1; }
+  return 0;
+}
+
+fn check_full(pat: [u8], text: [u8], want: bool) -> (bad: u64)
+  ensures bad <= 1 {
+  return check_full_part(pat, 0, pat.len, text, 0, text.len, want);
+}
+
+fn check_find(pat: [u8], text: [u8], want_found: bool, want_s: u64, want_e: u64) -> (bad: u64)
+  ensures bad <= 1 {
+  let mut kind = [0u8; 128];
+  let mut ch = [0u8; 128];
+  let mut out1 = [0u64; 128];
+  let mut out2 = [0u64; 128];
+  let mut cs = [0u64; 128];
+  let mut ce = [0u64; 128];
+  let mut cn = [false; 128];
+  let mut rlo = [0u8; 64];
+  let mut rhi = [0u8; 64];
+  let prog = regex_compile(pat, 0, pat.len, mut kind, mut ch, mut out1, mut out2, mut cs, mut ce, mut cn, mut rlo, mut rhi);
+  if not prog.ok { return 1; }
+  if prog.nfa_len > RE_DEFAULT_CAP { return 1; }
+  let m = regex_find(kind, ch, out1, out2, cs, ce, cn, rlo, rhi, prog.start, prog.match_state, prog.nfa_len, prog.rng_len, text, 0, text.len);
+  if m.found != want_found { return 1; }
+  if want_found and (m.start != want_s or m.end != want_e) { return 1; }
+  return 0;
+}
+
+fn check_err(pat: [u8], want_err: u8) -> (bad: u64)
+  ensures bad <= 1 {
+  let mut kind = [0u8; 128];
+  let mut ch = [0u8; 128];
+  let mut out1 = [0u64; 128];
+  let mut out2 = [0u64; 128];
+  let mut cs = [0u64; 128];
+  let mut ce = [0u64; 128];
+  let mut cn = [false; 128];
+  let mut rlo = [0u8; 64];
+  let mut rhi = [0u8; 64];
+  let prog = regex_compile(pat, 0, pat.len, mut kind, mut ch, mut out1, mut out2, mut cs, mut ce, mut cn, mut rlo, mut rhi);
+  if prog.ok or prog.err != want_err { return 1; }
+  return 0;
+}
+
+fn main() {
+  let mut bad: u64 = 0;
+
+  // Full matches
+  bad = bad + check_full_part("x", 0, 0, "x", 0, 0, true);
+  bad = bad + check_full_part("x", 0, 0, "a", 0, 1, false);
+  bad = bad + check_full("abc", "abc", true);
+  bad = bad + check_full("abc", "ab", false);
+  bad = bad + check_full("abc", "abcd", false);
+  bad = bad + check_full("a.c", "axc", true);
+  bad = bad + check_full("a.c", "a\nc", false);
+  bad = bad + check_full("ab*c", "ac", true);
+  bad = bad + check_full("ab*c", "abbbc", true);
+  bad = bad + check_full("ab+c", "ac", false);
+  bad = bad + check_full("ab+c", "abc", true);
+  bad = bad + check_full("ab+c", "abbbc", true);
+  bad = bad + check_full("ab?c", "ac", true);
+  bad = bad + check_full("ab?c", "abc", true);
+  bad = bad + check_full("ab?c", "abbc", false);
+  bad = bad + check_full("cat|dog", "cat", true);
+  bad = bad + check_full("cat|dog", "dog", true);
+  bad = bad + check_full("cat|dog", "cow", false);
+  bad = bad + check_full("(ab)+c", "ababc", true);
+  bad = bad + check_full("(ab)+c", "c", false);
+  bad = bad + check_full("(a|b)*c", "abbac", true);
+  bad = bad + check_full("(a|b)*c", "c", true);
+  bad = bad + check_full("(|a)b", "b", true);
+  bad = bad + check_full("(|a)b", "ab", true);
+  bad = bad + check_full("()a", "a", true);
+  bad = bad + check_full("[a-z]+", "hello", true);
+  bad = bad + check_full("[a-z]+", "Hello", false);
+  bad = bad + check_full("[^0-9]+", "abc!", true);
+  bad = bad + check_full("[^0-9]+", "ab3c", false);
+  bad = bad + check_full("\\d+\\.\\d+", "12.34", true);
+  bad = bad + check_full("\\d+\\.\\d+", "12x34", false);
+  bad = bad + check_full("\\w+\\s+\\w+", "foo \t bar", true);
+  bad = bad + check_full("\\D+", "abc", true);
+  bad = bad + check_full("\\D+", "a1c", false);
+  bad = bad + check_full("[]a]", "]", true);
+  bad = bad + check_full("[]a]", "a", true);
+  bad = bad + check_full("[a-]", "-", true);
+  bad = bad + check_full("^abc$", "abc", true);
+  bad = bad + check_full("(a+)+b", "aaaaaaaaaaaaaaaaaaaaaaaaaa!", false);
+
+  // Leftmost-longest find
+  bad = bad + check_find("bc", "abcd", true, 1, 3);
+  bad = bad + check_find("xyz", "abcd", false, 0, 0);
+  bad = bad + check_find("[0-9]+", "id=4209,ok=1", true, 3, 7);
+  bad = bad + check_find("^foo", "foo bar", true, 0, 3);
+  bad = bad + check_find("^foo", "x foo", false, 0, 0);
+  bad = bad + check_find("bar$", "foo bar", true, 4, 7);
+  bad = bad + check_find("bar$", "bar x", false, 0, 0);
+  bad = bad + check_find("a|ab", "xaby", true, 1, 3);
+  bad = bad + check_find("(foo|foobar)", "12foobar34", true, 2, 8);
+  bad = bad + check_find("b+", "aaabbbccc", true, 3, 6);
+
+  // Compile errors
+  bad = bad + check_err("*a", RE_ERR_BAD_QUANT);
+  bad = bad + check_err("a**", RE_ERR_BAD_QUANT);
+  bad = bad + check_err("^*", RE_ERR_BAD_QUANT);
+  bad = bad + check_err("(abc", RE_ERR_UNMATCHED_OPEN);
+  bad = bad + check_err("abc)", RE_ERR_UNMATCHED_CLOSE);
+  bad = bad + check_err("[abc", RE_ERR_UNCLOSED_CLASS);
+  bad = bad + check_err("[z-a]", RE_ERR_BAD_RANGE);
+  bad = bad + check_err("abc\\", RE_ERR_TRAILING_ESC);
+
+  print("bad ", bad);
+}

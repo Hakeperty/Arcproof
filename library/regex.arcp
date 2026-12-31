@@ -1,0 +1,1314 @@
+// Regular expressions compiled to a Thompson NFA in caller-provided arrays.
+// No recursion: compilation uses an explicit group stack and matching uses an explicit epsilon stack.
+// Supported syntax: literals, escapes (\., \*, \+, \?, \|, \(, \), \[, \], \^, \$, \\, \n, \r, \t, \d, \w, \s, \D, \W, \S),
+// dot (., any byte except \n), character classes ([...], [^...], ranges a-z), quantifiers (*, +, ?),
+// alternation (|), groups ((...)), and anchors (^ start of slice, $ end of slice).
+// Matching is strictly linear-time in the input length times the NFA size (no exponential backtracking).
+//
+// Proven: all compiled state indices, class ranges, and stack bounds; termination of compile and match;
+// exact single-character transition semantics; match spans lie inside `from..to` with `start <= end`.
+// Tested, not proven: full equivalence between the regex grammar, the compiled NFA, and reported matches
+// (see docs/library.md and ArcProof-platform-PROOF-DEBT.md).
+
+// NFA node kinds.
+const RE_LIT: u8 = 0;
+const RE_DOT: u8 = 1;
+const RE_CLASS: u8 = 2;
+const RE_EPS: u8 = 3;
+const RE_SPLIT: u8 = 4;
+const RE_BOL: u8 = 5;
+const RE_EOL: u8 = 6;
+const RE_MATCH: u8 = 7;
+
+// Sentinel for an unused outgoing edge.
+const RE_NONE: u64 = 18446744073709551615;
+
+// Maximum parenthesis nesting depth supported by `regex_compile`.
+const RE_MAX_DEPTH: u64 = 64;
+
+// Maximum NFA state count supported by the built-in convenience matchers.
+const RE_DEFAULT_CAP: u64 = 256;
+
+// Compile error codes.
+const RE_OK: u8 = 0;
+const RE_ERR_BAD_QUANT: u8 = 1;
+const RE_ERR_UNMATCHED_OPEN: u8 = 2;
+const RE_ERR_UNMATCHED_CLOSE: u8 = 3;
+const RE_ERR_UNCLOSED_CLASS: u8 = 4;
+const RE_ERR_BAD_RANGE: u8 = 5;
+const RE_ERR_TRAILING_ESC: u8 = 6;
+const RE_ERR_TOO_MANY_STATES: u8 = 7;
+const RE_ERR_TOO_MANY_CLASSES: u8 = 8;
+const RE_ERR_TOO_DEEP: u8 = 9;
+
+struct RegexProg {
+  ok: bool,
+  err: u8,
+  err_pos: u64,
+  start: u64,
+  match_state: u64,
+  nfa_len: u64,
+  rng_len: u64,
+}
+
+struct RegexMatch {
+  found: bool,
+  start: u64,
+  end: u64,
+}
+
+struct RegexAddRange {
+  ok: bool,
+  rng_len: u64,
+}
+
+struct RegexEpsState {
+  list_len: u64,
+  hit_match: bool,
+  match_start: u64,
+}
+
+// One-line model for a character matching a byte range [lo, hi].
+fn re_in_range(c: u8, lo: u8, hi: u8) -> (r: bool) = lo <= c and c <= hi;
+
+// Does byte `c` match the character class defined by `rng_lo[start..end]`, `rng_hi[start..end]`, and `neg`?
+fn re_class_matches(c: u8, start: u64, end: u64, neg: bool, rng_lo: [u8], rng_hi: [u8]) -> (r: bool)
+  requires start <= end and end <= rng_lo.len and end <= rng_hi.len
+  ensures r == (if neg { forall i in start..end: c < rng_lo[i] or c > rng_hi[i] } else { not forall i in start..end: c < rng_lo[i] or c > rng_hi[i] })
+{
+  let mut i = start;
+  while i < end
+    invariant start <= i and i <= end
+    invariant forall j in start..i: c < rng_lo[j] or c > rng_hi[j]
+    decreases end - i
+  {
+    if rng_lo[i] <= c and c <= rng_hi[i] {
+      return not neg;
+    }
+    i = i + 1;
+  }
+  return neg;
+}
+
+// Does a consuming NFA state `s` match byte `c`?
+fn re_state_matches_byte(
+  s: u64,
+  c: u8,
+  kind: [u8],
+  ch: [u8],
+  cls_start: [u64],
+  cls_end: [u64],
+  cls_neg: [bool],
+  rng_lo: [u8],
+  rng_hi: [u8],
+  rng_len: u64
+) -> (r: bool)
+  requires s < kind.len and s < ch.len and s < cls_start.len and s < cls_end.len and s < cls_neg.len
+  requires rng_len <= rng_lo.len and rng_len <= rng_hi.len
+  requires cls_start[s] <= cls_end[s] and cls_end[s] <= rng_len
+  ensures (kind[s] == RE_LIT) implies (r == (c == ch[s]))
+  ensures (kind[s] == RE_DOT) implies (r == (c != 10))
+  ensures (kind[s] != RE_LIT and kind[s] != RE_DOT and kind[s] != RE_CLASS) implies (not r)
+{
+  let k = kind[s];
+  if k == RE_LIT {
+    return c == ch[s];
+  }
+  if k == RE_DOT {
+    return c != 10;
+  }
+  if k == RE_CLASS {
+    return re_class_matches(c, cls_start[s], cls_end[s], cls_neg[s], rng_lo, rng_hi);
+  }
+  return false;
+}
+
+// Map a simple escape letter (after `\`) to its literal byte value, or `c` itself.
+fn re_escape_byte(c: u8) -> (r: u8) =
+  if c == 110 { 10 }
+  else if c == 114 { 13 }
+  else if c == 116 { 9 }
+  else { c };
+
+// Append one [lo, hi] range to `rng_lo`/`rng_hi`.
+fn re_push_range(lo: u8, hi: u8, mut rng_lo: [u8], mut rng_hi: [u8], rng_len: u64) -> (r: RegexAddRange)
+  requires lo <= hi
+  requires rng_lo.len == rng_hi.len
+  requires rng_len <= rng_lo.len
+  ensures r.rng_len <= rng_lo.len
+  ensures r.ok implies (r.rng_len == rng_len + 1 and rng_lo[rng_len] == lo and rng_hi[rng_len] == hi)
+  ensures (not r.ok) implies r.rng_len == rng_len
+  ensures forall i in 0..rng_len: rng_lo[i] == old(rng_lo)[i] and rng_hi[i] == old(rng_hi)[i]
+  ensures forall i in 0..rng_len: old(rng_lo)[i] <= old(rng_hi)[i] implies rng_lo[i] <= rng_hi[i]
+{
+  if rng_len >= rng_lo.len {
+    return RegexAddRange { ok: false, rng_len: rng_len };
+  }
+  rng_lo[rng_len] = lo;
+  rng_hi[rng_len] = hi;
+  return RegexAddRange { ok: true, rng_len: rng_len + 1 };
+}
+
+// Append the ranges for a shorthand escape (\d, \w, \s, or uppercase equivalents).
+fn re_push_shorthand(c: u8, mut rng_lo: [u8], mut rng_hi: [u8], rng_len: u64) -> (r: RegexAddRange)
+  requires rng_lo.len == rng_hi.len
+  requires rng_len <= rng_lo.len
+  requires forall i in 0..rng_len: rng_lo[i] <= rng_hi[i]
+  ensures rng_len <= r.rng_len and r.rng_len <= rng_lo.len
+  ensures forall i in 0..r.rng_len: rng_lo[i] <= rng_hi[i]
+{
+  let mut cur = rng_len;
+  // \d or \D
+  if c == 100 or c == 68 {
+    let a = re_push_range(48, 57, mut rng_lo, mut rng_hi, cur);
+    return a;
+  }
+  // \w or \W
+  if c == 119 or c == 87 {
+    let a1 = re_push_range(48, 57, mut rng_lo, mut rng_hi, cur);
+    if not a1.ok { return a1; }
+    cur = a1.rng_len;
+    let a2 = re_push_range(65, 90, mut rng_lo, mut rng_hi, cur);
+    if not a2.ok { return a2; }
+    cur = a2.rng_len;
+    let a3 = re_push_range(95, 95, mut rng_lo, mut rng_hi, cur);
+    if not a3.ok { return a3; }
+    cur = a3.rng_len;
+    let a4 = re_push_range(97, 122, mut rng_lo, mut rng_hi, cur);
+    return a4;
+  }
+  // \s or \S (tab=9, lf=10, cr=13, space=32)
+  if c == 115 or c == 83 {
+    let a1 = re_push_range(9, 10, mut rng_lo, mut rng_hi, cur);
+    if not a1.ok { return a1; }
+    cur = a1.rng_len;
+    let a2 = re_push_range(13, 13, mut rng_lo, mut rng_hi, cur);
+    if not a2.ok { return a2; }
+    cur = a2.rng_len;
+    let a3 = re_push_range(32, 32, mut rng_lo, mut rng_hi, cur);
+    return a3;
+  }
+  let b = re_escape_byte(c);
+  return re_push_range(b, b, mut rng_lo, mut rng_hi, cur);
+}
+
+fn re_is_shorthand(c: u8) -> (r: bool) =
+  c == 100 or c == 68 or c == 119 or c == 87 or c == 115 or c == 83;
+
+fn re_is_neg_shorthand(c: u8) -> (r: bool) =
+  c == 68 or c == 87 or c == 83;
+
+// Helper to create an error result.
+fn re_fail(err: u8, err_pos: u64, nfa_len: u64, rng_len: u64) -> (r: RegexProg)
+  ensures not r.ok and r.err == err and r.err_pos == err_pos and r.nfa_len == nfa_len and r.rng_len == rng_len
+{
+  return RegexProg {
+    ok: false,
+    err: err,
+    err_pos: err_pos,
+    start: 0,
+    match_state: 0,
+    nfa_len: nfa_len,
+    rng_len: rng_len,
+  };
+}
+
+// Compile `pat[from..to]` into a Thompson NFA in the caller's parallel arrays.
+// All NFA arrays must have the same length `max_states`, and `rng_lo`/`rng_hi` must have the same length.
+fn regex_compile(
+  pat: [u8],
+  from: u64,
+  to: u64,
+  mut kind: [u8],
+  mut ch: [u8],
+  mut out1: [u64],
+  mut out2: [u64],
+  mut cls_start: [u64],
+  mut cls_end: [u64],
+  mut cls_neg: [bool],
+  mut rng_lo: [u8],
+  mut rng_hi: [u8]
+) -> (r: RegexProg)
+  requires from <= to and to <= pat.len
+  requires kind.len == ch.len and kind.len == out1.len and kind.len == out2.len
+  requires kind.len == cls_start.len and kind.len == cls_end.len and kind.len == cls_neg.len
+  requires rng_lo.len == rng_hi.len
+  ensures r.nfa_len <= kind.len
+  ensures r.rng_len <= rng_lo.len
+  ensures r.ok implies (r.nfa_len > 0 and r.start < r.nfa_len and r.match_state < r.nfa_len and kind[r.match_state] == RE_MATCH)
+  ensures r.ok implies forall i in 0..r.nfa_len: out1[i] == RE_NONE or out1[i] < r.nfa_len
+  ensures r.ok implies forall i in 0..r.nfa_len: out2[i] == RE_NONE or out2[i] < r.nfa_len
+  ensures r.ok implies forall i in 0..r.nfa_len: cls_start[i] <= cls_end[i] and cls_end[i] <= r.rng_len
+  ensures r.ok implies forall i in 0..r.rng_len: rng_lo[i] <= rng_hi[i]
+{
+  let max_states = kind.len;
+  let mut nfa_len: u64 = 0;
+  let mut rng_len: u64 = 0;
+
+  let mut st_has_alt = [false; 64];
+  let mut st_alt_s = [0u64; 64];
+  let mut st_alt_e = [0u64; 64];
+  let mut st_has_seq = [false; 64];
+  let mut st_seq_s = [0u64; 64];
+  let mut st_seq_e = [0u64; 64];
+  let mut st_open_pos = [0u64; 64];
+
+  let mut depth: u64 = 0;
+  let mut has_atom = false;
+  let mut atom_s: u64 = 0;
+  let mut atom_e: u64 = 0;
+  let mut atom_quant = false;
+
+  let mut p = from;
+  while p < to
+    invariant from <= p and p <= to
+    invariant depth < RE_MAX_DEPTH
+    invariant nfa_len <= max_states and rng_len <= rng_lo.len
+    invariant has_atom implies (atom_s < nfa_len and atom_e < nfa_len)
+    invariant forall i in 0..RE_MAX_DEPTH: st_has_alt[i] implies (st_alt_s[i] < nfa_len and st_alt_e[i] < nfa_len)
+    invariant forall i in 0..RE_MAX_DEPTH: st_has_seq[i] implies (st_seq_s[i] < nfa_len and st_seq_e[i] < nfa_len)
+    invariant forall i in 0..nfa_len: out1[i] == RE_NONE or out1[i] < nfa_len
+    invariant forall i in 0..nfa_len: out2[i] == RE_NONE or out2[i] < nfa_len
+    invariant forall i in 0..nfa_len: cls_start[i] <= cls_end[i] and cls_end[i] <= rng_len
+    invariant forall i in 0..rng_len: rng_lo[i] <= rng_hi[i]
+    decreases to - p
+  {
+    let c = pat[p];
+
+    // Quantifiers: *, +, ?
+    if c == 42 or c == 43 or c == 63 {
+      if not has_atom or not atom_quant {
+        return re_fail(RE_ERR_BAD_QUANT, p, nfa_len, rng_len);
+      }
+      if nfa_len >= max_states or max_states - nfa_len < 2 {
+        return re_fail(RE_ERR_TOO_MANY_STATES, p, nfa_len, rng_len);
+      }
+      let sp = nfa_len;
+      let jn = nfa_len + 1;
+      nfa_len = nfa_len + 2;
+      kind[sp] = RE_SPLIT;
+      ch[sp] = 0;
+      out1[sp] = atom_s;
+      out2[sp] = jn;
+      cls_start[sp] = 0;
+      cls_end[sp] = 0;
+      cls_neg[sp] = false;
+
+      kind[jn] = RE_EPS;
+      ch[jn] = 0;
+      out1[jn] = RE_NONE;
+      out2[jn] = RE_NONE;
+      cls_start[jn] = 0;
+      cls_end[jn] = 0;
+      cls_neg[jn] = false;
+
+      if c == 63 {
+        // A?
+        out1[atom_e] = jn;
+        atom_s = sp;
+        atom_e = jn;
+      } else if c == 42 {
+        // A*
+        out1[atom_e] = sp;
+        atom_s = sp;
+        atom_e = jn;
+      } else {
+        // A+
+        out1[atom_e] = sp;
+        atom_e = jn;
+      }
+      atom_quant = false;
+      p = p + 1;
+    } else if c == 40 {
+      // '(' : flush atom onto seq, push group frame
+      if has_atom {
+        if st_has_seq[depth] {
+          out1[st_seq_e[depth]] = atom_s;
+          st_seq_e[depth] = atom_e;
+        } else {
+          st_has_seq[depth] = true;
+          st_seq_s[depth] = atom_s;
+          st_seq_e[depth] = atom_e;
+        }
+        has_atom = false;
+        atom_quant = false;
+      }
+      if depth + 1 >= RE_MAX_DEPTH {
+        return re_fail(RE_ERR_TOO_DEEP, p, nfa_len, rng_len);
+      }
+      depth = depth + 1;
+      st_has_alt[depth] = false;
+      st_has_seq[depth] = false;
+      st_open_pos[depth] = p;
+      p = p + 1;
+    } else if c == 124 {
+      // '|' : flush atom onto seq, flush seq onto alt
+      if has_atom {
+        if st_has_seq[depth] {
+          out1[st_seq_e[depth]] = atom_s;
+          st_seq_e[depth] = atom_e;
+        } else {
+          st_has_seq[depth] = true;
+          st_seq_s[depth] = atom_s;
+          st_seq_e[depth] = atom_e;
+        }
+        has_atom = false;
+        atom_quant = false;
+      }
+      let mut br_s: u64 = 0;
+      let mut br_e: u64 = 0;
+      if st_has_seq[depth] {
+        br_s = st_seq_s[depth];
+        br_e = st_seq_e[depth];
+        st_has_seq[depth] = false;
+      } else {
+        if nfa_len >= max_states {
+          return re_fail(RE_ERR_TOO_MANY_STATES, p, nfa_len, rng_len);
+        }
+        let e = nfa_len;
+        nfa_len = nfa_len + 1;
+        kind[e] = RE_EPS;
+        ch[e] = 0;
+        out1[e] = RE_NONE;
+        out2[e] = RE_NONE;
+        cls_start[e] = 0;
+        cls_end[e] = 0;
+        cls_neg[e] = false;
+        br_s = e;
+        br_e = e;
+      }
+      if st_has_alt[depth] {
+        if nfa_len >= max_states or max_states - nfa_len < 2 {
+          return re_fail(RE_ERR_TOO_MANY_STATES, p, nfa_len, rng_len);
+        }
+        let sp = nfa_len;
+        let jn = nfa_len + 1;
+        nfa_len = nfa_len + 2;
+        kind[sp] = RE_SPLIT;
+        ch[sp] = 0;
+        out1[sp] = st_alt_s[depth];
+        out2[sp] = br_s;
+        cls_start[sp] = 0;
+        cls_end[sp] = 0;
+        cls_neg[sp] = false;
+
+        kind[jn] = RE_EPS;
+        ch[jn] = 0;
+        out1[jn] = RE_NONE;
+        out2[jn] = RE_NONE;
+        cls_start[jn] = 0;
+        cls_end[jn] = 0;
+        cls_neg[jn] = false;
+
+        out1[st_alt_e[depth]] = jn;
+        out1[br_e] = jn;
+        st_alt_s[depth] = sp;
+        st_alt_e[depth] = jn;
+      } else {
+        st_has_alt[depth] = true;
+        st_alt_s[depth] = br_s;
+        st_alt_e[depth] = br_e;
+      }
+      p = p + 1;
+    } else if c == 41 {
+      // ')' : close current group
+      if depth == 0 {
+        return re_fail(RE_ERR_UNMATCHED_CLOSE, p, nfa_len, rng_len);
+      }
+      if has_atom {
+        if st_has_seq[depth] {
+          out1[st_seq_e[depth]] = atom_s;
+          st_seq_e[depth] = atom_e;
+        } else {
+          st_has_seq[depth] = true;
+          st_seq_s[depth] = atom_s;
+          st_seq_e[depth] = atom_e;
+        }
+        has_atom = false;
+        atom_quant = false;
+      }
+      let mut br_s: u64 = 0;
+      let mut br_e: u64 = 0;
+      if st_has_seq[depth] {
+        br_s = st_seq_s[depth];
+        br_e = st_seq_e[depth];
+        st_has_seq[depth] = false;
+      } else {
+        if nfa_len >= max_states {
+          return re_fail(RE_ERR_TOO_MANY_STATES, p, nfa_len, rng_len);
+        }
+        let e = nfa_len;
+        nfa_len = nfa_len + 1;
+        kind[e] = RE_EPS;
+        ch[e] = 0;
+        out1[e] = RE_NONE;
+        out2[e] = RE_NONE;
+        cls_start[e] = 0;
+        cls_end[e] = 0;
+        cls_neg[e] = false;
+        br_s = e;
+        br_e = e;
+      }
+      let mut grp_s = br_s;
+      let mut grp_e = br_e;
+      if st_has_alt[depth] {
+        if nfa_len >= max_states or max_states - nfa_len < 2 {
+          return re_fail(RE_ERR_TOO_MANY_STATES, p, nfa_len, rng_len);
+        }
+        let sp = nfa_len;
+        let jn = nfa_len + 1;
+        nfa_len = nfa_len + 2;
+        kind[sp] = RE_SPLIT;
+        ch[sp] = 0;
+        out1[sp] = st_alt_s[depth];
+        out2[sp] = br_s;
+        cls_start[sp] = 0;
+        cls_end[sp] = 0;
+        cls_neg[sp] = false;
+
+        kind[jn] = RE_EPS;
+        ch[jn] = 0;
+        out1[jn] = RE_NONE;
+        out2[jn] = RE_NONE;
+        cls_start[jn] = 0;
+        cls_end[jn] = 0;
+        cls_neg[jn] = false;
+
+        out1[st_alt_e[depth]] = jn;
+        out1[br_e] = jn;
+        grp_s = sp;
+        grp_e = jn;
+        st_has_alt[depth] = false;
+      }
+      depth = depth - 1;
+      has_atom = true;
+      atom_s = grp_s;
+      atom_e = grp_e;
+      atom_quant = true;
+      p = p + 1;
+    } else {
+      // Starting a new atom: flush previous atom onto seq first.
+      if has_atom {
+        if st_has_seq[depth] {
+          out1[st_seq_e[depth]] = atom_s;
+          st_seq_e[depth] = atom_e;
+        } else {
+          st_has_seq[depth] = true;
+          st_seq_s[depth] = atom_s;
+          st_seq_e[depth] = atom_e;
+        }
+        has_atom = false;
+        atom_quant = false;
+      }
+      if nfa_len >= max_states {
+        return re_fail(RE_ERR_TOO_MANY_STATES, p, nfa_len, rng_len);
+      }
+
+      if c == 46 {
+        // '.'
+        let s = nfa_len;
+        nfa_len = nfa_len + 1;
+        kind[s] = RE_DOT;
+        ch[s] = 0;
+        out1[s] = RE_NONE;
+        out2[s] = RE_NONE;
+        cls_start[s] = 0;
+        cls_end[s] = 0;
+        cls_neg[s] = false;
+        has_atom = true;
+        atom_s = s;
+        atom_e = s;
+        atom_quant = true;
+        p = p + 1;
+      } else if c == 94 {
+        // '^'
+        let s = nfa_len;
+        nfa_len = nfa_len + 1;
+        kind[s] = RE_BOL;
+        ch[s] = 0;
+        out1[s] = RE_NONE;
+        out2[s] = RE_NONE;
+        cls_start[s] = 0;
+        cls_end[s] = 0;
+        cls_neg[s] = false;
+        has_atom = true;
+        atom_s = s;
+        atom_e = s;
+        atom_quant = false;
+        p = p + 1;
+      } else if c == 36 {
+        // '$'
+        let s = nfa_len;
+        nfa_len = nfa_len + 1;
+        kind[s] = RE_EOL;
+        ch[s] = 0;
+        out1[s] = RE_NONE;
+        out2[s] = RE_NONE;
+        cls_start[s] = 0;
+        cls_end[s] = 0;
+        cls_neg[s] = false;
+        has_atom = true;
+        atom_s = s;
+        atom_e = s;
+        atom_quant = false;
+        p = p + 1;
+      } else if c == 92 {
+        // '\' escape
+        if p + 1 >= to {
+          return re_fail(RE_ERR_TRAILING_ESC, p, nfa_len, rng_len);
+        }
+        let ec = pat[p + 1];
+        if re_is_shorthand(ec) {
+          let cs = rng_len;
+          let added = re_push_shorthand(ec, mut rng_lo, mut rng_hi, rng_len);
+          if not added.ok {
+            return re_fail(RE_ERR_TOO_MANY_CLASSES, p, nfa_len, added.rng_len);
+          }
+          rng_len = added.rng_len;
+          let s = nfa_len;
+          nfa_len = nfa_len + 1;
+          kind[s] = RE_CLASS;
+          ch[s] = 0;
+          out1[s] = RE_NONE;
+          out2[s] = RE_NONE;
+          cls_start[s] = cs;
+          cls_end[s] = rng_len;
+          cls_neg[s] = re_is_neg_shorthand(ec);
+          has_atom = true;
+          atom_s = s;
+          atom_e = s;
+          atom_quant = true;
+        } else {
+          let lit = re_escape_byte(ec);
+          let s = nfa_len;
+          nfa_len = nfa_len + 1;
+          kind[s] = RE_LIT;
+          ch[s] = lit;
+          out1[s] = RE_NONE;
+          out2[s] = RE_NONE;
+          cls_start[s] = 0;
+          cls_end[s] = 0;
+          cls_neg[s] = false;
+          has_atom = true;
+          atom_s = s;
+          atom_e = s;
+          atom_quant = true;
+        }
+        p = p + 2;
+      } else if c == 91 {
+        // '[' character class
+        let cls_pos = p;
+        p = p + 1;
+        let mut neg = false;
+        if p < to and pat[p] == 94 {
+          neg = true;
+          p = p + 1;
+        }
+        let cs = rng_len;
+        let mut first_in_cls = true;
+        let mut closed = false;
+        while p < to and not closed
+          invariant cls_pos < p and p <= to
+          invariant cs <= rng_len and rng_len <= rng_lo.len
+          invariant forall i in 0..rng_len: rng_lo[i] <= rng_hi[i]
+          decreases to - p
+        {
+          if pat[p] == 93 and not first_in_cls {
+            closed = true;
+            p = p + 1;
+          } else {
+            first_in_cls = false;
+            let mut is_short = false;
+            let mut lo: u8 = 0;
+            if pat[p] == 92 {
+              if p + 1 >= to {
+                return re_fail(RE_ERR_TRAILING_ESC, p, nfa_len, rng_len);
+              }
+              let ec = pat[p + 1];
+              if ec == 100 or ec == 119 or ec == 115 {
+                let added = re_push_shorthand(ec, mut rng_lo, mut rng_hi, rng_len);
+                if not added.ok {
+                  return re_fail(RE_ERR_TOO_MANY_CLASSES, p, nfa_len, added.rng_len);
+                }
+                rng_len = added.rng_len;
+                is_short = true;
+              } else {
+                lo = re_escape_byte(ec);
+              }
+              p = p + 2;
+            } else {
+              lo = pat[p];
+              p = p + 1;
+            }
+            if not is_short {
+              if p + 1 < to and pat[p] == 45 and pat[p + 1] != 93 {
+                let dash_pos = p;
+                p = p + 1;
+                let mut hi: u8 = 0;
+                if pat[p] == 92 {
+                  if p + 1 >= to {
+                    return re_fail(RE_ERR_TRAILING_ESC, p, nfa_len, rng_len);
+                  }
+                  hi = re_escape_byte(pat[p + 1]);
+                  p = p + 2;
+                } else {
+                  hi = pat[p];
+                  p = p + 1;
+                }
+                if hi < lo {
+                  return re_fail(RE_ERR_BAD_RANGE, dash_pos, nfa_len, rng_len);
+                }
+                let added = re_push_range(lo, hi, mut rng_lo, mut rng_hi, rng_len);
+                if not added.ok {
+                  return re_fail(RE_ERR_TOO_MANY_CLASSES, dash_pos, nfa_len, added.rng_len);
+                }
+                rng_len = added.rng_len;
+              } else {
+                let added = re_push_range(lo, lo, mut rng_lo, mut rng_hi, rng_len);
+                if not added.ok {
+                  return re_fail(RE_ERR_TOO_MANY_CLASSES, p, nfa_len, added.rng_len);
+                }
+                rng_len = added.rng_len;
+              }
+            }
+          }
+        }
+        if not closed {
+          return re_fail(RE_ERR_UNCLOSED_CLASS, cls_pos, nfa_len, rng_len);
+        }
+        let s = nfa_len;
+        nfa_len = nfa_len + 1;
+        kind[s] = RE_CLASS;
+        ch[s] = 0;
+        out1[s] = RE_NONE;
+        out2[s] = RE_NONE;
+        cls_start[s] = cs;
+        cls_end[s] = rng_len;
+        cls_neg[s] = neg;
+        has_atom = true;
+        atom_s = s;
+        atom_e = s;
+        atom_quant = true;
+      } else {
+        // literal byte
+        let s = nfa_len;
+        nfa_len = nfa_len + 1;
+        kind[s] = RE_LIT;
+        ch[s] = c;
+        out1[s] = RE_NONE;
+        out2[s] = RE_NONE;
+        cls_start[s] = 0;
+        cls_end[s] = 0;
+        cls_neg[s] = false;
+        has_atom = true;
+        atom_s = s;
+        atom_e = s;
+        atom_quant = true;
+        p = p + 1;
+      }
+    }
+  }
+
+  // Unclosed '('?
+  if depth != 0 {
+    return re_fail(RE_ERR_UNMATCHED_OPEN, st_open_pos[depth], nfa_len, rng_len);
+  }
+
+  // Flush final atom onto seq at depth 0.
+  if has_atom {
+    if st_has_seq[0] {
+      out1[st_seq_e[0]] = atom_s;
+      st_seq_e[0] = atom_e;
+    } else {
+      st_has_seq[0] = true;
+      st_seq_s[0] = atom_s;
+      st_seq_e[0] = atom_e;
+    }
+  }
+
+  // Flush final seq onto alt at depth 0.
+  let mut br_s: u64 = 0;
+  let mut br_e: u64 = 0;
+  if st_has_seq[0] {
+    br_s = st_seq_s[0];
+    br_e = st_seq_e[0];
+  } else {
+    if nfa_len >= max_states {
+      return re_fail(RE_ERR_TOO_MANY_STATES, to, nfa_len, rng_len);
+    }
+    let e = nfa_len;
+    nfa_len = nfa_len + 1;
+    kind[e] = RE_EPS;
+    ch[e] = 0;
+    out1[e] = RE_NONE;
+    out2[e] = RE_NONE;
+    cls_start[e] = 0;
+    cls_end[e] = 0;
+    cls_neg[e] = false;
+    br_s = e;
+    br_e = e;
+  }
+
+  let mut final_s = br_s;
+  let mut final_e = br_e;
+  if st_has_alt[0] {
+    if nfa_len >= max_states or max_states - nfa_len < 2 {
+      return re_fail(RE_ERR_TOO_MANY_STATES, to, nfa_len, rng_len);
+    }
+    let sp = nfa_len;
+    let jn = nfa_len + 1;
+    nfa_len = nfa_len + 2;
+    kind[sp] = RE_SPLIT;
+    ch[sp] = 0;
+    out1[sp] = st_alt_s[0];
+    out2[sp] = br_s;
+    cls_start[sp] = 0;
+    cls_end[sp] = 0;
+    cls_neg[sp] = false;
+
+    kind[jn] = RE_EPS;
+    ch[jn] = 0;
+    out1[jn] = RE_NONE;
+    out2[jn] = RE_NONE;
+    cls_start[jn] = 0;
+    cls_end[jn] = 0;
+    cls_neg[jn] = false;
+
+    out1[st_alt_e[0]] = jn;
+    out1[br_e] = jn;
+    final_s = sp;
+    final_e = jn;
+  }
+
+  // Append accepting MATCH state.
+  if nfa_len >= max_states {
+    return re_fail(RE_ERR_TOO_MANY_STATES, to, nfa_len, rng_len);
+  }
+  let m = nfa_len;
+  nfa_len = nfa_len + 1;
+  kind[m] = RE_MATCH;
+  ch[m] = 0;
+  out1[m] = RE_NONE;
+  out2[m] = RE_NONE;
+  cls_start[m] = 0;
+  cls_end[m] = 0;
+  cls_neg[m] = false;
+  out1[final_e] = m;
+
+  return RegexProg {
+    ok: true,
+    err: RE_OK,
+    err_pos: 0,
+    start: final_s,
+    match_state: m,
+    nfa_len: nfa_len,
+    rng_len: rng_len,
+  };
+}
+
+// Push a state (with its match start position) onto the epsilon stack if not yet visited in this generation,
+// or update its recorded start position to the smaller (leftmost) value.
+fn re_push_eps(
+  s: u64,
+  s_start: u64,
+  from: u64,
+  to: u64,
+  nfa_len: u64,
+  gen: u64,
+  mut seen: [u64],
+  mut seen_start: [u64],
+  mut eps_stk: [u64],
+  top: u64
+) -> (new_top: u64)
+  requires s < nfa_len and nfa_len <= seen.len and nfa_len <= seen_start.len and nfa_len <= eps_stk.len
+  requires from <= s_start and s_start <= to
+  requires top <= nfa_len
+  requires forall i in 0..top: eps_stk[i] < nfa_len
+  requires forall i in 0..nfa_len: seen[i] <= gen
+  requires forall i in 0..nfa_len: seen[i] == gen implies (from <= seen_start[i] and seen_start[i] <= to)
+  ensures top <= new_top and new_top <= nfa_len
+  ensures forall i in 0..nfa_len: old(seen)[i] == gen implies seen[i] == gen
+  ensures forall i in 0..nfa_len: seen[i] <= gen
+  ensures forall i in 0..nfa_len: seen[i] == gen implies (from <= seen_start[i] and seen_start[i] <= to)
+  ensures forall i in 0..new_top: eps_stk[i] < nfa_len
+  ensures forall i in 0..top: eps_stk[i] == old(eps_stk)[i]
+{
+  if seen[s] != gen {
+    seen[s] = gen;
+    seen_start[s] = s_start;
+    if top < nfa_len {
+      eps_stk[top] = s;
+      return top + 1;
+    }
+    return top;
+  }
+  if s_start < seen_start[s] {
+    seen_start[s] = s_start;
+  }
+  return top;
+}
+
+// Drain the epsilon stack using explicit loop (no recursion).
+// Adds all reachable non-epsilon states (LIT, DOT, CLASS) to `out_list[out_len..]`,
+// and reports whether `match_state` was reached (along with its leftmost start position).
+fn re_drain_eps(
+  pos: u64,
+  from: u64,
+  to: u64,
+  kind: [u8],
+  out1: [u64],
+  out2: [u64],
+  nfa_len: u64,
+  match_state: u64,
+  gen: u64,
+  mut seen: [u64],
+  mut seen_start: [u64],
+  mut eps_stk: [u64],
+  init_top: u64,
+  mut out_list: [u64],
+  mut out_start: [u64],
+  init_out_len: u64
+) -> (r: RegexEpsState)
+  requires nfa_len <= kind.len and nfa_len <= out1.len and nfa_len <= out2.len
+  requires nfa_len <= seen.len and nfa_len <= seen_start.len and nfa_len <= eps_stk.len
+  requires nfa_len <= out_list.len and nfa_len <= out_start.len
+  requires from <= to
+  requires match_state < nfa_len
+  requires init_top <= nfa_len and init_out_len <= nfa_len
+  requires forall i in 0..nfa_len: out1[i] == RE_NONE or out1[i] < nfa_len
+  requires forall i in 0..nfa_len: out2[i] == RE_NONE or out2[i] < nfa_len
+  requires forall i in 0..init_top: eps_stk[i] < nfa_len
+  requires forall i in 0..init_out_len: out_list[i] < nfa_len
+  requires forall i in 0..init_out_len: from <= out_start[i] and out_start[i] <= to
+  requires forall i in 0..nfa_len: seen[i] <= gen
+  requires forall i in 0..nfa_len: seen[i] == gen implies (from <= seen_start[i] and seen_start[i] <= to)
+  ensures r.list_len <= nfa_len
+  ensures forall i in 0..nfa_len: seen[i] <= gen
+  ensures forall i in 0..r.list_len: out_list[i] < nfa_len
+  ensures forall i in 0..r.list_len: from <= out_start[i] and out_start[i] <= to
+  ensures r.hit_match implies (from <= r.match_start and r.match_start <= to)
+{
+  let mut top = init_top;
+  let mut out_len = init_out_len;
+  let mut hit_match = false;
+  let mut match_start = to;
+  let mut budget = nfa_len;
+
+  while top > 0 and budget > 0
+    invariant top <= nfa_len and out_len <= nfa_len and budget <= nfa_len
+    invariant forall i in 0..top: eps_stk[i] < nfa_len
+    invariant forall i in 0..out_len: out_list[i] < nfa_len
+    invariant forall i in 0..out_len: from <= out_start[i] and out_start[i] <= to
+    invariant forall i in 0..nfa_len: seen[i] <= gen
+    invariant forall i in 0..nfa_len: seen[i] == gen implies (from <= seen_start[i] and seen_start[i] <= to)
+    invariant hit_match implies (from <= match_start and match_start <= to)
+    decreases budget
+  {
+    top = top - 1;
+    let s = eps_stk[top];
+    let s_start = if seen[s] == gen { seen_start[s] } else { from };
+    let k = kind[s];
+    budget = budget - 1;
+
+    if k == RE_EPS {
+      let n1 = out1[s];
+      if n1 < nfa_len {
+        top = re_push_eps(n1, s_start, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+      }
+    } else if k == RE_SPLIT {
+      let n1 = out1[s];
+      let n2 = out2[s];
+      if n1 < nfa_len {
+        top = re_push_eps(n1, s_start, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+      }
+      if n2 < nfa_len {
+        top = re_push_eps(n2, s_start, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+      }
+    } else if k == RE_BOL {
+      if pos == from {
+        let n1 = out1[s];
+        if n1 < nfa_len {
+          top = re_push_eps(n1, s_start, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+        }
+      }
+    } else if k == RE_EOL {
+      if pos == to {
+        let n1 = out1[s];
+        if n1 < nfa_len {
+          top = re_push_eps(n1, s_start, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+        }
+      }
+    } else if k == RE_MATCH or s == match_state {
+      if (not hit_match) or s_start < match_start {
+        hit_match = true;
+        match_start = s_start;
+      }
+    } else {
+      // Consuming state: RE_LIT, RE_DOT, RE_CLASS
+      if out_len < nfa_len {
+        out_list[out_len] = s;
+        out_start[out_len] = s_start;
+        out_len = out_len + 1;
+      }
+    }
+  }
+
+  return RegexEpsState {
+    list_len: out_len,
+    hit_match: hit_match,
+    match_start: match_start,
+  };
+}
+
+// Does the entire slice `t[from..to]` match the compiled NFA?
+fn regex_match_full(
+  kind: [u8],
+  ch: [u8],
+  out1: [u64],
+  out2: [u64],
+  cls_start: [u64],
+  cls_end: [u64],
+  cls_neg: [bool],
+  rng_lo: [u8],
+  rng_hi: [u8],
+  start: u64,
+  match_state: u64,
+  nfa_len: u64,
+  rng_len: u64,
+  t: [u8],
+  from: u64,
+  to: u64
+) -> (r: bool)
+  requires from <= to and to <= t.len
+  requires nfa_len > 0 and nfa_len <= RE_DEFAULT_CAP
+  requires nfa_len <= kind.len and nfa_len <= ch.len and nfa_len <= out1.len and nfa_len <= out2.len
+  requires nfa_len <= cls_start.len and nfa_len <= cls_end.len and nfa_len <= cls_neg.len
+  requires rng_len <= rng_lo.len and rng_len <= rng_hi.len
+  requires start < nfa_len and match_state < nfa_len
+  requires forall i in 0..nfa_len: out1[i] == RE_NONE or out1[i] < nfa_len
+  requires forall i in 0..nfa_len: out2[i] == RE_NONE or out2[i] < nfa_len
+  requires forall i in 0..nfa_len: cls_start[i] <= cls_end[i] and cls_end[i] <= rng_len
+{
+  if to - from >= 1000000000000 {
+    return false;
+  }
+  let mut cur_list = [0u64; 256];
+  let mut cur_start = [0u64; 256];
+  let mut next_list = [0u64; 256];
+  let mut next_start = [0u64; 256];
+  let mut seen = [0u64; 256];
+  let mut seen_start = [0u64; 256];
+  let mut eps_stk = [0u64; 256];
+
+  let mut gen: u64 = 1;
+  let mut top: u64 = 0;
+  top = re_push_eps(start, from, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+  let mut st = re_drain_eps(
+    from, from, to, kind, out1, out2, nfa_len, match_state, gen,
+    mut seen, mut seen_start, mut eps_stk, top, mut cur_list, mut cur_start, 0
+  );
+
+  let mut pos = from;
+  while pos < to
+    invariant from <= pos and pos <= to
+    invariant st.list_len <= nfa_len
+    invariant gen >= 1 and gen <= (pos - from) + 1
+    invariant forall j in 0..nfa_len: seen[j] <= gen
+    invariant forall i in 0..st.list_len: cur_list[i] < nfa_len
+    invariant forall i in 0..st.list_len: from <= cur_start[i] and cur_start[i] <= to
+    decreases to - pos
+  {
+    if st.list_len == 0 {
+      return false;
+    }
+    let byte = t[pos];
+    gen = gen + 1;
+    top = 0;
+    let mut i: u64 = 0;
+    while i < st.list_len
+      invariant i <= st.list_len and top <= nfa_len
+      invariant forall j in 0..top: eps_stk[j] < nfa_len
+      invariant forall j in 0..nfa_len: seen[j] <= gen
+      invariant forall j in 0..nfa_len: seen[j] == gen implies (from <= seen_start[j] and seen_start[j] <= to)
+      decreases st.list_len - i
+    {
+      let s = cur_list[i];
+      if re_state_matches_byte(s, byte, kind, ch, cls_start, cls_end, cls_neg, rng_lo, rng_hi, rng_len) {
+        let nxt = out1[s];
+        if nxt < nfa_len {
+          top = re_push_eps(nxt, from, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+        }
+      }
+      i = i + 1;
+    }
+    st = re_drain_eps(
+      pos + 1, from, to, kind, out1, out2, nfa_len, match_state, gen,
+      mut seen, mut seen_start, mut eps_stk, top, mut next_list, mut next_start, 0
+    );
+    let mut k: u64 = 0;
+    while k < st.list_len
+      invariant k <= st.list_len
+      invariant forall j in 0..k: cur_list[j] < nfa_len
+      invariant forall j in 0..k: from <= cur_start[j] and cur_start[j] <= to
+      decreases st.list_len - k
+    {
+      cur_list[k] = next_list[k];
+      cur_start[k] = next_start[k];
+      k = k + 1;
+    }
+    pos = pos + 1;
+  }
+
+  return st.hit_match;
+}
+
+// Find the longest match starting at `from` within `t[from..to]`.
+fn regex_match_prefix(
+  kind: [u8],
+  ch: [u8],
+  out1: [u64],
+  out2: [u64],
+  cls_start: [u64],
+  cls_end: [u64],
+  cls_neg: [bool],
+  rng_lo: [u8],
+  rng_hi: [u8],
+  start: u64,
+  match_state: u64,
+  nfa_len: u64,
+  rng_len: u64,
+  t: [u8],
+  from: u64,
+  to: u64
+) -> (r: RegexMatch)
+  requires from <= to and to <= t.len
+  requires nfa_len > 0 and nfa_len <= RE_DEFAULT_CAP
+  requires nfa_len <= kind.len and nfa_len <= ch.len and nfa_len <= out1.len and nfa_len <= out2.len
+  requires nfa_len <= cls_start.len and nfa_len <= cls_end.len and nfa_len <= cls_neg.len
+  requires rng_len <= rng_lo.len and rng_len <= rng_hi.len
+  requires start < nfa_len and match_state < nfa_len
+  requires forall i in 0..nfa_len: out1[i] == RE_NONE or out1[i] < nfa_len
+  requires forall i in 0..nfa_len: out2[i] == RE_NONE or out2[i] < nfa_len
+  requires forall i in 0..nfa_len: cls_start[i] <= cls_end[i] and cls_end[i] <= rng_len
+  ensures r.found implies (r.start == from and from <= r.end and r.end <= to)
+{
+  if to - from >= 1000000000000 {
+    return RegexMatch { found: false, start: from, end: from };
+  }
+  let mut cur_list = [0u64; 256];
+  let mut cur_start = [0u64; 256];
+  let mut next_list = [0u64; 256];
+  let mut next_start = [0u64; 256];
+  let mut seen = [0u64; 256];
+  let mut seen_start = [0u64; 256];
+  let mut eps_stk = [0u64; 256];
+
+  let mut gen: u64 = 1;
+  let mut top: u64 = 0;
+  top = re_push_eps(start, from, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+  let mut st = re_drain_eps(
+    from, from, to, kind, out1, out2, nfa_len, match_state, gen,
+    mut seen, mut seen_start, mut eps_stk, top, mut cur_list, mut cur_start, 0
+  );
+
+  let mut found = st.hit_match;
+  let mut best_end = from;
+
+  let mut pos = from;
+  while pos < to
+    invariant from <= pos and pos <= to
+    invariant st.list_len <= nfa_len
+    invariant gen >= 1 and gen <= (pos - from) + 1
+    invariant found implies (from <= best_end and best_end <= to)
+    invariant forall j in 0..nfa_len: seen[j] <= gen
+    invariant forall i in 0..st.list_len: cur_list[i] < nfa_len
+    invariant forall i in 0..st.list_len: from <= cur_start[i] and cur_start[i] <= to
+    decreases to - pos
+  {
+    if st.list_len == 0 {
+      return RegexMatch { found: found, start: from, end: best_end };
+    }
+    let byte = t[pos];
+    gen = gen + 1;
+    top = 0;
+    let mut i: u64 = 0;
+    while i < st.list_len
+      invariant i <= st.list_len and top <= nfa_len
+      invariant forall j in 0..top: eps_stk[j] < nfa_len
+      invariant forall j in 0..nfa_len: seen[j] <= gen
+      invariant forall j in 0..nfa_len: seen[j] == gen implies (from <= seen_start[j] and seen_start[j] <= to)
+      decreases st.list_len - i
+    {
+      let s = cur_list[i];
+      if re_state_matches_byte(s, byte, kind, ch, cls_start, cls_end, cls_neg, rng_lo, rng_hi, rng_len) {
+        let nxt = out1[s];
+        if nxt < nfa_len {
+          top = re_push_eps(nxt, from, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+        }
+      }
+      i = i + 1;
+    }
+    st = re_drain_eps(
+      pos + 1, from, to, kind, out1, out2, nfa_len, match_state, gen,
+      mut seen, mut seen_start, mut eps_stk, top, mut next_list, mut next_start, 0
+    );
+    if st.hit_match {
+      found = true;
+      best_end = pos + 1;
+    }
+    let mut k: u64 = 0;
+    while k < st.list_len
+      invariant k <= st.list_len
+      invariant forall j in 0..k: cur_list[j] < nfa_len
+      invariant forall j in 0..k: from <= cur_start[j] and cur_start[j] <= to
+      decreases st.list_len - k
+    {
+      cur_list[k] = next_list[k];
+      cur_start[k] = next_start[k];
+      k = k + 1;
+    }
+    pos = pos + 1;
+  }
+
+  return RegexMatch { found: found, start: from, end: best_end };
+}
+
+// Find the leftmost-longest match anywhere in `t[from..to]` in strictly linear time O((to - from) * nfa_len).
+fn regex_find(
+  kind: [u8],
+  ch: [u8],
+  out1: [u64],
+  out2: [u64],
+  cls_start: [u64],
+  cls_end: [u64],
+  cls_neg: [bool],
+  rng_lo: [u8],
+  rng_hi: [u8],
+  start: u64,
+  match_state: u64,
+  nfa_len: u64,
+  rng_len: u64,
+  t: [u8],
+  from: u64,
+  to: u64
+) -> (r: RegexMatch)
+  requires from <= to and to <= t.len
+  requires nfa_len > 0 and nfa_len <= RE_DEFAULT_CAP
+  requires nfa_len <= kind.len and nfa_len <= ch.len and nfa_len <= out1.len and nfa_len <= out2.len
+  requires nfa_len <= cls_start.len and nfa_len <= cls_end.len and nfa_len <= cls_neg.len
+  requires rng_len <= rng_lo.len and rng_len <= rng_hi.len
+  requires start < nfa_len and match_state < nfa_len
+  requires forall i in 0..nfa_len: out1[i] == RE_NONE or out1[i] < nfa_len
+  requires forall i in 0..nfa_len: out2[i] == RE_NONE or out2[i] < nfa_len
+  requires forall i in 0..nfa_len: cls_start[i] <= cls_end[i] and cls_end[i] <= rng_len
+  ensures r.found implies (from <= r.start and r.start <= r.end and r.end <= to)
+{
+  if to - from >= 1000000000000 {
+    return RegexMatch { found: false, start: from, end: from };
+  }
+  let mut cur_list = [0u64; 256];
+  let mut cur_start = [0u64; 256];
+  let mut next_list = [0u64; 256];
+  let mut next_start = [0u64; 256];
+  let mut seen = [0u64; 256];
+  let mut seen_start = [0u64; 256];
+  let mut eps_stk = [0u64; 256];
+
+  let mut gen: u64 = 1;
+  let mut found = false;
+  let mut best_start = from;
+  let mut best_end = from;
+
+  // Initial epsilon closure starting at `from`.
+  let mut top: u64 = 0;
+  top = re_push_eps(start, from, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+  let mut st = re_drain_eps(
+    from, from, to, kind, out1, out2, nfa_len, match_state, gen,
+    mut seen, mut seen_start, mut eps_stk, top, mut cur_list, mut cur_start, 0
+  );
+  if st.hit_match and st.match_start <= from {
+    found = true;
+    best_start = st.match_start;
+    best_end = from;
+  }
+
+  let mut pos = from;
+  while pos < to
+    invariant from <= pos and pos <= to
+    invariant st.list_len <= nfa_len
+    invariant gen >= 1 and gen <= (pos - from) + 1
+    invariant found implies (from <= best_start and best_start <= best_end and best_end <= to)
+    invariant forall j in 0..nfa_len: seen[j] <= gen
+    invariant forall i in 0..st.list_len: cur_list[i] < nfa_len
+    invariant forall i in 0..st.list_len: from <= cur_start[i] and cur_start[i] <= to
+    decreases to - pos
+  {
+    let byte = t[pos];
+    gen = gen + 1;
+    top = 0;
+    let mut any_kept = false;
+
+    // If no match yet, seed the new start state at `pos + 1` FIRST (bottom of LIFO stack)
+    // so earlier active states (with smaller start positions) are popped and claimed first.
+    if not found {
+      top = re_push_eps(start, pos + 1, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+    }
+
+    // Advance active states whose start position is <= best_start (if a match was already found).
+    let mut i: u64 = 0;
+    while i < st.list_len
+      invariant i <= st.list_len and top <= nfa_len
+      invariant forall j in 0..top: eps_stk[j] < nfa_len
+      invariant forall j in 0..nfa_len: seen[j] <= gen
+      invariant forall j in 0..nfa_len: seen[j] == gen implies (from <= seen_start[j] and seen_start[j] <= to)
+      decreases st.list_len - i
+    {
+      let s = cur_list[i];
+      let s_st = cur_start[i];
+      if (not found) or s_st <= best_start {
+        any_kept = true;
+        if re_state_matches_byte(s, byte, kind, ch, cls_start, cls_end, cls_neg, rng_lo, rng_hi, rng_len) {
+          let nxt = out1[s];
+          if nxt < nfa_len {
+            top = re_push_eps(nxt, s_st, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
+          }
+        }
+      }
+      i = i + 1;
+    }
+
+    if found and not any_kept {
+      return RegexMatch { found: true, start: best_start, end: best_end };
+    }
+
+    st = re_drain_eps(
+      pos + 1, from, to, kind, out1, out2, nfa_len, match_state, gen,
+      mut seen, mut seen_start, mut eps_stk, top, mut next_list, mut next_start, 0
+    );
+
+    if st.hit_match {
+      if (not found) or st.match_start < best_start or (st.match_start == best_start and pos + 1 >= best_end) {
+        if st.match_start <= pos + 1 {
+          found = true;
+          best_start = st.match_start;
+          best_end = pos + 1;
+        }
+      }
+    }
+
+    let mut k: u64 = 0;
+    while k < st.list_len
+      invariant k <= st.list_len
+      invariant forall j in 0..k: cur_list[j] < nfa_len
+      invariant forall j in 0..k: from <= cur_start[j] and cur_start[j] <= to
+      decreases st.list_len - k
+    {
+      cur_list[k] = next_list[k];
+      cur_start[k] = next_start[k];
+      k = k + 1;
+    }
+    pos = pos + 1;
+  }
+
+  return RegexMatch { found: found, start: best_start, end: best_end };
+}

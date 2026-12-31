@@ -1,0 +1,10 @@
+// expect: proven
+use "library/search_text.arcp";
+
+fn main() {
+  let hay = "abc";
+  let r = search_text_part(hay, 1, 3, "x", 0, 0);
+  if r != 1 {
+    print("bad");
+  }
+}

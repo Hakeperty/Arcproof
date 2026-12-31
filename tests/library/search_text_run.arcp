@@ -1,0 +1,44 @@
+// expect: proven
+use "library/text.arcp";
+use "library/search_text.arcp";
+
+fn check_same(hay: [u8], from: u64, to: u64, pat: [u8]) -> (r: u64)
+  requires from <= to and to <= hay.len
+  ensures r <= 1
+{
+  let a = search_text(hay, from, to, pat);
+  let b = find_text(hay, from, to, pat);
+  if a != b { return 1; }
+  return 0;
+}
+
+fn main() {
+  let mut bad: u64 = 0;
+  bad = bad + check_same("hello world", 0, 11, "hello");
+  bad = bad + check_same("hello world", 0, 11, "world");
+  bad = bad + check_same("hello world", 0, 11, "lo wo");
+  bad = bad + check_same("hello world", 0, 11, "xyz");
+  bad = bad + check_same("hello world", 0, 11, "o");
+  bad = bad + check_same("hello world", 5, 11, "o");
+  bad = bad + (if search_text_part("hello world", 0, 11, "x", 0, 0) == 0 { 0 } else { 1 });
+  bad = bad + (if search_text_part("hello world", 3, 7, "x", 0, 0) == 3 { 0 } else { 1 });
+  bad = bad + check_same("aaaaab", 0, 6, "aaab");
+  bad = bad + check_same("ababababc", 0, 9, "ababc");
+  bad = bad + check_same("abc", 0, 3, "abcd");
+  bad = bad + check_same("x", 0, 0, "a");
+  bad = bad + check_same("mississippi", 0, 11, "issip");
+  bad = bad + check_same("mississippi", 0, 11, "issim");
+  bad = bad + check_same("needle in a haystack with needle", 0, 32, "needle");
+  bad = bad + check_same("needle in a haystack with needle", 1, 32, "needle");
+  bad = bad + check_same("xxxxxxxx", 0, 8, "xxxx");
+  bad = bad + check_same("GCATCGCAGAGAGTATACAGTACG", 0, 24, "GCAGAGAG");
+  print("mismatch ", bad);
+  print("find1 ", search_text("hello world", 0, 11, "world"));
+  print("find2 ", search_text("GCATCGCAGAGAGTATACAGTACG", 0, 24, "GCAGAGAG"));
+  print("find3 ", search_text("mississippi", 0, 11, "issip"));
+  print("find4 ", search_text("hello", 0, 5, "nope"));
+  print("part ", search_text_part("xxfoobarxx", 1, 9, "__bar__", 2, 5));
+  print("count1 ", bmh_count("abababa", 0, 7, "aba"));
+  print("count2 ", bmh_count("abababa", 0, 7, "ab"));
+  print("count3 ", bmh_count("hello", 0, 5, "z"));
+}

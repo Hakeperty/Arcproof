@@ -1,0 +1,14 @@
+// expect: proven
+use "library/search_text.arcp";
+
+fn main() {
+  let hay = "one two three two";
+  let pat = "two";
+  let mut skip = [0u64; 256];
+  bmh_build_skip(pat, 0, pat.len, mut skip);
+  let r1 = bmh_find_skip(hay, 0, hay.len, pat, 0, pat.len, skip);
+  if r1 < hay.len {
+    let r2 = bmh_find_skip(hay, r1 + 1, hay.len, pat, 0, pat.len, skip);
+    print(r1, " ", r2);
+  }
+}

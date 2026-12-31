@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/regex.arcp";
+
+fn main() {
+  let mut rlo = [0u8; 4];
+  let mut rhi = [0u8; 4];
+  let _ = re_push_range(90, 65, mut rlo, mut rhi, 0);
+}

@@ -1,0 +1,159 @@
+// Fast text search using Boyer-Moore-Horspool.
+// Proven: the returned place is a match (when < to), and no earlier place matches
+// (proven for any caller-chosen `asked` in `bmh_find_and` / `bmh_find_skip_and`).
+
+// Build the Boyer-Moore-Horspool shift table for `pat[p_from..p_to]`.
+// For every byte c, `skip[c]` is between 1 and m (= p_to - p_from), and no byte in
+// `pat[p_from + m - skip[c] .. p_from + m - 1]` equals c.
+fn bmh_build_skip(pat: [u8], p_from: u64, p_to: u64, mut skip: [u64])
+  requires p_from < p_to and p_to <= pat.len
+  requires skip.len >= 256
+  ensures forall c in 0..256: 1 <= skip[c] and skip[c] <= p_to - p_from
+  ensures forall c in 0..256, j in 0..(p_to - p_from - 1): j + skip[c] >= p_to - p_from implies pat[p_from + j] != c
+{
+  let m = p_to - p_from;
+  let mut c: u64 = 0;
+  while c < 256
+    invariant c <= 256
+    invariant forall i in 0..c: skip[i] == m
+    decreases 256 - c
+  {
+    skip[c] = m;
+    c = c + 1;
+  }
+  let mut i: u64 = 0;
+  while i < m - 1
+    invariant i <= m - 1
+    invariant forall b in 0..256: 1 <= skip[b] and skip[b] <= m
+    invariant forall b in 0..256, j in 0..i: j + skip[b] >= m implies pat[p_from + j] != b
+    decreases m - 1 - i
+  {
+    let b = pat[p_from + i] as u64;
+    skip[b] = m - 1 - i;
+    i = i + 1;
+  }
+}
+
+// Search `t[from..to]` for non-empty `pat[p_from..p_to]` using a prebuilt shift table `skip`.
+// `asked` is used only in the contract and invariant: proving this for arbitrary `asked`
+// establishes that no position before `r` matches.
+fn bmh_find_skip_and(t: [u8], from: u64, to: u64, pat: [u8], p_from: u64, p_to: u64, skip: [u64], asked: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  requires p_from < p_to and p_to <= pat.len
+  requires skip.len >= 256
+  requires forall c in 0..256: 1 <= skip[c] and skip[c] <= p_to - p_from
+  requires forall c in 0..256, j in 0..(p_to - p_from - 1): j + skip[c] >= p_to - p_from implies pat[p_from + j] != c
+  ensures from <= r and r <= to
+  ensures r < to implies (p_to - p_from <= to - r and forall i in 0..(p_to - p_from): t[r + i] == pat[p_from + i])
+  ensures (from <= asked and asked < r and p_to - p_from <= to - asked) implies not forall i in 0..(p_to - p_from): t[asked + i] == pat[p_from + i]
+{
+  let m = p_to - p_from;
+  let mut s = from;
+  while m <= to - s
+    invariant from <= s and s <= to
+    invariant (from <= asked and asked < s and m <= to - asked) implies not forall i in 0..m: t[asked + i] == pat[p_from + i]
+    decreases to - s
+  {
+    let mut k = m;
+    while k > 0 and t[s + k - 1] == pat[p_from + k - 1]
+      invariant k <= m
+      invariant forall i in k..m: t[s + i] == pat[p_from + i]
+      decreases k
+    {
+      k = k - 1;
+    }
+    if k == 0 {
+      return s;
+    }
+    let last_c = t[s + m - 1] as u64;
+    let step = skip[last_c];
+    s = s + step;
+  }
+  return to;
+}
+
+// Search `t[from..to]` for non-empty `pat[p_from..p_to]` using a prebuilt shift table `skip`.
+fn bmh_find_skip(t: [u8], from: u64, to: u64, pat: [u8], p_from: u64, p_to: u64, skip: [u64]) -> (r: u64)
+  requires from <= to and to <= t.len
+  requires p_from < p_to and p_to <= pat.len
+  requires skip.len >= 256
+  requires forall c in 0..256: 1 <= skip[c] and skip[c] <= p_to - p_from
+  requires forall c in 0..256, j in 0..(p_to - p_from - 1): j + skip[c] >= p_to - p_from implies pat[p_from + j] != c
+  ensures from <= r and r <= to
+  ensures r < to implies (p_to - p_from <= to - r and forall i in 0..(p_to - p_from): t[r + i] == pat[p_from + i])
+  ensures (r > from and p_to - p_from <= to - from) implies not forall i in 0..(p_to - p_from): t[from + i] == pat[p_from + i]
+{
+  return bmh_find_skip_and(t, from, to, pat, p_from, p_to, skip, from);
+}
+
+// Search `t[from..to]` for `pat[p_from..p_to]`, proving no match at caller-chosen `asked < r`.
+fn bmh_find_part_and(t: [u8], from: u64, to: u64, pat: [u8], p_from: u64, p_to: u64, asked: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  requires p_from <= p_to and p_to <= pat.len
+  ensures from <= r and r <= to
+  ensures r < to implies (p_to - p_from <= to - r and forall i in 0..(p_to - p_from): t[r + i] == pat[p_from + i])
+  ensures (from <= asked and asked < r and p_to - p_from <= to - asked) implies not forall i in 0..(p_to - p_from): t[asked + i] == pat[p_from + i]
+{
+  if p_from == p_to {
+    return from;
+  }
+  let mut skip = [0u64; 256];
+  bmh_build_skip(pat, p_from, p_to, mut skip);
+  return bmh_find_skip_and(t, from, to, pat, p_from, p_to, skip, asked);
+}
+
+// Search `t[from..to]` for `pat`, proving no match at caller-chosen `asked < r`.
+fn bmh_find_and(t: [u8], from: u64, to: u64, pat: [u8], asked: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures r < to implies (pat.len <= to - r and forall i in 0..pat.len: t[r + i] == pat[i])
+  ensures (from <= asked and asked < r and pat.len <= to - asked) implies not forall i in 0..pat.len: t[asked + i] == pat[i]
+{
+  return bmh_find_part_and(t, from, to, pat, 0, pat.len, asked);
+}
+
+// The first place in `t[from..to]` where `pat[p_from..p_to]` stands, or `to` if not found.
+fn search_text_part(t: [u8], from: u64, to: u64, pat: [u8], p_from: u64, p_to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  requires p_from <= p_to and p_to <= pat.len
+  ensures from <= r and r <= to
+  ensures r < to implies (p_to - p_from <= to - r and forall i in 0..(p_to - p_from): t[r + i] == pat[p_from + i])
+  ensures (r > from and p_to - p_from <= to - from) implies not forall i in 0..(p_to - p_from): t[from + i] == pat[p_from + i]
+{
+  return bmh_find_part_and(t, from, to, pat, p_from, p_to, from);
+}
+
+// The first place in `t[from..to]` where `pat` stands, or `to` if not found.
+fn search_text(t: [u8], from: u64, to: u64, pat: [u8]) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures r < to implies (pat.len <= to - r and forall i in 0..pat.len: t[r + i] == pat[i])
+  ensures (r > from and pat.len <= to - from) implies not forall i in 0..pat.len: t[from + i] == pat[i]
+{
+  return bmh_find_part_and(t, from, to, pat, 0, pat.len, from);
+}
+
+// Count non-overlapping occurrences of non-empty `pat` in `t[from..to]`.
+fn bmh_count(t: [u8], from: u64, to: u64, pat: [u8]) -> (r: u64)
+  requires from <= to and to <= t.len
+  requires pat.len > 0
+  ensures r <= to - from
+{
+  let mut skip = [0u64; 256];
+  bmh_build_skip(pat, 0, pat.len, mut skip);
+  let mut pos = from;
+  let mut count: u64 = 0;
+  while pos < to
+    invariant from <= pos and pos <= to
+    invariant count <= pos - from
+    decreases to - pos
+  {
+    let hit = bmh_find_skip(t, pos, to, pat, 0, pat.len, skip);
+    if hit == to {
+      return count;
+    }
+    count = count + 1;
+    pos = hit + pat.len;
+  }
+  return count;
+}

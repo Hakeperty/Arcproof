@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/search_text.arcp";
+
+fn main() {
+  let pat = "abc";
+  let mut skip = [0u64; 256];
+  bmh_build_skip(pat, 2, 1, mut skip);
+}

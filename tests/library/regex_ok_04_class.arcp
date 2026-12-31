@@ -1,0 +1,12 @@
+// expect: proven
+use "library/regex.arcp";
+
+fn main() {
+  let mut rlo = [0u8; 4];
+  let mut rhi = [0u8; 4];
+  rlo[0] = 48; rhi[0] = 57;
+  rlo[1] = 97; rhi[1] = 102;
+  let a = re_class_matches(53, 0, 2, false, rlo, rhi);
+  let b = re_class_matches(122, 0, 2, true, rlo, rhi);
+  print(a, " ", b);
+}

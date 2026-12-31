@@ -1,0 +1,10 @@
+// expect: proven
+use "library/search_text.arcp";
+
+fn main() {
+  let hay = "hello world";
+  let r = search_text(hay, 0, hay.len, "world");
+  if r < hay.len {
+    print(hay[r..r + 5]);
+  }
+}

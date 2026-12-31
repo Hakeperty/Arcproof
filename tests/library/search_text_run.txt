@@ -1,0 +1,9 @@
+mismatch 0
+find1 6
+find2 5
+find3 4
+find4 5
+part 5
+count1 2
+count2 3
+count3 0

@@ -1,0 +1,15 @@
+// expect: proven
+use "library/search_text.arcp";
+
+fn check_no_earlier(t: [u8], pat: [u8], asked: u64) -> (r: u64)
+  ensures r <= t.len
+  ensures (asked < r and pat.len <= t.len - asked) implies not forall i in 0..pat.len: t[asked + i] == pat[i]
+{
+  return bmh_find_and(t, 0, t.len, pat, asked);
+}
+
+fn main() {
+  let hay = "abracadabra";
+  let r = check_no_earlier(hay, "cada", 2);
+  print(r);
+}

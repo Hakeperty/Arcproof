@@ -1,0 +1,8 @@
+// expect: proven
+use "library/search_text.arcp";
+
+fn main() {
+  let hay = "abababa";
+  let c = bmh_count(hay, 0, hay.len, "ab");
+  print(c);
+}

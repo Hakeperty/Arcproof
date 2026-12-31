@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/search_text.arcp";
+
+fn main() {
+  let hay = "hello";
+  let _ = search_text(hay, 4, 2, "e");
+}

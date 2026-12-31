@@ -1,0 +1,15 @@
+// expect: refused AP0302
+use "library/regex.arcp";
+
+fn main() {
+  let mut kind = [0u8; 64];
+  let mut ch = [0u8; 64];
+  let mut out1 = [0u64; 64];
+  let mut out2 = [0u64; 64];
+  let mut cs = [0u64; 64];
+  let mut ce = [0u64; 64];
+  let mut cn = [false; 64];
+  let mut rlo = [0u8; 64];
+  let mut rhi = [0u8; 64];
+  let _ = regex_compile("abc", 2, 1, mut kind, mut ch, mut out1, mut out2, mut cs, mut ce, mut cn, mut rlo, mut rhi);
+}

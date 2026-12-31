@@ -1,0 +1,11 @@
+// expect: proven
+use "library/search_text.arcp";
+
+fn main() {
+  let hay = "xxfoobarxx";
+  let pat = "__bar__";
+  let r = search_text_part(hay, 1, 9, pat, 2, 5);
+  if r < 9 {
+    print(hay[r..r + 3]);
+  }
+}
