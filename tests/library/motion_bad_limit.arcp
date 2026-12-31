@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// A highest speed is not below 0.
+use "library/motion.arcp";
+
+fn main() {
+  print(motion_limit(5, -1));
+}

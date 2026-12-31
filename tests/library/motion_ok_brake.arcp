@@ -1,0 +1,15 @@
+// expect: proven
+// Braking stops exactly at 0 and never turns around.
+use "library/motion.arcp";
+
+fn brake(speed: i64) -> (r: i64)
+  requires 0 <= speed and speed <= 1000
+  ensures 0 <= r and r <= speed
+  ensures speed <= 7 implies r == 0
+{
+  return motion_toward(speed, 0, 7);
+}
+
+fn main() {
+  print(brake(5), " ", brake(20));
+}

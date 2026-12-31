@@ -1,0 +1,24 @@
+// expect: proven
+// A ball between two walls is never outside, for any number of steps.
+use "library/motion.arcp";
+
+fn ball(steps: u64) -> (r: i64)
+  ensures 0 <= r and r <= 5000
+{
+  let mut m = Motion {
+    place: 100, speed: 777 }
+  ;
+  let mut k: u64 = 0;
+  while k < steps
+    invariant 0 <= m.place and m.place <= 5000 and -777 <= m.speed and m.speed <= 777
+    decreases steps - k
+  {
+    m = motion_bounce(m, 0, 5000);
+    k += 1;
+  }
+  return m.place;
+}
+
+fn main() {
+  print(ball(1000));
+}
