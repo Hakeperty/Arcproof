@@ -1,0 +1,8 @@
+// Struct whose field name matches `private fn helper` in priv_a.arcp.
+struct Boxed { helper: u32 }
+
+fn get_helper(b: Boxed) -> (r: u32)
+  ensures r == b.helper
+{
+  return b.helper;
+}

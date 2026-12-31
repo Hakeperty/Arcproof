@@ -100,7 +100,7 @@ constant  = "const" name [ ":" type ] "=" expr ";"
 struct    = "struct" name "{" name ":" type { "," name ":" type } [ "," ] "}" { "invariant" expr }
 enum      = "enum" name "{" case { "," case } [ "," ] "}"
 case      = name [ "(" type { "," type } ")" ]
-function  = "fn" name "(" [ params ] ")" [ "->" "(" name ":" type ")" ]
+function  = [ "private" ] "fn" name "(" [ params ] ")" [ "->" "(" name ":" type ")" ]
             { "requires" expr | "ensures" expr } ( block | "=" expr ";" )
           | "fn" "main" "(" [ params ] ")" [ "->" "(" name ":" "u8" ")" ] { "requires" expr } block
 params    = param { "," param } [ "," ]
@@ -568,6 +568,9 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
 
 - A name means one function or constant in the whole program. Two files with a function or constant of the same name do not go together (AP0102), also when
   one of the two is the library, so nothing is ever replaced silently.
+- A function written as `private fn` can be seen and called only inside its own file (AP0101 from another file). Two different files may each have a `private fn` of the
+  same name, and one file may have a `private fn` with the same name as a public function of another file. Inside the same file, a name can still be used only once (AP0102).
+  `private fn main` is refused (AP0001). Every `private fn` is still proven like any other function. (In `arcproof fmt` and `arcproof contract`, `private fn` is not supported yet.)
 - A file sees its own functions and constants and those of what it uses itself. What a used file uses has to be used here too to be seen here.
 - The path starts at the folder of the file that says it, has `/` between folders and ends in `.arcp`. It has only letters, digits,
   spaces, `.`, `_` and `-`. `..` goes one folder up, but never out of the folder of the main file, which is the one that the command names.

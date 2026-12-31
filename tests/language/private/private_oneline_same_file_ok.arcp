@@ -1,0 +1,15 @@
+// expect: proven
+private fn bump(x: u32) -> (r: u32)
+  requires x < 100
+  = x + 1;
+
+fn use_bump(x: u32) -> (r: u32)
+  requires x < 100
+  ensures r == bump(x)
+{
+  return bump(x);
+}
+
+fn main() {
+  print(use_bump(4));
+}

@@ -494,6 +494,19 @@ $ ./room
 `use "lib/shapes.arcp";` makes the functions and constants of your own file known here, by their own names. `use math;`, without quotes, is
 a library that comes with the compiler.
 
+If a helper function belongs only to one file, write `private fn` in front of it:
+
+```arcp
+private fn double(x: u32) -> (r: u32)
+  requires x <= 1000
+  ensures r == 2 * x
+{
+  return x + x;
+}
+```
+
+A `private fn` cannot be called from another file (AP0101), so two files can each have a private helper with the same name without getting in each other's way.
+
 ## 10. Structs and enums
 
 A struct keeps values together that belong together. Its `invariant` says what is always true of them.
