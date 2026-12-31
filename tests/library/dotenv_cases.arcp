@@ -1,3 +1,4 @@
+use "library/text.arcp";
 use "library/dotenv.arcp";
 
 fn main() {
@@ -25,7 +26,7 @@ fn main() {
       print("SINGLE ", vq[si] == DOTENV_SINGLE, " ", src[vs[si]..ve[si]]);
     }
     let di = dotenv_find(src, ks, ke, r.count, "DOUBLE");
-    if di < r.count {
+    if di < r.count and ve[di] - vs[di] <= 64 {
       let mut unesc = [0u8; 64];
       let u = dotenv_unescape_double(src, vs[di], ve[di], mut unesc);
       print("DOUBLE ", vq[di] == DOTENV_DOUBLE, " ", u.ok, " ", u.len);
@@ -40,7 +41,7 @@ fn main() {
   let end = dotenv_put_entry(mut buf, 0, "TOK", raw_val);
   let r2 = dotenv_parse(buf, 0, end, mut ks, mut ke, mut vs, mut ve, mut vq);
   let mut dec = [0u8; 64];
-  if r2.err == DOTENV_OK and r2.count == 1 {
+  if r2.err == DOTENV_OK and r2.count == 1 and ve[0] - vs[0] <= 64 {
     let u2 = dotenv_unescape_double(buf, vs[0], ve[0], mut dec);
     print("rt ", u2.ok, " ", u2.len == raw_val.len, " ", same_part(raw_val, 0, dec, 0, raw_val.len));
   }
