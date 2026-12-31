@@ -1,0 +1,12 @@
+// expect: refused AP0302
+// The box starts in a wall.
+use "library/boxes.arcp";
+
+fn main() {
+  let walls = [Box {
+    x: 20, y: 0, width: 5, height: 5 };
+    2];
+    let s = box_slide_x(Box {
+      x: 18, y: 0, width: 5, height: 5 }, 3, walls, 2);
+      print(s.way);
+    }

@@ -1,0 +1,11 @@
+// expect: refused AP0302
+// The box does not fit into the area.
+use "library/boxes.arcp";
+
+fn main() {
+  let k = box_keep(Box {
+    x: 0, y: 0, width: 50, height: 5 }, Box {
+      x: 0, y: 0, width: 20, height: 20 }
+    );
+    print(k.x);
+  }

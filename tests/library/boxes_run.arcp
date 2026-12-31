@@ -1,0 +1,111 @@
+// expect: proven
+// 3000 boxes between 5 walls. The numbers come from a Python version that moves them one step at a time.
+use "library/boxes.arcp";
+
+fn step(s: u64) -> (r: u64)
+  requires s < 1000000
+  ensures r < 1000000
+{
+  return (s * 7621 + 1) % 999983;
+}
+
+struct Made {
+  box: Box,
+    seed: u64,
+    }
+
+fn make(a: u64, b: u64, c: u64, d: u64) -> (r: Box)
+  ensures box_fits(r)
+{
+  return Box {
+    x: (a % 30) as i64 - 15, y: (b % 30) as i64 - 15, width: 1 + (c % 6) as i64, height: 1 + (d % 6) as i64 }
+  ;
+}
+
+fn next_box(seed: u64) -> (r: Made)
+  requires seed < 1000000
+  ensures r.seed < 1000000 and box_fits(r.box)
+{
+  let a = step(seed);
+  let b = step(a);
+  let c = step(b);
+  let d = step(c);
+  return Made {
+    box: make(a, b, c, d), seed: d }
+  ;
+}
+
+struct Round {
+  seed: u64,
+    sum: u64,
+    start: u64,
+    }
+
+fn round(seed: u64, before: u64) -> (r: Round)
+  requires seed < 1000000 and before < 1000003
+  ensures r.seed < 1000000 and r.sum < 1000003 and r.start <= 1
+{
+  let mut walls = [Box {
+    x: 0, y: 0, width: 1, height: 1 };
+    5];
+    let first = next_box(seed);
+    let box = first.box;
+    let push = step(first.seed);
+    let way = (push % 61) as i64 - 30;
+    let mut s = step(push);
+    let mut k: u64 = 0;
+    let mut touches: u64 = 0;
+    while k < 5
+      invariant k <= 5 and s < 1000000 and touches <= k
+      invariant forall i in 0..5: -BOX_MOST <= walls[i].x and walls[i].x <= BOX_MOST and -BOX_MOST <= walls[i].y and walls[i].y <= BOX_MOST
+      invariant forall i in 0..5: 1 <= walls[i].width and walls[i].width <= BOX_MOST and 1 <= walls[i].height and walls[i].height <= BOX_MOST
+      invariant touches == 0 implies forall i in 0..k: walls[i].x + walls[i].width <= box.x or box.x + box.width <= walls[i].x or walls[i].y + walls[i].height <= box.y or box.y + box.height <= walls[i].y
+      decreases 5 - k
+    {
+      let made = next_box(s);
+      s = made.seed;
+      walls[k] = made.box;
+      if box.x < made.box.x + made.box.width and made.box.x < box.x + box.width and box.y < made.box.y + made.box.height and made.box.y < box.y + box.height {
+        touches += 1;
+      }
+      k += 1;
+    }
+    let mut seen: u64 = 0;
+    k = 0;
+    while k < 5
+      invariant k <= 5 and seen <= k
+      invariant forall i in 0..5: -BOX_MOST <= walls[i].x and walls[i].x <= BOX_MOST and -BOX_MOST <= walls[i].y and walls[i].y <= BOX_MOST
+      decreases 5 - k
+    {
+      let wall = walls[k];
+      if box_touch(box, wall) { seen += 1; }
+      k += 1;
+    }
+    let mut sum = (before * 31 + seen) % 1000003;
+    if touches > 0 { return Round { seed: s, sum: sum, start: 0 }; }
+    let x = box_slide_x(box, way, walls, 5);
+    sum = (sum * 31 + (x.way + 30) as u64) % 1000003;
+    let y = box_slide_y(box, way, walls, 5);
+    sum = (sum * 31 + (y.way + 30) as u64) % 1000003;
+    return Round {
+      seed: s, sum: sum, start: 1 }
+    ;
+  }
+
+  fn main() {
+    let mut s: u64 = 7;
+    let mut sum: u64 = 0;
+    let mut starts: u64 = 0;
+    let mut k: u64 = 0;
+    while k < 3000
+      invariant s < 1000000 and sum < 1000003 and starts <= k and k <= 3000
+      decreases 3000 - k
+    {
+      let r = round(s, sum);
+      s = r.seed;
+      sum = r.sum;
+      starts += r.start;
+      k += 1;
+    }
+    print(starts, " ", sum);
+  }

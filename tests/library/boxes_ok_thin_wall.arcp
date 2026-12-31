@@ -1,0 +1,19 @@
+// expect: proven
+// However fast it is, a box does not get behind a wall in its way.
+use "library/boxes.arcp";
+
+fn fly(way: i64) -> (r: i64)
+  requires 0 <= way and way <= BOX_MOST
+  ensures r <= 90
+{
+  let walls = [Box {
+    x: 100, y: -50, width: 1, height: 100 };
+    1];
+    let s = box_slide_x(Box {
+      x: 0, y: 0, width: 10, height: 10 }, way, walls, 1);
+      return s.way;
+    }
+
+    fn main() {
+      print(fly(1000000));
+    }
