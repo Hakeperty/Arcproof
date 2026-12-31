@@ -999,6 +999,49 @@ to 2: 7, to 3: 12, town 4 reached: false
 
 The search uses the heap, and nothing is proven about it except that it is safe. When it is done, one look at every edge and point tells whether its answer is right (`ways_right`), and that look is proven. If the answer were ever wrong, `ways_slow` would run, which is proven from start to end but looks at all points for each point. So the answer does not depend on the heap, only the speed does.
 
+## parts: the connected parts of a graph
+
+Which points are connected, when each edge can be used in both directions. The edges are `from[0..m]` and `to[0..m]`, in any order.
+
+| Function | What it gives |
+|---|---|
+| `parts_find(from, to, m, n, colour, tint, mut part, mut edge, mut first, mut label, mut place, mut last)` | how many parts there are. `part[v]` is the number of the part of point v, `edge[e]` that of edge e, and `first[j]` is the first point of part j. The parts are numbered from 0 on in the order of their first points |
+
+`edge` and `tint` need m places, the others n. `label`, `place` and `last` are room to work in. `colour` and `tint` are only for the promise below: when you don't need it, give arrays of 0.
+
+```arcp file=parts.arcp
+use "library/parts.arcp";
+
+// Cables between 6 computers.
+const FROM: [u64; 3] = [4, 1, 5];
+const TO: [u64; 3] = [0, 3, 4];
+
+fn main() {
+  let colour = [0u64; 6];
+  let tint = [0u64; 3];
+  let mut part = [0u64; 6];
+  let mut edge = [0u64; 3];
+  let mut first = [0u64; 6];
+  let mut label = [0u64; 6];
+  let mut place = [0u64; 6];
+  let mut last = [0u64; 6];
+  let r = parts_find(FROM, TO, 3, 6, colour, tint, mut part, mut edge, mut first, mut label, mut place, mut last);
+  print(r, " parts: ", part[0], " ", part[1], " ", part[2], " ", part[3], " ", part[4], " ", part[5]);
+}
+```
+
+```text
+3 parts: 0 1 2 1 0 0
+```
+
+**Proven**, for every graph:
+
+- Both ends of each edge are in the same part.
+- Points in the same part are connected. That is said with colours: give each point any colour, so that each edge joins two points of one colour (`tint` has the colour for each edge). Then all points of a part have the same colour. The function never looks at the colours, so this holds for all of them, also for the one that gives each connected part its own.
+- The numbers go from 0 to r - 1, each is used, `first[j]` is the least point of part j, and `first` goes up. So there is only one right answer for `part`.
+
+To add edges one after the other and ask in between, use [sets](#sets-disjoint-sets-that-can-be-joined).
+
 ## time: dates and HTTP dates
 
 Pure arithmetic for the proleptic Gregorian calendar, years 1 to 9999 (`MIN_DAYS` = -719162 to `MAX_DAYS` = 2932896, `MIN_SECONDS` = -62135596800 to `MAX_SECONDS` = 253402300799).

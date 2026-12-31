@@ -1,0 +1,259 @@
+// The connected parts of a graph. An edge connects both ways here: two points are in the same part when edges lead from one to the other,
+// each in either direction. The edges need no order.
+//
+// `colour` and `tint` are never looked at. They are there for the promise that points in the same part really are connected: however the
+// points are coloured, if each edge joins two points of one colour (tint[e]), then each part has one colour. Programs can give arrays of 0.
+//
+// The parts are joined with `sets.arcp`. Then one look at every edge tells whether both its ends are in the same part. If that were ever
+// wrong, a slower way would be taken that is proven from start to end.
+use "sets.arcp";
+
+// Joins the ends of every edge. Then points with the same label are connected.
+fn parts_join(from: [u64], to: [u64], m: u64, n: u64, colour: [u64], tint: [u64], mut label: [u64], mut next: [u64], mut place: [u64], mut last: [u64])
+  requires m <= from.len and m <= to.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires n <= label.len and n <= next.len and n <= place.len and n <= last.len
+  requires n <= colour.len and m <= tint.len
+  requires forall e in 0..m, v in 0..n: from[e] == v implies tint[e] == colour[v]
+  requires forall e in 0..m, v in 0..n: to[e] == v implies tint[e] == colour[v]
+  ensures forall v in 0..n: label[v] < n
+  ensures forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w
+  ensures forall v in 0..n, w in 0..n: label[v] == label[w] implies colour[v] == colour[w]
+{
+  sets_start(mut label, mut next, mut place, mut last, n);
+  let mut k: u64 = 0;
+  while k < m
+    invariant k <= m
+    invariant forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+    invariant forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+    invariant forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+    invariant forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+    invariant forall v in 0..n, w in 0..n: label[v] == label[w] implies colour[v] == colour[w]
+    decreases m - k
+  {
+    let r = sets_join(mut label, mut next, mut place, mut last, n, from[k], to[k]);
+    k += 1;
+  }
+}
+
+// Do both ends of every edge have the same label? Then edge[e] is that label.
+fn parts_right(from: [u64], to: [u64], m: u64, n: u64, label: [u64], mut edge: [u64]) -> (r: bool)
+  requires m <= from.len and m <= to.len and m <= edge.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires n <= label.len
+  ensures forall e in 0..m, v in 0..n: r implies (from[e] == v implies edge[e] == label[v])
+  ensures forall e in 0..m, v in 0..n: r implies (to[e] == v implies edge[e] == label[v])
+{
+  let mut k: u64 = 0;
+  while k < m
+    invariant k <= m
+    invariant forall e in 0..k, v in 0..n: from[e] == v implies edge[e] == label[v]
+    invariant forall e in 0..k, v in 0..n: to[e] == v implies edge[e] == label[v]
+    decreases m - k
+  {
+    let x = label[from[k]];
+    if label[to[k]] != x { return false; }
+    edge[k] = x;
+    k += 1;
+  }
+  return true;
+}
+
+// Gives every x in a[0..n] the value y.
+fn parts_change(mut a: [u64], n: u64, x: u64, y: u64)
+  requires n <= a.len
+  ensures forall i in 0..n: old(a)[i] == x implies a[i] == y
+  ensures forall i in 0..n: old(a)[i] != x implies a[i] == old(a)[i]
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: old(a)[i] == x implies a[i] == y
+    invariant forall i in 0..k: old(a)[i] != x implies a[i] == old(a)[i]
+    invariant forall i in 0..n: i >= k implies a[i] == old(a)[i]
+    decreases n - k
+  {
+    if a[k] == x { a[k] = y; }
+    k += 1;
+  }
+}
+
+// Gives label y the name x, for the points and the first k edges.
+fn parts_merge(from: [u64], to: [u64], k: u64, n: u64, mut label: [u64], mut edge: [u64], y: u64, x: u64)
+  requires k <= from.len and k <= to.len and k <= edge.len and n <= label.len
+  requires forall e in 0..k: from[e] < n and to[e] < n
+  requires forall e in 0..k, v in 0..n: from[e] == v implies edge[e] == label[v]
+  requires forall e in 0..k, v in 0..n: to[e] == v implies edge[e] == label[v]
+  ensures forall e in 0..k, v in 0..n: from[e] == v implies edge[e] == label[v]
+  ensures forall e in 0..k, v in 0..n: to[e] == v implies edge[e] == label[v]
+  ensures forall v in 0..n: old(label)[v] == y implies label[v] == x
+  ensures forall v in 0..n: old(label)[v] != y implies label[v] == old(label)[v]
+{
+  parts_change(mut label, n, y, x);
+  parts_change(mut edge, k, y, x);
+}
+
+// The same labels by going over all points and edges for each edge.
+fn parts_slow(from: [u64], to: [u64], m: u64, n: u64, colour: [u64], tint: [u64], mut label: [u64], mut edge: [u64])
+  requires m <= from.len and m <= to.len and m <= edge.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires n <= label.len
+  requires n <= colour.len and m <= tint.len
+  requires forall e in 0..m, v in 0..n: from[e] == v implies tint[e] == colour[v]
+  requires forall e in 0..m, v in 0..n: to[e] == v implies tint[e] == colour[v]
+  ensures forall v in 0..n: label[v] < n
+  ensures forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w
+  ensures forall v in 0..n, w in 0..n: label[v] == label[w] implies colour[v] == colour[w]
+  ensures forall e in 0..m, v in 0..n: from[e] == v implies edge[e] == label[v]
+  ensures forall e in 0..m, v in 0..n: to[e] == v implies edge[e] == label[v]
+{
+  let mut i: u64 = 0;
+  while i < n
+    invariant i <= n
+    invariant forall v in 0..i: label[v] == v
+    decreases n - i
+  {
+    label[i] = i;
+    i += 1;
+  }
+  let mut k: u64 = 0;
+  while k < m
+    invariant k <= m
+    invariant forall v in 0..n: label[v] < n
+    invariant forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w
+    invariant forall v in 0..n, w in 0..n: label[v] == label[w] implies colour[v] == colour[w]
+    invariant forall e in 0..k, v in 0..n: from[e] == v implies edge[e] == label[v]
+    invariant forall e in 0..k, v in 0..n: to[e] == v implies edge[e] == label[v]
+    decreases m - k
+  {
+    let x = label[from[k]];
+    let y = label[to[k]];
+    parts_merge(from, to, k, n, mut label, mut edge, y, x);
+    edge[k] = x;
+    k += 1;
+  }
+}
+
+// All points with number c have the label last[c].
+fn parts_label_of(n: u64, r: u64, label: [u64], part: [u64], last: [u64], c: u64) -> (x: u64)
+  requires n <= label.len and n <= part.len and r <= last.len and c < r
+  requires forall v in 0..n, j in 0..r: part[v] == j implies last[j] == label[v]
+  ensures x == last[c]
+  ensures forall v in 0..n: part[v] == c implies label[v] == x
+{
+  return last[c];
+}
+
+// Points with the same number have the same label, because `last` has one label for each number.
+fn parts_one_label(n: u64, r: u64, label: [u64], part: [u64], last: [u64]) -> (ok: bool)
+  requires n <= label.len and n <= part.len and r <= last.len
+  requires forall v in 0..n: part[v] < r
+  requires forall v in 0..n, j in 0..r: part[v] == j implies last[j] == label[v]
+  ensures forall v in 0..n, w in 0..n: part[v] == part[w] implies label[v] == label[w]
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall v in 0..k, w in 0..n: part[v] == part[w] implies label[v] == label[w]
+    decreases n - k
+  {
+    let one = parts_label_of(n, r, label, part, last, part[k]);
+    k += 1;
+  }
+  return true;
+}
+
+// Numbers the labels from 0 on, in the order in which they come. first[j] is the first point with number j.
+fn parts_number(n: u64, label: [u64], mut part: [u64], mut first: [u64], mut place: [u64], mut last: [u64]) -> (r: u64)
+  requires n <= label.len and n <= part.len and n <= first.len and n <= place.len and n <= last.len
+  requires forall v in 0..n: label[v] < n
+  ensures r <= n
+  ensures forall v in 0..n: part[v] < r
+  ensures forall v in 0..n, w in 0..n: label[v] == label[w] implies part[v] == part[w]
+  ensures forall v in 0..n, w in 0..n: part[v] == part[w] implies label[v] == label[w]
+  ensures forall j in 0..r: first[j] < n
+  ensures forall j in 0..r, v in 0..n: first[j] == v implies part[v] == j
+  ensures forall j in 0..r, v in 0..n: part[v] == j implies first[j] <= v
+  ensures forall i in 0..r, j in 0..r: i < j implies first[i] < first[j]
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall x in 0..k: place[x] == n
+    decreases n - k
+  {
+    place[k] = n;
+    k += 1;
+  }
+  let mut r: u64 = 0;
+  k = 0;
+  // place[x] is the number of label x, or n; last[j] is the label with number j.
+  while k < n
+    invariant k <= n and r <= k
+    invariant forall x in 0..n: place[x] < r or place[x] == n
+    invariant forall x in 0..n, j in 0..r: place[x] == j implies last[j] == x
+    invariant forall v in 0..k, x in 0..n: label[v] == x implies place[x] == part[v]
+    invariant forall v in 0..k, j in 0..r: part[v] == j implies last[j] == label[v]
+    invariant forall v in 0..k: part[v] < r
+    invariant forall v in 0..k, w in 0..k: label[v] == label[w] implies part[v] == part[w]
+    invariant forall j in 0..r: first[j] < k
+    invariant forall j in 0..r, v in 0..k: first[j] == v implies part[v] == j
+    invariant forall j in 0..r, v in 0..k: part[v] == j implies first[j] <= v
+    invariant forall i in 0..r, j in 0..r: i < j implies first[i] < first[j]
+    decreases n - k
+  {
+    let x = label[k];
+    if place[x] == n {
+      place[x] = r;
+      last[r] = x;
+      first[r] = k;
+      r += 1;
+    }
+    part[k] = place[x];
+    k += 1;
+  }
+  let ok = parts_one_label(n, r, label, part, last);
+  return r;
+}
+
+// The connected parts, numbered from 0 on in the order of their first points: part[v] is the part of point v, edge[e] that of edge e, and
+// first[j] is the first point of part j. The result is how many there are. label, place and last are room to work in.
+fn parts_find(from: [u64], to: [u64], m: u64, n: u64, colour: [u64], tint: [u64], mut part: [u64], mut edge: [u64], mut first: [u64], mut label: [u64], mut place: [u64], mut last: [u64]) -> (r: u64)
+  requires m <= from.len and m <= to.len and m <= edge.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires n <= part.len and n <= first.len and n <= label.len and n <= place.len and n <= last.len
+  requires n <= colour.len and m <= tint.len
+  requires forall e in 0..m, v in 0..n: from[e] == v implies tint[e] == colour[v]
+  requires forall e in 0..m, v in 0..n: to[e] == v implies tint[e] == colour[v]
+  ensures r <= n
+  ensures forall v in 0..n: part[v] < r
+  ensures forall e in 0..m, v in 0..n: from[e] == v implies edge[e] == part[v]
+  ensures forall e in 0..m, v in 0..n: to[e] == v implies edge[e] == part[v]
+  ensures forall v in 0..n, w in 0..n: part[v] == part[w] implies colour[v] == colour[w]
+  ensures forall j in 0..r: first[j] < n
+  ensures forall j in 0..r, v in 0..n: first[j] == v implies part[v] == j
+  ensures forall j in 0..r, v in 0..n: part[v] == j implies first[j] <= v
+  ensures forall i in 0..r, j in 0..r: i < j implies first[i] < first[j]
+{
+  parts_join(from, to, m, n, colour, tint, mut label, mut part, mut place, mut last);
+  let right = parts_right(from, to, m, n, label, mut edge);
+  if not right {
+    parts_slow(from, to, m, n, colour, tint, mut label, mut edge);
+  }
+  let r = parts_number(n, label, mut part, mut first, mut place, mut last);
+  let mut k: u64 = 0;
+  while k < m
+    invariant k <= m
+    invariant forall e in 0..k, v in 0..n: from[e] == v implies edge[e] == part[v]
+    invariant forall e in 0..k, v in 0..n: to[e] == v implies edge[e] == part[v]
+    invariant forall e in 0..m, v in 0..n: (e >= k and from[e] == v) implies edge[e] == label[v]
+    invariant forall e in 0..m, v in 0..n: (e >= k and to[e] == v) implies edge[e] == label[v]
+    decreases m - k
+  {
+    edge[k] = part[from[k]];
+    k += 1;
+  }
+  return r;
+}

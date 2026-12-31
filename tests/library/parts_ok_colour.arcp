@@ -1,0 +1,20 @@
+// expect: proven
+// Points in the same part have the same colour, when edges join only points of one colour.
+use "library/parts.arcp";
+
+fn together(from: [u64; 20], to: [u64; 20], m: u64, n: u64, colour: [u64; 10], tint: [u64; 20], x: u64, y: u64) -> (r: bool)
+  requires m <= 20 and n <= 10 and x < n and y < n
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall e in 0..m, v in 0..n: from[e] == v implies tint[e] == colour[v]
+  requires forall e in 0..m, v in 0..n: to[e] == v implies tint[e] == colour[v]
+  ensures r implies colour[x] == colour[y]
+{
+  let mut part = [0u64; 10];
+  let mut edge = [0u64; 20];
+  let mut first = [0u64; 10];
+  let mut label = [0u64; 10];
+  let mut place = [0u64; 10];
+  let mut last = [0u64; 10];
+  let count = parts_find(from, to, m, n, colour, tint, mut part, mut edge, mut first, mut label, mut place, mut last);
+  return part[x] == part[y];
+}
