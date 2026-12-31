@@ -1,0 +1,34 @@
+use "library/wav.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let end = wav_put_header(mut buf, 0, 2, 44100, 16, 16);
+  print("end=", end);
+  print("riff=", buf[0], ",", buf[1], ",", buf[2], ",", buf[3]);
+  print("chunk_size=", wav_get_u32_le(buf, 4));
+  print("wave=", buf[8], ",", buf[9], ",", buf[10], ",", buf[11]);
+  print("fmt=", buf[12], ",", buf[13], ",", buf[14], ",", buf[15]);
+  print("fmt_size=", wav_get_u32_le(buf, 16));
+  print("audio_fmt=", wav_get_u16_le(buf, 20));
+  let h = wav_read_header(buf, 0, 60);
+  print("err=", h.err, " ch=", h.channels, " sr=", h.sample_rate, " bits=", h.bits_per_sample, " align=", h.block_align, " br=", h.byte_rate, " off=", h.data_offset, " size=", h.data_size);
+
+  // Test error cases
+  print("short=", wav_read_header(buf, 0, 10).err);
+  let mut bad = buf;
+  bad[0] = 88;
+  print("bad_riff=", wav_read_header(bad, 0, 60).err);
+  bad = buf;
+  bad[12] = 88;
+  print("bad_fmt=", wav_read_header(bad, 0, 60).err);
+  bad = buf;
+  bad[20] = 3;
+  print("not_pcm=", wav_read_header(bad, 0, 60).err);
+  bad = buf;
+  bad[36] = 88;
+  print("bad_data=", wav_read_header(bad, 0, 60).err);
+  bad = buf;
+  bad[32] = 2;
+  print("bad_align=", wav_read_header(bad, 0, 60).err);
+  print("trunc_data=", wav_read_header(buf, 0, 52).err);
+}

@@ -1,0 +1,407 @@
+// Canonical PCM WAV (RIFF/WAVE) header and sample reader/writer.
+// Supports 8-bit unsigned, 16-bit signed LE, 24-bit signed LE, and 32-bit signed LE PCM.
+// All multi-byte fields and samples are little-endian.
+
+const WAV_HEADER_SIZE: u64 = 44;
+const WAV_MAX_CHANNELS: u64 = 64;
+const WAV_MAX_SAMPLE_RATE: u64 = 384000;
+const WAV_MAX_DATA_SIZE: u64 = 4294967259; // 4294967295 - 36
+
+const WAV_OK: u8 = 0;
+const WAV_TOO_SHORT: u8 = 1;
+const WAV_BAD_RIFF: u8 = 2;
+const WAV_BAD_FMT: u8 = 3;
+const WAV_NOT_PCM: u8 = 4;
+const WAV_BAD_DATA: u8 = 5;
+const WAV_BAD_ALIGN: u8 = 6;
+
+struct WavHeader {
+  err: u8,
+  channels: u64,
+  sample_rate: u64,
+  bits_per_sample: u64,
+  block_align: u64,
+  byte_rate: u64,
+  data_offset: u64,
+  data_size: u64,
+}
+  invariant err <= 6
+  invariant err == 0 implies (channels >= 1 and sample_rate >= 1 and (bits_per_sample == 8 or bits_per_sample == 16 or bits_per_sample == 24 or bits_per_sample == 32) and block_align >= 1)
+
+// Returns an empty error header.
+fn wav_err(code: u8) -> (h: WavHeader)
+  requires 1 <= code and code <= 6
+  ensures h.err == code
+{
+  return WavHeader {
+    err: code,
+    channels: 0,
+    sample_rate: 0,
+    bits_per_sample: 0,
+    block_align: 0,
+    byte_rate: 0,
+    data_offset: 0,
+    data_size: 0,
+  };
+}
+
+// Whether `bits` is a supported PCM sample width: 8, 16, 24, or 32.
+fn wav_valid_bits(bits: u64) -> (ok: bool)
+  = bits == 8 or bits == 16 or bits == 24 or bits == 32;
+
+// Bytes per single sample for a supported PCM bit width.
+fn wav_bytes_per_sample(bits: u64) -> (r: u64)
+  requires wav_valid_bits(bits)
+  ensures 1 <= r and r <= 4 and r * 8 == bits
+  = bits / 8;
+
+// Reads a little-endian 16-bit unsigned integer at `at`.
+fn wav_get_u16_le(b: [u8], at: u64) -> (v: u64)
+  requires at + 2 <= b.len
+  = b[at] as u64 + (b[at + 1] as u64) * 256;
+
+// Writes a little-endian 16-bit unsigned integer at `at`.
+fn wav_put_u16_le(mut out: [u8], at: u64, v: u64) -> (end: u64)
+  requires at <= out.len and out.len - at >= 2 and v < 65536
+  ensures end == at + 2
+  ensures out[at] == v % 256
+  ensures out[at + 1] == v / 256
+  ensures wav_get_u16_le(out, at) == v
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = (v % 256) as u8;
+  out[at + 1] = (v / 256) as u8;
+  return at + 2;
+}
+
+// Reads a little-endian 32-bit unsigned integer at `at`.
+fn wav_get_u32_le(b: [u8], at: u64) -> (v: u64)
+  requires at + 4 <= b.len
+  = b[at] as u64 + (b[at + 1] as u64) * 256 + (b[at + 2] as u64) * 65536 + (b[at + 3] as u64) * 16777216;
+
+// Writes a little-endian 32-bit unsigned integer at `at`.
+fn wav_put_u32_le(mut out: [u8], at: u64, v: u64) -> (end: u64)
+  requires at <= out.len and out.len - at >= 4 and v < 4294967296
+  ensures end == at + 4
+  ensures out[at] == v % 256
+  ensures out[at + 1] == (v / 256) % 256
+  ensures out[at + 2] == (v / 65536) % 256
+  ensures out[at + 3] == v / 16777216
+  ensures wav_get_u32_le(out, at) == v
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = (v % 256) as u8;
+  out[at + 1] = ((v / 256) % 256) as u8;
+  out[at + 2] = ((v / 65536) % 256) as u8;
+  out[at + 3] = (v / 16777216) as u8;
+  return at + 4;
+}
+
+// Writes a 4-byte ASCII tag.
+fn wav_put_tag(mut out: [u8], at: u64, a: u8, b: u8, c: u8, d: u8) -> (end: u64)
+  requires at <= out.len and out.len - at >= 4
+  ensures end == at + 4
+  ensures out[at] == a and out[at + 1] == b and out[at + 2] == c and out[at + 3] == d
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = a;
+  out[at + 1] = b;
+  out[at + 2] = c;
+  out[at + 3] = d;
+  return at + 4;
+}
+
+// Whether `buf[at..at+4]` matches the 4-byte tag `(a, b1, c, d)`.
+fn wav_is_tag(buf: [u8], at: u64, a: u8, b1: u8, c: u8, d: u8) -> (r: bool)
+  requires at + 4 <= buf.len
+  = buf[at] == a and buf[at + 1] == b1 and buf[at + 2] == c and buf[at + 3] == d;
+
+// Writes the 24-byte PCM "fmt " chunk at `at`.
+fn wav_put_fmt_chunk(
+  mut out: [u8],
+  at: u64,
+  channels: u64,
+  sample_rate: u64,
+  bits_per_sample: u64
+) -> (end: u64)
+  requires at <= out.len and out.len - at >= 24
+  requires 1 <= channels and channels <= WAV_MAX_CHANNELS
+  requires 1 <= sample_rate and sample_rate <= WAV_MAX_SAMPLE_RATE
+  requires wav_valid_bits(bits_per_sample)
+  ensures end == at + 24
+  ensures out[at] == 102 and out[at + 1] == 109 and out[at + 2] == 116 and out[at + 3] == 32
+  ensures wav_get_u32_le(out, at + 4) == 16
+  ensures wav_get_u16_le(out, at + 8) == 1
+  ensures wav_get_u16_le(out, at + 10) == channels
+  ensures wav_get_u32_le(out, at + 12) == sample_rate
+  ensures wav_get_u32_le(out, at + 16) == sample_rate * (channels * (bits_per_sample / 8))
+  ensures wav_get_u16_le(out, at + 20) == channels * (bits_per_sample / 8)
+  ensures wav_get_u16_le(out, at + 22) == bits_per_sample
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let bps = wav_bytes_per_sample(bits_per_sample);
+  let block_align = channels * bps;
+  let byte_rate = sample_rate * block_align;
+  let mut p = wav_put_tag(mut out, at, 102, 109, 116, 32);     // "fmt "
+  p = wav_put_u32_le(mut out, p, 16);                          // Subchunk1Size (PCM)
+  p = wav_put_u16_le(mut out, p, 1);                           // AudioFormat (1 = PCM)
+  p = wav_put_u16_le(mut out, p, channels);                    // NumChannels
+  p = wav_put_u32_le(mut out, p, sample_rate);                 // SampleRate
+  p = wav_put_u32_le(mut out, p, byte_rate);                   // ByteRate
+  p = wav_put_u16_le(mut out, p, block_align);                 // BlockAlign
+  p = wav_put_u16_le(mut out, p, bits_per_sample);             // BitsPerSample
+  return p;
+}
+
+// Writes a canonical 44-byte PCM WAV header at `at`.
+// Guarantees exact header bytes and that every header field decodes back to the input value.
+fn wav_put_header(
+  mut out: [u8],
+  at: u64,
+  channels: u64,
+  sample_rate: u64,
+  bits_per_sample: u64,
+  data_size: u64
+) -> (end: u64)
+  requires at <= out.len and out.len - at >= WAV_HEADER_SIZE
+  requires 1 <= channels and channels <= WAV_MAX_CHANNELS
+  requires 1 <= sample_rate and sample_rate <= WAV_MAX_SAMPLE_RATE
+  requires wav_valid_bits(bits_per_sample)
+  requires data_size <= WAV_MAX_DATA_SIZE
+  ensures end == at + WAV_HEADER_SIZE
+  ensures out[at] == 82 and out[at + 1] == 73 and out[at + 2] == 70 and out[at + 3] == 70
+  ensures wav_get_u32_le(out, at + 4) == 36 + data_size
+  ensures out[at + 8] == 87 and out[at + 9] == 65 and out[at + 10] == 86 and out[at + 11] == 69
+  ensures out[at + 12] == 102 and out[at + 13] == 109 and out[at + 14] == 116 and out[at + 15] == 32
+  ensures wav_get_u32_le(out, at + 16) == 16
+  ensures wav_get_u16_le(out, at + 20) == 1
+  ensures wav_get_u16_le(out, at + 22) == channels
+  ensures wav_get_u32_le(out, at + 24) == sample_rate
+  ensures wav_get_u32_le(out, at + 28) == sample_rate * (channels * (bits_per_sample / 8))
+  ensures wav_get_u16_le(out, at + 32) == channels * (bits_per_sample / 8)
+  ensures wav_get_u16_le(out, at + 34) == bits_per_sample
+  ensures out[at + 36] == 100 and out[at + 37] == 97 and out[at + 38] == 116 and out[at + 39] == 97
+  ensures wav_get_u32_le(out, at + 40) == data_size
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = wav_put_tag(mut out, at, 82, 73, 70, 70);        // "RIFF"
+  p = wav_put_u32_le(mut out, p, 36 + data_size);              // ChunkSize
+  p = wav_put_tag(mut out, p, 87, 65, 86, 69);                 // "WAVE"
+  p = wav_put_fmt_chunk(mut out, p, channels, sample_rate, bits_per_sample);
+  p = wav_put_tag(mut out, p, 100, 97, 116, 97);               // "data"
+  p = wav_put_u32_le(mut out, p, data_size);                   // Subchunk2Size
+  return p;
+}
+
+// Validates and parses a canonical 44-byte PCM WAV header at `data[from..to]`.
+// If `data[from..to]` starts with a valid canonical PCM header, returns `WAV_OK`
+// with exact decoded fields matching the header bytes.
+fn wav_read_header(data: [u8], from: u64, to: u64) -> (h: WavHeader)
+  requires from <= to and to <= data.len
+  ensures h.err == WAV_OK implies (
+    to - from >= WAV_HEADER_SIZE
+    and h.data_offset == from + WAV_HEADER_SIZE
+    and h.data_size <= to - h.data_offset
+    and h.channels == wav_get_u16_le(data, from + 22)
+    and h.sample_rate == wav_get_u32_le(data, from + 24)
+    and h.byte_rate == wav_get_u32_le(data, from + 28)
+    and h.block_align == wav_get_u16_le(data, from + 32)
+    and h.bits_per_sample == wav_get_u16_le(data, from + 34)
+    and h.data_size == wav_get_u32_le(data, from + 40)
+    and h.block_align == h.channels * (h.bits_per_sample / 8)
+    and h.byte_rate == h.sample_rate * h.block_align
+  )
+  ensures (
+    to - from >= WAV_HEADER_SIZE
+    and wav_is_tag(data, from, 82, 73, 70, 70)
+    and wav_is_tag(data, from + 8, 87, 65, 86, 69)
+    and wav_is_tag(data, from + 12, 102, 109, 116, 32)
+    and wav_get_u32_le(data, from + 16) == 16
+    and wav_get_u16_le(data, from + 20) == 1
+    and 1 <= wav_get_u16_le(data, from + 22) and wav_get_u16_le(data, from + 22) <= WAV_MAX_CHANNELS
+    and 1 <= wav_get_u32_le(data, from + 24) and wav_get_u32_le(data, from + 24) <= WAV_MAX_SAMPLE_RATE
+    and wav_valid_bits(wav_get_u16_le(data, from + 34))
+    and wav_get_u16_le(data, from + 32) == wav_get_u16_le(data, from + 22) * (wav_get_u16_le(data, from + 34) / 8)
+    and wav_get_u32_le(data, from + 28) == wav_get_u32_le(data, from + 24) * wav_get_u16_le(data, from + 32)
+    and wav_is_tag(data, from + 36, 100, 97, 116, 97)
+    and wav_get_u32_le(data, from + 40) <= to - (from + WAV_HEADER_SIZE)
+  ) implies (h.err == WAV_OK or h.err == WAV_BAD_ALIGN)
+{
+  if to - from < WAV_HEADER_SIZE { return wav_err(WAV_TOO_SHORT); }
+  if not wav_is_tag(data, from, 82, 73, 70, 70) { return wav_err(WAV_BAD_RIFF); }
+  if not wav_is_tag(data, from + 8, 87, 65, 86, 69) { return wav_err(WAV_BAD_RIFF); }
+  if not wav_is_tag(data, from + 12, 102, 109, 116, 32) { return wav_err(WAV_BAD_FMT); }
+  let fmt_size = wav_get_u32_le(data, from + 16);
+  if fmt_size != 16 { return wav_err(WAV_BAD_FMT); }
+  let audio_fmt = wav_get_u16_le(data, from + 20);
+  if audio_fmt != 1 { return wav_err(WAV_NOT_PCM); }
+  let channels = wav_get_u16_le(data, from + 22);
+  let sample_rate = wav_get_u32_le(data, from + 24);
+  let byte_rate = wav_get_u32_le(data, from + 28);
+  let block_align = wav_get_u16_le(data, from + 32);
+  let bits = wav_get_u16_le(data, from + 34);
+  if channels == 0 or channels > WAV_MAX_CHANNELS { return wav_err(WAV_BAD_FMT); }
+  if sample_rate == 0 or sample_rate > WAV_MAX_SAMPLE_RATE { return wav_err(WAV_BAD_FMT); }
+  if not wav_valid_bits(bits) { return wav_err(WAV_BAD_FMT); }
+  let expected_align = channels * (bits / 8);
+  if block_align != expected_align { return wav_err(WAV_BAD_ALIGN); }
+  if byte_rate != sample_rate * block_align { return wav_err(WAV_BAD_FMT); }
+  if not wav_is_tag(data, from + 36, 100, 97, 116, 97) { return wav_err(WAV_BAD_DATA); }
+  let data_size = wav_get_u32_le(data, from + 40);
+  if data_size > to - (from + WAV_HEADER_SIZE) { return wav_err(WAV_TOO_SHORT); }
+  if data_size % block_align != 0 { return wav_err(WAV_BAD_ALIGN); }
+  return WavHeader {
+    err: WAV_OK,
+    channels: channels,
+    sample_rate: sample_rate,
+    bits_per_sample: bits,
+    block_align: block_align,
+    byte_rate: byte_rate,
+    data_offset: from + WAV_HEADER_SIZE,
+    data_size: data_size,
+  };
+}
+
+// Number of whole multi-channel sample frames in a valid WAV header.
+fn wav_frame_count(h: WavHeader) -> (frames: u64)
+  requires h.err == WAV_OK
+  ensures frames * h.block_align <= h.data_size
+  ensures h.data_size < (frames + 1) * h.block_align
+{
+  return h.data_size / h.block_align;
+}
+
+// Byte offset of a sample frame within the WAV buffer.
+fn wav_frame_offset(h: WavHeader, frame: u64) -> (off: u64)
+  requires h.err == WAV_OK
+  requires frame <= 18446744073709551615 / 256
+  requires frame * h.block_align + h.block_align <= h.data_size
+  requires h.data_offset <= 18446744073709551615 - h.data_size
+  ensures h.data_offset <= off and off + h.block_align <= h.data_offset + h.data_size
+  = h.data_offset + frame * h.block_align;
+
+// Writes an unsigned 8-bit PCM sample (0..255).
+fn wav_put_sample_u8(mut out: [u8], at: u64, sample: u8) -> (end: u64)
+  requires at < out.len
+  ensures end == at + 1 and out[at] == sample
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = sample;
+  return at + 1;
+}
+
+// Reads an unsigned 8-bit PCM sample (0..255).
+fn wav_get_sample_u8(data: [u8], at: u64) -> (sample: u8)
+  requires at < data.len
+  = data[at];
+
+// Reads a signed 16-bit little-endian PCM sample (-32768..32767).
+fn wav_get_sample_i16(data: [u8], at: u64) -> (sample: i64)
+  requires at + 2 <= data.len
+  = if (data[at] as u64) + (data[at + 1] as u64) * 256 < 32768 {
+      ((data[at] as u64) + (data[at + 1] as u64) * 256) as i64
+    } else {
+      ((data[at] as u64) + (data[at + 1] as u64) * 256) as i64 - 65536
+    };
+
+// Writes a signed 16-bit little-endian PCM sample (-32768..32767).
+// Proven round trip: wav_get_sample_i16(out, at) == sample.
+fn wav_put_sample_i16(mut out: [u8], at: u64, sample: i64) -> (end: u64)
+  requires at <= out.len and out.len - at >= 2
+  requires -32768 <= sample and sample <= 32767
+  ensures end == at + 2
+  ensures wav_get_sample_i16(out, at) == sample
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let u = if sample >= 0 { sample as u64 } else { (sample + 65536) as u64 };
+  return wav_put_u16_le(mut out, at, u);
+}
+
+// Reads a signed 24-bit little-endian PCM sample (-8388608..8388607).
+fn wav_get_sample_i24(data: [u8], at: u64) -> (sample: i64)
+  requires at + 3 <= data.len
+  = if (data[at] as u64) + (data[at + 1] as u64) * 256 + (data[at + 2] as u64) * 65536 < 8388608 {
+      ((data[at] as u64) + (data[at + 1] as u64) * 256 + (data[at + 2] as u64) * 65536) as i64
+    } else {
+      ((data[at] as u64) + (data[at + 1] as u64) * 256 + (data[at + 2] as u64) * 65536) as i64 - 16777216
+    };
+
+// Writes a signed 24-bit little-endian PCM sample (-8388608..8388607).
+// Proven round trip: wav_get_sample_i24(out, at) == sample.
+fn wav_put_sample_i24(mut out: [u8], at: u64, sample: i64) -> (end: u64)
+  requires at <= out.len and out.len - at >= 3
+  requires -8388608 <= sample and sample <= 8388607
+  ensures end == at + 3
+  ensures wav_get_sample_i24(out, at) == sample
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let u = if sample >= 0 { sample as u64 } else { (sample + 16777216) as u64 };
+  out[at] = (u % 256) as u8;
+  out[at + 1] = ((u / 256) % 256) as u8;
+  out[at + 2] = (u / 65536) as u8;
+  return at + 3;
+}
+
+// Writes `count` signed 16-bit LE PCM samples starting at `at`.
+// Proven exact bytes for every sample written.
+fn wav_put_samples_i16(mut out: [u8], at: u64, samples: [i64], count: u64) -> (end: u64)
+  requires count <= samples.len
+  requires at <= out.len and out.len - at >= count * 2
+  requires forall i in 0..count: -32768 <= samples[i] and samples[i] <= 32767
+  ensures end == at + count * 2
+  ensures forall i in 0..count: samples[i] >= 0 implies out[at + i * 2] + out[at + i * 2 + 1] * 256 == samples[i]
+  ensures forall i in 0..count: samples[i] < 0 implies out[at + i * 2] + out[at + i * 2 + 1] * 256 == samples[i] + 65536
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count
+    invariant forall i in 0..k: samples[i] >= 0 implies out[at + i * 2] + out[at + i * 2 + 1] * 256 == samples[i]
+    invariant forall i in 0..k: samples[i] < 0 implies out[at + i * 2] + out[at + i * 2 + 1] * 256 == samples[i] + 65536
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in at + k * 2..out.len: out[i] == old(out)[i]
+    decreases count - k
+  {
+    let s = samples[k];
+    let u = if s >= 0 { s as u64 } else { (s + 65536) as u64 };
+    out[at + k * 2] = (u % 256) as u8;
+    out[at + k * 2 + 1] = (u / 256) as u8;
+    k = k + 1;
+  }
+  return at + count * 2;
+}
+
+// Reads `count` signed 16-bit LE PCM samples starting at `at` into `samples`.
+// Proven exact value for every sample read.
+fn wav_get_samples_i16(data: [u8], at: u64, mut samples: [i64], count: u64) -> (end: u64)
+  requires count <= samples.len
+  requires at <= data.len and data.len - at >= count * 2
+  ensures end == at + count * 2
+  ensures forall i in 0..count: -32768 <= samples[i] and samples[i] <= 32767
+  ensures forall i in 0..count: data[at + i * 2] + data[at + i * 2 + 1] * 256 < 32768 implies samples[i] == data[at + i * 2] + data[at + i * 2 + 1] * 256
+  ensures forall i in 0..count: data[at + i * 2] + data[at + i * 2 + 1] * 256 >= 32768 implies samples[i] == data[at + i * 2] + data[at + i * 2 + 1] * 256 - 65536
+  ensures forall i in count..samples.len: samples[i] == old(samples)[i]
+{
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count
+    invariant forall i in 0..k: -32768 <= samples[i] and samples[i] <= 32767
+    invariant forall i in 0..k: data[at + i * 2] + data[at + i * 2 + 1] * 256 < 32768 implies samples[i] == data[at + i * 2] + data[at + i * 2 + 1] * 256
+    invariant forall i in 0..k: data[at + i * 2] + data[at + i * 2 + 1] * 256 >= 32768 implies samples[i] == data[at + i * 2] + data[at + i * 2 + 1] * 256 - 65536
+    invariant forall i in count..samples.len: samples[i] == old(samples)[i]
+    decreases count - k
+  {
+    samples[k] = wav_get_sample_i16(data, at + k * 2);
+    k = k + 1;
+  }
+  return at + count * 2;
+}

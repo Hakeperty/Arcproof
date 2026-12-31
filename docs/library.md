@@ -1668,6 +1668,42 @@ fn main() {
   {
     print(xs[k], " ", ys[k]);
     k += 1;
+
+## wav: PCM WAV headers and samples
+
+`library/wav.arcp` reads and writes canonical 44-byte RIFF/WAVE PCM headers and samples (8-bit unsigned, 16-bit signed LE, 24-bit signed LE, and 32-bit signed LE metadata).
+
+| Constant | Meaning |
+|---|---|
+| `WAV_HEADER_SIZE` | canonical header length (`44`) |
+| `WAV_MAX_CHANNELS`, `WAV_MAX_SAMPLE_RATE`, `WAV_MAX_DATA_SIZE` | bounds for `wav_put_header` (`64`, `384000`, `4294967259`) |
+| `WAV_OK`, `WAV_TOO_SHORT`, `WAV_BAD_RIFF`, `WAV_BAD_FMT`, `WAV_NOT_PCM`, `WAV_BAD_DATA`, `WAV_BAD_ALIGN` | header parse result codes (`u8`: 0 to 6) |
+
+| Function | What it does |
+|---|---|
+| `wav_get_u16_le(b, at)`, `wav_put_u16_le(mut out, at, v)` | read/write little-endian 16-bit unsigned integer (proven round trip) |
+| `wav_get_u32_le(b, at)`, `wav_put_u32_le(mut out, at, v)` | read/write little-endian 32-bit unsigned integer (proven round trip) |
+| `wav_valid_bits(bits)`, `wav_bytes_per_sample(bits)` | checks 8/16/24/32-bit PCM width and returns byte count |
+| `wav_put_header(mut out, at, channels, sample_rate, bits_per_sample, data_size)` | writes a canonical 44-byte PCM WAV header with exact bytes and decoded-field promises |
+| `wav_read_header(data, from, to)` | validates and parses a canonical 44-byte PCM WAV header into `WavHeader` |
+| `wav_frame_count(h)`, `wav_frame_offset(h, frame)` | frame count and byte offset of a multi-channel sample frame |
+| `wav_get_sample_u8(data, at)`, `wav_put_sample_u8(mut out, at, sample)` | read/write unsigned 8-bit PCM sample |
+| `wav_get_sample_i16(data, at)`, `wav_put_sample_i16(mut out, at, sample)` | read/write signed 16-bit LE PCM sample (proven round trip) |
+| `wav_get_sample_i24(data, at)`, `wav_put_sample_i24(mut out, at, sample)` | read/write signed 24-bit LE PCM sample (proven round trip) |
+| `wav_put_samples_i16(mut out, at, samples, count)` | batch-writes signed 16-bit LE PCM samples with exact per-sample byte postcondition |
+| `wav_get_samples_i16(data, at, mut samples, count)` | batch-reads signed 16-bit LE PCM samples with exact per-sample value postcondition |
+
+```arcp file=wav.arcp
+use "library/wav.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let end = wav_put_header(mut buf, 0, 2, 44100, 16, 4);
+  let _ = wav_put_sample_i16(mut buf, end, -12345);
+  let _ = wav_put_sample_i16(mut buf, end + 2, 12345);
+  let h = wav_read_header(buf, 0, 48);
+  if h.err == WAV_OK {
+    print(h.channels, "ch ", h.sample_rate, "Hz ", wav_get_sample_i16(buf, h.data_offset));
   }
 }
 ```
@@ -2441,3 +2477,10 @@ user=alice smith
 **Proven:** never reads outside `src[from..to]`, never writes outside `out[0..out.len]`, always terminates, `from <= r.in_end <= to`, `r.out_len <= out.len`, `r.err_pos <= to`.
 
 **Tested, not proven:** full RFC 1951 bit-for-bit acceptance equivalence and `inflate(deflate(x)) == x` round-trip (covered by `tests/library/inflate_cases.arcp`).
+
+2ch 44100Hz -12345
+```
+
+**Proven:** exact 44-byte header layout and decoded field values on `wav_put_header`; `wav_get_u16_le` / `wav_put_u16_le`, `wav_get_u32_le` / `wav_put_u32_le`, `wav_get_sample_i16` / `wav_put_sample_i16`, and `wav_get_sample_i24` / `wav_put_sample_i24` round trips; exact per-sample bytes/values in batch `wav_put_samples_i16` / `wav_get_samples_i16`; buffer bounds and unchanged bytes outside written ranges; all returned header fields match the input bytes.
+
+**Tested, not proven:** that `data_size % block_align == 0` implies `WAV_OK` (rather than `WAV_OK or WAV_BAD_ALIGN`) in `wav_read_header`, because contracts cannot divide or take `%` by a non-constant divisor (covered by `tests/library/wav_run_header.arcp`).

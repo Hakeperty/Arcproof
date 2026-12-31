@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/wav.arcp";
+
+fn main() {
+  let mut buf = [0u8; 4];
+  let _ = wav_put_sample_i16(mut buf, 0, 32768);
+}

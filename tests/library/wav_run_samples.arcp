@@ -1,0 +1,33 @@
+use "library/wav.arcp";
+
+fn main() {
+  let mut src = [0i64; 6];
+  src[0] = -32768;
+  src[1] = -12345;
+  src[2] = -1;
+  src[3] = 0;
+  src[4] = 12345;
+  src[5] = 32767;
+  let mut buf = [0u8; 64];
+  let end = wav_put_header(mut buf, 0, 2, 48000, 16, 12);
+  let tail = wav_put_samples_i16(mut buf, end, src, 6);
+  let mut dst = [0i64; 6];
+  let read_end = wav_get_samples_i16(buf, 44, mut dst, 6);
+  let mut mismatches: u64 = 0;
+  let mut i: u64 = 0;
+  while i < 6
+    invariant i <= 6
+    decreases 6 - i
+  {
+    if dst[i] != src[i] { mismatches = mismatches + 1; }
+    i = i + 1;
+  }
+  print("tail=", tail, " read_end=", read_end, " mismatches=", mismatches);
+  print("s0=", dst[0], " s1=", dst[1], " s5=", dst[5]);
+
+  let mut b24 = [0u8; 9];
+  let mut p = wav_put_sample_i24(mut b24, 0, -8388608);
+  p = wav_put_sample_i24(mut b24, p, -1);
+  p = wav_put_sample_i24(mut b24, p, 8388607);
+  print("i24=", wav_get_sample_i24(b24, 0), ",", wav_get_sample_i24(b24, 3), ",", wav_get_sample_i24(b24, 6));
+}
