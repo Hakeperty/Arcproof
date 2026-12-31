@@ -1,0 +1,11 @@
+// expect: refused AP0302
+use "library/form.arcp";
+
+fn main() {
+  let s = "a=1";
+  let mut kf = [0u64; 4];
+  let mut kt = [0u64; 3];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  let _r = form_parse_urlencoded(s, 0, s.len, mut kf, mut kt, mut vf, mut vt);
+}

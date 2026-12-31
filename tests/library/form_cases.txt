@@ -1,0 +1,10 @@
+url_err=0 count=4
+k0=user v0=alice smith
+k1=msg v1=hi!?
+k2=flag v2_len=0
+find_last=3
+bad_pct_ok=false pos=1
+b_ok=true b=----B1
+mp_err=0 parts=2
+p0 name=field1 body=value1
+p1 file=a.txt body=hello

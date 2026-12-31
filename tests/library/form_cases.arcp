@@ -1,0 +1,46 @@
+// expect: proven
+use "library/form.arcp";
+
+fn main() {
+  // 1. application/x-www-form-urlencoded
+  let q = "user=alice+smith&msg=hi%21%3F&flag&&last=ok";
+  let mut kf = [0u64; 8];
+  let mut kt = [0u64; 8];
+  let mut vf = [0u64; 8];
+  let mut vt = [0u64; 8];
+  let r = form_parse_urlencoded(q, 0, q.len, mut kf, mut kt, mut vf, mut vt);
+  print("url_err=", r.err, " count=", r.count);
+  let mut dec = [0u8; 64];
+  if r.err == FORM_OK and r.count == 4 {
+    let d0 = form_decode_value(q, vf[0], vt[0], mut dec);
+    print("k0=", q[kf[0]..kt[0]], " v0=", dec[0..d0.len]);
+    let d1 = form_decode_value(q, vf[1], vt[1], mut dec);
+    print("k1=", q[kf[1]..kt[1]], " v1=", dec[0..d1.len]);
+    print("k2=", q[kf[2]..kt[2]], " v2_len=", vt[2] - vf[2]);
+    let fi = form_find_field(q, kf, kt, r.count, "last");
+    print("find_last=", fi);
+  }
+
+  // 2. Invalid percent escape
+  let bad = form_decode_value("a%2Z", 0, 4, mut dec);
+  print("bad_pct_ok=", bad.ok, " pos=", bad.err_pos);
+
+  // 3. multipart/form-data boundary + parts
+  let ct = "multipart/form-data; boundary=\"----B1\"";
+  let br = form_get_boundary(ct, 0, ct.len);
+  print("b_ok=", br.ok, " b=", ct[br.from..br.to]);
+
+  let mp = "------B1\nContent-Disposition: form-data; name=\"field1\"\n\nvalue1\n------B1\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\n\nhello\n------B1--\n";
+  let mut hf = [0u64; 4];
+  let mut ht = [0u64; 4];
+  let mut bf = [0u64; 4];
+  let mut bt = [0u64; 4];
+  let mr = form_parse_multipart(mp, 0, mp.len, ct, br.from, br.to, mut hf, mut ht, mut bf, mut bt);
+  print("mp_err=", mr.err, " parts=", mr.count);
+  if mr.err == FORM_OK and mr.count == 2 {
+    let n0 = form_get_param(mp, hf[0], ht[0], "name");
+    print("p0 name=", mp[n0.from..n0.to], " body=", mp[bf[0]..bt[0]]);
+    let fn1 = form_get_param(mp, hf[1], ht[1], "filename");
+    print("p1 file=", mp[fn1.from..fn1.to], " body=", mp[bf[1]..bt[1]]);
+  }
+}

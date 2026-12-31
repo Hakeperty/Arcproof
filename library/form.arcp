@@ -1,0 +1,392 @@
+// Form data parsing as byte ranges inside the input buffer:
+// - `application/x-www-form-urlencoded` (key/value splitting on `&` and `=`, plus `+` and `%XX` decoding)
+// - `multipart/form-data` (RFC 7578 boundary extraction, part header/body ranges, Content-Disposition params)
+// Proven: all returned byte ranges lie inside `from..to`; counts fit in caller arrays;
+// `hdr_from[i] <= hdr_to[i] <= body_from[i] <= body_to[i]`; decoded values never exceed `out.len`.
+// Tested, not proven: full acceptance/rejection of arbitrary urlencoded and multipart inputs.
+use "text.arcp";
+
+const FORM_OK: u8 = 0;
+const FORM_BAD: u8 = 1;
+const FORM_TOO_MANY: u8 = 2;
+const FORM_BUFFER_FULL: u8 = 3;
+
+struct FormResult {
+  err: u8,
+  count: u64,
+}
+
+struct FormDecode {
+  ok: bool,
+  len: u64,
+  err_pos: u64,
+}
+
+struct FormRange {
+  ok: bool,
+  from: u64,
+  to: u64,
+}
+
+fn form_is_hex(c: u8) -> (r: bool) = (48 <= c and c <= 57) or (65 <= c and c <= 70) or (97 <= c and c <= 102);
+
+fn form_hex_val(c: u8) -> (r: u8)
+  requires form_is_hex(c)
+  ensures r <= 15
+{
+  if 48 <= c and c <= 57 { return c - 48; }
+  if 65 <= c and c <= 70 { return c - 55; }
+  return c - 87;
+}
+
+fn form_skip_ows(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = from;
+  while k < to and (t[k] == 32 or t[k] == 9)
+    invariant from <= k and k <= to
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn form_trim_ows_end(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = to;
+  while k > from and (t[k - 1] == 32 or t[k - 1] == 9)
+    invariant from <= k and k <= to
+    decreases k - from
+  {
+    k = k - 1;
+  }
+  return k;
+}
+
+// Parses `application/x-www-form-urlencoded` bytes in `t[from..to]`.
+// Returns raw byte ranges for each key and value; call `form_decode_value` to decode `+` and `%XX`.
+fn form_parse_urlencoded(
+  t: [u8],
+  from: u64,
+  to: u64,
+  mut key_from: [u64],
+  mut key_to: [u64],
+  mut val_from: [u64],
+  mut val_to: [u64],
+) -> (r: FormResult)
+  requires from <= to and to <= t.len
+  requires key_from.len == key_to.len and key_to.len == val_from.len and val_from.len == val_to.len
+  ensures r.count <= key_from.len
+  ensures forall i in 0..r.count: from <= key_from[i] and key_from[i] <= key_to[i] and key_to[i] <= to
+  ensures forall i in 0..r.count: from <= val_from[i] and val_from[i] <= val_to[i] and val_to[i] <= to
+  ensures forall i in 0..r.count: key_to[i] <= val_from[i]
+{
+  let cap = key_from.len;
+  let mut p: u64 = from;
+  let mut n: u64 = 0;
+
+  while p < to
+    invariant from <= p and p <= to
+    invariant n <= cap
+    invariant forall i in 0..n: from <= key_from[i] and key_from[i] <= key_to[i] and key_to[i] <= to
+    invariant forall i in 0..n: from <= val_from[i] and val_from[i] <= val_to[i] and val_to[i] <= to
+    invariant forall i in 0..n: key_to[i] <= val_from[i]
+    decreases to - p
+  {
+    let amp = find_byte(t, p, to, 38); // '&'
+    if amp > p {
+      if n >= cap {
+        return FormResult { err: FORM_TOO_MANY, count: n };
+      }
+      let eq = find_byte(t, p, amp, 61); // '='
+      key_from[n] = p;
+      key_to[n] = eq;
+      if eq < amp {
+        val_from[n] = eq + 1;
+        val_to[n] = amp;
+      } else {
+        val_from[n] = amp;
+        val_to[n] = amp;
+      }
+      n = n + 1;
+    }
+    if amp < to {
+      p = amp + 1;
+    } else {
+      p = to;
+    }
+  }
+  return FormResult { err: FORM_OK, count: n };
+}
+
+// Decodes `+` -> space and `%XX` -> byte from `src[from..to]` into `out`.
+fn form_decode_value(src: [u8], from: u64, to: u64, mut out: [u8]) -> (r: FormDecode)
+  requires from <= to and to <= src.len
+  ensures r.len <= out.len
+  ensures from <= r.err_pos and r.err_pos <= to
+{
+  let mut p: u64 = from;
+  let mut w: u64 = 0;
+  while p < to
+    invariant from <= p and p <= to
+    invariant w <= out.len
+    decreases to - p
+  {
+    if w >= out.len {
+      return FormDecode { ok: false, len: w, err_pos: p };
+    }
+    let c = src[p];
+    if c == 43 { // '+'
+      out[w] = 32;
+      w = w + 1;
+      p = p + 1;
+    } else if c == 37 { // '%'
+      if to - p < 3 or not form_is_hex(src[p + 1]) or not form_is_hex(src[p + 2]) {
+        return FormDecode { ok: false, len: w, err_pos: p };
+      }
+      let hi = form_hex_val(src[p + 1]);
+      let lo = form_hex_val(src[p + 2]);
+      out[w] = hi * 16 + lo;
+      w = w + 1;
+      p = p + 3;
+    } else {
+      out[w] = c;
+      w = w + 1;
+      p = p + 1;
+    }
+  }
+  return FormDecode { ok: true, len: w, err_pos: to };
+}
+
+// Finds the first field whose raw key equals `name`. Returns `count` when not found.
+fn form_find_field(t: [u8], key_from: [u64], key_to: [u64], count: u64, name: [u8]) -> (idx: u64)
+  requires key_from.len == key_to.len and count <= key_from.len
+  requires forall i in 0..count: key_from[i] <= key_to[i] and key_to[i] <= t.len
+  ensures idx <= count
+{
+  let mut i: u64 = 0;
+  while i < count
+    invariant i <= count
+    decreases count - i
+  {
+    if is_word(t, key_from[i], key_to[i], name) {
+      return i;
+    }
+    i = i + 1;
+  }
+  return count;
+}
+
+// Checks whether `t[at..to]` starts with `--` followed by `boundary[b_from..b_to]`.
+fn form_match_dash_boundary(t: [u8], at: u64, to: u64, boundary: [u8], b_from: u64, b_to: u64) -> (r: bool)
+  requires at <= to and to <= t.len and b_from <= b_to and b_to <= boundary.len
+{
+  let blen = b_to - b_from;
+  if to - at < 2 + blen {
+    return false;
+  }
+  if t[at] != 45 or t[at + 1] != 45 {
+    return false;
+  }
+  let mut k: u64 = 0;
+  while k < blen
+    invariant k <= blen and at + 2 + blen <= to and b_from + blen <= b_to
+    decreases blen - k
+  {
+    if t[at + 2 + k] != boundary[b_from + k] {
+      return false;
+    }
+    k = k + 1;
+  }
+  return true;
+}
+
+// Finds the next `--<boundary>` starting at or after `from`. Returns `to` if not found.
+fn form_find_boundary(t: [u8], from: u64, to: u64, boundary: [u8], b_from: u64, b_to: u64) -> (pos: u64)
+  requires from <= to and to <= t.len and b_from <= b_to and b_to <= boundary.len
+  ensures from <= pos and pos <= to
+{
+  let blen = b_to - b_from;
+  if blen == 0 or to - from < 2 + blen {
+    return to;
+  }
+  let mut p: u64 = from;
+  while p <= to - (2 + blen)
+    invariant from <= p and p <= to
+    decreases to - p
+  {
+    if form_match_dash_boundary(t, p, to, boundary, b_from, b_to) {
+      return p;
+    }
+    p = p + 1;
+  }
+  return to;
+}
+
+// Extracts the value of a `name=...` parameter (case-insensitive name, optional quotes)
+// from a semicolon-separated header value slice such as Content-Type or Content-Disposition.
+fn form_get_param(t: [u8], from: u64, to: u64, param: [u8]) -> (r: FormRange)
+  requires from <= to and to <= t.len
+  ensures from <= r.from and r.from <= r.to and r.to <= to
+{
+  let mut p: u64 = from;
+  while p < to
+    invariant from <= p and p <= to
+    decreases to - p
+  {
+    let semi = find_byte(t, p, to, 59); // ';'
+    let s = form_skip_ows(t, p, semi);
+    let e = form_trim_ows_end(t, s, semi);
+    let eq = find_byte(t, s, e, 61); // '='
+    if eq < e {
+      let name_end = form_trim_ows_end(t, s, eq);
+      if name_end - s == param.len and same_letters(t, s, param, 0, param.len) {
+        let vs = form_skip_ows(t, eq + 1, e);
+        if vs < e and t[vs] == 34 { // '"'
+          let qend = find_byte(t, vs + 1, e, 34);
+          if qend < e {
+            return FormRange { ok: true, from: vs + 1, to: qend };
+          }
+          return FormRange { ok: false, from: from, to: from };
+        }
+        return FormRange { ok: true, from: vs, to: e };
+      }
+    }
+    if semi < to {
+      p = semi + 1;
+    } else {
+      p = to;
+    }
+  }
+  return FormRange { ok: false, from: from, to: from };
+}
+
+// Extracts the `boundary` parameter from a `Content-Type: multipart/form-data; boundary=...` value.
+fn form_get_boundary(ct: [u8], from: u64, to: u64) -> (r: FormRange)
+  requires from <= to and to <= ct.len
+  ensures from <= r.from and r.from <= r.to and r.to <= to
+{
+  return form_get_param(ct, from, to, "boundary");
+}
+
+// Skips one CRLF or LF at `p` inside `t[p..to]`. Returns `p` if neither is present.
+fn form_skip_eol(t: [u8], p: u64, to: u64) -> (r: u64)
+  requires p <= to and to <= t.len
+  ensures p <= r and r <= to
+{
+  if p < to and t[p] == 10 {
+    return p + 1;
+  }
+  if p + 1 < to and t[p] == 13 and t[p + 1] == 10 {
+    return p + 2;
+  }
+  return p;
+}
+
+// Finds the blank line separating part headers from part body (`\r\n\r\n` or `\n\n`).
+// Returns `hdr_to` and `body_from` packed via `FormRange { ok, from: hdr_to, to: body_from }`.
+fn form_split_part_head(t: [u8], from: u64, to: u64) -> (r: FormRange)
+  requires from <= to and to <= t.len
+  ensures from <= r.from and r.from <= r.to and r.to <= to
+{
+  if from < to and t[from] == 10 {
+    return FormRange { ok: true, from: from, to: from + 1 };
+  }
+  if from + 1 < to and t[from] == 13 and t[from + 1] == 10 {
+    return FormRange { ok: true, from: from, to: from + 2 };
+  }
+  let mut p: u64 = from;
+  while p < to
+    invariant from <= p and p <= to
+    decreases to - p
+  {
+    if t[p] == 10 {
+      if p + 1 < to and t[p + 1] == 10 {
+        return FormRange { ok: true, from: p + 1, to: p + 2 };
+      }
+      if p + 2 < to and t[p + 1] == 13 and t[p + 2] == 10 {
+        return FormRange { ok: true, from: p + 1, to: p + 3 };
+      }
+    }
+    p = p + 1;
+  }
+  return FormRange { ok: false, from: to, to: to };
+}
+
+// Parses a `multipart/form-data` body in `t[from..to]` using `boundary[b_from..b_to]`.
+// Returns header and body byte ranges for each part inside `from..to`.
+fn form_parse_multipart(
+  t: [u8],
+  from: u64,
+  to: u64,
+  boundary: [u8],
+  b_from: u64,
+  b_to: u64,
+  mut hdr_from: [u64],
+  mut hdr_to: [u64],
+  mut body_from: [u64],
+  mut body_to: [u64],
+) -> (r: FormResult)
+  requires from <= to and to <= t.len and b_from <= b_to and b_to <= boundary.len
+  requires hdr_from.len == hdr_to.len and hdr_to.len == body_from.len and body_from.len == body_to.len
+  ensures r.count <= hdr_from.len
+  ensures forall i in 0..r.count: from <= hdr_from[i] and hdr_from[i] <= hdr_to[i] and hdr_to[i] <= body_from[i]
+  ensures forall i in 0..r.count: body_from[i] <= body_to[i] and body_to[i] <= to
+{
+  let blen = b_to - b_from;
+  if blen == 0 {
+    return FormResult { err: FORM_BAD, count: 0 };
+  }
+  let cap = hdr_from.len;
+  let first = form_find_boundary(t, from, to, boundary, b_from, b_to);
+  if first >= to or to - first < 2 + blen {
+    return FormResult { err: FORM_BAD, count: 0 };
+  }
+  let mut p: u64 = first + 2 + blen;
+  let mut n: u64 = 0;
+
+  while p <= to
+    invariant from <= p and p <= to
+    invariant n <= cap
+    invariant forall i in 0..n: from <= hdr_from[i] and hdr_from[i] <= hdr_to[i] and hdr_to[i] <= body_from[i]
+    invariant forall i in 0..n: body_from[i] <= body_to[i] and body_to[i] <= to
+    decreases to - p + 1
+  {
+    // Closing delimiter "--"
+    if p + 2 <= to and t[p] == 45 and t[p + 1] == 45 {
+      return FormResult { err: FORM_OK, count: n };
+    }
+    let part_start = form_skip_eol(t, p, to);
+    if part_start == p {
+      return FormResult { err: FORM_BAD, count: n };
+    }
+    let next_b = form_find_boundary(t, part_start, to, boundary, b_from, b_to);
+    if next_b >= to or to - next_b < 2 + blen {
+      return FormResult { err: FORM_BAD, count: n };
+    }
+    if n >= cap {
+      return FormResult { err: FORM_TOO_MANY, count: n };
+    }
+    let mut part_end = next_b;
+    if part_end >= part_start + 2 and t[part_end - 2] == 13 and t[part_end - 1] == 10 {
+      part_end = part_end - 2;
+    } else if part_end >= part_start + 1 and t[part_end - 1] == 10 {
+      part_end = part_end - 1;
+    }
+    let sp = form_split_part_head(t, part_start, part_end);
+    if not sp.ok {
+      return FormResult { err: FORM_BAD, count: n };
+    }
+    hdr_from[n] = part_start;
+    hdr_to[n] = sp.from;
+    body_from[n] = sp.to;
+    body_to[n] = part_end;
+    n = n + 1;
+    p = next_b + 2 + blen;
+  }
+  return FormResult { err: FORM_BAD, count: n };
+}

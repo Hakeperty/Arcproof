@@ -1413,3 +1413,46 @@ Hello
 **Proven:** exact byte-level XOR formula; exact header sizing for 7/16/64-bit lengths; all returned frame and payload bounds lie inside `from..to`; control frames enforce `FIN = 1` and length `<= 125`; writers never write past `out.len`.
 
 **Tested, not proven:** full RFC 6455 frame encode/decode/mask round trips across all length modes (covered by `tests/library/ws_cases.arcp`).
+
+## form: urlencoded and multipart form data
+
+`library/form.arcp` parses `application/x-www-form-urlencoded` fields (with `+` and `%XX` decoding) and `multipart/form-data` bodies (RFC 7578) as byte ranges inside the input buffer.
+
+| Constant | Meaning |
+|---|---|
+| `FORM_OK`, `FORM_BAD`, `FORM_TOO_MANY`, `FORM_BUFFER_FULL` | result codes (`u8`: 0 to 3) |
+
+| Function | What it does |
+|---|---|
+| `form_parse_urlencoded(t, from, to, mut key_from, mut key_to, mut val_from, mut val_to)` | splits `&`-separated `key=value` pairs as byte ranges |
+| `form_decode_value(src, from, to, mut out)` | decodes `+` to space and `%XX` escapes into `out`, refusing invalid escapes |
+| `form_find_field(t, key_from, key_to, count, name)` | finds the first field whose raw key equals `name`, or returns `count` |
+| `form_get_param(t, from, to, param)` | extracts a semicolon-separated parameter value (case-insensitive name, optional quotes) |
+| `form_get_boundary(ct, from, to)` | extracts the `boundary` parameter from a `Content-Type` header value |
+| `form_parse_multipart(t, from, to, boundary, b_from, b_to, mut hdr_from, mut hdr_to, mut body_from, mut body_to)` | splits a multipart body on `--<boundary>` into header and body byte ranges (CRLF or LF) |
+
+```arcp file=form.arcp
+use "library/form.arcp";
+
+fn main() {
+  let q = "user=alice+smith&role=admin";
+  let mut kf = [0u64; 4];
+  let mut kt = [0u64; 4];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  let r = form_parse_urlencoded(q, 0, q.len, mut kf, mut kt, mut vf, mut vt);
+  if r.err == FORM_OK and r.count > 0 {
+    let mut out = [0u8; 32];
+    let d = form_decode_value(q, vf[0], vt[0], mut out);
+    if d.ok { print(q[kf[0]..kt[0]], "=", out[0..d.len]); }
+  }
+}
+```
+
+```text
+user=alice smith
+```
+
+**Proven:** all returned byte ranges lie inside `from..to`; counts never exceed caller array lengths; `hdr_from[i] <= hdr_to[i] <= body_from[i] <= body_to[i]`; decoded values never exceed `out.len`.
+
+**Tested, not proven:** full acceptance/rejection of arbitrary urlencoded and multipart inputs (covered by `tests/library/form_cases.arcp`).

@@ -1,0 +1,17 @@
+// expect: proven
+use "library/form.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let s = "a=1&b=hello+world";
+  let mut kf = [0u64; 4];
+  let mut kt = [0u64; 4];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  let r = form_parse_urlencoded(s, 0, s.len, mut kf, mut kt, mut vf, mut vt);
+  let _c1 = check(r.count <= 4);
+  if r.count > 0 {
+    let _c2 = check(kf[0] <= kt[0] and kt[0] <= vf[0] and vf[0] <= vt[0] and vt[0] <= s.len);
+  }
+}

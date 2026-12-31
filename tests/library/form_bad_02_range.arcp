@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/form.arcp";
+
+fn main() {
+  let mut out = [0u8; 16];
+  let _d = form_decode_value("abc", 3, 2, mut out);
+}
