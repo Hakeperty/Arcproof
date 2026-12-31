@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/sort_search.arcp";
+
+fn main() {
+  let a = [3u64, 1, 2];
+  let r = lower_bound_u64(a, 3, 2);
+  print(r);
+}

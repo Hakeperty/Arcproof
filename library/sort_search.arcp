@@ -1,0 +1,155 @@
+// Extra sorting and searching helpers for u64 arrays that complement sort_*.arcp and search.arcp:
+// sort_by_key_u64 (stable permutation without modifying keys), lower_bound_u64, upper_bound_u64,
+// unique_u64, reverse_range_u64, and rotate_left_u64.
+use "sort_u64.arcp";
+
+// Computes a stable sorting permutation in `perm[0..n]` (with its inverse in `perm[n..2*n]`)
+// without modifying `keys`, writing the sorted keys into `sorted_keys[0..n]`.
+// Equal keys keep their original order.
+fn sort_by_key_u64(keys: [u64], mut sorted_keys: [u64], n: u64, mut perm: [u64])
+  requires n <= keys.len and n <= sorted_keys.len and 2 * n <= perm.len
+  ensures forall i in 0..n, j in i + 1..n: sorted_keys[i] < sorted_keys[j] or (sorted_keys[i] == sorted_keys[j] and perm[i] < perm[j])
+  ensures forall i in 0..n: perm[i] < n
+  ensures forall j in 0..n: perm[n + j] < n
+  ensures forall i in 0..n, j in 0..n: perm[i] == j implies perm[n + j] == i
+  ensures forall i in 0..n, j in 0..n: perm[n + j] == i implies perm[i] == j
+  ensures forall i in 0..n, j in 0..n: perm[i] == j implies sorted_keys[i] == keys[j]
+  ensures forall i in n..sorted_keys.len: sorted_keys[i] == old(sorted_keys)[i]
+  ensures forall i in 2 * n..perm.len: perm[i] == old(perm)[i]
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: sorted_keys[i] == keys[i]
+    invariant forall i in n..sorted_keys.len: sorted_keys[i] == old(sorted_keys)[i]
+    decreases n - k
+  {
+    sorted_keys[k] = keys[k];
+    k = k + 1;
+  }
+  sort_u64(mut sorted_keys, n, mut perm);
+}
+
+// For sorted `a[0..n]`: the first index `r` where `a[r] >= x`, or `n` if all elements are below `x`.
+fn lower_bound_u64(a: [u64], n: u64, x: u64) -> (r: u64)
+  requires n <= a.len
+  requires forall i in 0..n, j in i..n: a[i] <= a[j]
+  ensures r <= n
+  ensures forall i in 0..r: a[i] < x
+  ensures forall i in r..n: a[i] >= x
+{
+  let mut low: u64 = 0;
+  let mut high = n;
+  while low < high
+    invariant low <= high and high <= n
+    invariant forall i in 0..low: a[i] < x
+    invariant forall i in high..n: a[i] >= x
+    decreases high - low
+  {
+    let mid = low + (high - low) / 2;
+    if a[mid] < x {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
+// For sorted `a[0..n]`: the first index `r` where `a[r] > x`, or `n` if no element is above `x`.
+fn upper_bound_u64(a: [u64], n: u64, x: u64) -> (r: u64)
+  requires n <= a.len
+  requires forall i in 0..n, j in i..n: a[i] <= a[j]
+  ensures r <= n
+  ensures forall i in 0..r: a[i] <= x
+  ensures forall i in r..n: a[i] > x
+{
+  let mut low: u64 = 0;
+  let mut high = n;
+  while low < high
+    invariant low <= high and high <= n
+    invariant forall i in 0..low: a[i] <= x
+    invariant forall i in high..n: a[i] > x
+    decreases high - low
+  {
+    let mid = low + (high - low) / 2;
+    if a[mid] <= x {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
+// Removes consecutive duplicates from sorted `a[0..n]` in place, returning the new count `new_n`.
+// The kept elements `a[0..new_n]` are strictly increasing.
+fn unique_u64(mut a: [u64], n: u64) -> (new_n: u64)
+  requires n <= a.len
+  requires forall i in 0..n, j in i..n: a[i] <= a[j]
+  ensures new_n <= n
+  ensures n == 0 implies new_n == 0
+  ensures n > 0 implies new_n > 0 and a[0] == old(a)[0]
+  ensures forall i in 0..new_n, j in i + 1..new_n: a[i] < a[j]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+{
+  if n == 0 {
+    return 0;
+  }
+  let mut out: u64 = 1;
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= out and out <= k and k <= n
+    invariant a[0] == old(a)[0]
+    invariant a[out - 1] == old(a)[k - 1]
+    invariant forall i in k..a.len: a[i] == old(a)[i]
+    invariant forall i in 0..out, j in i + 1..out: a[i] < a[j]
+    decreases n - k
+  {
+    if a[k] != a[out - 1] {
+      a[out] = a[k];
+      out = out + 1;
+    }
+    k = k + 1;
+  }
+  return out;
+}
+
+// Reverses the slice `a[from..to]` in place. Everything outside `from..to` stays unchanged.
+fn reverse_range_u64(mut a: [u64], from: u64, to: u64)
+  requires from <= to and to <= a.len
+  ensures forall i in from..to: a[i] == old(a)[from + to - 1 - i]
+  ensures forall i in 0..from: a[i] == old(a)[i]
+  ensures forall i in to..a.len: a[i] == old(a)[i]
+{
+  let count = to - from;
+  let mut k: u64 = 0;
+  while k < count / 2
+    invariant k <= count / 2
+    invariant forall i in 0..from: a[i] == old(a)[i]
+    invariant forall i in to..a.len: a[i] == old(a)[i]
+    invariant forall i in from..from + k: a[i] == old(a)[from + to - 1 - i]
+    invariant forall i in to - k..to: a[i] == old(a)[from + to - 1 - i]
+    invariant forall i in from + k..to - k: a[i] == old(a)[i]
+    decreases count - k
+  {
+    let left = from + k;
+    let right = to - 1 - k;
+    let tmp = a[left];
+    a[left] = a[right];
+    a[right] = tmp;
+    k = k + 1;
+  }
+}
+
+// Rotates `a[0..n]` left by `mid` places using three reversals, so `a[mid..n]` comes before `a[0..mid]`.
+fn rotate_left_u64(mut a: [u64], n: u64, mid: u64)
+  requires mid <= n and n <= a.len
+  ensures forall i in 0..n - mid: a[i] == old(a)[mid + i]
+  ensures forall i in n - mid..n: a[i] == old(a)[i - (n - mid)]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+{
+  reverse_range_u64(mut a, 0, mid);
+  reverse_range_u64(mut a, mid, n);
+  reverse_range_u64(mut a, 0, n);
+}

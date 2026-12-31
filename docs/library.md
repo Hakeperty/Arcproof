@@ -797,3 +797,44 @@ fn main() {
 ```
 
 **Proven:** all array indices and key bounds; `table_find`, `table_put`, and `table_remove` guarantee that a found slot has `state[slot] == SLOT_USED` and its stored key bytes equal `key[from..to]`; `table_put` preserves `store[0..store_used]` and all other slots; `table_remove` modifies at most one slot from `SLOT_USED` to `SLOT_DELETED`; `table_count` counts used slots accurately. **Get-after-put** is proven via `table_put_from` and `table_find_and` using 1-variable linear probe-chain invariants (no `SLOT_EMPTY` precedes `res.step`): `tests/library/table_get_after_put.arcp` proves that calling `table_find_and` right after a successful `table_put_from` cannot return not-found.
+
+## sort_search: extra sorting and searching helpers
+
+Helpers for `u64` arrays complementing `sort_*.arcp` and `search.arcp`.
+
+| Function | What it gives |
+|---|---|
+| `sort_by_key_u64(keys, mut sorted_keys, n, mut perm)` | copies `keys[0..n]` into `sorted_keys[0..n]`, sorts it, and writes the stable permutation in `perm[0..n]` (inverse in `perm[n..2*n]`) without modifying `keys` |
+| `lower_bound_u64(a, n, x)` | first index `r` in sorted `a[0..n]` with `a[r] >= x`, or `n` |
+| `upper_bound_u64(a, n, x)` | first index `r` in sorted `a[0..n]` with `a[r] > x`, or `n` |
+| `unique_u64(mut a, n)` | removes consecutive duplicates from sorted `a[0..n]` in place; returns `new_n` with strictly increasing `a[0..new_n]` |
+| `reverse_range_u64(mut a, from, to)` | reverses `a[from..to]` in place, leaving outside elements unchanged |
+| `rotate_left_u64(mut a, n, mid)` | rotates `a[0..n]` left by `mid` places via three reversals |
+
+```arcp file=sort_search.arcp
+use "library/sort_search.arcp";
+
+fn main() {
+  let keys = [30u64, 10, 20, 10, 5];
+  let mut sorted_keys = [0u64; 5];
+  let mut perm = [0u64; 10];
+  sort_by_key_u64(keys, mut sorted_keys, 5, mut perm);
+  print(perm[0], " ", perm[1], " ", perm[2], " ", perm[3], " ", perm[4]);
+
+  let mut u = [1u64, 1, 2, 2, 3, 5];
+  let m = unique_u64(mut u, 6);
+  print(m, " ", lower_bound_u64(u, m, 2), " ", upper_bound_u64(u, m, 2));
+
+  let mut r = [1u64, 2, 3, 4, 5];
+  rotate_left_u64(mut r, 5, 2);
+  print(r[0], " ", r[1], " ", r[2], " ", r[3], " ", r[4]);
+}
+```
+
+```text
+4 1 3 2 0
+4 1 2
+3 4 5 1 2
+```
+
+Every function carries its full correctness contract and is proven.

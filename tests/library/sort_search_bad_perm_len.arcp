@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/sort_search.arcp";
+
+fn main() {
+  let keys = [3u64, 1, 2];
+  let mut sorted_keys = [0u64; 3];
+  let mut perm = [0u64; 5];
+  sort_by_key_u64(keys, mut sorted_keys, 3, mut perm);
+}

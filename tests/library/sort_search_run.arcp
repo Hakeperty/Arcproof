@@ -1,0 +1,23 @@
+// expect: proven
+use "library/sort_search.arcp";
+
+fn main() {
+  let keys = [30u64, 10, 20, 10, 5];
+  let mut sorted_keys = [0u64; 5];
+  let mut perm = [0u64; 10];
+  sort_by_key_u64(keys, mut sorted_keys, 5, mut perm);
+  print(perm[0], " ", perm[1], " ", perm[2], " ", perm[3], " ", perm[4]);
+  print(sorted_keys[0], " ", sorted_keys[1], " ", sorted_keys[2], " ", sorted_keys[3], " ", sorted_keys[4]);
+
+  let mut u = [1u64, 1, 2, 2, 2, 3, 5, 5];
+  let m = unique_u64(mut u, 8);
+  print(m, " ", u[0], " ", u[1], " ", u[2], " ", u[3]);
+
+  let lb = lower_bound_u64(u, m, 2);
+  let ub = upper_bound_u64(u, m, 2);
+  print(lb, " ", ub);
+
+  let mut r = [1u64, 2, 3, 4, 5];
+  rotate_left_u64(mut r, 5, 2);
+  print(r[0], " ", r[1], " ", r[2], " ", r[3], " ", r[4]);
+}

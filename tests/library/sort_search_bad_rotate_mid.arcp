@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/sort_search.arcp";
+
+fn main() {
+  let mut a = [1u64, 2, 3, 4];
+  rotate_left_u64(mut a, 4, 5);
+}

@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/sort_search.arcp";
+
+fn main() {
+  let mut a = [3u64, 1, 2];
+  let m = unique_u64(mut a, 3);
+  print(m);
+}

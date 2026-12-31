@@ -1,0 +1,32 @@
+// expect: proven
+use "library/sort_search.arcp";
+
+fn check_bounds() -> (ok: bool)
+  ensures ok
+{
+  let a = [10u64, 20, 20, 20, 30, 50];
+  if lower_bound_u64(a, 6, 20) != 1 { return false; }
+  if upper_bound_u64(a, 6, 20) != 4 { return false; }
+  if lower_bound_u64(a, 6, 25) != 4 { return false; }
+  if upper_bound_u64(a, 6, 25) != 4 { return false; }
+  if lower_bound_u64(a, 6, 5) != 0 { return false; }
+  return upper_bound_u64(a, 6, 99) == 6;
+}
+
+fn check_unique_rev_rot() -> (ok: bool)
+  ensures ok
+{
+  let mut a = [1u64, 1, 2, 3, 3, 5];
+  let m = unique_u64(mut a, 6);
+  if m == 0 or m > 6 or a[0] != 1 { return false; }
+  let mut b = [10u64, 20, 30, 40, 50];
+  reverse_range_u64(mut b, 1, 4);
+  if b[0] != 10 or b[1] != 40 or b[2] != 30 or b[3] != 20 or b[4] != 50 { return false; }
+  let mut c = [1u64, 2, 3, 4, 5];
+  rotate_left_u64(mut c, 5, 2);
+  return c[0] == 3 and c[1] == 4 and c[2] == 5 and c[3] == 1 and c[4] == 2;
+}
+
+fn main() {
+  print(check_bounds(), " ", check_unique_rev_rot());
+}
