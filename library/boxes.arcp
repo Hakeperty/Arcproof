@@ -1,0 +1,196 @@
+// Boxes for games and screens: do two of them touch, which part have they in common, and how far can one move until it stands at a wall.
+//
+// All numbers are whole: pixels, or parts of pixels when the program wants finer steps. y grows downwards, as on a screen.
+// A box has the points from x on and before x + width, and from y on and before y + height. So boxes side by side do not touch.
+
+const BOX_MOST: i64 = 1_000_000_000;
+
+struct Box {
+  x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+    }
+
+// The part that two boxes have in common. any is false when there is none, and then the box says nothing.
+struct Common {
+  any: bool,
+    box: Box,
+    }
+
+// How far a box went, and the number of the wall that stopped it.
+struct Slide {
+  way: i64,
+    wall: u64,
+    }
+
+// Is the box in the limits that all functions here ask for? The place is up to BOX_MOST from 0, and the sizes are 1 to BOX_MOST.
+fn box_fits(b: Box) -> (r: bool) = -BOX_MOST <= b.x and b.x <= BOX_MOST and -BOX_MOST <= b.y and b.y <= BOX_MOST and 1 <= b.width and b.width <= BOX_MOST and 1 <= b.height and b.height <= BOX_MOST;
+
+// Is the point in the box?
+fn box_has(box: Box, x: i64, y: i64) -> (r: bool)
+  requires box_fits(box)
+  = box.x <= x and x < box.x + box.width and box.y <= y and y < box.y + box.height;
+
+// Have the boxes a point in common?
+fn box_touch(a: Box, b: Box) -> (r: bool)
+  requires box_fits(a) and box_fits(b)
+  ensures r == (a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and b.y < a.y + a.height)
+  ensures r implies box_has(a, if a.x < b.x { b.x } else { a.x }, if a.y < b.y { b.y } else { a.y })
+  ensures r implies box_has(b, if a.x < b.x { b.x } else { a.x }, if a.y < b.y { b.y } else { a.y })
+  ensures not r implies forall x in a.x..a.x + a.width, y in a.y..a.y + a.height: not (b.x <= x and x < b.x + b.width and b.y <= y and y < b.y + b.height)
+{
+  return a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and b.y < a.y + a.height;
+}
+
+// The part that both boxes have: exactly the points that are in a and in b.
+fn box_common(a: Box, b: Box) -> (r: Common)
+  requires box_fits(a) and box_fits(b)
+  ensures box_fits(r.box)
+  ensures r.any == (a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and b.y < a.y + a.height)
+  ensures r.any implies r.box.x == (if a.x < b.x { b.x } else { a.x }) and r.box.y == (if a.y < b.y { b.y } else { a.y })
+  ensures r.any implies r.box.x + r.box.width == (if a.x + a.width < b.x + b.width { a.x + a.width } else { b.x + b.width })
+  ensures r.any implies r.box.y + r.box.height == (if a.y + a.height < b.y + b.height { a.y + a.height } else { b.y + b.height })
+  ensures not r.any implies forall x in a.x..a.x + a.width, y in a.y..a.y + a.height: not (b.x <= x and x < b.x + b.width and b.y <= y and y < b.y + b.height)
+  ensures r.any implies forall x in a.x..a.x + a.width, y in a.y..a.y + a.height: (b.x <= x and x < b.x + b.width and b.y <= y and y < b.y + b.height) == (r.box.x <= x and x < r.box.x + r.box.width and r.box.y <= y and y < r.box.y + r.box.height)
+{
+  if not box_touch(a, b) { return Common { any: false, box: a }; }
+  let mut left = a.x;
+  if b.x > left { left = b.x; }
+  let mut top = a.y;
+  if b.y > top { top = b.y; }
+  let mut right = a.x + a.width;
+  if b.x + b.width < right { right = b.x + b.width; }
+  let mut bottom = a.y + a.height;
+  if b.y + b.height < bottom { bottom = b.y + b.height; }
+  return Common {
+    any: true, box: Box {
+      x: left, y: top, width: right - left, height: bottom - top }
+  }
+  ;
+}
+
+// Puts a box back into an area, over the shortest way: a side that is outside goes to the edge, and the rest stays.
+fn box_keep(box: Box, area: Box) -> (r: Box)
+  requires box_fits(box) and box_fits(area) and box.width <= area.width and box.height <= area.height
+  ensures r.width == box.width and r.height == box.height
+  ensures area.x <= r.x and r.x + r.width <= area.x + area.width and area.y <= r.y and r.y + r.height <= area.y + area.height
+  ensures r.x == box.x or (box.x < area.x and r.x == area.x) or (box.x + box.width > area.x + area.width and r.x + r.width == area.x + area.width)
+  ensures r.y == box.y or (box.y < area.y and r.y == area.y) or (box.y + box.height > area.y + area.height and r.y + r.height == area.y + area.height)
+{
+  let mut x = box.x;
+  if x < area.x { x = area.x; }
+  if x + box.width > area.x + area.width { x = area.x + area.width - box.width; }
+  let mut y = box.y;
+  if y < area.y { y = area.y; }
+  if y + box.height > area.y + area.height { y = area.y + area.height - box.height; }
+  return Box {
+    x: x, y: y, width: box.width, height: box.height }
+  ;
+}
+
+// Moves a box to the right (or to the left, when way is below 0), until it stands at a wall. It starts in no wall, and is in none on the way: that is
+// proven for every single step, so it cannot jump through a thin wall. wall is the one that stopped it, or count when it went all the way.
+fn box_slide_x(box: Box, way: i64, walls: [Box], count: u64) -> (r: Slide)
+  requires count <= walls.len and -BOX_MOST <= way and way <= BOX_MOST
+  requires box_fits(box)
+  requires forall i in 0..count: -BOX_MOST <= walls[i].x and walls[i].x <= BOX_MOST and -BOX_MOST <= walls[i].y and walls[i].y <= BOX_MOST
+  requires forall i in 0..count: 1 <= walls[i].width and walls[i].width <= BOX_MOST and 1 <= walls[i].height and walls[i].height <= BOX_MOST
+  requires forall i in 0..count: (walls[i].y < box.y + box.height and box.y < walls[i].y + walls[i].height) implies box.x + 0 + box.width <= walls[i].x or walls[i].x + walls[i].width <= box.x + 0
+  ensures r.wall <= count
+  ensures way >= 0 implies 0 <= r.way and r.way <= way
+  ensures way <= 0 implies way <= r.way and r.way <= 0
+  ensures way >= 0 implies forall i in 0..count, d in 0..r.way + 1: (walls[i].y < box.y + box.height and box.y < walls[i].y + walls[i].height) implies box.x + d + box.width <= walls[i].x or walls[i].x + walls[i].width <= box.x + d
+  ensures way <= 0 implies forall i in 0..count, d in r.way..1: (walls[i].y < box.y + box.height and box.y < walls[i].y + walls[i].height) implies box.x + d + box.width <= walls[i].x or walls[i].x + walls[i].width <= box.x + d
+  ensures r.wall == count implies r.way == way
+  ensures (r.wall < count and way >= 0) implies r.way < way and walls[r.wall].x == box.x + r.way + box.width
+  ensures (r.wall < count and way <= 0) implies r.way > way and walls[r.wall].x + walls[r.wall].width == box.x + r.way
+  ensures r.wall < count implies walls[r.wall].y < box.y + box.height and box.y < walls[r.wall].y + walls[r.wall].height
+{
+  let mut go = way;
+  let mut wall = count;
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count and (wall < k or wall == count)
+    invariant way >= 0 implies 0 <= go and go <= way
+    invariant way <= 0 implies way <= go and go <= 0
+    invariant way >= 0 implies forall i in 0..k: (walls[i].y < box.y + box.height and box.y < walls[i].y + walls[i].height) implies box.x + go + box.width <= walls[i].x or walls[i].x + walls[i].width <= box.x
+    invariant way <= 0 implies forall i in 0..k: (walls[i].y < box.y + box.height and box.y < walls[i].y + walls[i].height) implies box.x + box.width <= walls[i].x or walls[i].x + walls[i].width <= box.x + go
+    invariant wall == count implies go == way
+    invariant (wall < count and way >= 0) implies go < way and walls[wall].x == box.x + go + box.width
+    invariant (wall < count and way <= 0) implies go > way and walls[wall].x + walls[wall].width == box.x + go
+    invariant wall < count implies walls[wall].y < box.y + box.height and box.y < walls[wall].y + walls[wall].height
+    decreases count - k
+  {
+    let other = walls[k];
+    if other.y < box.y + box.height and box.y < other.y + other.height {
+      let ahead = other.x - (box.x + box.width);
+      let behind = other.x + other.width - box.x;
+      if way > 0 and ahead >= 0 and ahead < go {
+        go = ahead;
+        wall = k;
+      }
+      if way < 0 and behind <= 0 and behind > go {
+        go = behind;
+        wall = k;
+      }
+    }
+    k += 1;
+  }
+  return Slide {
+    way: go, wall: wall }
+  ;
+}
+
+// Moves a box down (or up, when way is below 0), until it stands at a wall. It starts in no wall, and is in none on the way: that is
+// proven for every single step, so it cannot jump through a thin wall. wall is the one that stopped it, or count when it went all the way.
+fn box_slide_y(box: Box, way: i64, walls: [Box], count: u64) -> (r: Slide)
+  requires count <= walls.len and -BOX_MOST <= way and way <= BOX_MOST
+  requires box_fits(box)
+  requires forall i in 0..count: -BOX_MOST <= walls[i].x and walls[i].x <= BOX_MOST and -BOX_MOST <= walls[i].y and walls[i].y <= BOX_MOST
+  requires forall i in 0..count: 1 <= walls[i].width and walls[i].width <= BOX_MOST and 1 <= walls[i].height and walls[i].height <= BOX_MOST
+  requires forall i in 0..count: (walls[i].x < box.x + box.width and box.x < walls[i].x + walls[i].width) implies box.y + 0 + box.height <= walls[i].y or walls[i].y + walls[i].height <= box.y + 0
+  ensures r.wall <= count
+  ensures way >= 0 implies 0 <= r.way and r.way <= way
+  ensures way <= 0 implies way <= r.way and r.way <= 0
+  ensures way >= 0 implies forall i in 0..count, d in 0..r.way + 1: (walls[i].x < box.x + box.width and box.x < walls[i].x + walls[i].width) implies box.y + d + box.height <= walls[i].y or walls[i].y + walls[i].height <= box.y + d
+  ensures way <= 0 implies forall i in 0..count, d in r.way..1: (walls[i].x < box.x + box.width and box.x < walls[i].x + walls[i].width) implies box.y + d + box.height <= walls[i].y or walls[i].y + walls[i].height <= box.y + d
+  ensures r.wall == count implies r.way == way
+  ensures (r.wall < count and way >= 0) implies r.way < way and walls[r.wall].y == box.y + r.way + box.height
+  ensures (r.wall < count and way <= 0) implies r.way > way and walls[r.wall].y + walls[r.wall].height == box.y + r.way
+  ensures r.wall < count implies walls[r.wall].x < box.x + box.width and box.x < walls[r.wall].x + walls[r.wall].width
+{
+  let mut go = way;
+  let mut wall = count;
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count and (wall < k or wall == count)
+    invariant way >= 0 implies 0 <= go and go <= way
+    invariant way <= 0 implies way <= go and go <= 0
+    invariant way >= 0 implies forall i in 0..k: (walls[i].x < box.x + box.width and box.x < walls[i].x + walls[i].width) implies box.y + go + box.height <= walls[i].y or walls[i].y + walls[i].height <= box.y
+    invariant way <= 0 implies forall i in 0..k: (walls[i].x < box.x + box.width and box.x < walls[i].x + walls[i].width) implies box.y + box.height <= walls[i].y or walls[i].y + walls[i].height <= box.y + go
+    invariant wall == count implies go == way
+    invariant (wall < count and way >= 0) implies go < way and walls[wall].y == box.y + go + box.height
+    invariant (wall < count and way <= 0) implies go > way and walls[wall].y + walls[wall].height == box.y + go
+    invariant wall < count implies walls[wall].x < box.x + box.width and box.x < walls[wall].x + walls[wall].width
+    decreases count - k
+  {
+    let other = walls[k];
+    if other.x < box.x + box.width and box.x < other.x + other.width {
+      let ahead = other.y - (box.y + box.height);
+      let behind = other.y + other.height - box.y;
+      if way > 0 and ahead >= 0 and ahead < go {
+        go = ahead;
+        wall = k;
+      }
+      if way < 0 and behind <= 0 and behind > go {
+        go = behind;
+        wall = k;
+      }
+    }
+    k += 1;
+  }
+  return Slide {
+    way: go, wall: wall }
+  ;
+}

@@ -1005,6 +1005,40 @@ GET /index.html keep=true
 
 **Tested, not proven:** that every valid HTTP/1.1 head is accepted and every invalid one is refused (covered by `tests/library/http_cases.arcp`, 42 inputs).
 
+## boxes: do they touch, and moving to a wall
+
+Boxes for games and screens, in whole numbers. A box has the points from `x` on and before `x + width`, and from `y` on and before `y + height`; y grows downwards. So boxes side by side do not touch.
+
+| Function | What it does |
+|---|---|
+| `box_touch(a, b)` | whether the boxes have a point in common |
+| `box_common(a, b)` | `Common { any, box }`: the part that both have |
+| `box_has(box, x, y)` | whether the point is in the box |
+| `box_keep(box, area)` | the box, put back into the area over the shortest way |
+| `box_slide_x(box, way, walls, count)` | `Slide { way, wall }`: how far the box can go to the right (or to the left, when `way` is below 0), and the number of the wall that stopped it, or `count` |
+| `box_slide_y(box, way, walls, count)` | the same down, or up |
+| `box_fits(box)` | the limits: a place up to 1,000,000,000 from 0, and sizes from 1 to 1,000,000,000 |
+
+**A box never goes through a wall, however fast it is.** `box_slide_x` promises for every single step on the way that the box is in no wall, and that it stopped only at the end of the way or right at a wall. It asks that the box starts in no wall. To move in both directions, slide in x, put the box there, and slide in y.
+
+```arcp file=boxes.arcp
+use "library/boxes.arcp";
+
+fn main() {
+  let walls = [Box { x: 100, y: 0, width: 1, height: 50 }, Box { x: 0, y: 40, width: 200, height: 10 }];
+  let player = Box { x: 10, y: 10, width: 16, height: 16 };
+  let s = box_slide_x(player, 5000, walls, 2);
+  print("right ", s.way, ", wall ", s.wall);
+  let d = box_slide_y(player, 9, walls, 2);
+  print("down ", d.way, ", wall ", d.wall);
+}
+```
+
+```text
+right 74, wall 0
+down 9, wall 2
+```
+
 ## vector: growable list of numbers
 
 A growable list of `u64` numbers stored in a fixed array `a` given by the caller, with active count `n` (`n <= a.len`). Active elements live in `a[0..n]`.

@@ -1,0 +1,18 @@
+// expect: proven
+// A point in both boxes is in the common part.
+use "library/boxes.arcp";
+
+fn both(a: Box, b: Box, x: i64, y: i64) -> (r: bool)
+  requires box_fits(a) and box_fits(b)
+  requires box_has(a, x, y) and box_has(b, x, y)
+  ensures r
+{
+  let c = box_common(a, b);
+  return c.any and box_has(c.box, x, y);
+}
+
+fn main() {
+  print(both(Box {
+    x: 0, y: 0, width: 10, height: 10 }, Box {
+      x: 5, y: 5, width: 10, height: 10 }, 7, 9));
+    }

@@ -1,0 +1,12 @@
+// expect: refused AP0302
+// There are only two walls.
+use "library/boxes.arcp";
+
+fn main() {
+  let walls = [Box {
+    x: 20, y: 0, width: 5, height: 5 };
+    2];
+    let s = box_slide_y(Box {
+      x: 0, y: 0, width: 5, height: 5 }, 3, walls, 3);
+      print(s.way);
+    }

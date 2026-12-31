@@ -1,0 +1,17 @@
+// expect: proven
+// A box that is inside stays where it is.
+use "library/boxes.arcp";
+
+fn claim() -> (r: bool)
+  ensures r
+{
+  let k = box_keep(Box {
+    x: 3, y: 4, width: 5, height: 5 }, Box {
+      x: 0, y: 0, width: 20, height: 20 }
+    );
+    return k.x == 3 and k.y == 4;
+  }
+
+  fn main() {
+    print(claim());
+  }
