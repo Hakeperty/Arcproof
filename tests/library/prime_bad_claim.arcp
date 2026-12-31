@@ -1,0 +1,15 @@
+// expect: refused AP0303
+// Not every number has a small factor.
+use "library/prime.arcp";
+
+fn small(n: u64) -> (r: u64)
+  requires 2 <= n and n <= 1000
+  ensures r <= 31
+{
+  let f = smallest_factor(n);
+  return f.value;
+}
+
+fn main() {
+  print(small(91));
+}

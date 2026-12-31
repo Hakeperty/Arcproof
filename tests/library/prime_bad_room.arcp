@@ -1,0 +1,9 @@
+// expect: refused AP0302
+// The table needs a place for every number.
+use "library/prime.arcp";
+
+fn main() {
+  let mut low = [0u64; 50];
+  let mut times = [0u64; 50];
+  prime_table(mut low, mut times, 51);
+}

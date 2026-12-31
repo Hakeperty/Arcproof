@@ -1,0 +1,8 @@
+// expect: refused AP0302
+// 1 has no factor from 2 on.
+use "library/prime.arcp";
+
+fn main() {
+  let f = smallest_factor(1);
+  print(f.value);
+}

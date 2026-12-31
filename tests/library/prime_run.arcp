@@ -1,0 +1,67 @@
+// expect: proven
+// All smallest factors below 100000, known hard numbers for the test of Miller and Rabin, and 200 numbers in a row near 2^63.
+use "library/prime.arcp";
+
+struct Seen {
+  count: u64,
+  last: u64,
+  sum: u64,
+}
+
+fn table(n: u64) -> (r: Seen)
+  requires n <= 100000
+{
+  let mut low = [0u64; 100000];
+  let mut times = [0u64; 100000];
+  prime_table(mut low, mut times, n);
+  let mut count: u64 = 0;
+  let mut last: u64 = 0;
+  let mut sum: u64 = 0;
+  let mut k: u64 = 2;
+  while k < n
+    invariant 2 <= k and count <= k and sum < 1000003
+    decreases n - k
+  {
+    if low[k] == k {
+      count += 1;
+      last = k;
+    }
+    sum = (sum * 31 + low[k] % 1000003) % 1000003;
+    k += 1;
+  }
+  return Seen { count: count, last: last, sum: sum };
+}
+
+fn in_a_row(from: u64) -> (count: u64)
+  requires from <= 10000000000000000000
+{
+  let mut count: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 200
+    invariant count <= k
+    decreases 200 - k
+  {
+    if is_prime(from + k) { count += 1; }
+    k += 1;
+  }
+  return count;
+}
+
+fn main() {
+  let t = table(100000);
+  print(t.count, " ", t.last, " ", t.sum);
+  let numbers = [4294967291u64, 4294967296, 4294967311, 4759123141, 341550071728321, 3825123056546413051, 1000000016000000063, 2305843009213693951, 2305843009213693953, 18446744073709551557, 18446744073709551556, 18446744073709551615, 3215031751, 18446744065119617029, 1, 0, 2];
+  let mut k: u64 = 0;
+  while k < 17
+    decreases 17 - k
+  {
+    let n = numbers[k];
+    if is_prime(n) { print(n, " prime"); } else { print(n, " no"); }
+    k += 1;
+  }
+  print(in_a_row(9223372036854775783));
+  let f = smallest_factor(600851475143);
+  print(f.value, " ", f.times);
+  let g = smallest_factor(4293001441);
+  print(g.value, " ", g.times);
+}
