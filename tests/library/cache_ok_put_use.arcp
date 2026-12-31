@@ -1,0 +1,20 @@
+// expect: proven
+// What was remembered last is always found.
+use "library/cache.arcp";
+
+fn again(mut keys: [u64; 8], mut values: [u64; 8], n: u64, key: u64, value: u64) -> (r: bool)
+  requires n <= 8
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]
+  ensures r
+{
+  let p = cache_put(mut keys, mut values, n, 8, key, value);
+  let found = cache_use(mut keys, mut values, p.count, key);
+  return found and values[0] == value;
+}
+
+fn main() {
+  let mut keys = [0u64; 8];
+  let mut values = [0u64; 8];
+  let r = again(mut keys, mut values, 0, 7, 70);
+  print(r);
+}

@@ -1,0 +1,22 @@
+// expect: proven
+// The key that was first before is the second one after a new one.
+use "library/cache.arcp";
+
+fn second(mut keys: [u64; 8], mut values: [u64; 8], n: u64, key: u64) -> (r: bool)
+  requires n <= 8
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]
+  requires n > 0 and keys[0] != key
+  requires forall i in 0..n: keys[i] != key
+  ensures r
+{
+  let first = keys[0];
+  let p = cache_put(mut keys, mut values, n, 8, key, 1);
+  return p.count >= 2 and keys[1] == first;
+}
+
+fn main() {
+  let mut keys = [0u64; 8];
+  let mut values = [0u64; 8];
+  let r = second(mut keys, mut values, 1, 7);
+  print(r);
+}

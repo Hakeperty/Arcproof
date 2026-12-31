@@ -1,0 +1,138 @@
+// A small cache: it remembers the values of the keys that were used last, and forgets the one that was not used for the longest time (LRU).
+//
+// The keys stand in the order of their use: keys[0] was used last, and keys[n - 1] is the next one to be forgotten. values[i] belongs to
+// keys[i], and no key is there twice. A look and a change go through the n keys, so this is for up to some hundred of them.
+
+// What cache_put did: how many keys there are now, and which one had to go, when there was no room.
+struct CachePut {
+  count: u64,
+    full: bool,
+    key: u64,
+    value: u64,
+    }
+
+// The place of the key, or n. Changes nothing, also not the order.
+fn cache_find(keys: [u64], n: u64, key: u64) -> (r: u64)
+  requires n <= keys.len
+  ensures r <= n
+  ensures forall i in 0..r: keys[i] != key
+  ensures r < n implies keys[r] == key
+{
+  let mut k: u64 = 0;
+  while k < n and keys[k] != key
+    invariant k <= n
+    invariant forall i in 0..k: keys[i] != key
+    decreases n - k
+  {
+    k += 1;
+  }
+  return k;
+}
+
+// Moves the first p entries back by one place, over the one at p, and puts this key and value at the front.
+fn cache_front(mut keys: [u64], mut values: [u64], p: u64, key: u64, value: u64)
+  requires p < keys.len and p < values.len
+  ensures keys[0] == key and values[0] == value
+  ensures forall i in 0..p: keys[i + 1] == old(keys)[i] and values[i + 1] == old(values)[i]
+  ensures forall i in p + 1..keys.len: keys[i] == old(keys)[i]
+  ensures forall i in p + 1..values.len: values[i] == old(values)[i]
+{
+  let mut k = p;
+  while k > 0
+    invariant k <= p
+    invariant forall i in 0..k: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+    invariant forall i in k..p: keys[i + 1] == old(keys)[i] and values[i + 1] == old(values)[i]
+    invariant forall i in p + 1..keys.len: keys[i] == old(keys)[i]
+    invariant forall i in p + 1..values.len: values[i] == old(values)[i]
+    decreases k
+  {
+    keys[k] = keys[k - 1];
+    values[k] = values[k - 1];
+    k -= 1;
+  }
+  keys[0] = key;
+  values[0] = value;
+}
+
+// Looks for the key and counts that as a use. When the result is true, the key was there: it is the first one now, and values[0] is its
+// value. When it is false, nothing changed.
+fn cache_use(mut keys: [u64], mut values: [u64], n: u64, key: u64) -> (r: bool)
+  requires n <= keys.len and n <= values.len
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]
+  ensures r != (forall i in 0..n: old(keys)[i] != key)
+  ensures r implies 0 < n and keys[0] == key
+  ensures r implies forall i in 0..n: old(keys)[i] == key implies values[0] == old(values)[i]
+  ensures r implies forall i in 0..n, j in 0..n: (old(keys)[j] == key and i < j) implies keys[i + 1] == old(keys)[i] and values[i + 1] == old(values)[i]
+  ensures r implies forall i in 0..n, j in 0..n: (old(keys)[j] == key and i > j) implies keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures not r implies forall i in 0..n: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]
+{
+  let p = cache_find(keys, n, key);
+  if p == n { return false; }
+  let value = values[p];
+  cache_front(mut keys, mut values, p, key, value);
+  return true;
+}
+
+// Remembers a value for the key, which is the first one then. room is how many keys the cache may have. When the key is new and there is
+// no room, the key that was not used for the longest time has to go: full is true, and key and value are what was forgotten.
+fn cache_put(mut keys: [u64], mut values: [u64], n: u64, room: u64, key: u64, value: u64) -> (r: CachePut)
+  requires n <= room and 1 <= room and room <= keys.len and room <= values.len
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]
+  ensures keys[0] == key and values[0] == value
+  ensures (forall i in 0..n: old(keys)[i] != key) implies r.count == (if n < room { n + 1 } else { n }) and r.full == (n == room)
+  ensures not (forall i in 0..n: old(keys)[i] != key) implies r.count == n and not r.full
+  ensures r.full implies r.key == old(keys)[n - 1] and r.value == old(values)[n - 1]
+  ensures (forall i in 0..n: old(keys)[i] != key) implies forall i in 0..r.count - 1: keys[i + 1] == old(keys)[i] and values[i + 1] == old(values)[i]
+  ensures forall i in 0..n, j in 0..n: (old(keys)[j] == key and i < j) implies keys[i + 1] == old(keys)[i] and values[i + 1] == old(values)[i]
+  ensures forall i in 0..n, j in 0..n: (old(keys)[j] == key and i > j) implies keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures forall i in 0..r.count, j in 0..r.count: i < j implies keys[i] != keys[j]
+{
+  let p = cache_find(keys, n, key);
+  if p < n {
+    cache_front(mut keys, mut values, p, key, value);
+    return CachePut {
+      count: n, full: false, key: 0, value: 0 }
+    ;
+  }
+  if n < room {
+    cache_front(mut keys, mut values, n, key, value);
+    return CachePut {
+      count: n + 1, full: false, key: 0, value: 0 }
+    ;
+  }
+  let last = keys[n - 1];
+  let gone = values[n - 1];
+  cache_front(mut keys, mut values, n - 1, key, value);
+  return CachePut {
+    count: n, full: true, key: last, value: gone }
+  ;
+}
+
+// Forgets the key, for example because its value is no longer right. The result is the new n. The others keep their order.
+fn cache_forget(mut keys: [u64], mut values: [u64], n: u64, key: u64) -> (r: u64)
+  requires n <= keys.len and n <= values.len
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]
+  ensures r == n or r + 1 == n
+  ensures (r == n) == (forall i in 0..n: old(keys)[i] != key)
+  ensures r == n implies forall i in 0..n: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures forall i in 0..n, j in 0..n: (old(keys)[j] == key and i < j) implies keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures forall i in 1..n, j in 0..n: (old(keys)[j] == key and i > j) implies keys[i - 1] == old(keys)[i] and values[i - 1] == old(values)[i]
+  ensures forall i in 0..r, j in 0..r: i < j implies keys[i] != keys[j]
+{
+  let p = cache_find(keys, n, key);
+  if p == n { return n; }
+  let mut k = p + 1;
+  while k < n
+    invariant p < k and k <= n
+    invariant forall i in 0..p: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+    invariant forall i in p + 1..k: keys[i - 1] == old(keys)[i] and values[i - 1] == old(values)[i]
+    invariant forall i in k..n: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+    decreases n - k
+  {
+    keys[k - 1] = keys[k];
+    values[k - 1] = values[k];
+    k += 1;
+  }
+  return n - 1;
+}

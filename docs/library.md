@@ -349,6 +349,41 @@ fn main() {
 error_text there is no such file or folder
 ```
 
+## cache: the values that were used last (LRU)
+
+For values that take long to make: remember them, and make them again only when they were forgotten. When the cache is full, the key that was not used for the longest time has to go.
+
+| Function | What it does |
+|---|---|
+| `cache_use(mut keys, mut values, n, key)` | looks for the key. When the result is `true`, its value is `values[0]`, and the key counts as just used |
+| `cache_put(mut keys, mut values, n, room, key, value)` | remembers a value, for at most `room` keys. The result is a `CachePut { count, full, key, value }`: the new n, and when `full` is `true`, the key and the value that had to go |
+| `cache_forget(mut keys, mut values, n, key)` | forgets the key. The result is the new n |
+| `cache_find(keys, n, key)` | the place of the key, or n. Does not count as a use |
+
+The keys stand in the order of their use, `keys[0]` first. An empty cache is `n = 0`; nothing has to be set up. Each function goes through the n keys, so this is for up to some hundred.
+
+```arcp file=cache.arcp
+use "library/cache.arcp";
+
+fn main() {
+  let mut keys = [0u64; 2];
+  let mut values = [0u64; 2];
+  let a = cache_put(mut keys, mut values, 0, 2, 10, 100);
+  let b = cache_put(mut keys, mut values, a.count, 2, 20, 200);
+  let found = cache_use(mut keys, mut values, b.count, 10);
+  print(found, " ", values[0]);
+  let c = cache_put(mut keys, mut values, b.count, 2, 30, 300);
+  print(c.full, ", key ", c.key, " was forgotten");
+}
+```
+
+```text
+true 100
+true, key 20 was forgotten
+```
+
+**Proven**: exactly which key is at which place after every call, so also that the forgotten one is the one that was not used for the longest time. In a loop, repeat the rule that no key is there twice: `forall i in 0..n, j in 0..n: i < j implies keys[i] != keys[j]`.
+
 ## sort: with the same elements
 
 `sort_i64(mut a, n, mut t)` brings the first n elements into order, the smallest first; equal ones keep their order. Each type has a

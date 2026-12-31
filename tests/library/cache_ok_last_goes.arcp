@@ -1,0 +1,20 @@
+// expect: proven
+// With a full cache, a new key drives out the last one.
+use "library/cache.arcp";
+
+fn goes(mut keys: [u64; 3], mut values: [u64; 3], key: u64) -> (r: bool)
+  requires keys[0] != keys[1] and keys[0] != keys[2] and keys[1] != keys[2]
+  requires key != keys[0] and key != keys[1] and key != keys[2]
+  ensures r
+{
+  let last = keys[2];
+  let p = cache_put(mut keys, mut values, 3, 3, key, 1);
+  return p.full and p.key == last;
+}
+
+fn main() {
+  let mut keys: [u64; 3] = [1, 2, 3];
+  let mut values: [u64; 3] = [10, 20, 30];
+  let r = goes(mut keys, mut values, 4);
+  print(r);
+}
