@@ -3,7 +3,6 @@
 use "library/motion.arcp";
 
 fn main() {
-  let m = motion_bounce(Motion {
-    place: 5, speed: 11 }, 0, 10);
+  let m = motion_bounce(Motion { place: 5, speed: 11 }, 0, 10);
     print(m.place);
   }

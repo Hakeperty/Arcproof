@@ -5,9 +5,7 @@ use "library/motion.arcp";
 fn bounces(start: i64, speed: i64, high: i64, steps: u64) -> (r: i64)
   requires 0 <= start and start <= high and high <= 10000 and -high <= speed and speed <= high
 {
-  let mut m = Motion {
-    place: start, speed: speed }
-  ;
+  let mut m = Motion { place: start, speed: speed };
   let mut k: u64 = 0;
   while k < steps
     invariant 0 <= m.place and m.place <= high and -high <= m.speed and m.speed <= high
@@ -22,8 +20,7 @@ fn bounces(start: i64, speed: i64, high: i64, steps: u64) -> (r: i64)
 fn fall(steps: i64) -> (r: Motion)
   requires 0 <= steps and steps <= 100
 {
-  return motion_steps(Motion {
-    place: 0, speed: 0 }, 3, 100, steps);
+  return motion_steps(Motion { place: 0, speed: 0 }, 3, 100, steps);
   }
 
   fn main() {
