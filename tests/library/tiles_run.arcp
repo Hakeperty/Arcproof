@@ -1,0 +1,78 @@
+// expect: proven
+// 1000 maps of 9 by 8 tiles. The number comes from a Python version.
+use "library/tiles.arcp";
+
+fn round(seed: u64, before: u64) -> (r: u64)
+  requires seed < 1000000 and before < 1000003
+  ensures r < 1000003
+{
+  let n: u64 = 72;
+  let mut open = [false; 72];
+  let mut dist = [0u64; 72];
+  let mut q = [0u64; 72];
+  let mut at = [0u64; 72];
+  let mut way = [0u64; 72];
+  let mut s = seed;
+  let mut p: u64 = 0;
+  while p < n
+    invariant p <= n and s < 1000000
+    invariant forall v in 0..9: not open[v]
+    invariant forall v in 63..n: not open[v]
+    decreases n - p
+  {
+    s = (s * 7621 + 1) % 999983;
+    if p >= 9 and p < 63 and p % 9 != 0 { open[p] = s % 100 >= 30; }
+    p += 1;
+  }
+  open[10] = true;
+  let count = tiles_distances(open, n, 9, 10, mut dist, mut q, mut at);
+  let mut sum = (before * 31 + count) % 1000003;
+  let mut goal: u64 = 10;
+  p = 0;
+  while p < n
+    invariant p <= n and sum < 1000003 and goal < n and dist[goal] != TILES_FAR
+    decreases n - p
+  {
+    let d = dist[p];
+    let mut add: u64 = 0;
+    if d < n {
+      add = d + 1;
+      if d > dist[goal] or (d == dist[goal] and p < goal) { goal = p; }
+    }
+    sum = (sum * 31 + add) % 1000003;
+    p += 1;
+  }
+  let steps = tiles_way(open, n, 9, 10, dist, goal, mut way);
+  return (sum * 31 + steps) % 1000003;
+}
+
+fn next_seed(seed: u64, times: u64) -> (r: u64)
+  requires seed < 1000000
+  ensures r < 1000000
+{
+  let mut s = seed;
+  let mut k: u64 = 0;
+  while k < times
+    invariant s < 1000000
+    decreases times - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    k += 1;
+  }
+  return s;
+}
+
+fn main() {
+  let mut s: u64 = 3;
+  let mut sum: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 1000
+    invariant s < 1000000 and sum < 1000003
+    decreases 1000 - k
+  {
+    sum = round(s, sum);
+    s = next_seed(s, 72);
+    k += 1;
+  }
+  print(sum);
+}

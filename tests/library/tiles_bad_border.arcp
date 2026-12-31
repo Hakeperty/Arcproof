@@ -1,0 +1,14 @@
+// expect: refused AP0302
+// The first row has an open tile, so a step up would leave the map.
+use "library/tiles.arcp";
+
+fn main() {
+  let mut open = [false; 20];
+  let mut dist = [0u64; 20];
+  let mut q = [0u64; 20];
+  let mut at = [0u64; 20];
+  open[6] = true;
+  open[2] = true;
+  let count = tiles_distances(open, 20, 5, 6, mut dist, mut q, mut at);
+  print(count);
+}

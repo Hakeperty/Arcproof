@@ -1,0 +1,211 @@
+// Maps of tiles: which tiles can be reached from a start, and how many steps away are they?
+//
+// The map is one array, row behind row, and width is the length of a row: the tile in column x of row y is number y * width + x.
+// A step goes to the left (p - 1), to the right (p + 1), up (p - width) or down (p + width), and only from an open tile to an open one.
+// The first and the last row must be closed, so a step cannot leave the array. Close also the first or the last column: otherwise a step
+// to the right of the last column comes out at the start of the next row, because that is the next number.
+
+// Stands for "cannot be reached".
+const TILES_FAR: u64 = 18446744073709551615;
+
+// Puts tile c at place k of the queue. The one that was there takes the old place of c.
+fn tiles_place(mut q: [u64], mut at: [u64], n: u64, k: u64, c: u64)
+  requires n <= q.len and n <= at.len and k < n and c < n
+  requires forall v in 0..n: at[v] < n
+  requires forall i in 0..n: q[i] < n
+  requires forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures forall v in 0..n: at[v] < n
+  ensures forall i in 0..n: q[i] < n
+  ensures forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures at[c] == k
+  ensures forall v in 0..n: (v != c and old(at)[v] != k) implies at[v] == old(at)[v]
+  ensures forall v in 0..n: (v != c and old(at)[v] == k) implies at[v] == old(at)[c] and at[v] != k
+{
+  let j = at[c];
+  let w = q[k];
+  q[j] = w;
+  at[w] = j;
+  q[k] = c;
+  at[c] = k;
+}
+
+// Looks at tile c, which is next to x. A new one gets its distance and goes to the end of the queue. The result is the new end.
+fn tiles_visit(open: [bool], n: u64, width: u64, start: u64, mut dist: [u64], mut q: [u64], mut at: [u64], head: u64, tail: u64, x: u64, c: u64) -> (r: u64)
+  requires 1 <= width and width <= n and n <= open.len and n <= dist.len and n <= q.len and n <= at.len
+  requires start < n and head < tail and tail <= n and x < n and c < n and at[x] == head
+  requires c == x or c + 1 == x or c == x + 1 or c + width == x or c == x + width
+  requires forall v in 0..n: at[v] < n
+  requires forall i in 0..n: q[i] < n
+  requires forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  requires dist[start] == 0
+  requires forall v in 0..n: (at[v] < tail) == (dist[v] != TILES_FAR)
+  requires forall v in 0..n: at[v] < tail implies open[v] and dist[v] <= dist[x] + 1 and dist[v] <= at[v]
+  requires forall v in 0..n: (head <= at[v] and at[v] < tail) implies dist[x] <= dist[v]
+  requires forall v in 0..n, w in 0..n: (at[v] <= at[w] and at[w] < tail) implies dist[v] <= dist[w]
+  requires forall v in width..n - width: (v != start and dist[v] != TILES_FAR) implies dist[v - 1] + 1 == dist[v] or dist[v + 1] + 1 == dist[v] or dist[v - width] + 1 == dist[v] or dist[v + width] + 1 == dist[v]
+  ensures tail <= r and r <= n
+  ensures open[c] implies dist[c] != TILES_FAR and dist[c] <= dist[x] + 1
+  ensures forall v in 0..n: old(at)[v] < tail implies dist[v] == old(dist)[v] and at[v] == old(at)[v]
+  ensures forall v in 0..n: at[v] < tail implies dist[v] == old(dist)[v] and at[v] == old(at)[v]
+  ensures forall v in 0..n: at[v] < n
+  ensures forall i in 0..n: q[i] < n
+  ensures forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures dist[start] == 0
+  ensures forall v in 0..n: (at[v] < r) == (dist[v] != TILES_FAR)
+  ensures forall v in 0..n: at[v] < r implies open[v] and dist[v] <= dist[x] + 1 and dist[v] <= at[v]
+  ensures forall v in 0..n: (head <= at[v] and at[v] < r) implies dist[x] <= dist[v]
+  ensures forall v in 0..n, w in 0..n: (at[v] <= at[w] and at[w] < r) implies dist[v] <= dist[w]
+  ensures forall v in width..n - width: (v != start and dist[v] != TILES_FAR) implies dist[v - 1] + 1 == dist[v] or dist[v + 1] + 1 == dist[v] or dist[v - width] + 1 == dist[v] or dist[v + width] + 1 == dist[v]
+{
+  if open[c] and dist[c] == TILES_FAR {
+    let d = dist[x] + 1;
+    tiles_place(mut q, mut at, n, tail, c);
+    dist[c] = d;
+    return tail + 1;
+  }
+  return tail;
+}
+
+// Looks at all four tiles next to x, which is at the head of the queue. The result is the new end of the queue.
+fn tiles_around(open: [bool], n: u64, width: u64, start: u64, mut dist: [u64], mut q: [u64], mut at: [u64], head: u64, tail: u64, x: u64) -> (r: u64)
+  requires 1 <= width and width <= n and n <= open.len and n <= dist.len and n <= q.len and n <= at.len
+  requires start < n and head < tail and tail <= n and x < n and at[x] == head
+  requires forall v in 0..n: at[v] < n
+  requires forall i in 0..n: q[i] < n
+  requires forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  requires dist[start] == 0
+  requires forall v in 0..n: (at[v] < tail) == (dist[v] != TILES_FAR)
+  requires forall v in 0..n: at[v] < tail implies open[v] and dist[v] <= dist[x] + 1 and dist[v] <= at[v]
+  requires forall v in 0..n: (head <= at[v] and at[v] < tail) implies dist[x] <= dist[v]
+  requires forall v in 0..n, w in 0..n: (at[v] <= at[w] and at[w] < tail) implies dist[v] <= dist[w]
+  requires forall v in width..n - width: (v != start and dist[v] != TILES_FAR) implies dist[v - 1] + 1 == dist[v] or dist[v + 1] + 1 == dist[v] or dist[v - width] + 1 == dist[v] or dist[v + width] + 1 == dist[v]
+  ensures tail <= r and r <= n
+  ensures (width <= x and x < n - width and open[x - 1]) implies dist[x - 1] != TILES_FAR and dist[x - 1] <= dist[x] + 1
+  ensures (width <= x and x < n - width and open[x + 1]) implies dist[x + 1] != TILES_FAR and dist[x + 1] <= dist[x] + 1
+  ensures (width <= x and x < n - width and open[x - width]) implies dist[x - width] != TILES_FAR and dist[x - width] <= dist[x] + 1
+  ensures (width <= x and x < n - width and open[x + width]) implies dist[x + width] != TILES_FAR and dist[x + width] <= dist[x] + 1
+  ensures forall v in 0..n: old(at)[v] < tail implies dist[v] == old(dist)[v] and at[v] == old(at)[v]
+  ensures forall v in 0..n: at[v] < tail implies dist[v] == old(dist)[v] and at[v] == old(at)[v]
+  ensures forall v in 0..n: at[v] < n
+  ensures forall i in 0..n: q[i] < n
+  ensures forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures dist[start] == 0
+  ensures forall v in 0..n: (at[v] < r) == (dist[v] != TILES_FAR)
+  ensures forall v in 0..n: at[v] < r implies open[v] and dist[v] <= dist[x] + 1 and dist[v] <= at[v]
+  ensures forall v in 0..n: (head <= at[v] and at[v] < r) implies dist[x] <= dist[v]
+  ensures forall v in 0..n, w in 0..n: (at[v] <= at[w] and at[w] < r) implies dist[v] <= dist[w]
+  ensures forall v in width..n - width: (v != start and dist[v] != TILES_FAR) implies dist[v - 1] + 1 == dist[v] or dist[v + 1] + 1 == dist[v] or dist[v - width] + 1 == dist[v] or dist[v + width] + 1 == dist[v]
+{
+  if x < width or x >= n - width { return tail; }
+  let a = tiles_visit(open, n, width, start, mut dist, mut q, mut at, head, tail, x, x - 1);
+  let b = tiles_visit(open, n, width, start, mut dist, mut q, mut at, head, a, x, x + 1);
+  let c = tiles_visit(open, n, width, start, mut dist, mut q, mut at, head, b, x, x - width);
+  let d = tiles_visit(open, n, width, start, mut dist, mut q, mut at, head, c, x, x + width);
+  return d;
+}
+
+// Everything that can be reached from start, and in how many steps: dist[p] is the least number of steps to p, or TILES_FAR.
+// The result says how many tiles these are; start counts. q and at are places to work in.
+fn tiles_distances(open: [bool], n: u64, width: u64, start: u64, mut dist: [u64], mut q: [u64], mut at: [u64]) -> (r: u64)
+  requires 1 <= width and width <= n / 2 and n <= open.len and n <= dist.len and n <= q.len and n <= at.len
+  requires forall v in 0..width: not open[v]
+  requires forall v in n - width..n: not open[v]
+  requires start < n and open[start]
+  ensures 1 <= r and r <= n
+  ensures dist[start] == 0
+  ensures forall v in 0..n: dist[v] == TILES_FAR or (dist[v] < n and open[v])
+  ensures forall v in width..n - width: (dist[v] != TILES_FAR and open[v - 1]) implies dist[v - 1] != TILES_FAR and dist[v - 1] <= dist[v] + 1
+  ensures forall v in width..n - width: (dist[v] != TILES_FAR and open[v + 1]) implies dist[v + 1] != TILES_FAR and dist[v + 1] <= dist[v] + 1
+  ensures forall v in width..n - width: (dist[v] != TILES_FAR and open[v - width]) implies dist[v - width] != TILES_FAR and dist[v - width] <= dist[v] + 1
+  ensures forall v in width..n - width: (dist[v] != TILES_FAR and open[v + width]) implies dist[v + width] != TILES_FAR and dist[v + width] <= dist[v] + 1
+  ensures forall v in width..n - width: (v != start and dist[v] != TILES_FAR) implies dist[v - 1] + 1 == dist[v] or dist[v + 1] + 1 == dist[v] or dist[v - width] + 1 == dist[v] or dist[v + width] + 1 == dist[v]
+  ensures forall v in 0..n: at[v] < n
+  ensures forall i in 0..n: q[i] < n
+  ensures forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures forall v in 0..n: (at[v] < r) == (dist[v] != TILES_FAR)
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall v in 0..k: dist[v] == TILES_FAR and q[v] == v and at[v] == v
+    decreases n - k
+  {
+    dist[k] = TILES_FAR;
+    q[k] = k;
+    at[k] = k;
+    k += 1;
+  }
+  tiles_place(mut q, mut at, n, 0, start);
+  dist[start] = 0;
+  let mut head: u64 = 0;
+  let mut tail: u64 = 1;
+  let mut level: u64 = 0;
+  while head < tail
+    invariant head <= tail and 1 <= tail and tail <= n
+    invariant forall v in 0..n: at[v] < n
+    invariant forall i in 0..n: q[i] < n
+    invariant forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+    invariant dist[start] == 0
+    invariant forall v in 0..n: (at[v] < tail) == (dist[v] != TILES_FAR)
+    invariant forall v in 0..n: at[v] < tail implies open[v] and dist[v] <= level + 1 and dist[v] <= at[v]
+    invariant forall v in 0..n: (head <= at[v] and at[v] < tail) implies level <= dist[v]
+    invariant forall v in 0..n, w in 0..n: (at[v] <= at[w] and at[w] < tail) implies dist[v] <= dist[w]
+    invariant forall v in width..n - width: (v != start and dist[v] != TILES_FAR) implies dist[v - 1] + 1 == dist[v] or dist[v + 1] + 1 == dist[v] or dist[v - width] + 1 == dist[v] or dist[v + width] + 1 == dist[v]
+    invariant forall v in width..n - width: (at[v] < head and open[v - 1]) implies dist[v - 1] != TILES_FAR and dist[v - 1] <= dist[v] + 1
+    invariant forall v in width..n - width: (at[v] < head and open[v + 1]) implies dist[v + 1] != TILES_FAR and dist[v + 1] <= dist[v] + 1
+    invariant forall v in width..n - width: (at[v] < head and open[v - width]) implies dist[v - width] != TILES_FAR and dist[v - width] <= dist[v] + 1
+    invariant forall v in width..n - width: (at[v] < head and open[v + width]) implies dist[v + width] != TILES_FAR and dist[v + width] <= dist[v] + 1
+    decreases n - head
+  {
+    let x = q[head];
+    level = dist[x];
+    tail = tiles_around(open, n, width, start, mut dist, mut q, mut at, head, tail, x);
+    head += 1;
+  }
+  return tail;
+}
+
+// The next tile on a shortest way from p back to start.
+fn tiles_back(n: u64, width: u64, start: u64, dist: [u64], p: u64) -> (r: u64)
+  requires 1 <= width and width <= p and p < n - width and width <= n and n <= dist.len and p != start and dist[p] != TILES_FAR
+  requires forall v in width..n - width: (v != start and dist[v] != TILES_FAR) implies dist[v - 1] + 1 == dist[v] or dist[v + 1] + 1 == dist[v] or dist[v - width] + 1 == dist[v] or dist[v + width] + 1 == dist[v]
+  ensures r < n and dist[r] + 1 == dist[p]
+  ensures r + 1 == p or r == p + 1 or r + width == p or r == p + width
+{
+  let d = dist[p];
+  if dist[p - 1] < d and dist[p - 1] + 1 == d { return p - 1; }
+  if dist[p + 1] < d and dist[p + 1] + 1 == d { return p + 1; }
+  if dist[p - width] < d and dist[p - width] + 1 == d { return p - width; }
+  return p + width;
+}
+
+// A shortest way from start to p: way[0] is start, way[r] is p, and r is the number of steps.
+fn tiles_way(open: [bool], n: u64, width: u64, start: u64, dist: [u64], p: u64, mut way: [u64]) -> (r: u64)
+  requires 1 <= width and width <= n / 2 and n <= open.len and n <= dist.len and n <= way.len
+  requires forall v in 0..width: not open[v]
+  requires forall v in n - width..n: not open[v]
+  requires start < n and p < n and dist[p] != TILES_FAR and dist[start] == 0
+  requires forall v in 0..n: dist[v] == TILES_FAR or (dist[v] < n and open[v])
+  requires forall v in width..n - width: (v != start and dist[v] != TILES_FAR) implies dist[v - 1] + 1 == dist[v] or dist[v + 1] + 1 == dist[v] or dist[v - width] + 1 == dist[v] or dist[v + width] + 1 == dist[v]
+  ensures r == dist[p] and r < n and way[0] == start and way[r] == p
+  ensures forall i in 0..r + 1: way[i] < n
+  ensures forall i in 0..r + 1, v in 0..n: way[i] == v implies open[v]
+  ensures forall i in 0..r: way[i] + 1 == way[i + 1] or way[i] == way[i + 1] + 1 or way[i] + width == way[i + 1] or way[i] == way[i + 1] + width
+{
+  let r = dist[p];
+  let mut k = r;
+  let mut x = p;
+  way[k] = p;
+  while x != start
+    invariant x < n and k <= r and dist[x] == k and way[k] == x and way[r] == p
+    invariant forall i in k..r + 1: way[i] < n
+    invariant forall i in k..r + 1, v in 0..n: way[i] == v implies open[v]
+    invariant forall i in k..r: way[i] + 1 == way[i + 1] or way[i] == way[i + 1] + 1 or way[i] + width == way[i + 1] or way[i] == way[i + 1] + width
+    decreases k
+  {
+    x = tiles_back(n, width, start, dist, x);
+    k = k - 1;
+    way[k] = x;
+  }
+  return r;
+}

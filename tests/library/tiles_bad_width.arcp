@@ -1,0 +1,13 @@
+// expect: refused AP0302
+// A row is longer than half of the map.
+use "library/tiles.arcp";
+
+fn main() {
+  let mut open = [false; 20];
+  let mut dist = [0u64; 20];
+  let mut q = [0u64; 20];
+  let mut at = [0u64; 20];
+  open[12] = true;
+  let count = tiles_distances(open, 20, 11, 12, mut dist, mut q, mut at);
+  print(count);
+}
