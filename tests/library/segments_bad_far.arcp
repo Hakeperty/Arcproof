@@ -3,11 +3,5 @@
 use "library/segments.arcp";
 
 fn main() {
-  print(segments_meet(SegmentPoint {
-    x: 0, y: 0 }, SegmentPoint {
-      x: 600000000, y: 0 }, SegmentPoint {
-        x: 1, y: 1 }
-      , SegmentPoint {
-        x: 2, y: 2 }
-      ));
+  print(segments_meet(SegmentPoint { x: 0, y: 0 }, SegmentPoint { x: 600000000, y: 0 }, SegmentPoint { x: 1, y: 1 }, SegmentPoint { x: 2, y: 2 }));
     }

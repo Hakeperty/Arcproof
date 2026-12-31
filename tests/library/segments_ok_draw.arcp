@@ -13,7 +13,5 @@ fn ends(a: SegmentPoint, b: SegmentPoint) -> (r: bool)
 }
 
 fn main() {
-  print(ends(SegmentPoint {
-    x: 3, y: 4 }, SegmentPoint {
-      x: 40, y: 9 }));
+  print(ends(SegmentPoint { x: 3, y: 4 }, SegmentPoint { x: 40, y: 9 }));
     }

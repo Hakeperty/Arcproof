@@ -6,8 +6,8 @@ const SEGMENT_MOST: i64 = 500_000_000;
 
 struct SegmentPoint {
   x: i64,
-    y: i64,
-    }
+  y: i64,
+}
 
 // How far p is to the side of the line from a to b, times the length of the line: twice the area of the triangle a, b, p.
 fn segment_turn(a: SegmentPoint, b: SegmentPoint, p: SegmentPoint) -> (r: i64)
