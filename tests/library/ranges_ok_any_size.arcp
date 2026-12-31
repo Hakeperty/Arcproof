@@ -1,0 +1,22 @@
+// expect: proven
+// Any number of nodes from 2 on, and any n: the promise is the same.
+use "library/ranges.arcp";
+
+fn least_after_start(a: [i64; 50], n: u64, m: u64) -> (r: i64)
+  requires 1 <= n and n <= 50 and 2 <= m and m <= 100
+  ensures forall p in 0..n: r <= a[p]
+{
+  let mut from = [0u64; 100];
+  let mut to = [0u64; 100];
+  let mut low = [0i64; 100];
+  let mut at = [0u64; 100];
+  let mut leaf = [0u64; 50];
+  ranges_start(a, n, mut from, mut to, mut low, mut at, mut leaf, m);
+  let r = ranges_least(a, n, from, to, low, at, m, 0, n);
+  return r.value;
+}
+
+fn main() {
+  let a = [5i64; 50];
+  print(least_after_start(a, 50, 2));
+}

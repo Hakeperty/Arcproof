@@ -719,6 +719,47 @@ fn main() {
 
 Every function carries its full correctness contract and is proven.
 
+## ranges: the least number of a part, while the numbers change
+
+`ranges_least` tells **the least number in `a[start..end]` and the first place there that has it**, and `ranges_put` changes a number. With enough nodes both take about log2(n) steps, instead of a look at the whole part.
+
+| Function | What it does |
+|---|---|
+| `ranges_start(a, n, mut from, mut to, mut low, mut at, mut leaf, m)` | builds the tree for `a[0..n]` |
+| `ranges_least(a, n, from, to, low, at, m, start, end)` | `Least { value, place }` of `a[start..end]`. Needs `start < end` and `end <= n` |
+| `ranges_put(mut a, n, from, to, mut low, mut at, leaf, m, place, value)` | puts `value` at `place` |
+| `least_scan(a, start, end)` | the same as `ranges_least` without a tree: it looks at every number |
+
+The five arrays belong to the caller: `leaf` needs n places, and the other four need m, the number of nodes. **The answer is right for any m from 2 on**, only slower with few nodes. `4 * n` nodes are enough for every n, and `2 * n` when n is a power of two.
+
+Change the numbers only with `ranges_put`. After `a[4] = -8`, the tree is wrong, and the prover refuses the next question.
+
+```arcp file=ranges.arcp
+use "library/ranges.arcp";
+
+fn main() {
+  let mut a: [i64; 6] = [40, 20, 70, 20, 90, 60];
+  let mut from = [0u64; 24];
+  let mut to = [0u64; 24];
+  let mut low = [0i64; 24];
+  let mut at = [0u64; 24];
+  let mut leaf = [0u64; 6];
+  ranges_start(a, 6, mut from, mut to, mut low, mut at, mut leaf, 24);
+  let r = ranges_least(a, 6, from, to, low, at, 24, 0, 6);
+  print(r.value, " at ", r.place);
+  ranges_put(mut a, 6, from, to, mut low, mut at, leaf, 24, 4, 10);
+  let s = ranges_least(a, 6, from, to, low, at, 24, 2, 6);
+  print(s.value, " at ", s.place);
+}
+```
+
+```text
+20 at 1
+10 at 4
+```
+
+A loop that calls `ranges_put` repeats the four rules about `low` and `at` as invariants. `tests/library/ranges_run.arcp` shows it.
+
 ## heap: binary min-heap priority queue
 
 A binary min-heap storing `u64` keys with `u64` values in caller-supplied arrays `keys` and `vals`, with active count `n`.

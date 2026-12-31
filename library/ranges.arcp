@@ -1,0 +1,319 @@
+// The least number in a part of an array, while the numbers change: a tree over the places of the array.
+//
+// Node i of the tree stands for the places from[i]..to[i]. low[i] is the least number there and at[i] the first place that has it.
+// Node 1 is the whole array, and the nodes 2 * i and 2 * i + 1 are the two halves of node i. leaf[p] is the last node with place p.
+// m is the number of nodes, and any m from 2 on is right: a node without room for its halves is looked through place by place.
+// With m = 2 * n and more (4 * n for every n), a question and a change take about log2(n) steps, instead of up to n.
+
+// The least number of a part, and the first place of the part that has it.
+struct Least {
+  value: i64,
+    place: u64,
+    }
+
+// The same, and where the part ends.
+struct LeastPiece {
+  value: i64,
+    place: u64,
+    end: u64,
+    }
+
+// The least number in a[start..end], by looking at all of them.
+fn least_scan(a: [i64], start: u64, end: u64) -> (r: Least)
+  requires start < end and end <= a.len
+  ensures start <= r.place and r.place < end and a[r.place] == r.value
+  ensures forall p in start..end: r.value <= a[p]
+  ensures forall p in start..r.place: r.value < a[p]
+{
+  let mut place = start;
+  let mut value = a[start];
+  let mut k = start + 1;
+  while k < end
+    invariant start < k and k <= end and start <= place and place < k and a[place] == value
+    invariant forall p in start..k: value <= a[p]
+    invariant forall p in start..place: value < a[p]
+    decreases end - k
+  {
+    if a[k] < value {
+      value = a[k];
+      place = k;
+    }
+    k += 1;
+  }
+  return Least {
+    value: value, place: place }
+  ;
+}
+
+// The least number of node q, from its halves when it has them.
+fn ranges_node(a: [i64], n: u64, from: [u64], to: [u64], low: [i64], at: [u64], m: u64, q: u64) -> (r: Least)
+  requires n <= a.len and 2 <= m and m <= from.len and m <= to.len and m <= low.len and m <= at.len
+  requires 1 <= q and q < m and from[q] < to[q]
+  requires forall i in 1..m: from[i] <= to[i] and to[i] <= n
+  requires forall i in 1..m: (i > q and from[i] < to[i]) implies from[i] <= at[i] and at[i] < to[i]
+  requires forall i in 1..m, p in 0..n: (i > q and from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+  requires forall i in 1..m, p in 0..n: (i > q and from[i] <= p and p < to[i]) implies low[i] <= a[p]
+  requires forall i in 1..m, p in 0..n: (i > q and from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+  ensures from[q] <= r.place and r.place < to[q] and a[r.place] == r.value
+  ensures forall p in 0..n: (from[q] <= p and p < to[q]) implies r.value <= a[p]
+  ensures forall p in 0..n: (from[q] <= p and p < r.place) implies r.value < a[p]
+{
+  if q < m - q and q + q + 1 < m {
+    let x = q + q;
+    let y = x + 1;
+    if from[x] == from[q] and to[x] == from[y] and to[y] == to[q] and from[x] < to[x] and from[y] < to[y] {
+      if low[y] < low[x] { return Least { value: low[y], place: at[y] }; }
+      return Least {
+        value: low[x], place: at[x] }
+      ;
+    }
+  }
+  return least_scan(a, from[q], to[q]);
+}
+
+// Divides the places 0..n among the nodes.
+fn ranges_divide(n: u64, mut from: [u64], mut to: [u64], mut leaf: [u64], m: u64)
+  requires n <= leaf.len and 2 <= m and m <= from.len and m <= to.len
+  ensures from[1] == 0 and to[1] == n
+  ensures forall i in 1..m: from[i] <= to[i] and to[i] <= n
+  ensures forall i in 1..m, j in 1..m: (j / 2 < i and i < j) implies to[i] <= from[j] or to[j] <= from[i] or from[i] == to[i] or from[j] == to[j]
+  ensures forall i in 1..m, j in 2..m: (j / 2 == i and from[j] < to[j]) implies from[i] <= from[j] and to[j] <= to[i]
+  ensures forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies i <= leaf[p]
+  ensures forall p in 0..n: 1 <= leaf[p] and leaf[p] < m
+  ensures forall i in 1..m, p in 0..n: leaf[p] == i implies from[i] <= p and p < to[i]
+{
+  let mut k: u64 = 0;
+  while k < m
+    invariant k <= m
+    invariant forall i in 0..k: from[i] == 0 and to[i] == 0
+    decreases m - k
+  {
+    from[k] = 0;
+    to[k] = 0;
+    k += 1;
+  }
+  to[1] = n;
+  k = 0;
+  while k < n
+    invariant k <= n
+    invariant forall p in 0..k: leaf[p] == 1
+    decreases n - k
+  {
+    leaf[k] = 1;
+    k += 1;
+  }
+  let mut q: u64 = 1;
+  while q < m - q and q + q + 1 < m
+    invariant 1 <= q and q < m
+    invariant forall i in 1..m: i >= q + q implies from[i] == 0 and to[i] == 0
+    invariant from[1] == 0 and to[1] == n
+    invariant forall i in 1..m: from[i] <= to[i] and to[i] <= n
+    invariant forall i in 1..m, j in 1..m: (j / 2 < i and i < j) implies to[i] <= from[j] or to[j] <= from[i] or from[i] == to[i] or from[j] == to[j]
+    invariant forall i in 1..m, j in 2..m: (j / 2 == i and from[j] < to[j]) implies from[i] <= from[j] and to[j] <= to[i]
+    invariant forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies i <= leaf[p]
+    invariant forall p in 0..n: 1 <= leaf[p] and leaf[p] < m
+    invariant forall i in 1..m, p in 0..n: leaf[p] == i implies from[i] <= p and p < to[i]
+    decreases m - q
+  {
+    ranges_halves(n, mut from, mut to, mut leaf, m, q);
+    q += 1;
+  }
+}
+
+// Gives node q its halves, when it has more than one place.
+fn ranges_halves(n: u64, mut from: [u64], mut to: [u64], mut leaf: [u64], m: u64, q: u64)
+  requires n <= leaf.len and 2 <= m and m <= from.len and m <= to.len
+  requires 1 <= q and q < m - q and q + q + 1 < m
+  requires forall i in 1..m: i >= q + q implies from[i] == 0 and to[i] == 0
+  requires from[1] == 0 and to[1] == n
+  requires forall i in 1..m: from[i] <= to[i] and to[i] <= n
+  requires forall i in 1..m, j in 1..m: (j / 2 < i and i < j) implies to[i] <= from[j] or to[j] <= from[i] or from[i] == to[i] or from[j] == to[j]
+  requires forall i in 1..m, j in 2..m: (j / 2 == i and from[j] < to[j]) implies from[i] <= from[j] and to[j] <= to[i]
+  requires forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies i <= leaf[p]
+  requires forall p in 0..n: 1 <= leaf[p] and leaf[p] < m
+  requires forall i in 1..m, p in 0..n: leaf[p] == i implies from[i] <= p and p < to[i]
+  ensures forall i in 1..m: i >= q + q + 2 implies from[i] == 0 and to[i] == 0
+  ensures from[1] == 0 and to[1] == n
+  ensures forall i in 1..m: from[i] <= to[i] and to[i] <= n
+  ensures forall i in 1..m, j in 1..m: (j / 2 < i and i < j) implies to[i] <= from[j] or to[j] <= from[i] or from[i] == to[i] or from[j] == to[j]
+  ensures forall i in 1..m, j in 2..m: (j / 2 == i and from[j] < to[j]) implies from[i] <= from[j] and to[j] <= to[i]
+  ensures forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies i <= leaf[p]
+  ensures forall p in 0..n: 1 <= leaf[p] and leaf[p] < m
+  ensures forall i in 1..m, p in 0..n: leaf[p] == i implies from[i] <= p and p < to[i]
+{
+  let start = from[q];
+  let end = to[q];
+  if end - start >= 2 {
+    let middle = start + (end - start) / 2;
+    let x = q + q;
+    from[x] = start;
+    to[x] = middle;
+    from[x + 1] = middle;
+    to[x + 1] = end;
+    let mut k = start;
+    while k < end
+      invariant start <= k and k <= end
+      invariant forall p in 0..n: (p < start or p >= k) implies leaf[p] == old(leaf)[p]
+      invariant forall p in start..k: p < middle implies leaf[p] == x
+      invariant forall p in start..k: p >= middle implies leaf[p] == x + 1
+      decreases end - k
+    {
+      if k < middle { leaf[k] = x; } else { leaf[k] = x + 1; }
+      k += 1;
+    }
+  }
+}
+
+// Builds the tree for the numbers a[0..n].
+fn ranges_start(a: [i64], n: u64, mut from: [u64], mut to: [u64], mut low: [i64], mut at: [u64], mut leaf: [u64], m: u64)
+  requires n <= a.len and 2 <= m and m <= from.len and m <= to.len and m <= low.len and m <= at.len and n <= leaf.len
+  ensures from[1] == 0 and to[1] == n
+  ensures forall i in 1..m: from[i] <= to[i] and to[i] <= n
+  ensures forall i in 1..m, j in 1..m: (j / 2 < i and i < j) implies to[i] <= from[j] or to[j] <= from[i] or from[i] == to[i] or from[j] == to[j]
+  ensures forall i in 1..m, j in 2..m: (j / 2 == i and from[j] < to[j]) implies from[i] <= from[j] and to[j] <= to[i]
+  ensures forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies i <= leaf[p]
+  ensures forall p in 0..n: 1 <= leaf[p] and leaf[p] < m
+  ensures forall i in 1..m, p in 0..n: leaf[p] == i implies from[i] <= p and p < to[i]
+  ensures forall i in 1..m: (from[i] < to[i]) implies from[i] <= at[i] and at[i] < to[i]
+  ensures forall i in 1..m, p in 0..n: (from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+  ensures forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies low[i] <= a[p]
+  ensures forall i in 1..m, p in 0..n: (from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+{
+  ranges_divide(n, mut from, mut to, mut leaf, m);
+  let mut q = m - 1;
+  while q > 0
+    invariant q < m
+    invariant forall i in 1..m: (i > q and from[i] < to[i]) implies from[i] <= at[i] and at[i] < to[i]
+    invariant forall i in 1..m, p in 0..n: (i > q and from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+    invariant forall i in 1..m, p in 0..n: (i > q and from[i] <= p and p < to[i]) implies low[i] <= a[p]
+    invariant forall i in 1..m, p in 0..n: (i > q and from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+    decreases q
+  {
+    if from[q] < to[q] {
+      let r = ranges_node(a, n, from, to, low, at, m, q);
+      low[q] = r.value;
+      at[q] = r.place;
+    }
+    q -= 1;
+  }
+}
+
+// Puts a number at a place of a, and makes the tree right again.
+fn ranges_put(mut a: [i64], n: u64, from: [u64], to: [u64], mut low: [i64], mut at: [u64], leaf: [u64], m: u64, place: u64, value: i64)
+  requires n <= a.len and 2 <= m and m <= from.len and m <= to.len and m <= low.len and m <= at.len and n <= leaf.len
+  requires place < n
+  requires from[1] == 0 and to[1] == n
+  requires forall i in 1..m: from[i] <= to[i] and to[i] <= n
+  requires forall i in 1..m, j in 1..m: (j / 2 < i and i < j) implies to[i] <= from[j] or to[j] <= from[i] or from[i] == to[i] or from[j] == to[j]
+  requires forall i in 1..m, j in 2..m: (j / 2 == i and from[j] < to[j]) implies from[i] <= from[j] and to[j] <= to[i]
+  requires forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies i <= leaf[p]
+  requires forall p in 0..n: 1 <= leaf[p] and leaf[p] < m
+  requires forall i in 1..m, p in 0..n: leaf[p] == i implies from[i] <= p and p < to[i]
+  requires forall i in 1..m: (from[i] < to[i]) implies from[i] <= at[i] and at[i] < to[i]
+  requires forall i in 1..m, p in 0..n: (from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+  requires forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies low[i] <= a[p]
+  requires forall i in 1..m, p in 0..n: (from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+  ensures a[place] == value
+  ensures forall p in 0..a.len: p != place implies a[p] == old(a)[p]
+  ensures forall i in 1..m: (from[i] < to[i]) implies from[i] <= at[i] and at[i] < to[i]
+  ensures forall i in 1..m, p in 0..n: (from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+  ensures forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies low[i] <= a[p]
+  ensures forall i in 1..m, p in 0..n: (from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+{
+  a[place] = value;
+  let mut q = leaf[place];
+  while q > 0
+    invariant q < m
+    invariant q > 0 implies from[q] <= place and place < to[q]
+    invariant forall i in 1..m: ((i > q or place < from[i] or place >= to[i]) and from[i] < to[i]) implies from[i] <= at[i] and at[i] < to[i]
+    invariant forall i in 1..m, p in 0..n: ((i > q or place < from[i] or place >= to[i]) and from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+    invariant forall i in 1..m, p in 0..n: ((i > q or place < from[i] or place >= to[i]) and from[i] <= p and p < to[i]) implies low[i] <= a[p]
+    invariant forall i in 1..m, p in 0..n: ((i > q or place < from[i] or place >= to[i]) and from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+    decreases q
+  {
+    let r = ranges_node(a, n, from, to, low, at, m, q);
+    low[q] = r.value;
+    at[q] = r.place;
+    q = q / 2;
+  }
+}
+
+// The least number of the places from start on to the end of the largest node that starts there and does not go over end.
+fn ranges_piece(a: [i64], n: u64, from: [u64], to: [u64], low: [i64], at: [u64], m: u64, start: u64, end: u64) -> (r: LeastPiece)
+  requires n <= a.len and 2 <= m and m <= from.len and m <= to.len and m <= low.len and m <= at.len
+  requires start < end and end <= n
+  requires from[1] == 0 and to[1] == n
+  requires forall i in 1..m: from[i] <= to[i] and to[i] <= n
+  requires forall i in 1..m: (from[i] < to[i]) implies from[i] <= at[i] and at[i] < to[i]
+  requires forall i in 1..m, p in 0..n: (from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+  requires forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies low[i] <= a[p]
+  requires forall i in 1..m, p in 0..n: (from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+  ensures start < r.end and r.end <= end
+  ensures start <= r.place and r.place < r.end and a[r.place] == r.value
+  ensures forall p in start..r.end: r.value <= a[p]
+  ensures forall p in start..r.place: r.value < a[p]
+{
+  let mut q: u64 = 1;
+  while from[q] < start or to[q] > end
+    invariant 1 <= q and q < m and from[q] <= start and start < to[q]
+    decreases m - q
+  {
+    let mut next = q;
+    if q < m - q and q + q + 1 < m {
+      let x = q + q;
+      if from[x] <= start and start < to[x] {
+        next = x;
+      } else if from[x + 1] <= start and start < to[x + 1] {
+        next = x + 1;
+      }
+    }
+    if next == q {
+      let mut stop = end;
+      if to[q] < end { stop = to[q]; }
+      let s = least_scan(a, start, stop);
+      return LeastPiece {
+        value: s.value, place: s.place, end: stop }
+      ;
+    }
+    q = next;
+  }
+  return LeastPiece {
+    value: low[q], place: at[q], end: to[q] }
+  ;
+}
+
+// The least number in a[start..end], and the first place there that has it.
+fn ranges_least(a: [i64], n: u64, from: [u64], to: [u64], low: [i64], at: [u64], m: u64, start: u64, end: u64) -> (r: Least)
+  requires n <= a.len and 2 <= m and m <= from.len and m <= to.len and m <= low.len and m <= at.len
+  requires start < end and end <= n
+  requires from[1] == 0 and to[1] == n
+  requires forall i in 1..m: from[i] <= to[i] and to[i] <= n
+  requires forall i in 1..m: (from[i] < to[i]) implies from[i] <= at[i] and at[i] < to[i]
+  requires forall i in 1..m, p in 0..n: (from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+  requires forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies low[i] <= a[p]
+  requires forall i in 1..m, p in 0..n: (from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+  ensures start <= r.place and r.place < end and a[r.place] == r.value
+  ensures forall p in start..end: r.value <= a[p]
+  ensures forall p in start..r.place: r.value < a[p]
+{
+  let first = ranges_piece(a, n, from, to, low, at, m, start, end);
+  let mut value = first.value;
+  let mut place = first.place;
+  let mut k = first.end;
+  while k < end
+    invariant start < k and k <= end and start <= place and place < k and a[place] == value
+    invariant forall p in start..k: value <= a[p]
+    invariant forall p in start..place: value < a[p]
+    decreases end - k
+  {
+    let r = ranges_piece(a, n, from, to, low, at, m, k, end);
+    if r.value < value {
+      value = r.value;
+      place = r.place;
+    }
+    k = r.end;
+  }
+  return Least {
+    value: value, place: place }
+  ;
+}

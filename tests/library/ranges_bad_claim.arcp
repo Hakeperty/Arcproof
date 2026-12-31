@@ -1,0 +1,21 @@
+// expect: refused AP0303
+// The least number is a[1] itself.
+use "library/ranges.arcp";
+
+fn claim() -> (r: bool)
+  ensures r
+{
+  let mut a: [i64; 5] = [4, 2, 7, 2, 9];
+  let mut from = [0u64; 16];
+  let mut to = [0u64; 16];
+  let mut low = [0i64; 16];
+  let mut at = [0u64; 16];
+  let mut leaf = [0u64; 5];
+  ranges_start(a, 5, mut from, mut to, mut low, mut at, mut leaf, 16);
+  let r = ranges_least(a, 5, from, to, low, at, 16, 0, 5);
+  return r.value < a[1];
+}
+
+fn main() {
+  print(claim());
+}
