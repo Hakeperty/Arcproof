@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f(x: bool) -> (r: bool) { return shift_left(x, 1); }

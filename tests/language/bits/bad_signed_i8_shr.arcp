@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f(x: i8) -> (r: i8) { return shift_right(x, 1); }

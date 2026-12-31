@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u8) -> (r: u8) requires x < 128 ensures r == x * 2 { return shift_left(x, 1); }

@@ -508,6 +508,8 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   let mut main = main_node(m);
   let mut y = [0u64; NODES];
   y = known(m, n, y);
+  y = bit_rewrite_y(y, n, m);
+  n = bit_rewrite_n(n, y, m);
   // What the writer reads comes first, because the conditions get a few nodes more behind the tree. Each of n, y and v is there only once.
   let mut v = [0u64; NODES];
   v = for_writer(n, y, v);

@@ -1,0 +1,8 @@
+fn main() {
+  let x: u8 = 213;
+  let y: u32 = 305419896;
+  let z: u64 = 18446744073709551615;
+  print(bit_and(x, 1), " ", bit_and(x, 15), " ", bit_and(x, 255));
+  print(bit_and(y, 255), " ", bit_and(y, 65535), " ", bit_and(y, 4294967295));
+  print(bit_and(z, 9223372036854775807), " ", bit_and(z, 18446744073709551615));
+}

@@ -3,7 +3,7 @@
 A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page defines the language and what
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
-Not in the language yet: arrays of enums, structs with arrays in them, recursion, operations on single bits, 128-bit numbers, numbers with a fraction.
+Not in the language yet: arrays of enums, structs with arrays in them, recursion, general operations on bits (`bit_and` of two variables, `bit_or`, `bit_xor`, `bit_not`, shifts by a variable), 128-bit numbers, numbers with a fraction.
 Not in this compiler yet: the remarks AP0401 to AP0404.
 
 ```arcp
@@ -502,6 +502,23 @@ The clock counts nanoseconds from some moment before the program started, and ne
 
 A connection ends with the program, and no other program gets it. There is no network. The variables of the
 environment are the file `/proc/self/environ`.
+
+## Operations on bits
+
+For unsigned numbers (`u8`, `u16`, `u32`, `u64`), ArcProof has three built-in operations with a fixed second input:
+
+| | Meaning | Requires |
+|---|---|---|
+| `shift_left(a, k)` | `a * 2^k`, same type as `a` | `k` fixed, `0 <= k < bits` of the type; the result has to fit (AP0301 when it may not) |
+| `shift_right(a, k)` | `a / 2^k`, same type as `a` | `k` fixed, `0 <= k < bits` of the type |
+| `bit_and(a, m)` | `a % 2^j` when `m = 2^j - 1`, same type as `a` | `m` fixed and `2^j - 1` with `1 <= j <= bits` of the type; for `j = bits` it is `a` |
+
+They work in code and in contracts. In a contract, numbers have no size, so `shift_left(a, k)` there is the exact `a * 2^k`.
+The compiler rewrites them to `*`, `/` and `%` by powers of 2 before conditions and machine code are made.
+
+Signed inputs, `bool`, a shift or mask that is not fixed, a shift outside `0..bits - 1`, or a mask that is not `2^j - 1` are refused.
+The names `shift_left`, `shift_right`, `bit_and`, `bit_or`, `bit_xor` and `bit_not` are reserved (AP0102). Calling `bit_or`, `bit_xor`
+or `bit_not` is refused because general bit operations come later.
 
 ## More than one file
 

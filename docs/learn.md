@@ -201,6 +201,13 @@ $ ./values
 - A comment starts with `//`.
 - Inputs of a function cannot be changed. That way a contract always speaks about what was given.
 
+For unsigned numbers (`u8`, `u16`, `u32`, `u64`), `shift_left(a, k)`, `shift_right(a, k)` and `bit_and(a, m)` work with a fixed shift or a mask of the form `2^j - 1`, in code and in contracts:
+
+```arcp
+fn high_nibble(x: u8) -> (r: u8) ensures r <= 15 { return shift_right(x, 4); }
+fn low_byte(x: u32) -> (r: u32) ensures r <= 255 { return bit_and(x, 255); }
+```
+
 ## 5. Loops
 
 A loop needs two more things.

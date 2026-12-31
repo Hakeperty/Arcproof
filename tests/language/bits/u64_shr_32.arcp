@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u64) -> (r: u64) ensures r <= 4294967295 { return shift_right(x, 32); }

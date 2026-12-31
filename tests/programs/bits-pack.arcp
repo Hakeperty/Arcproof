@@ -1,0 +1,14 @@
+fn pack_u32(b0: u8, b1: u8, b2: u8, b3: u8) -> (r: u32) {
+  return b0 as u32 + shift_left(b1 as u32, 8) + shift_left(b2 as u32, 16) + shift_left(b3 as u32, 24);
+}
+
+fn main() {
+  let v = pack_u32(120, 86, 52, 18);
+  let b0 = bit_and(v, 255);
+  let b1 = bit_and(shift_right(v, 8), 255);
+  let b2 = bit_and(shift_right(v, 16), 255);
+  let b3 = shift_right(v, 24);
+  print(v, " ", b0, " ", b1, " ", b2, " ", b3);
+  let max_v = pack_u32(255, 255, 255, 255);
+  print(max_v, " ", bit_and(max_v, 255), " ", shift_right(max_v, 24));
+}

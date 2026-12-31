@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u16) -> (r: u16) requires x <= 255 ensures r == x * 256 { return shift_left(x, 8); }

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u8) -> (r: u8) ensures r == shift_right(x, 4) and r <= 15 { return shift_right(x, 4); }

@@ -148,3 +148,115 @@ fn for_writer(n: [u64], y: [u64], old: [u64]) -> (r: [u64; old.len])
   }
   return r;
 }
+
+// Rewrites y entries for shift_left(a, k), shift_right(a, k) and bit_and(a, 2^j - 1) before conditions and writer run.
+// Must run before bit_rewrite_n because it reads the original call nodes.
+fn bit_rewrite_y(old: [u64], n: [u64], m: [u32]) -> (r: [u64; old.len])
+  requires n.len >= 4 and n.len <= 1000000000 and old.len == n.len
+{
+  let mut r = old;
+  let many = if n[0] < n.len / 4 { n[0] } else { n.len / 4 };
+  let mut x: u64 = 1;
+  while x < many
+    invariant 1 <= x and many <= n.len / 4
+    decreases many - x
+  {
+    if n[4 * x] % 128 == 29 {
+      let tok = n[4 * x + 1];
+      let g = t_tget(m, T_GIVEN, t_tget(m, T_NAME, tok));
+      if g >= 11 and g <= 13 {
+        let list1 = n[4 * x + 3];
+        if list1 > 0 and list1 < many {
+          let list2 = n[4 * list1 + 3];
+          if list2 > 0 and list2 < many {
+            let arg_k = n[4 * list2 + 2];
+            let ty_a = r[4 * x];
+            let bits = t_bit_width(ty_a);
+            let fix = t_nget(m, T_FIX, arg_k);
+            if bits > 0 and fix != 0 and not t_is_minus(m, fix) and t_at_most(m, fix, 18446744073709551615) {
+              let val = t_u64_of_fix(m, fix);
+              let mut rhs_val: u64 = 0;
+              let mut ok = false;
+              if g == 13 {
+                let j = t_mask_bits(val, bits);
+                if j >= 1 and j <= bits {
+                  rhs_val = if j == bits or val == 18446744073709551615 { 0 } else { val + 1 };
+                  ok = true;
+                }
+              } else if val < bits {
+                rhs_val = t_pow2(val);
+                ok = true;
+              }
+              if ok {
+                r[4 * list2] = ty_a;
+                r[4 * list2 + 1] = 0;
+                r[4 * list2 + 2] = 1;
+                r[4 * list2 + 3] = rhs_val;
+                r[4 * x + 1] = 0;
+                r[4 * x + 2] = 0;
+                r[4 * x + 3] = 0;
+              }
+            }
+          }
+        }
+      }
+    }
+    x = x + 1;
+  }
+  return r;
+}
+
+// Rewrites n nodes for shift_left(a, k), shift_right(a, k) and bit_and(a, 2^j - 1) into *, /, % or + 0.
+fn bit_rewrite_n(old: [u64], y: [u64], m: [u32]) -> (r: [u64; old.len])
+  requires old.len >= 4 and old.len <= 1000000000 and y.len == old.len
+{
+  let mut r = old;
+  let many = if r[0] < r.len / 4 { r[0] } else { r.len / 4 };
+  let mut x: u64 = 1;
+  while x < many
+    invariant 1 <= x and many <= r.len / 4
+    decreases many - x
+  {
+    if r[4 * x] % 128 == 29 {
+      let tok = r[4 * x + 1];
+      let g = t_tget(m, T_GIVEN, t_tget(m, T_NAME, tok));
+      if g >= 11 and g <= 13 {
+        let list1 = r[4 * x + 3];
+        if list1 > 0 and list1 < many {
+          let arg_a = r[4 * list1 + 2];
+          let list2 = r[4 * list1 + 3];
+          if list2 > 0 and list2 < many {
+            let arg_k = r[4 * list2 + 2];
+            let ty_a = y[4 * x];
+            let bits = t_bit_width(ty_a);
+            let fix = t_nget(m, T_FIX, arg_k);
+            if bits > 0 and fix != 0 and not t_is_minus(m, fix) and t_at_most(m, fix, 18446744073709551615) {
+              let val = t_u64_of_fix(m, fix);
+              let mut op: u64 = 0;
+              if g == 11 and val < bits { op = 14; }
+              if g == 12 and val < bits { op = 15; }
+              if g == 13 {
+                let j = t_mask_bits(val, bits);
+                if j >= 1 and j <= bits {
+                  op = if j == bits { 12 } else { 16 };
+                }
+              }
+              if op != 0 {
+                let size = r[4 * x] / 128;
+                r[4 * list2] = 1 + 128;
+                r[4 * list2 + 1] = tok;
+                r[4 * list2 + 2] = 0;
+                r[4 * list2 + 3] = 0;
+                r[4 * x] = op + 128 * size;
+                r[4 * x + 2] = arg_a;
+                r[4 * x + 3] = list2;
+              }
+            }
+          }
+        }
+      }
+    }
+    x = x + 1;
+  }
+  return r;
+}

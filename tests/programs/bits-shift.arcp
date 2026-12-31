@@ -1,0 +1,8 @@
+fn main() {
+  let a: u8 = 1;
+  let b: u8 = 255;
+  let c: u64 = 1;
+  let d: u64 = 18446744073709551615;
+  print(shift_left(a, 0), " ", shift_left(a, 7), " ", shift_right(b, 0), " ", shift_right(b, 4), " ", shift_right(b, 7));
+  print(shift_left(c, 0), " ", shift_left(c, 32), " ", shift_left(c, 63), " ", shift_right(d, 32), " ", shift_right(d, 63));
+}

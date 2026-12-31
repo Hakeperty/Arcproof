@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f(x: i64) -> (r: i64) { return bit_and(x, 7); }

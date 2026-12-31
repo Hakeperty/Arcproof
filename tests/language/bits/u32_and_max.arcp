@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u32) -> (r: u32) ensures r == x { return bit_and(x, 4294967295); }

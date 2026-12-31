@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u64) -> (r: u64) ensures r <= 9223372036854775807 { return bit_and(x, 9223372036854775807); }

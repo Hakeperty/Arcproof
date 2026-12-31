@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn f(x: u64) -> (r: u64) requires x <= 2 { return shift_left(x, 63); }

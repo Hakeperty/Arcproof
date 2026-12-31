@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u32) -> (r: u32) ensures r <= 255 { return bit_and(shift_right(x, 4 + 4), 256 - 1); }

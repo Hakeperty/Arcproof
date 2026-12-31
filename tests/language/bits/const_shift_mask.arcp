@@ -1,0 +1,4 @@
+// expect: proven
+const S = 4;
+const M = 15;
+fn f(x: u8) -> (r: u8) ensures r == shift_right(x, S) and bit_and(x, M) <= 15 { return shift_right(x, S); }

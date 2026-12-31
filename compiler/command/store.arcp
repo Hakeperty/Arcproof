@@ -357,6 +357,11 @@ fn st_hash_function(mut out_key: [u64; 8], n: [u64], y: [u64], toks: [u64], last
         if not st_token_ok(toks, last, text, tok) { return false; }
         h = st_mix_tok(h, toks, last, text, tok);
       }
+      // Hash value for literals (so rewritten shift_left/shift_right/bit_and constants are distinct).
+      if k == 1 {
+        h = st_mix_u64(h, st_nget(y, x, 2));
+        h = st_mix_u64(h, st_nget(y, x, 3));
+      }
       // For constants, hash folded value AND declaration initializer (handles constant arrays!).
       if k == 5 {
         h = st_mix_u64(h, st_nget(y, x, 2));

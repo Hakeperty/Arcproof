@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u64) -> (r: u64) requires x <= 4294967295 ensures r == shift_left(x, 32) { return shift_left(x, 32); }

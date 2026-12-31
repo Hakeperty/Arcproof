@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f(x: u8) -> (r: u8) { return shift_left(x, true); }

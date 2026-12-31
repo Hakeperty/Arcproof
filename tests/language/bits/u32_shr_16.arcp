@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u32) -> (r: u32) ensures r == shift_right(x, 16) { return shift_right(x, 16); }

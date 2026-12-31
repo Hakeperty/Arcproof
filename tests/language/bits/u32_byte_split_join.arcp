@@ -1,0 +1,8 @@
+// expect: proven
+fn roundtrip(x: u32) -> (r: u32) ensures r == x {
+  let b0 = bit_and(x, 255);
+  let b1 = bit_and(shift_right(x, 8), 255);
+  let b2 = bit_and(shift_right(x, 16), 255);
+  let b3 = shift_right(x, 24);
+  return b0 + shift_left(b1, 8) + shift_left(b2, 16) + shift_left(b3, 24);
+}

@@ -84,7 +84,7 @@ const T_FUNCTION = 6; // for a name: the node of the function, or 0
 const T_LOST = 7;    // for a name: 1 a constant with an error, 2 a function with an error
 const T_BROKEN = 8;
 const T_MUTE = 9;    // for a line: the parser has an error there, so nothing more is said about it
-const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program, 6 connect, 7 send_bytes, 8 receive_bytes, 9 wait_until, 10 start_program
+const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program, 6 connect, 7 send_bytes, 8 receive_bytes, 9 wait_until, 10 start_program, 11 shift_left, 12 shift_right, 13 bit_and, 14 bit_or, 15 bit_xor, 16 bit_not
 const T_TYPE = 11;   // for a name: the node of the struct or enum, or 0
 const T_TABLES = 12;
 
@@ -284,7 +284,7 @@ fn t_say(m: [u32], code: u64, token: u64) -> (r: [u32; m.len])
 
 // What the text of the next error is about: node x, the type that is needed there and the one that it has.
 fn t_about(m: [u32], how: u64, x: u64, wanted: u64, found: u64) -> (r: [u32; m.len])
-  requires how <= 7
+  requires how <= 12
 {
   let mut r = m;
   r = t_put(r, T_HOW, how);
@@ -707,6 +707,12 @@ const T_SEND_BYTES = "send_bytes";
 const T_RECEIVE_BYTES = "receive_bytes";
 const T_WAIT_UNTIL = "wait_until";
 const T_START_PROGRAM = "start_program";
+const T_SHIFT_LEFT = "shift_left";
+const T_SHIFT_RIGHT = "shift_right";
+const T_BIT_AND = "bit_and";
+const T_BIT_OR = "bit_or";
+const T_BIT_XOR = "bit_xor";
+const T_BIT_NOT = "bit_not";
 
 fn t_is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
   requires from <= to and to <= t.len
@@ -726,7 +732,7 @@ fn t_is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
 // What comes with the language and is written like a function.
 fn t_given(t: [u8], from: u64, to: u64) -> (r: u64)
   requires from <= to and to <= t.len
-  ensures r <= 10
+  ensures r <= 16
 {
   if t_is_word(t, from, to, T_READ_FILE) { return 1; }
   if t_is_word(t, from, to, T_WRITE_FILE) { return 2; }
@@ -738,7 +744,69 @@ fn t_given(t: [u8], from: u64, to: u64) -> (r: u64)
   if t_is_word(t, from, to, T_RECEIVE_BYTES) { return 8; }
   if t_is_word(t, from, to, T_WAIT_UNTIL) { return 9; }
   if t_is_word(t, from, to, T_START_PROGRAM) { return 10; }
+  if t_is_word(t, from, to, T_SHIFT_LEFT) { return 11; }
+  if t_is_word(t, from, to, T_SHIFT_RIGHT) { return 12; }
+  if t_is_word(t, from, to, T_BIT_AND) { return 13; }
+  if t_is_word(t, from, to, T_BIT_OR) { return 14; }
+  if t_is_word(t, from, to, T_BIT_XOR) { return 15; }
+  if t_is_word(t, from, to, T_BIT_NOT) { return 16; }
   return 0;
+}
+
+// Bit width of an unsigned number type (6 u8, 7 u16, 8 u32, 9 u64), or 0 for anything else.
+fn t_bit_width(ty: u64) -> (r: u64)
+  ensures r <= 64
+{
+  if ty == 6 { return 8; }
+  if ty == 7 { return 16; }
+  if ty == 8 { return 32; }
+  if ty == 9 { return 64; }
+  return 0;
+}
+
+// The value of a non-negative fixed number that fits in u64.
+fn t_u64_of_fix(m: [u32], v: u64) -> (r: u64)
+  requires v <= 4294967295
+{
+  let a = t_load(m, v);
+  if a[4] != 0 or a[3] != 0 or a[2] >= 4 { return 0; }
+  return a[0] + a[1] * T_DIGIT + a[2] * 4611686018427387904;
+}
+
+// If v is 2^j - 1 with 1 <= j <= bits, returns j; otherwise 0.
+fn t_mask_bits(v: u64, bits: u64) -> (r: u64)
+  requires bits <= 64
+  ensures r <= bits
+{
+  let mut mask: u64 = 1;
+  let mut j: u64 = 1;
+  while j <= bits
+    invariant 1 <= j and j <= bits + 1
+    decreases bits + 1 - j
+  {
+    if v == mask { return j; }
+    if mask >= 9223372036854775808 { return 0; }
+    mask = mask * 2 + 1;
+    j += 1;
+  }
+  return 0;
+}
+
+// 2^k for 0 <= k <= 63.
+fn t_pow2(k: u64) -> (r: u64)
+  requires k <= 63
+  ensures r >= 1
+{
+  let mut p: u64 = 1;
+  let mut i: u64 = 0;
+  while i < k
+    invariant i <= k and k <= 63 and p >= 1 and p <= 9223372036854775808
+    decreases k - i
+  {
+    if p <= 4611686018427387904 { p = p * 2; }
+    i += 1;
+  }
+  return p;
 }
 
 // How many bytes a text has that stands between two `"`. A backslash and the letter after it are one.
@@ -2238,6 +2306,20 @@ fn t_call_starts(m: [u32], x: u64) -> (r: [u32; m.len]) {
   let mut r = m;
   let token = t_nget(r, T_TOKEN, x);
   let name = t_tget(r, T_NAME, token);
+  let g = t_tget(r, T_GIVEN, name);
+  if g >= 11 and g <= 16 {
+    if g >= 14 {
+      r = t_about(r, 9, x, 0, 0);
+      return t_fail(r, 103, token);
+    }
+    let args = t_nget(r, T_B, x);
+    if t_count_kind(r, args, 0) != 2 { return t_fail(r, 108, token); }
+    r = t_set_top(r, 2, args);
+    r = t_set_top(r, 3, g);
+    r = t_set_top(r, 4, 0);
+    r = t_set_top(r, 1, 10);
+    return r;
+  }
   let f = t_tget(r, T_FUNCTION, name);
   if f == 0 { let v1 = if t_tget(r, T_LOST, name) != 0 { 0 } else { 101 }; return t_fail(r, v1, token); }
   let parts = t_nget(r, T_B, f);
@@ -2271,10 +2353,59 @@ fn t_real(m: [u32], x: u64, ty: u64) -> (r: u64) {
   return ty % T_WORD + T_WORD * (t_type_at(m, e) / T_WORD);
 }
 
+// Validates shift_left/shift_right (g=11,12) or bit_and (g=13). Returns 0 if ok, or a T_HOW code:
+// 8 = arg_a not unsigned or arg_k not a number, 10 = not fixed, 11 = shift out of range, 12 = bad mask.
+fn t_check_bit_args(m: [u32], g: u64, ty_a: u64, ty_k: u64, fix: u64) -> (r: u64)
+  requires fix <= 4294967295
+  ensures r <= 12
+{
+  let bits = t_bit_width(ty_a);
+  if bits == 0 { return 8; }
+  if not t_is_number(ty_k) { return 8; }
+  if fix == 0 { return 10; }
+  if t_is_minus(m, fix) or not t_at_most(m, fix, 18446744073709551615) {
+    return if g == 13 { 12 } else { 11 };
+  }
+  let val = t_u64_of_fix(m, fix);
+  if g == 13 {
+    if t_mask_bits(val, bits) == 0 { return 12; }
+  } else {
+    if val >= bits { return 11; }
+  }
+  return 0;
+}
+
 // In the frame: the cell of the input, the cell of what the function takes there, and its number.
 fn t_call(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
   let mut r = m;
   if t_step == 0 { return t_call_starts(r, x); }
+  if t_step == 10 {
+    let cell = t_top(r, 2);
+    if cell == 0 {
+      let g = t_top(r, 3);
+      let args = t_nget(r, T_B, x);
+      let arg_a = t_plain(r, t_nget(r, T_A, args));
+      let arg_k = t_plain(r, t_nget(r, T_A, t_nget(r, T_B, args)));
+      let ty_a = t_type_at(r, arg_a);
+      let ty_k = t_type_at(r, arg_k);
+      let fix = t_nget(r, T_FIX, arg_k);
+      let how = t_check_bit_args(r, g, ty_a, ty_k, fix);
+      if how != 0 {
+        let bad = if how == 8 and t_bit_width(ty_a) == 0 { arg_a } else { arg_k };
+        r = t_about(r, how, bad, if how == 8 { 0 } else { ty_a }, if how == 8 { if bad == arg_a { ty_a } else { ty_k } } else { 0 });
+        return t_fail_at(r, if how == 8 { 103 } else { 113 }, bad);
+      }
+      return t_done(r, x, ty_a);
+    }
+    let v2 = t_plain(r, t_nget(r, T_A, cell));
+    if t_nget(r, T_KIND, v2) == 66 { return t_fail_at(r, 118, v2); }
+    return t_then(r, 11, v2);
+  }
+  if t_step == 11 {
+    let v_next = t_nget(r, T_B, t_top(r, 2));
+    r = t_set_top(r, 2, v_next);
+    return t_set_top(r, 1, 10);
+  }
   let cell = t_top(r, 2);
   let t_takes = t_top(r, 3);
   let f = t_nget(r, T_REF, x);

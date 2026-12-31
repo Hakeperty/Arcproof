@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u32) -> (r: u32) requires x <= 65535 ensures r == x * 65536 { return shift_left(x, 16); }
