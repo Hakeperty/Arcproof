@@ -1,0 +1,17 @@
+// expect: proven
+use "library/utf8.arcp";
+
+// Machine-checked round-trip theorem for all valid Unicode scalar values (0..U+D7FF and U+E000..U+10FFFF).
+fn prove_roundtrip(cp: u32) -> (d: Utf8Decoded)
+  requires utf8_is_scalar(cp)
+  ensures d.len == utf8_len_of(cp) and d.code == cp
+{
+  let mut buf = [0u8; 4];
+  let end = utf8_encode(mut buf, 0, cp);
+  return utf8_decode(buf, 0, end);
+}
+
+fn main() {
+  let d = prove_roundtrip(128512);
+  print(d.code, " ", d.len);
+}

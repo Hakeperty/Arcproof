@@ -1,0 +1,12 @@
+// expect: proven
+use "library/utf8.arcp";
+
+fn main() {
+  let empty = [0u8; 1];
+  let ok = utf8_validate(empty, 0, 0);
+  let n = utf8_count(empty, 0, 0);
+  let d = utf8_decode(empty, 0, 0);
+  if ok and n == 0 and d.len == 0 and d.code == 0 {
+    print("ok");
+  }
+}

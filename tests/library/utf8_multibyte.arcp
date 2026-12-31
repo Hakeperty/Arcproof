@@ -1,0 +1,28 @@
+// expect: proven
+use "library/utf8.arcp";
+
+fn check_cp(cp: u32) -> (ok: bool)
+  requires utf8_is_scalar(cp)
+  ensures ok
+{
+  let mut buf = [0u8; 4];
+  let end = utf8_encode(mut buf, 0, cp);
+  let d = utf8_decode(buf, 0, end);
+  return d.len == utf8_len_of(cp) and d.code == cp;
+}
+
+fn main() {
+  let a = check_cp(0);
+  let b = check_cp(127);
+  let c = check_cp(128);
+  let d = check_cp(2047);
+  let e = check_cp(2048);
+  let f = check_cp(55295);
+  let g = check_cp(57344);
+  let h = check_cp(65535);
+  let i = check_cp(65536);
+  let j = check_cp(1114111);
+  if a and b and c and d and e and f and g and h and i and j {
+    print("ok");
+  }
+}

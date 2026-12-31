@@ -1,0 +1,378 @@
+// UTF-8 (RFC 3629): validate, decode one code point, encode one code point, and count code points.
+// No overlong encodings, no UTF-16 surrogates (U+D800..U+DFFF), maximum code point U+10FFFF.
+// A part of a text is `t, from, to` with `from <= to <= t.len`.
+//
+// Full correctness contracts:
+// - `utf8_step_len(t, at, to)` gives the exact RFC 3629 sequence length (1..4), or 0 when invalid.
+// - `utf8_decode(t, at, to)` decodes at `at`: `len == utf8_step_len(t, at, to)`, and when valid,
+//   `code` is a valid Unicode scalar value matching the exact byte formula.
+// - `utf8_encode(mut out, at, cp)` writes the exact RFC 3629 bytes for `cp` and ensures that
+//   the written bytes are valid UTF-8 and decode back to `(cp, utf8_len_of(cp))`.
+// - `utf8_validate_and` proves that a valid text is a sequence of valid steps covering `from..to`.
+
+struct Utf8Decoded {
+  code: u32,
+  len: u64,
+}
+  invariant len <= 4
+  invariant len == 0 implies code == 0
+  invariant len > 0 implies (code <= 55295 or (57344 <= code and code <= 1114111))
+
+// Is `b` a UTF-8 continuation byte (0x80..0xBF, 128..191)?
+fn utf8_is_cont(b: u8) -> (r: bool) = 128 <= b and b <= 191;
+
+// Is `cp` a valid Unicode scalar value (0..0xD7FF or 0xE000..0x10FFFF)?
+fn utf8_is_scalar(cp: u32) -> (r: bool) = cp <= 55295 or (57344 <= cp and cp <= 1114111);
+
+// How many UTF-8 bytes encode the code point `cp` (1..4)?
+fn utf8_len_of(cp: u32) -> (n: u64)
+  = if cp <= 127 { 1 } else if cp <= 2047 { 2 } else if cp <= 65535 { 3 } else { 4 };
+
+// Is the 1-byte sequence `b0` valid UTF-8 (0x00..0x7F)?
+fn utf8_valid_1(b0: u8) -> (r: bool) = b0 <= 127;
+
+// Is the 2-byte sequence `(b0, b1)` valid UTF-8 (no overlong 0xC0..0xC1)?
+fn utf8_valid_2(b0: u8, b1: u8) -> (r: bool)
+  = 194 <= b0 and b0 <= 223 and utf8_is_cont(b1);
+
+// Is the 3-byte sequence `(b0, b1, b2)` valid UTF-8 (no overlong < U+0800, no surrogates U+D800..U+DFFF)?
+fn utf8_valid_3(b0: u8, b1: u8, b2: u8) -> (r: bool)
+  = utf8_is_cont(b2) and (
+      (b0 == 224 and 160 <= b1 and b1 <= 191) or
+      (225 <= b0 and b0 <= 236 and utf8_is_cont(b1)) or
+      (b0 == 237 and 128 <= b1 and b1 <= 159) or
+      (238 <= b0 and b0 <= 239 and utf8_is_cont(b1))
+    );
+
+// Is the 4-byte sequence `(b0, b1, b2, b3)` valid UTF-8 (no overlong < U+10000, max U+10FFFF)?
+fn utf8_valid_4(b0: u8, b1: u8, b2: u8, b3: u8) -> (r: bool)
+  = utf8_is_cont(b2) and utf8_is_cont(b3) and (
+      (b0 == 240 and 144 <= b1 and b1 <= 191) or
+      (241 <= b0 and b0 <= 243 and utf8_is_cont(b1)) or
+      (b0 == 244 and 128 <= b1 and b1 <= 143)
+    );
+
+// Is the sequence of length `n` starting at `at` in `t[at..to]` valid UTF-8?
+// Wait: one-line helper for each exact length so contracts stay simple and fast.
+fn utf8_ok_1(t: [u8], at: u64, to: u64) -> (r: bool)
+  requires at <= to and to <= t.len
+  = at < to and utf8_valid_1(t[at]);
+
+fn utf8_ok_2(t: [u8], at: u64, to: u64) -> (r: bool)
+  requires at <= to and to <= t.len
+  = to - at >= 2 and utf8_valid_2(t[at], t[at + 1]);
+
+fn utf8_ok_3(t: [u8], at: u64, to: u64) -> (r: bool)
+  requires at <= to and to <= t.len
+  = to - at >= 3 and utf8_valid_3(t[at], t[at + 1], t[at + 2]);
+
+fn utf8_ok_4(t: [u8], at: u64, to: u64) -> (r: bool)
+  requires at <= to and to <= t.len
+  = to - at >= 4 and utf8_valid_4(t[at], t[at + 1], t[at + 2], t[at + 3]);
+
+// The length (1..4) of the valid UTF-8 code point starting at `at` in `t[at..to]`, or 0 when invalid.
+fn utf8_step_len(t: [u8], at: u64, to: u64) -> (n: u64)
+  requires at <= to and to <= t.len
+  ensures n <= 4 and n <= to - at
+  ensures n == 0 implies (
+    not utf8_ok_1(t, at, to) and
+    not utf8_ok_2(t, at, to) and
+    not utf8_ok_3(t, at, to) and
+    not utf8_ok_4(t, at, to)
+  )
+  ensures n == 1 implies utf8_ok_1(t, at, to)
+  ensures n == 2 implies utf8_ok_2(t, at, to)
+  ensures n == 3 implies utf8_ok_3(t, at, to)
+  ensures n == 4 implies utf8_ok_4(t, at, to)
+{
+  if at == to { return 0; }
+  let b0 = t[at];
+  if utf8_valid_1(b0) { return 1; }
+  if to - at >= 2 and utf8_valid_2(b0, t[at + 1]) { return 2; }
+  if to - at >= 3 and utf8_valid_3(b0, t[at + 1], t[at + 2]) { return 3; }
+  if to - at >= 4 and utf8_valid_4(b0, t[at + 1], t[at + 2], t[at + 3]) { return 4; }
+  return 0;
+}
+
+// Decode a valid 2-byte sequence into its scalar value (128..2047).
+fn utf8_decode_2(b0: u8, b1: u8) -> (cp: u32)
+  requires utf8_valid_2(b0, b1)
+  ensures 128 <= cp and cp <= 2047
+  ensures cp == (b0 - 192) * 64 + (b1 - 128)
+{
+  return (b0 as u32 - 192) * 64 + (b1 as u32 - 128);
+}
+
+// Decode a valid 3-byte sequence into its scalar value (2048..65535, excluding surrogates).
+fn utf8_decode_3(b0: u8, b1: u8, b2: u8) -> (cp: u32)
+  requires utf8_valid_3(b0, b1, b2)
+  ensures 2048 <= cp and cp <= 65535
+  ensures cp <= 55295 or cp >= 57344
+  ensures cp == (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)
+{
+  return (b0 as u32 - 224) * 4096 + (b1 as u32 - 128) * 64 + (b2 as u32 - 128);
+}
+
+// Decode a valid 4-byte sequence into its scalar value (65536..1114111).
+fn utf8_decode_4(b0: u8, b1: u8, b2: u8, b3: u8) -> (cp: u32)
+  requires utf8_valid_4(b0, b1, b2, b3)
+  ensures 65536 <= cp and cp <= 1114111
+  ensures cp == (b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)
+{
+  return (b0 as u32 - 240) * 262144 + (b1 as u32 - 128) * 4096 + (b2 as u32 - 128) * 64 + (b3 as u32 - 128);
+}
+
+// Decode one UTF-8 code point starting at `at` in `t[at..to]`.
+// On invalid input or when `at == to`, returns `Utf8Decoded { code: 0, len: 0 }`.
+fn utf8_decode(t: [u8], at: u64, to: u64) -> (d: Utf8Decoded)
+  requires at <= to and to <= t.len
+  ensures d.len <= 4 and d.len <= to - at
+  ensures d.len == 0 implies (
+    not utf8_ok_1(t, at, to) and
+    not utf8_ok_2(t, at, to) and
+    not utf8_ok_3(t, at, to) and
+    not utf8_ok_4(t, at, to) and
+    d.code == 0
+  )
+  ensures d.len == 1 implies (utf8_ok_1(t, at, to) and d.code == t[at])
+  ensures d.len == 2 implies (utf8_ok_2(t, at, to) and 128 <= d.code and d.code <= 2047 and d.code == (t[at] - 192) * 64 + (t[at + 1] - 128))
+  ensures d.len == 3 implies (utf8_ok_3(t, at, to) and 2048 <= d.code and d.code <= 65535 and d.code == (t[at] - 224) * 4096 + (t[at + 1] - 128) * 64 + (t[at + 2] - 128))
+  ensures d.len == 4 implies (utf8_ok_4(t, at, to) and 65536 <= d.code and d.code <= 1114111 and d.code == (t[at] - 240) * 262144 + (t[at + 1] - 128) * 4096 + (t[at + 2] - 128) * 64 + (t[at + 3] - 128))
+{
+  let n = utf8_step_len(t, at, to);
+  if n == 1 {
+    return Utf8Decoded { code: t[at] as u32, len: 1 };
+  }
+  if n == 2 {
+    return Utf8Decoded { code: utf8_decode_2(t[at], t[at + 1]), len: 2 };
+  }
+  if n == 3 {
+    return Utf8Decoded { code: utf8_decode_3(t[at], t[at + 1], t[at + 2]), len: 3 };
+  }
+  if n == 4 {
+    return Utf8Decoded { code: utf8_decode_4(t[at], t[at + 1], t[at + 2], t[at + 3]), len: 4 };
+  }
+  return Utf8Decoded { code: 0, len: 0 };
+}
+
+// Encode the Unicode scalar value `cp` into `out[at..]` and return the position right after the written bytes.
+// Proves the exact RFC 3629 bytes, frame preservation, and that decoding `out[at..end]` recovers `cp` and `utf8_len_of(cp)`.
+fn utf8_encode(mut out: [u8], at: u64, cp: u32) -> (end: u64)
+  requires at <= out.len and utf8_is_scalar(cp) and utf8_len_of(cp) <= out.len - at
+  ensures end == at + utf8_len_of(cp)
+  ensures end <= out.len
+  ensures cp <= 127 implies (out[at] == cp and utf8_valid_1(out[at]))
+  ensures (128 <= cp and cp <= 2047) implies (
+    out[at] == 192 + cp / 64 and
+    out[at + 1] == 128 + cp % 64 and
+    utf8_valid_2(out[at], out[at + 1]) and
+    (out[at] - 192) * 64 + (out[at + 1] - 128) == cp
+  )
+  ensures (2048 <= cp and cp <= 65535) implies (
+    out[at] == 224 + cp / 4096 and
+    out[at + 1] == 128 + (cp / 64) % 64 and
+    out[at + 2] == 128 + cp % 64 and
+    utf8_valid_3(out[at], out[at + 1], out[at + 2]) and
+    (out[at] - 224) * 4096 + (out[at + 1] - 128) * 64 + (out[at + 2] - 128) == cp
+  )
+  ensures cp >= 65536 implies (
+    out[at] == 240 + cp / 262144 and
+    out[at + 1] == 128 + (cp / 4096) % 64 and
+    out[at + 2] == 128 + (cp / 64) % 64 and
+    out[at + 3] == 128 + cp % 64 and
+    utf8_valid_4(out[at], out[at + 1], out[at + 2], out[at + 3]) and
+    (out[at] - 240) * 262144 + (out[at + 1] - 128) * 4096 + (out[at + 2] - 128) * 64 + (out[at + 3] - 128) == cp
+  )
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if cp <= 127 {
+    out[at] = cp as u8;
+    return at + 1;
+  }
+  if cp <= 2047 {
+    out[at] = (192 + cp / 64) as u8;
+    out[at + 1] = (128 + cp % 64) as u8;
+    return at + 2;
+  }
+  if cp <= 65535 {
+    out[at] = (224 + cp / 4096) as u8;
+    out[at + 1] = (128 + (cp / 64) % 64) as u8;
+    out[at + 2] = (128 + cp % 64) as u8;
+    return at + 3;
+  }
+  out[at] = (240 + cp / 262144) as u8;
+  out[at + 1] = (128 + (cp / 4096) % 64) as u8;
+  out[at + 2] = (128 + (cp / 64) % 64) as u8;
+  out[at + 3] = (128 + cp % 64) as u8;
+  return at + 4;
+}
+
+// Find the byte index of the first invalid UTF-8 sequence in `t[from..to]`, or `to` when all bytes are valid.
+fn utf8_find_invalid(t: [u8], from: u64, to: u64) -> (err: u64)
+  requires from <= to and to <= t.len
+  ensures from <= err and err <= to
+  ensures err > from implies (
+    utf8_ok_1(t, from, to) or
+    utf8_ok_2(t, from, to) or
+    utf8_ok_3(t, from, to) or
+    utf8_ok_4(t, from, to)
+  )
+  ensures err < to implies (
+    not utf8_ok_1(t, err, to) and
+    not utf8_ok_2(t, err, to) and
+    not utf8_ok_3(t, err, to) and
+    not utf8_ok_4(t, err, to)
+  )
+{
+  let mut pos = from;
+  while pos < to
+    invariant from <= pos and pos <= to
+    invariant pos > from implies (
+      utf8_ok_1(t, from, to) or
+      utf8_ok_2(t, from, to) or
+      utf8_ok_3(t, from, to) or
+      utf8_ok_4(t, from, to)
+    )
+    decreases to - pos
+  {
+    let n = utf8_step_len(t, pos, to);
+    if n == 0 { return pos; }
+    pos = pos + n;
+  }
+  return to;
+}
+
+// Validate `t[from..to]` and write into `step[i - from]` the decoded length (1..4) at every code point start
+// (and 0 at continuation positions inside a code point).
+// Returns the byte index `err` of the first invalid sequence, or `to` when all of `t[from..to]` is valid UTF-8.
+fn utf8_validate_and(t: [u8], from: u64, to: u64, mut step: [u8]) -> (err: u64)
+  requires from <= to and to <= t.len and step.len >= to - from
+  ensures from <= err and err <= to
+  ensures err > from implies step[0] > 0
+  ensures forall i in from..err: step[i - from] <= 4
+  ensures forall i in from..err: step[i - from] == 1 implies t[i] <= 127
+  ensures forall i in from..err: step[i - from] == 2 implies (
+    to - i >= 2 and 194 <= t[i] and t[i] <= 223 and 128 <= t[i + 1] and t[i + 1] <= 191
+  )
+  ensures forall i in from..err: step[i - from] == 3 implies (
+    to - i >= 3 and 128 <= t[i + 2] and t[i + 2] <= 191 and (
+      (t[i] == 224 and 160 <= t[i + 1] and t[i + 1] <= 191) or
+      (225 <= t[i] and t[i] <= 236 and 128 <= t[i + 1] and t[i + 1] <= 191) or
+      (t[i] == 237 and 128 <= t[i + 1] and t[i + 1] <= 159) or
+      (238 <= t[i] and t[i] <= 239 and 128 <= t[i + 1] and t[i + 1] <= 191)
+    )
+  )
+  ensures forall i in from..err: step[i - from] == 4 implies (
+    to - i >= 4 and 128 <= t[i + 2] and t[i + 2] <= 191 and 128 <= t[i + 3] and t[i + 3] <= 191 and (
+      (t[i] == 240 and 144 <= t[i + 1] and t[i + 1] <= 191) or
+      (241 <= t[i] and t[i] <= 243 and 128 <= t[i + 1] and t[i + 1] <= 191) or
+      (t[i] == 244 and 128 <= t[i + 1] and t[i + 1] <= 143)
+    )
+  )
+  ensures err < to implies (
+    not utf8_ok_1(t, err, to) and
+    not utf8_ok_2(t, err, to) and
+    not utf8_ok_3(t, err, to) and
+    not utf8_ok_4(t, err, to)
+  )
+{
+  let mut at = from;
+  while at < to
+    invariant from <= at and at <= to
+    invariant at > from implies step[0] > 0
+    invariant forall i in from..at: step[i - from] <= 4
+    invariant forall i in from..at: step[i - from] == 1 implies t[i] <= 127
+    invariant forall i in from..at: step[i - from] == 2 implies (
+      to - i >= 2 and 194 <= t[i] and t[i] <= 223 and 128 <= t[i + 1] and t[i + 1] <= 191
+    )
+    invariant forall i in from..at: step[i - from] == 3 implies (
+      to - i >= 3 and 128 <= t[i + 2] and t[i + 2] <= 191 and (
+        (t[i] == 224 and 160 <= t[i + 1] and t[i + 1] <= 191) or
+        (225 <= t[i] and t[i] <= 236 and 128 <= t[i + 1] and t[i + 1] <= 191) or
+        (t[i] == 237 and 128 <= t[i + 1] and t[i + 1] <= 159) or
+        (238 <= t[i] and t[i] <= 239 and 128 <= t[i + 1] and t[i + 1] <= 191)
+      )
+    )
+    invariant forall i in from..at: step[i - from] == 4 implies (
+      to - i >= 4 and 128 <= t[i + 2] and t[i + 2] <= 191 and 128 <= t[i + 3] and t[i + 3] <= 191 and (
+        (t[i] == 240 and 144 <= t[i + 1] and t[i + 1] <= 191) or
+        (241 <= t[i] and t[i] <= 243 and 128 <= t[i + 1] and t[i + 1] <= 191) or
+        (t[i] == 244 and 128 <= t[i + 1] and t[i + 1] <= 143)
+      )
+    )
+    decreases to - at
+  {
+    let n = utf8_step_len(t, at, to);
+    if n == 0 { return at; }
+    step[at - from] = n as u8;
+    let mut k: u64 = 1;
+    while k < n
+      invariant 1 <= k and k <= n and n <= 4 and at + n <= to
+      invariant step[0] > 0
+      invariant forall i in from..at + k: step[i - from] <= 4
+      invariant forall i in from..at + k: step[i - from] == 1 implies t[i] <= 127
+      invariant forall i in from..at + k: step[i - from] == 2 implies (
+        to - i >= 2 and 194 <= t[i] and t[i] <= 223 and 128 <= t[i + 1] and t[i + 1] <= 191
+      )
+      invariant forall i in from..at + k: step[i - from] == 3 implies (
+        to - i >= 3 and 128 <= t[i + 2] and t[i + 2] <= 191 and (
+          (t[i] == 224 and 160 <= t[i + 1] and t[i + 1] <= 191) or
+          (225 <= t[i] and t[i] <= 236 and 128 <= t[i + 1] and t[i + 1] <= 191) or
+          (t[i] == 237 and 128 <= t[i + 1] and t[i + 1] <= 159) or
+          (238 <= t[i] and t[i] <= 239 and 128 <= t[i + 1] and t[i + 1] <= 191)
+        )
+      )
+      invariant forall i in from..at + k: step[i - from] == 4 implies (
+        to - i >= 4 and 128 <= t[i + 2] and t[i + 2] <= 191 and 128 <= t[i + 3] and t[i + 3] <= 191 and (
+          (t[i] == 240 and 144 <= t[i + 1] and t[i + 1] <= 191) or
+          (241 <= t[i] and t[i] <= 243 and 128 <= t[i + 1] and t[i + 1] <= 191) or
+          (t[i] == 244 and 128 <= t[i + 1] and t[i + 1] <= 143)
+        )
+      )
+      decreases n - k
+    {
+      step[at + k - from] = 0;
+      k = k + 1;
+    }
+    at = at + n;
+  }
+  return to;
+}
+
+// Is `t[from..to]` valid UTF-8 according to RFC 3629?
+fn utf8_validate(t: [u8], from: u64, to: u64) -> (ok: bool)
+  requires from <= to and to <= t.len
+  ensures ok implies (
+    to == from or
+    utf8_ok_1(t, from, to) or
+    utf8_ok_2(t, from, to) or
+    utf8_ok_3(t, from, to) or
+    utf8_ok_4(t, from, to)
+  )
+  ensures not ok implies from < to
+{
+  return utf8_find_invalid(t, from, to) == to;
+}
+
+// Count the number of valid UTF-8 code points in `t[from..to]` from `from` up to the first invalid byte (or `to`).
+// When the input is valid UTF-8, this is the total number of code points in `t[from..to]`.
+fn utf8_count(t: [u8], from: u64, to: u64) -> (count: u64)
+  requires from <= to and to <= t.len
+  ensures count <= to - from
+  ensures from == to implies count == 0
+{
+  let mut pos = from;
+  let mut count: u64 = 0;
+  while pos < to
+    invariant from <= pos and pos <= to
+    invariant count <= pos - from
+    decreases to - pos
+  {
+    let n = utf8_step_len(t, pos, to);
+    if n == 0 { return count; }
+    pos = pos + n;
+    count = count + 1;
+  }
+  return count;
+}

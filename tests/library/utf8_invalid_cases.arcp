@@ -1,0 +1,24 @@
+// expect: proven
+use "library/utf8.arcp";
+
+fn main() {
+  let overlong2 = [192u8, 128u8];
+  let overlong3 = [224u8, 128u8, 175u8];
+  let surrogate = [237u8, 160u8, 128u8];
+  let overlong4 = [240u8, 128u8, 128u8, 175u8];
+  let above_max = [244u8, 144u8, 128u8, 128u8];
+  let lone_cont = [128u8];
+  let trunc3 = [226u8, 130u8];
+  let bad_lead = [254u8];
+  let ok = not utf8_validate(overlong2, 0, 2)
+       and not utf8_validate(overlong3, 0, 3)
+       and not utf8_validate(surrogate, 0, 3)
+       and not utf8_validate(overlong4, 0, 4)
+       and not utf8_validate(above_max, 0, 4)
+       and not utf8_validate(lone_cont, 0, 1)
+       and not utf8_validate(trunc3, 0, 2)
+       and not utf8_validate(bad_lead, 0, 1);
+  if ok {
+    print("ok");
+  }
+}

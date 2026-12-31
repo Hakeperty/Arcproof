@@ -1,0 +1,15 @@
+// expect: proven
+use "library/utf8.arcp";
+
+fn main() {
+  let mut buf = [0u8; 10];
+  let mut end = utf8_encode(mut buf, 0, 65);       // 'A' (1 byte)
+  end = utf8_encode(mut buf, end, 233);            // U+00E9 (2 bytes)
+  end = utf8_encode(mut buf, end, 8364);           // U+20AC (3 bytes)
+  end = utf8_encode(mut buf, end, 128512);         // U+1F600 (4 bytes)
+  let mut step = [0u8; 10];
+  let err = utf8_validate_and(buf, 0, end, mut step);
+  if err == end and step[0] == 1 {
+    print("ok");
+  }
+}

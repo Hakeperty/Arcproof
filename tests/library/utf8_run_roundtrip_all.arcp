@@ -1,0 +1,23 @@
+// expect: proven
+use "library/utf8.arcp";
+
+fn main() {
+  let mut buf = [0u8; 4];
+  let mut mismatches: u64 = 0;
+  let mut cp: u32 = 0;
+  while cp <= 1114111
+    invariant cp <= 1114112
+    invariant mismatches <= cp
+    decreases 1114112 - cp
+  {
+    if utf8_is_scalar(cp) {
+      let end = utf8_encode(mut buf, 0, cp);
+      let d = utf8_decode(buf, 0, end);
+      if d.code != cp or d.len != utf8_len_of(cp) or not utf8_validate(buf, 0, end) {
+        mismatches = mismatches + 1;
+      }
+    }
+    cp = cp + 1;
+  }
+  print(mismatches);
+}

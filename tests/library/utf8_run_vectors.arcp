@@ -1,0 +1,45 @@
+// expect: proven
+use "library/utf8.arcp";
+
+fn main() {
+  // RFC 3629 §7 examples:
+  // 1) U+0041 U+2262 U+0391 U+002E -> 41 E2 89 A2 CE 91 2E
+  let ex1 = [65u8, 226u8, 137u8, 162u8, 206u8, 145u8, 46u8];
+  print(utf8_validate(ex1, 0, 7), " ", utf8_count(ex1, 0, 7));
+  let mut pos: u64 = 0;
+  while pos < 7
+    invariant pos <= 7
+    decreases 7 - pos
+  {
+    let d = utf8_decode(ex1, pos, 7);
+    if d.len == 0 {
+      print("err");
+      pos = 7;
+    } else {
+      print(d.code, ":", d.len);
+      pos = pos + d.len;
+    }
+  }
+  // 2) Invalid sequences: overlong, surrogate, > U+10FFFF, truncated, lone continuation
+  let ov2 = [192u8, 175u8];
+  let ov3 = [224u8, 128u8, 175u8];
+  let ov4 = [240u8, 128u8, 128u8, 175u8];
+  let sur_lo = [237u8, 160u8, 128u8];
+  let sur_hi = [237u8, 191u8, 191u8];
+  let hi = [244u8, 144u8, 128u8, 128u8];
+  let trunc = [240u8, 159u8, 152u8];
+  let cont = [128u8];
+  print(
+    utf8_validate(ov2, 0, 2), " ",
+    utf8_validate(ov3, 0, 3), " ",
+    utf8_validate(ov4, 0, 4), " ",
+    utf8_validate(sur_lo, 0, 3), " ",
+    utf8_validate(sur_hi, 0, 3), " ",
+    utf8_validate(hi, 0, 4), " ",
+    utf8_validate(trunc, 0, 3), " ",
+    utf8_validate(cont, 0, 1)
+  );
+  // 3) Error position in the middle of a string
+  let mid = [65u8, 66u8, 192u8, 128u8, 67u8];
+  print(utf8_find_invalid(mid, 0, 5), " ", utf8_count(mid, 0, 5));
+}

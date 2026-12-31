@@ -1,0 +1,18 @@
+// expect: proven
+use "library/utf8.arcp";
+
+fn check_offset(cp: u32) -> (ok: bool)
+  requires utf8_is_scalar(cp)
+  ensures ok
+{
+  let mut buf = [42u8; 8];
+  let end = utf8_encode(mut buf, 2, cp);
+  let d = utf8_decode(buf, 2, end);
+  return buf[0] == 42 and buf[1] == 42 and buf[7] == 42 and d.code == cp and d.len == utf8_len_of(cp);
+}
+
+fn main() {
+  if check_offset(8364) {
+    print("ok");
+  }
+}

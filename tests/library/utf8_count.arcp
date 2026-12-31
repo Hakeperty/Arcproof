@@ -1,0 +1,12 @@
+// expect: proven
+use "library/utf8.arcp";
+
+fn main() {
+  let mut buf = [0u8; 10];
+  let mut end = utf8_encode(mut buf, 0, 65);
+  end = utf8_encode(mut buf, end, 233);
+  end = utf8_encode(mut buf, end, 8364);
+  end = utf8_encode(mut buf, end, 128512);
+  let n = utf8_count(buf, 0, end);
+  print(n);
+}

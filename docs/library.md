@@ -953,3 +953,44 @@ Zm9vYmFy true foobar
 **Proven:** exact output length, alphabet validity for all full groups and remainder, padding bytes, frame preservation, all array/overflow safety.
 
 **Tested, not proven:** the full round-trip `b64_decode(b64_encode(x)) == x` and exact byte values of `b64_decode` (AP0206: `if`/`else` and function calls cannot stand inside `forall` in contracts; covered by `tests/library/base64_roundtrip_bytes.arcp` across lengths 0..64 and all 4 modes with 0 mismatches, and `tests/library/base64_run_vectors.arcp`).
+
+## utf8: UTF-8 (RFC 3629)
+
+Validation, single-code-point decoding and encoding, and counting for UTF-8 (no overlong encodings, no UTF-16 surrogates U+D800..U+DFFF, maximum U+10FFFF). A part of a text is `t, from, to` with `from <= to <= t.len`.
+
+`struct Utf8Decoded { code: u32, len: u64 }` with `len <= 4`, `len == 0 implies code == 0`, and `len > 0 implies utf8_is_scalar(code)`.
+
+| Function | What it gives |
+|---|---|
+| `utf8_is_cont(b)` | whether `b` is a continuation byte (128..191) |
+| `utf8_is_scalar(cp)` | whether `cp` is a valid Unicode scalar value (0..55295 or 57344..1114111) |
+| `utf8_len_of(cp)` | how many UTF-8 bytes encode `cp` (1..4) |
+| `utf8_step_len(t, at, to)` | length (1..4) of the valid UTF-8 sequence starting at `at`, or `0` when invalid |
+| `utf8_decode(t, at, to)` | decodes one code point at `at`; returns `Utf8Decoded { code: 0, len: 0 }` when invalid or `at == to` |
+| `utf8_encode(mut out, at, cp)` | writes the exact RFC 3629 bytes for `cp` at `at` and returns `at + utf8_len_of(cp)`; requires `utf8_is_scalar(cp)` and room |
+| `utf8_find_invalid(t, from, to)` | byte index of the first invalid sequence in `t[from..to]`, or `to` when valid |
+| `utf8_validate_and(t, from, to, mut step)` | validates `t[from..to]` and writes each code point's length (1..4) into `step[i - from]`; returns the first invalid index or `to` |
+| `utf8_validate(t, from, to)` | whether `t[from..to]` is valid UTF-8 |
+| `utf8_count(t, from, to)` | number of valid code points from `from` up to the first invalid byte (or `to`) |
+
+```arcp file=utf8.arcp
+use "library/utf8.arcp";
+
+fn main() {
+  let mut buf = [0u8; 10];
+  let mut end = utf8_encode(mut buf, 0, 65);      // U+0041 'A'
+  end = utf8_encode(mut buf, end, 233);           // U+00E9
+  end = utf8_encode(mut buf, end, 8364);          // U+20AC
+  end = utf8_encode(mut buf, end, 128512);        // U+1F600
+  print(utf8_validate(buf, 0, end), " ", utf8_count(buf, 0, end));
+  let d = utf8_decode(buf, 6, end);
+  print(d.code, " ", d.len);
+}
+```
+
+```text
+true 4
+128512 4
+```
+
+All contracts above are fully proven (zero proof debt): `utf8_encode` followed by `utf8_decode` is proven to return the original `cp` and `utf8_len_of(cp)`, and `utf8_validate_and` proves that every step from `from` to `err` decodes cleanly under RFC 3629.
