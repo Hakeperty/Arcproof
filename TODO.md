@@ -91,6 +91,7 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] `math`: smallest, largest, roots, powers and more
 - [x] `text`: comparing and searching in texts
 - [x] `env`: environment variables; `time`: dates from 1 to 9999, weekdays and HTTP dates
+- [x] `json`: reading JSON into a flat list of parts, and writing it; `http`: reading and writing HTTP/1.1 heads, paths
 - [ ] Whole numbers of any size, for all programs. The compiler has its own
 - [ ] A table that finds a name
 - [ ] A list of texts
