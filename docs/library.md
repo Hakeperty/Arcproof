@@ -420,6 +420,66 @@ fn main() {
 
 Proven: `start <= size`, and when `start < size`, the bytes right in front of `start` are `name` followed by `=`, starting at `0` or right after a `0`. `env_end` gives the first `0` from `start` on, or `size`.
 
+## graph: distances, ways and an order
+
+Points are the numbers from 0 to n - 1. Edge e goes from point `from[e]` to point `to[e]`, and there are m of them. **The edges stand in the order of `from`**: first those of point 0, then those of point 1. For a graph without directions give each edge both ways.
+
+| Function | What it gives |
+|---|---|
+| `graph_starts(from, m, n, mut start)` | where the edges of each point begin: those of v are `start[v]..start[v + 1]`. `start` needs n + 1 places. All others need it |
+| `graph_distances(from, to, m, start, n, source, mut dist, mut via, mut edge, mut q, mut at)` | in `dist`: how many edges the shortest way from `source` to each point has, or `GRAPH_FAR` when there is none. Its result is how many points were reached, and `q` has them, the nearest first |
+| `graph_path(from, to, m, n, source, dist, via, edge, v, mut path, mut points)` | such a shortest way to v: its edges in `path[0..r]`, its points in `points[0..r + 1]`. Requires `dist[v] != GRAPH_FAR` |
+| `graph_order(from, to, m, start, n, mut q, mut at, mut via, mut next, mut edge)` | a `GraphOrder`. When it is `ok`, `q` has all points in an order in which every edge goes forward, and `at` says where each is. Else the edges make a circle, and it is `q[first..end]` |
+
+All arrays belong to the caller. `edge` needs m places, `start` n + 1, and the others n. `dist`, `via` and `edge` are also what `graph_path` needs. Both work once through all points and edges.
+
+```arcp file=graph.arcp
+use "library/graph.arcp";
+
+// What has to be done before what: 0 before 1 and 2, 1 before 3, 2 before 3, 3 before 4.
+const FROM: [u64; 5] = [0, 0, 1, 2, 3];
+const TO: [u64; 5] = [1, 2, 3, 3, 4];
+
+fn main() {
+  let mut start = [0u64; 6];
+  let mut dist = [0u64; 5];
+  let mut via = [0u64; 5];
+  let mut edge = [0u64; 5];
+  let mut q = [0u64; 5];
+  let mut at = [0u64; 5];
+  let mut next = [0u64; 5];
+  let mut path = [0u64; 5];
+  let mut points = [0u64; 5];
+  graph_starts(FROM, 5, 5, mut start);
+  let reached = graph_distances(FROM, TO, 5, start, 5, 0, mut dist, mut via, mut edge, mut q, mut at);
+  print("reached ", reached, ", distance of 4: ", dist[4]);
+  if dist[4] != GRAPH_FAR {
+    let n = graph_path(FROM, TO, 5, 5, 0, dist, via, edge, 4, mut path, mut points);
+    print("way: ", points[0], " ", points[1], " ", points[2], " ", points[3]);
+  }
+  let r = graph_order(FROM, TO, 5, start, 5, mut q, mut at, mut via, mut next, mut edge);
+  print(r.ok, ": ", q[0], " ", q[1], " ", q[2], " ", q[3], " ", q[4]);
+}
+```
+
+```text
+reached 5, distance of 4: 3
+way: 0 1 3 4
+true: 0 2 1 3 4
+```
+
+**Proven**, for every graph:
+
+- `graph_distances`: `dist[source] == 0`; no edge leads to a point that is more than one step farther than where it starts, so no way is shorter than `dist` says; and every other point that was reached has an edge, `via`, from a point one step nearer, so there is a way that long. A point with `GRAPH_FAR` has no edge from any point that was reached.
+- `graph_path`: the edges follow each other from `source` to v, and there are `dist[v]` of them.
+- `graph_order`: when `ok`, each point stands in `q` once and every edge goes forward. When not, each point of `q[first..end]` has an edge to the next one, `via`, and `edge` goes from the last one back to the first.
+
+A contract cannot look up a place of an array in another array, as in `dist[to[e]]`. A second name says the same, and that also helps in your own contracts:
+
+```arcp norun
+forall e in 0..m, w in 0..n: to[e] == w implies far[e] < dist[w]
+```
+
 ## time: dates and HTTP dates
 
 Pure arithmetic for the proleptic Gregorian calendar, years 1 to 9999 (`MIN_DAYS` = -719162 to `MAX_DAYS` = 2932896, `MIN_SECONDS` = -62135596800 to `MAX_SECONDS` = 253402300799).

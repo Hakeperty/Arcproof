@@ -1,0 +1,13 @@
+// expect: proven
+// The edges of a point are exactly those from start[v] to start[v + 1].
+use "library/graph.arcp";
+
+fn edges_of(from: [u64; 40], m: u64, n: u64, v: u64, e: u64) -> (mine: bool)
+  requires m <= 40 and n <= 10 and v < n and e < m
+  requires forall i in 0..m, j in 0..m: i <= j implies from[i] <= from[j]
+  ensures mine == (from[e] == v)
+{
+  let mut start = [0u64; 11];
+  graph_starts(from, m, n, mut start);
+  return start[v] <= e and e < start[v + 1];
+}
