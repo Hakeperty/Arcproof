@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/inflate.arcp";
+
+fn main() {
+  let x = inf_len_base(29);
+  let _ = x;
+}

@@ -1,0 +1,84 @@
+// expect: proven
+use "library/inflate.arcp";
+use "library/text.arcp";
+
+fn main() {
+  let mut out = [0u8; 256];
+
+  // 1. Empty stored block
+  let empty_stored = [1u8, 0, 0, 255, 255];
+  let r1 = inflate(empty_stored, 0, empty_stored.len, mut out);
+  print("empty_stored err=", r1.err, " len=", r1.out_len, " end=", r1.in_end);
+
+  // 2. Stored block "Hello"
+  let hello_stored = [1u8, 5, 0, 250, 255, 72, 101, 108, 108, 111];
+  let r2 = inflate(hello_stored, 0, hello_stored.len, mut out);
+  print("hello_stored err=", r2.err, " len=", r2.out_len, " text=", out[0..r2.out_len]);
+
+  // 3. Fixed Huffman block "Hello"
+  let hello_fixed = [243u8, 72, 205, 201, 201, 7, 0];
+  let r3 = inflate(hello_fixed, 0, hello_fixed.len, mut out);
+  print("hello_fixed err=", r3.err, " len=", r3.out_len, " text=", out[0..r3.out_len]);
+
+  // 4. Fixed Huffman with overlapping LZ77 match: "abc" * 20 (60 bytes)
+  let abc_fixed = [75u8, 76, 74, 38, 27, 1, 0];
+  let r4 = inflate(abc_fixed, 0, abc_fixed.len, mut out);
+  let mut abc_ok = r4.err == INF_OK and r4.out_len == 60;
+  let mut k: u64 = 0;
+  while k < 60
+    invariant k <= 60
+    decreases 60 - k
+  {
+    let mut exp: u8 = 99;
+    if k % 3 == 0 {
+      exp = 97;
+    } else if k % 3 == 1 {
+      exp = 98;
+    }
+    if out[k] != exp {
+      abc_ok = false;
+    }
+    k = k + 1;
+  }
+  print("abc_repeat_fixed err=", r4.err, " len=", r4.out_len, " match=", abc_ok);
+
+  // 5. Dynamic Huffman block (btype == 2), 215 bytes
+  let dyn_in = [
+    149u8, 201, 201, 13, 128, 32, 0, 0, 193, 150, 240, 214, 167, 162, 133, 128,
+    247, 133, 2, 246, 31, 221, 6, 76, 152, 215, 38, 171, 212, 71, 163, 199,
+    128, 17, 19, 102, 44, 88, 177, 97, 199, 129, 19, 6, 23, 110, 88, 56,
+    120, 60, 168, 209, 64, 162, 69, 135, 240, 33, 162, 56, 73, 179, 188, 40,
+    171, 255, 122, 1
+  ];
+  let r5 = inflate(dyn_in, 0, dyn_in.len, mut out);
+  print("dynamic err=", r5.err, " len=", r5.out_len, " end=", r5.in_end);
+  if r5.err == INF_OK and r5.out_len == 215 {
+    print("dynamic_head=", out[0..15]);
+    print("dynamic_tail=", out[195..215]);
+  }
+
+  // 6. Error: reserved block type 3 (bfinal=1, btype=3 -> 0b111 = 7)
+  let bad_btype = [7u8, 0];
+  let r6 = inflate(bad_btype, 0, bad_btype.len, mut out);
+  print("bad_btype err=", r6.err);
+
+  // 7. Error: stored block LEN/NLEN mismatch
+  let bad_stored = [1u8, 2, 0, 0, 0, 65, 66];
+  let r7 = inflate(bad_stored, 0, bad_stored.len, mut out);
+  print("bad_stored err=", r7.err);
+
+  // 8. Error: truncated stored block
+  let trunc_stored = [1u8, 5, 0, 250, 255, 72];
+  let r8 = inflate(trunc_stored, 0, trunc_stored.len, mut out);
+  print("trunc_stored err=", r8.err);
+
+  // 9. Error: output buffer too small
+  let mut tiny = [0u8; 3];
+  let r9 = inflate(hello_stored, 0, hello_stored.len, mut tiny);
+  print("out_full err=", r9.err);
+
+  // 10. Error: empty input
+  let empty = [0u8; 1];
+  let r10 = inflate(empty, 0, 0, mut out);
+  print("empty_input err=", r10.err);
+}

@@ -1,0 +1,12 @@
+empty_stored err=0 len=0 end=5
+hello_stored err=0 len=5 text=Hello
+hello_fixed err=0 len=5 text=Hello
+abc_repeat_fixed err=0 len=60 match=true
+dynamic err=0 len=215 end=68
+dynamic_head=aaaaabbbbbccccc
+dynamic_tail=01234567890123456789
+bad_btype err=3
+bad_stored err=4
+trunc_stored err=1
+out_full err=2
+empty_input err=1

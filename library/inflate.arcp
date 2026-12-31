@@ -1,0 +1,814 @@
+// DEFLATE (RFC 1951) decompressor: stored, fixed Huffman and dynamic Huffman blocks.
+// Bits are read LSB-first using constant-divisor arithmetic (no bit operators needed).
+// Proven: never reads outside src[from..to], never writes outside out[0..out.len], always terminates,
+// refuses malformed input with an error code and byte offset <= to.
+// Tested, not proven: full RFC 1951 bit-for-bit acceptance equivalence (covered by tests/library/inflate_*.arcp).
+
+// Result codes.
+const INF_OK: u8 = 0;
+const INF_EOF: u8 = 1;
+const INF_OUT_FULL: u8 = 2;
+const INF_BAD_BTYPE: u8 = 3;
+const INF_BAD_STORED: u8 = 4;
+const INF_BAD_TREE: u8 = 5;
+const INF_BAD_CODE: u8 = 6;
+const INF_BAD_DIST: u8 = 7;
+
+const INF_MAX_BITS: u64 = 15;
+const INF_MAX_LCODES: u64 = 286;
+const INF_MAX_DCODES: u64 = 30;
+const INF_MAX_CODES: u64 = 316;
+
+// Result of inflating a DEFLATE stream.
+struct InflateResult {
+  out_len: u64,
+  in_end: u64,
+  err: u8,
+  err_pos: u64,
+}
+
+// LSB-first bit reader state over src[..to].
+// Invariant: pos <= to, bit < 8, and (pos == to implies bit == 0).
+struct InfBits {
+  pos: u64,
+  bit: u8,
+  to: u64,
+  val: u64,
+  ok: bool,
+}
+
+// Result of decoding one Huffman symbol.
+struct InfSym {
+  sym: u64,
+  pos: u64,
+  bit: u8,
+  ok: bool,
+}
+
+// Extract bit `b` (0 = LSB .. 7 = MSB) of byte `c`.
+fn inf_bit_of(c: u8, b: u8) -> (r: u8)
+  requires b < 8
+  ensures r <= 1
+{
+  if b == 0 { return c % 2; }
+  if b == 1 { return (c / 2) % 2; }
+  if b == 2 { return (c / 4) % 2; }
+  if b == 3 { return (c / 8) % 2; }
+  if b == 4 { return (c / 16) % 2; }
+  if b == 5 { return (c / 32) % 2; }
+  if b == 6 { return (c / 64) % 2; }
+  return c / 128;
+}
+
+// Remaining unread bits in a valid bit-reader state.
+fn inf_bits_rem(pos: u64, bit: u8, to: u64) -> (r: u64)
+  requires pos <= to and bit < 8 and (pos == to implies bit == 0)
+  requires to - pos <= 1_000_000_000_000_000_000
+  ensures pos == to implies r == 0
+  ensures pos < to implies r > 0
+{
+  if pos == to { return 0; }
+  return 8 * (to - pos) - (bit as u64);
+}
+
+// Byte position aligned up past any partially read byte.
+fn inf_aligned_pos(pos: u64, bit: u8, to: u64) -> (r: u64)
+  requires pos <= to and bit < 8 and (pos == to implies bit == 0)
+  ensures pos <= r and r <= to
+{
+  if bit == 0 { return pos; }
+  return pos + 1;
+}
+
+// Read `n` bits (1..16) LSB-first from src starting at (pos, bit).
+fn inf_read_bits(src: [u8], pos0: u64, bit0: u8, to: u64, n: u64) -> (r: InfBits)
+  requires pos0 <= to and to <= src.len
+  requires bit0 < 8 and (pos0 == to implies bit0 == 0)
+  requires 1 <= n and n <= 16
+  requires to - pos0 <= 1_000_000_000_000_000_000
+  ensures pos0 <= r.pos and r.pos <= to
+  ensures r.bit < 8 and (r.pos == to implies r.bit == 0)
+  ensures r.to == to
+  ensures r.ok implies (r.pos > pos0 or r.bit > bit0)
+  ensures r.pos == pos0 implies r.bit >= bit0
+  ensures r.ok implies r.val < 65536
+  ensures (r.ok and n == 1) implies r.val < 2
+  ensures (r.ok and n == 2) implies r.val < 4
+  ensures (r.ok and n == 3) implies r.val < 8
+  ensures (r.ok and n == 4) implies r.val < 16
+  ensures (r.ok and n == 5) implies r.val < 32
+  ensures (r.ok and n == 7) implies r.val < 128
+{
+  let mut pos = pos0;
+  let mut bit = bit0;
+  let mut val: u64 = 0;
+  let mut weight: u64 = 1;
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n and n <= 16
+    invariant pos0 <= pos and pos <= to
+    invariant bit < 8 and (pos == to implies bit == 0)
+    invariant pos == pos0 implies bit >= bit0
+    invariant k == 0 implies weight == 1
+    invariant k == 1 implies weight == 2
+    invariant k == 2 implies weight == 4
+    invariant k == 3 implies weight == 8
+    invariant k == 4 implies weight == 16
+    invariant k == 5 implies weight == 32
+    invariant k == 6 implies weight == 64
+    invariant k == 7 implies weight == 128
+    invariant k == 8 implies weight == 256
+    invariant k == 9 implies weight == 512
+    invariant k == 10 implies weight == 1024
+    invariant k == 11 implies weight == 2048
+    invariant k == 12 implies weight == 4096
+    invariant k == 13 implies weight == 8192
+    invariant k == 14 implies weight == 16384
+    invariant k == 15 implies weight == 32768
+    invariant k == 16 implies weight == 65536
+    invariant val < weight
+    invariant k > 0 implies (pos > pos0 or bit > bit0)
+    decreases n - k
+  {
+    if pos >= to {
+      return InfBits { pos: pos, bit: bit, to: to, val: 0, ok: false };
+    }
+    let b = inf_bit_of(src[pos], bit);
+    if b == 1 {
+      val = val + weight;
+    }
+    if bit == 7 {
+      pos = pos + 1;
+      bit = 0;
+    } else {
+      bit = bit + 1;
+    }
+    weight = weight * 2;
+    k = k + 1;
+  }
+  return InfBits { pos: pos, bit: bit, to: to, val: val, ok: true };
+}
+
+// RFC 1951 section 3.2.7 code-length alphabet order (19 entries).
+fn inf_cl_order(i: u64) -> (r: u64)
+  requires i < 19
+  ensures r < 19
+{
+  if i == 0 { return 16; }
+  if i == 1 { return 17; }
+  if i == 2 { return 18; }
+  if i == 3 { return 0; }
+  if i == 4 { return 8; }
+  if i == 5 { return 7; }
+  if i == 6 { return 9; }
+  if i == 7 { return 6; }
+  if i == 8 { return 10; }
+  if i == 9 { return 5; }
+  if i == 10 { return 11; }
+  if i == 11 { return 4; }
+  if i == 12 { return 12; }
+  if i == 13 { return 3; }
+  if i == 14 { return 13; }
+  if i == 15 { return 2; }
+  if i == 16 { return 14; }
+  if i == 17 { return 1; }
+  return 15;
+}
+
+// Base lengths for length codes 257..285 (index 0..28).
+fn inf_len_base(i: u64) -> (r: u64)
+  requires i < 29
+  ensures 3 <= r and r <= 258
+{
+  if i < 8 { return 3 + i; }
+  if i == 8 { return 11; }
+  if i == 9 { return 13; }
+  if i == 10 { return 15; }
+  if i == 11 { return 17; }
+  if i == 12 { return 19; }
+  if i == 13 { return 23; }
+  if i == 14 { return 27; }
+  if i == 15 { return 31; }
+  if i == 16 { return 35; }
+  if i == 17 { return 43; }
+  if i == 18 { return 51; }
+  if i == 19 { return 59; }
+  if i == 20 { return 67; }
+  if i == 21 { return 83; }
+  if i == 22 { return 99; }
+  if i == 23 { return 115; }
+  if i == 24 { return 131; }
+  if i == 25 { return 163; }
+  if i == 26 { return 195; }
+  if i == 27 { return 227; }
+  return 258;
+}
+
+// Extra bit count for length codes 257..285 (index 0..28).
+fn inf_len_extra(i: u64) -> (r: u64)
+  requires i < 29
+  ensures r <= 5
+{
+  if i < 8 or i == 28 { return 0; }
+  if i < 12 { return 1; }
+  if i < 16 { return 2; }
+  if i < 20 { return 3; }
+  if i < 24 { return 4; }
+  return 5;
+}
+
+// Base distances for distance codes 0..29.
+fn inf_dist_base(i: u64) -> (r: u64)
+  requires i < 30
+  ensures 1 <= r and r <= 24577
+{
+  if i < 4 { return 1 + i; }
+  if i == 4 { return 5; }
+  if i == 5 { return 7; }
+  if i == 6 { return 9; }
+  if i == 7 { return 13; }
+  if i == 8 { return 17; }
+  if i == 9 { return 25; }
+  if i == 10 { return 33; }
+  if i == 11 { return 49; }
+  if i == 12 { return 65; }
+  if i == 13 { return 97; }
+  if i == 14 { return 129; }
+  if i == 15 { return 193; }
+  if i == 16 { return 257; }
+  if i == 17 { return 385; }
+  if i == 18 { return 513; }
+  if i == 19 { return 769; }
+  if i == 20 { return 1025; }
+  if i == 21 { return 1537; }
+  if i == 22 { return 2049; }
+  if i == 23 { return 3073; }
+  if i == 24 { return 4097; }
+  if i == 25 { return 6145; }
+  if i == 26 { return 8193; }
+  if i == 27 { return 12289; }
+  if i == 28 { return 16385; }
+  return 24577;
+}
+
+// Extra bit count for distance codes 0..29.
+fn inf_dist_extra(i: u64) -> (r: u64)
+  requires i < 30
+  ensures r <= 13
+{
+  if i < 4 { return 0; }
+  return (i - 2) / 2;
+}
+
+// Build a canonical Huffman table from `lengths[start..start + n]`.
+// Returns true if valid (no length > 15, not oversubscribed).
+// Allows incomplete trees (as permitted by RFC 1951 for distance codes).
+fn inf_build_huff(
+  lengths: [u64],
+  start: u64,
+  n: u64,
+  mut count: [u64],
+  mut sym: [u64],
+) -> (ok: bool)
+  requires start <= lengths.len and n <= lengths.len - start
+  requires n <= 288
+  requires count.len >= 16
+  requires sym.len >= n
+  ensures forall i in 0..16: count[i] <= n
+  ensures forall i in 0..n: sym[i] < n
+{
+  let mut i: u64 = 0;
+  while i < 16
+    invariant i <= 16
+    invariant forall j in 0..i: count[j] == 0
+    decreases 16 - i
+  {
+    count[i] = 0;
+    i = i + 1;
+  }
+
+  // Zero out sym slots first so the postcondition holds even on early return.
+  let mut z: u64 = 0;
+  while z < n
+    invariant z <= n
+    invariant forall j in 0..16: count[j] == 0
+    invariant forall j in 0..z: sym[j] == 0
+    decreases n - z
+  {
+    sym[z] = 0;
+    z = z + 1;
+  }
+
+  let mut s: u64 = 0;
+  while s < n
+    invariant s <= n
+    invariant forall j in 0..16: count[j] <= s
+    invariant forall j in 0..n: sym[j] < n
+    invariant forall j in 0..s: lengths[start + j] <= INF_MAX_BITS
+    decreases n - s
+  {
+    let l = lengths[start + s];
+    if l > INF_MAX_BITS {
+      return false;
+    }
+    count[l] = count[l] + 1;
+    s = s + 1;
+  }
+
+  // Check for oversubscribed lengths (RFC 1951 section 3.2.2).
+  let mut left: u64 = 1;
+  let mut len: u64 = 1;
+  while len <= INF_MAX_BITS
+    invariant 1 <= len and len <= 16
+    invariant left <= 32768
+    invariant forall j in 0..n: lengths[start + j] <= INF_MAX_BITS
+    decreases 16 - len
+  {
+    if left > 16384 {
+      return false;
+    }
+    left = left * 2;
+    let c = count[len];
+    if c > left {
+      return false;
+    }
+    left = left - c;
+    len = len + 1;
+  }
+
+  // Compute starting offset in `sym` for each non-zero code length.
+  let mut offs = [0u64; 16];
+  let mut off: u64 = 0;
+  let mut b: u64 = 1;
+  while b <= INF_MAX_BITS
+    invariant 1 <= b and b <= 16
+    invariant off <= n
+    invariant forall j in 1..b: offs[j] + count[j] <= off
+    invariant forall j in 0..n: lengths[start + j] <= INF_MAX_BITS
+    decreases 16 - b
+  {
+    offs[b] = off;
+    let c = count[b];
+    if c > n - off {
+      return false;
+    }
+    off = off + c;
+    b = b + 1;
+  }
+
+  // Fill symbol table in (length, symbol) order.
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall j in 0..n: sym[j] < n
+    invariant forall j in 1..16: offs[j] <= n
+    invariant forall j in 0..n: lengths[start + j] <= INF_MAX_BITS
+    decreases n - k
+  {
+    let l = lengths[start + k];
+    if l != 0 {
+      let idx = offs[l];
+      if idx >= n {
+        return false;
+      }
+      sym[idx] = k;
+      offs[l] = idx + 1;
+    }
+    k = k + 1;
+  }
+  return true;
+}
+
+// Decode one symbol using a canonical Huffman table (count[0..16], sym[0..n]).
+fn inf_decode_sym(
+  src: [u8],
+  pos0: u64,
+  bit0: u8,
+  to: u64,
+  count: [u64],
+  sym: [u64],
+  n: u64,
+) -> (r: InfSym)
+  requires pos0 <= to and to <= src.len
+  requires bit0 < 8 and (pos0 == to implies bit0 == 0)
+  requires to - pos0 <= 1_000_000_000_000_000_000
+  requires count.len >= 16 and sym.len >= n and n <= 288
+  requires forall i in 0..16: count[i] <= n
+  requires forall i in 0..n: sym[i] < n
+  ensures pos0 <= r.pos and r.pos <= to
+  ensures r.bit < 8 and (r.pos == to implies r.bit == 0)
+  ensures r.ok implies r.sym < n
+  ensures r.ok implies (r.pos > pos0 or r.bit > bit0)
+  ensures r.pos == pos0 implies r.bit >= bit0
+{
+  let mut pos = pos0;
+  let mut bit = bit0;
+  let mut code: u64 = 0;
+  let mut first: u64 = 0;
+  let mut index: u64 = 0;
+  let mut len: u64 = 1;
+  while len <= INF_MAX_BITS
+    invariant 1 <= len and len <= 16
+    invariant pos0 <= pos and pos <= to
+    invariant bit < 8 and (pos == to implies bit == 0)
+    invariant pos == pos0 implies bit >= bit0
+    invariant index <= n
+    invariant code <= 65536 and first <= 65536
+    invariant len > 1 implies (pos > pos0 or bit > bit0)
+    decreases 16 - len
+  {
+    if pos >= to {
+      return InfSym { sym: 0, pos: pos, bit: bit, ok: false };
+    }
+    let b = inf_bit_of(src[pos], bit);
+    if bit == 7 {
+      pos = pos + 1;
+      bit = 0;
+    } else {
+      bit = bit + 1;
+    }
+    // Check bounds before updating code to keep solver arithmetic trivial.
+    if code >= 32768 {
+      return InfSym { sym: 0, pos: pos, bit: bit, ok: false };
+    }
+    code = code + code + (b as u64);
+    let c = count[len];
+    if code >= first and code - first < c {
+      let idx = index + (code - first);
+      if idx < n {
+        return InfSym { sym: sym[idx], pos: pos, bit: bit, ok: true };
+      }
+      return InfSym { sym: 0, pos: pos, bit: bit, ok: false };
+    }
+    if c > n - index {
+      return InfSym { sym: 0, pos: pos, bit: bit, ok: false };
+    }
+    index = index + c;
+    if first + c >= 32768 {
+      return InfSym { sym: 0, pos: pos, bit: bit, ok: false };
+    }
+    first = (first + c) * 2;
+    len = len + 1;
+  }
+  return InfSym { sym: 0, pos: pos, bit: bit, ok: false };
+}
+
+// Fill the fixed Huffman code-length arrays defined by RFC 1951 section 3.2.6.
+fn inf_fill_fixed(mut lit_len: [u64], mut dist_len: [u64])
+  requires lit_len.len >= 288 and dist_len.len >= 32
+{
+  let mut i: u64 = 0;
+  while i < 144
+    invariant i <= 144
+    decreases 144 - i
+  {
+    lit_len[i] = 8;
+    i = i + 1;
+  }
+  while i < 256
+    invariant 144 <= i and i <= 256
+    decreases 256 - i
+  {
+    lit_len[i] = 9;
+    i = i + 1;
+  }
+  while i < 280
+    invariant 256 <= i and i <= 280
+    decreases 280 - i
+  {
+    lit_len[i] = 7;
+    i = i + 1;
+  }
+  while i < 288
+    invariant 280 <= i and i <= 288
+    decreases 288 - i
+  {
+    lit_len[i] = 8;
+    i = i + 1;
+  }
+  let mut d: u64 = 0;
+  while d < 32
+    invariant d <= 32
+    decreases 32 - d
+  {
+    dist_len[d] = 5;
+    d = d + 1;
+  }
+}
+
+// Decompress a raw DEFLATE stream from src[from..to] into out[0..out.len].
+fn inflate(src: [u8], from: u64, to: u64, mut out: [u8]) -> (r: InflateResult)
+  requires from <= to and to <= src.len
+  requires to - from <= 1_000_000_000_000_000_000
+  ensures r.out_len <= out.len
+  ensures from <= r.in_end and r.in_end <= to
+  ensures r.err_pos <= to
+{
+  let mut pos: u64 = from;
+  let mut bit: u8 = 0;
+  let mut out_pos: u64 = 0;
+
+  let mut lit_count = [0u64; 16];
+  let mut lit_sym = [0u64; 288];
+  let mut dist_count = [0u64; 16];
+  let mut dist_sym = [0u64; 32];
+  let mut cl_count = [0u64; 16];
+  let mut cl_sym = [0u64; 19];
+
+  let mut done = false;
+  while not done
+    invariant from <= pos and pos <= to
+    invariant bit < 8 and (pos == to implies bit == 0)
+    invariant out_pos <= out.len
+    decreases 8 * (to - pos) + (8 - bit)
+  {
+    let bfin = inf_read_bits(src, pos, bit, to, 1);
+    if not bfin.ok {
+      return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(bfin.pos, bfin.bit, to), err: INF_EOF, err_pos: bfin.pos };
+    }
+    pos = bfin.pos;
+    bit = bfin.bit;
+    let is_final = bfin.val == 1;
+
+    let btyp = inf_read_bits(src, pos, bit, to, 2);
+    if not btyp.ok {
+      return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(btyp.pos, btyp.bit, to), err: INF_EOF, err_pos: btyp.pos };
+    }
+    pos = btyp.pos;
+    bit = btyp.bit;
+
+    if btyp.val == 3 {
+      return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_BTYPE, err_pos: pos };
+    }
+
+    if btyp.val == 0 {
+      // Stored (uncompressed) block: align to byte boundary.
+      if bit != 0 {
+        pos = pos + 1;
+        bit = 0;
+      }
+      if to - pos < 4 {
+        return InflateResult { out_len: out_pos, in_end: to, err: INF_EOF, err_pos: pos };
+      }
+      let blen: u64 = (src[pos] as u64) + (src[pos + 1] as u64) * 256;
+      let bnlen: u64 = (src[pos + 2] as u64) + (src[pos + 3] as u64) * 256;
+      if blen + bnlen != 65535 {
+        return InflateResult { out_len: out_pos, in_end: pos, err: INF_BAD_STORED, err_pos: pos };
+      }
+      pos = pos + 4;
+      if to - pos < blen {
+        return InflateResult { out_len: out_pos, in_end: to, err: INF_EOF, err_pos: pos };
+      }
+      if out.len - out_pos < blen {
+        return InflateResult { out_len: out_pos, in_end: pos, err: INF_OUT_FULL, err_pos: pos };
+      }
+      let mut j: u64 = 0;
+      while j < blen
+        invariant j <= blen
+        invariant pos + blen <= to and to <= src.len
+        invariant out_pos + blen <= out.len
+        decreases blen - j
+      {
+        out[out_pos + j] = src[pos + j];
+        j = j + 1;
+      }
+      pos = pos + blen;
+      out_pos = out_pos + blen;
+    } else {
+      let mut lit_n: u64 = 288;
+      let mut dist_n: u64 = 32;
+
+      if btyp.val == 1 {
+        let mut f_lit = [0u64; 288];
+        let mut f_dist = [0u64; 32];
+        inf_fill_fixed(mut f_lit, mut f_dist);
+        let ok_l = inf_build_huff(f_lit, 0, 288, mut lit_count, mut lit_sym);
+        let ok_d = inf_build_huff(f_dist, 0, 32, mut dist_count, mut dist_sym);
+        if not ok_l or not ok_d {
+          return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_TREE, err_pos: pos };
+        }
+      } else {
+        // Dynamic Huffman block (btyp.val == 2).
+        let hlit_r = inf_read_bits(src, pos, bit, to, 5);
+        if not hlit_r.ok {
+          return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(hlit_r.pos, hlit_r.bit, to), err: INF_EOF, err_pos: hlit_r.pos };
+        }
+        pos = hlit_r.pos;
+        bit = hlit_r.bit;
+        lit_n = hlit_r.val + 257;
+
+        let hdist_r = inf_read_bits(src, pos, bit, to, 5);
+        if not hdist_r.ok {
+          return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(hdist_r.pos, hdist_r.bit, to), err: INF_EOF, err_pos: hdist_r.pos };
+        }
+        pos = hdist_r.pos;
+        bit = hdist_r.bit;
+        dist_n = hdist_r.val + 1;
+
+        let hclen_r = inf_read_bits(src, pos, bit, to, 4);
+        if not hclen_r.ok {
+          return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(hclen_r.pos, hclen_r.bit, to), err: INF_EOF, err_pos: hclen_r.pos };
+        }
+        pos = hclen_r.pos;
+        bit = hclen_r.bit;
+        let cl_n = hclen_r.val + 4;
+
+        if lit_n > INF_MAX_LCODES or dist_n > INF_MAX_DCODES {
+          return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_TREE, err_pos: pos };
+        }
+
+        let mut cl_lens = [0u64; 19];
+        let mut ci: u64 = 0;
+        let cl_start_rem = 8 * (to - pos) + (8 - (bit as u64));
+        while ci < cl_n
+          invariant ci <= cl_n and cl_n <= 19
+          invariant from <= pos and pos <= to
+          invariant bit < 8 and (pos == to implies bit == 0)
+          invariant 8 * (to - pos) + (8 - bit) <= cl_start_rem
+          decreases cl_n - ci
+        {
+          let clr = inf_read_bits(src, pos, bit, to, 3);
+          if not clr.ok {
+            return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(clr.pos, clr.bit, to), err: INF_EOF, err_pos: clr.pos };
+          }
+          pos = clr.pos;
+          bit = clr.bit;
+          cl_lens[inf_cl_order(ci)] = clr.val;
+          ci = ci + 1;
+        }
+
+        let ok_cl = inf_build_huff(cl_lens, 0, 19, mut cl_count, mut cl_sym);
+        if not ok_cl {
+          return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_TREE, err_pos: pos };
+        }
+
+        let total_codes = lit_n + dist_n;
+        let mut all_lens = [0u64; 320];
+        let mut idx: u64 = 0;
+        let codes_start_rem = 8 * (to - pos) + (8 - (bit as u64));
+        while idx < total_codes
+          invariant idx <= total_codes and total_codes <= INF_MAX_CODES
+          invariant from <= pos and pos <= to
+          invariant bit < 8 and (pos == to implies bit == 0)
+          invariant 8 * (to - pos) + (8 - bit) <= codes_start_rem
+          decreases total_codes - idx
+        {
+          let s_r = inf_decode_sym(src, pos, bit, to, cl_count, cl_sym, 19);
+          if not s_r.ok {
+            return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(s_r.pos, s_r.bit, to), err: INF_BAD_CODE, err_pos: s_r.pos };
+          }
+          pos = s_r.pos;
+          bit = s_r.bit;
+          if s_r.sym < 16 {
+            all_lens[idx] = s_r.sym;
+            idx = idx + 1;
+          } else {
+            let mut rep_val: u64 = 0;
+            let mut rep_cnt: u64 = 0;
+            if s_r.sym == 16 {
+              if idx == 0 {
+                return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_TREE, err_pos: pos };
+              }
+              rep_val = all_lens[idx - 1];
+              let er = inf_read_bits(src, pos, bit, to, 2);
+              if not er.ok {
+                return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(er.pos, er.bit, to), err: INF_EOF, err_pos: er.pos };
+              }
+              pos = er.pos;
+              bit = er.bit;
+              rep_cnt = 3 + er.val;
+            } else if s_r.sym == 17 {
+              let er = inf_read_bits(src, pos, bit, to, 3);
+              if not er.ok {
+                return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(er.pos, er.bit, to), err: INF_EOF, err_pos: er.pos };
+              }
+              pos = er.pos;
+              bit = er.bit;
+              rep_cnt = 3 + er.val;
+            } else {
+              let er = inf_read_bits(src, pos, bit, to, 7);
+              if not er.ok {
+                return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(er.pos, er.bit, to), err: INF_EOF, err_pos: er.pos };
+              }
+              pos = er.pos;
+              bit = er.bit;
+              rep_cnt = 11 + er.val;
+            }
+            if rep_cnt > total_codes - idx {
+              return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_TREE, err_pos: pos };
+            }
+            let mut rj: u64 = 0;
+            while rj < rep_cnt
+              invariant rj <= rep_cnt and idx + rep_cnt <= total_codes and total_codes <= INF_MAX_CODES
+              decreases rep_cnt - rj
+            {
+              all_lens[idx + rj] = rep_val;
+              rj = rj + 1;
+            }
+            idx = idx + rep_cnt;
+          }
+        }
+
+        let ok_l = inf_build_huff(all_lens, 0, lit_n, mut lit_count, mut lit_sym);
+        let ok_d = inf_build_huff(all_lens, lit_n, dist_n, mut dist_count, mut dist_sym);
+        if not ok_l or not ok_d {
+          return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_TREE, err_pos: pos };
+        }
+      }
+
+      // Decode literal/length and distance symbols until end-of-block (256).
+      let mut blk_done = false;
+      let blk_start_rem = 8 * (to - pos) + (8 - (bit as u64));
+      while not blk_done
+        invariant from <= pos and pos <= to
+        invariant bit < 8 and (pos == to implies bit == 0)
+        invariant out_pos <= out.len
+        invariant lit_n <= 288 and dist_n <= 32
+        invariant forall i in 0..16: lit_count[i] <= lit_n
+        invariant forall i in 0..lit_n: lit_sym[i] < lit_n
+        invariant forall i in 0..16: dist_count[i] <= dist_n
+        invariant forall i in 0..dist_n: dist_sym[i] < dist_n
+        invariant 8 * (to - pos) + (8 - bit) <= blk_start_rem
+        decreases 8 * (to - pos) + (8 - bit)
+      {
+        let ls = inf_decode_sym(src, pos, bit, to, lit_count, lit_sym, lit_n);
+        if not ls.ok {
+          return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(ls.pos, ls.bit, to), err: INF_BAD_CODE, err_pos: ls.pos };
+        }
+        pos = ls.pos;
+        bit = ls.bit;
+
+        if ls.sym < 256 {
+          if out_pos >= out.len {
+            return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_OUT_FULL, err_pos: pos };
+          }
+          out[out_pos] = ls.sym as u8;
+          out_pos = out_pos + 1;
+        } else if ls.sym == 256 {
+          blk_done = true;
+        } else {
+          let lidx = ls.sym - 257;
+          if lidx >= 29 {
+            return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_CODE, err_pos: pos };
+          }
+          let mut match_len = inf_len_base(lidx);
+          let lextra = inf_len_extra(lidx);
+          if lextra > 0 {
+            let er = inf_read_bits(src, pos, bit, to, lextra);
+            if not er.ok {
+              return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(er.pos, er.bit, to), err: INF_EOF, err_pos: er.pos };
+            }
+            pos = er.pos;
+            bit = er.bit;
+            match_len = match_len + er.val;
+          }
+
+          let ds = inf_decode_sym(src, pos, bit, to, dist_count, dist_sym, dist_n);
+          if not ds.ok {
+            return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(ds.pos, ds.bit, to), err: INF_BAD_CODE, err_pos: ds.pos };
+          }
+          pos = ds.pos;
+          bit = ds.bit;
+          if ds.sym >= 30 {
+            return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_DIST, err_pos: pos };
+          }
+          let mut dist = inf_dist_base(ds.sym);
+          let dextra = inf_dist_extra(ds.sym);
+          if dextra > 0 {
+            let er = inf_read_bits(src, pos, bit, to, dextra);
+            if not er.ok {
+              return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(er.pos, er.bit, to), err: INF_EOF, err_pos: er.pos };
+            }
+            pos = er.pos;
+            bit = er.bit;
+            dist = dist + er.val;
+          }
+
+          if dist == 0 or dist > out_pos {
+            return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_BAD_DIST, err_pos: pos };
+          }
+          if match_len > out.len - out_pos {
+            return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_OUT_FULL, err_pos: pos };
+          }
+          let mut mj: u64 = 0;
+          while mj < match_len
+            invariant mj <= match_len
+            invariant dist >= 1 and dist <= out_pos
+            invariant out_pos + (match_len - mj) <= out.len
+            decreases match_len - mj
+          {
+            out[out_pos] = out[out_pos - dist];
+            out_pos = out_pos + 1;
+            mj = mj + 1;
+          }
+        }
+      }
+    }
+
+    if is_final {
+      done = true;
+    }
+  }
+
+  return InflateResult { out_len: out_pos, in_end: inf_aligned_pos(pos, bit, to), err: INF_OK, err_pos: pos };
+}

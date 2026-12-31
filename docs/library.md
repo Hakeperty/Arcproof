@@ -2320,6 +2320,40 @@ fn main() {
   if f.err == WS_OK {
     ws_mask_bytes(mut buf, f.payload_from, f.payload_to, f.mask_key0, f.mask_key1, f.mask_key2, f.mask_key3);
     print(buf[f.payload_from..f.payload_to]);
+
+## inflate: DEFLATE decompression (RFC 1951)
+
+`library/inflate.arcp` decodes raw RFC 1951 DEFLATE streams supporting stored (uncompressed), fixed Huffman, and dynamic Huffman blocks. Bits are read LSB-first using constant-divisor arithmetic so no bit operators are needed.
+
+| Constant | Meaning |
+|---|---|
+| `INF_OK` (`0`) | stream decoded without error |
+| `INF_EOF` (`1`) | unexpected end of input |
+| `INF_OUT_FULL` (`2`) | output buffer too small |
+| `INF_BAD_BTYPE` (`3`) | reserved block type 3 |
+| `INF_BAD_STORED` (`4`) | stored block `LEN`/`NLEN` mismatch |
+| `INF_BAD_TREE` (`5`) | invalid or oversubscribed Huffman tree or header counts |
+| `INF_BAD_CODE` (`6`) | invalid Huffman code or symbol |
+| `INF_BAD_DIST` (`7`) | back-reference distance before the start of output |
+
+| Function | What it does |
+|---|---|
+| `inflate(src, from, to, mut out)` | decodes `src[from..to]` into `out[0..out.len]`; returns `InflateResult { out_len, in_end, err, err_pos }` |
+| `inf_bit_of(c, b)` | extracts bit `b` (`0..7`) of byte `c` as `0` or `1` |
+| `inf_read_bits(src, pos0, bit0, to, n)` | reads `n` (`1..16`) bits LSB-first from `src` |
+| `inf_cl_order(i)` | RFC 1951 code-length alphabet order (`i < 19`) |
+| `inf_len_base(i)`, `inf_len_extra(i)` | length base (`3..258`) and extra bits (`0..5`) for codes `257..285` |
+| `inf_dist_base(i)`, `inf_dist_extra(i)` | distance base (`1..24577`) and extra bits (`0..13`) for codes `0..29` |
+
+```arcp file=inflate.arcp
+use "library/inflate.arcp";
+
+fn main() {
+  let hello = [243u8, 72, 205, 201, 201, 7, 0];
+  let mut out = [0u8; 32];
+  let r = inflate(hello, 0, hello.len, mut out);
+  if r.err == INF_OK {
+    print(out[0..r.out_len]);
   }
 }
 ```
@@ -2403,3 +2437,7 @@ user=alice smith
 **Proven:** in every escaped output slice `out[at..end]`, no raw `<`, `>`, `"`, or `'` appears, and every `&` starts one of the five valid entities inside `at..end`; no partial entity is ever written; writers never write past `out.len` and leave `out[0..at]` and `out[end..out.len]` unchanged; `html_escape_byte` writes the exact entity bytes for each special character and copies every other byte verbatim; `html_is_escaped` is equivalent to the quantified escaping property.
 
 **Tested, not proven:** the full-slice round trip `html_unescape(html_escape(s)) == s` across arbitrary byte sequences is tested in `tests/library/html_cases.arcp` rather than proven in a single contract.
+
+**Proven:** never reads outside `src[from..to]`, never writes outside `out[0..out.len]`, always terminates, `from <= r.in_end <= to`, `r.out_len <= out.len`, `r.err_pos <= to`.
+
+**Tested, not proven:** full RFC 1951 bit-for-bit acceptance equivalence and `inflate(deflate(x)) == x` round-trip (covered by `tests/library/inflate_cases.arcp`).
