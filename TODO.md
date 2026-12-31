@@ -80,7 +80,7 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] Structs, enums, `match`
 - [x] Arrays of structs of numbers and `bool`
 - [ ] Arrays of enums and of structs with an `invariant`, functions that give an array of structs, structs with arrays in them
-- [ ] Operations on bits
+- [~] Operations on bits: shifts and masks by fixed amounts are there (`shift_left`, `shift_right`, `bit_and` with 2^j - 1); `bit_and` of two variables, `bit_or`, `bit_xor`, `bit_not` and shifts by a variable come next
 - [ ] 128-bit numbers
 - [ ] Recursion with `decreases`
 - [ ] Private functions, so that files do not get in each other's way
