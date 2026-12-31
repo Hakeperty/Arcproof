@@ -1,0 +1,42 @@
+// expect: proven
+use "library/table.arcp";
+
+// Proves get-after-put: immediately after table_put_from succeeds, table_find_and
+// CANNOT return "not found" for that key and probe start.
+fn check_get_after_put(
+  mut store: [u8],
+  store_used: u64,
+  mut kstart: [u64],
+  mut klen: [u64],
+  mut vals: [u64],
+  mut state: [u8],
+  key: [u8],
+  from: u64,
+  to: u64,
+  val: u64,
+  start: u64,
+) -> (ok: bool)
+  requires from <= to and to <= key.len and store_used <= store.len and start < state.len
+  requires kstart.len == state.len and klen.len == state.len and vals.len == state.len
+  requires forall i in 0..state.len: state[i] == SLOT_USED implies (kstart[i] <= store_used and klen[i] <= store_used - kstart[i])
+  ensures ok
+{
+  let p = table_put_from(mut store, store_used, mut kstart, mut klen, mut vals, mut state, key, from, to, val, start);
+  if p.slot == state.len {
+    return true;
+  }
+  let f = table_find_and(store, kstart, klen, state, key, from, to, start, p.step, p.slot, p.start);
+  return f.slot < state.len;
+}
+
+fn main() {
+  let mut store = [0u8; 32];
+  let mut kstart = [0u64; 4];
+  let mut klen = [0u64; 4];
+  let mut vals = [0u64; 4];
+  let mut state = [0u8; 4];
+  table_clear(mut state);
+  let h = table_hash("hello", 0, 5);
+  let ok = check_get_after_put(mut store, 0, mut kstart, mut klen, mut vals, mut state, "hello", 0, 5, 42, h % state.len);
+  print(ok);
+}
