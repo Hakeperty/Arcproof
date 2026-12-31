@@ -1,0 +1,20 @@
+// expect: proven
+use "library/vector.arcp";
+
+fn main() {
+  let mut a = [0u64; 6];
+  let mut n: u64 = 0;
+  n = vec_push(mut a, n, 20);
+  n = vec_push(mut a, n, 40);
+  n = vec_insert(mut a, n, 0, 10);
+  n = vec_insert(mut a, n, 2, 30);
+  n = vec_insert(mut a, n, n, 50);
+  vec_set(mut a, n, 1, 25);
+  let f = vec_find(a, n, 30);
+  let c = vec_contains(a, n, 99);
+  print(n, " ", a[0], " ", a[1], " ", a[2], " ", a[3], " ", a[4]);
+  print(f, " ", c, " ", vec_last(a, n));
+  n = vec_remove(mut a, n, 1);
+  n = vec_pop(a, n);
+  print(n, " ", a[0], " ", a[1], " ", a[2]);
+}

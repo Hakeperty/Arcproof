@@ -1,0 +1,23 @@
+// expect: proven
+use "library/vector.arcp";
+
+fn check_get_set_clear() -> (ok: bool)
+  ensures ok
+{
+  let mut a = [1u64, 2, 3, 4];
+  let mut n: u64 = 4;
+  if vec_get(a, n, 0) != 1 { return false; }
+  if vec_get(a, n, 3) != 4 { return false; }
+  vec_set(mut a, n, 2, 99);
+  if vec_get(a, n, 0) != 1 { return false; }
+  if vec_get(a, n, 1) != 2 { return false; }
+  if vec_get(a, n, 2) != 99 { return false; }
+  if vec_get(a, n, 3) != 4 { return false; }
+  n = vec_clear(n);
+  return vec_is_empty(n);
+}
+
+fn main() {
+  let ok = check_get_set_clear();
+  print(ok);
+}

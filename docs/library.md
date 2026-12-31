@@ -588,3 +588,49 @@ GET /index.html keep=true
 **Proven:** all returned byte ranges lie inside `from..to`; `header_count` never exceeds the caller's arrays; `body_start <= to`; writers never write past `out.len`; decoded paths never exceed `out.len`.
 
 **Tested, not proven:** that every valid HTTP/1.1 head is accepted and every invalid one is refused (covered by `tests/library/http_cases.arcp`, 42 inputs).
+
+## vector: growable list of numbers
+
+A growable list of `u64` numbers stored in a fixed array `a` given by the caller, with active count `n` (`n <= a.len`). Active elements live in `a[0..n]`.
+
+| Function | What it gives |
+|---|---|
+| `vec_is_empty(n)` | whether `n == 0` |
+| `vec_is_full(a, n)` | whether `n == a.len`; requires `n <= a.len` |
+| `vec_get(a, n, at)` | the element `a[at]`; requires `n <= a.len and at < n` |
+| `vec_last(a, n)` | the last element `a[n - 1]`; requires `0 < n and n <= a.len` |
+| `vec_set(mut a, n, at, x)` | replaces `a[at]` with `x`; all other elements stay unchanged |
+| `vec_push(mut a, n, x)` | appends `x` at `a[n]` and returns `n + 1`; requires `n < a.len` |
+| `vec_pop(a, n)` | removes the last element and returns `n - 1`; read it first with `vec_last` |
+| `vec_insert(mut a, n, at, x)` | inserts `x` at `at`, shifting `a[at..n]` one place right, returns `n + 1` |
+| `vec_remove(mut a, n, at)` | removes `a[at]`, shifting `a[at + 1..n]` one place left, returns `n - 1` |
+| `vec_clear(n)` | returns `0` |
+| `vec_find(a, n, x)` | first place with `x` in `a[0..n]`, or `n` when absent |
+| `vec_contains(a, n, x)` | whether `x` appears in `a[0..n]` |
+
+```arcp file=vector.arcp
+use "library/vector.arcp";
+
+fn main() {
+  let mut a = [0u64; 6];
+  let mut n: u64 = 0;
+  n = vec_push(mut a, n, 20);
+  n = vec_push(mut a, n, 40);
+  n = vec_insert(mut a, n, 0, 10);
+  n = vec_insert(mut a, n, 2, 30);
+  vec_set(mut a, n, 1, 25);
+  let f = vec_find(a, n, 30);
+  let c = vec_contains(a, n, 99);
+  print(n, " ", a[0], " ", a[1], " ", a[2], " ", a[3], " ", f, " ", c);
+  n = vec_remove(mut a, n, 1);
+  n = vec_pop(a, n);
+  print(n, " ", vec_get(a, n, 0), " ", vec_last(a, n));
+}
+```
+
+```text
+4 10 25 30 40 2 false
+2 10 30
+```
+
+Every function carries its full correctness contract and is proven.

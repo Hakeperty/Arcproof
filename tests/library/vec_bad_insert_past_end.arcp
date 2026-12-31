@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/vector.arcp";
+
+fn main() {
+  let mut a = [1u64, 2, 0, 0];
+  let n = vec_insert(mut a, 2, 3, 9);
+  print(n);
+}

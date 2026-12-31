@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/vector.arcp";
+
+fn main() {
+  let a = [0u64; 4];
+  let n = vec_pop(a, 0);
+  print(n);
+}

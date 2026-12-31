@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/vector.arcp";
+
+fn main() {
+  let mut a = [1u64, 2, 3, 4];
+  let n = vec_remove(mut a, 2, 2);
+  print(n);
+}

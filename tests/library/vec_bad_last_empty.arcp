@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/vector.arcp";
+
+fn main() {
+  let a = [0u64; 4];
+  let x = vec_last(a, 0);
+  print(x);
+}

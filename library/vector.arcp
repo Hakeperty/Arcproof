@@ -1,0 +1,143 @@
+// A growable list of u64 numbers over a fixed array given by the caller.
+// The caller keeps the array `a` and the count `n` (with `n <= a.len`).
+// Active elements live in `a[0..n]`.
+
+// Whether the list has no elements.
+fn vec_is_empty(n: u64) -> (empty: bool)
+  ensures empty == (n == 0)
+{
+  return n == 0;
+}
+
+// Whether the list has no room left for another element.
+fn vec_is_full(a: [u64], n: u64) -> (full: bool)
+  requires n <= a.len
+  ensures full == (n == a.len)
+{
+  return n == a.len;
+}
+
+// Returns the element at `at`.
+fn vec_get(a: [u64], n: u64, at: u64) -> (value: u64)
+  requires n <= a.len and at < n
+  ensures value == a[at]
+{
+  return a[at];
+}
+
+// Returns the last element of a non-empty list.
+fn vec_last(a: [u64], n: u64) -> (value: u64)
+  requires 0 < n and n <= a.len
+  ensures value == a[n - 1]
+{
+  return a[n - 1];
+}
+
+// Replaces the element at `at` with `x`. All other elements stay unchanged.
+fn vec_set(mut a: [u64], n: u64, at: u64, x: u64)
+  requires n <= a.len and at < n
+  ensures a[at] == x
+  ensures forall i in 0..a.len: i != at implies a[i] == old(a)[i]
+{
+  a[at] = x;
+}
+
+// Appends `x` at the end of the list and returns the new count.
+fn vec_push(mut a: [u64], n: u64, x: u64) -> (new_n: u64)
+  requires n < a.len
+  ensures new_n == n + 1
+  ensures a[n] == x
+  ensures forall i in 0..n: a[i] == old(a)[i]
+  ensures forall i in n + 1..a.len: a[i] == old(a)[i]
+{
+  a[n] = x;
+  return n + 1;
+}
+
+// Removes the last element and returns the new count.
+// Read the value first with `vec_last(a, n)`.
+fn vec_pop(a: [u64], n: u64) -> (new_n: u64)
+  requires 0 < n and n <= a.len
+  ensures new_n == n - 1
+{
+  return n - 1;
+}
+
+// Inserts `x` at `at`, shifting `a[at..n]` one place right, and returns the new count.
+fn vec_insert(mut a: [u64], n: u64, at: u64, x: u64) -> (new_n: u64)
+  requires n < a.len and at <= n
+  ensures new_n == n + 1
+  ensures forall i in 0..at: a[i] == old(a)[i]
+  ensures a[at] == x
+  ensures forall i in at + 1..n + 1: a[i] == old(a)[i - 1]
+  ensures forall i in n + 1..a.len: a[i] == old(a)[i]
+{
+  let mut k = n;
+  while k > at
+    invariant at <= k and k <= n
+    invariant forall i in 0..k: a[i] == old(a)[i]
+    invariant forall i in k + 1..n + 1: a[i] == old(a)[i - 1]
+    invariant forall i in n + 1..a.len: a[i] == old(a)[i]
+    decreases k - at
+  {
+    a[k] = a[k - 1];
+    k = k - 1;
+  }
+  a[at] = x;
+  return n + 1;
+}
+
+// Removes the element at `at`, shifting `a[at + 1..n]` one place left, and returns the new count.
+fn vec_remove(mut a: [u64], n: u64, at: u64) -> (new_n: u64)
+  requires n <= a.len and at < n
+  ensures new_n == n - 1
+  ensures forall i in 0..at: a[i] == old(a)[i]
+  ensures forall i in at..n - 1: a[i] == old(a)[i + 1]
+  ensures forall i in n - 1..a.len: a[i] == old(a)[i]
+{
+  let mut k = at;
+  while k + 1 < n
+    invariant at <= k and k < n
+    invariant forall i in 0..at: a[i] == old(a)[i]
+    invariant forall i in at..k: a[i] == old(a)[i + 1]
+    invariant forall i in k..a.len: a[i] == old(a)[i]
+    decreases n - k
+  {
+    a[k] = a[k + 1];
+    k = k + 1;
+  }
+  return n - 1;
+}
+
+// Clears the list by returning a count of 0.
+fn vec_clear(n: u64) -> (new_n: u64)
+  ensures new_n == 0
+{
+  return 0;
+}
+
+// Returns the first place with `x` in `a[0..n]`, or `n` when there is none.
+fn vec_find(a: [u64], n: u64, x: u64) -> (at: u64)
+  requires n <= a.len
+  ensures at <= n
+  ensures forall i in 0..at: a[i] != x
+  ensures at < n implies a[at] == x
+{
+  let mut k: u64 = 0;
+  while k < n and a[k] != x
+    invariant k <= n
+    invariant forall i in 0..k: a[i] != x
+    decreases n - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// Whether `x` appears in `a[0..n]`.
+fn vec_contains(a: [u64], n: u64, x: u64) -> (found: bool)
+  requires n <= a.len
+  ensures found == (not (forall i in 0..n: a[i] != x))
+{
+  return vec_find(a, n, x) < n;
+}

@@ -1,0 +1,23 @@
+// expect: proven
+use "library/vector.arcp";
+
+fn check_remove() -> (ok: bool)
+  ensures ok
+{
+  let mut a = [5u64, 10, 15, 20, 30];
+  let mut n: u64 = 5;
+  n = vec_remove(mut a, n, 2);
+  if n != 4 { return false; }
+  if a[0] != 5 or a[1] != 10 or a[2] != 20 or a[3] != 30 { return false; }
+  n = vec_remove(mut a, n, 0);
+  if n != 3 { return false; }
+  if a[0] != 10 or a[1] != 20 or a[2] != 30 { return false; }
+  n = vec_remove(mut a, n, 2);
+  if n != 2 { return false; }
+  return a[0] == 10 and a[1] == 20;
+}
+
+fn main() {
+  let ok = check_remove();
+  print(ok);
+}

@@ -1,0 +1,20 @@
+// expect: proven
+use "library/vector.arcp";
+
+fn check_insert() -> (ok: bool)
+  ensures ok
+{
+  let mut a = [10u64, 20, 30, 0, 0];
+  let mut n: u64 = 3;
+  n = vec_insert(mut a, n, 1, 15);
+  if n != 4 { return false; }
+  if a[0] != 10 or a[1] != 15 or a[2] != 20 or a[3] != 30 { return false; }
+  n = vec_insert(mut a, n, 0, 5);
+  if n != 5 { return false; }
+  return a[0] == 5 and a[1] == 10 and a[2] == 15 and a[3] == 20 and a[4] == 30;
+}
+
+fn main() {
+  let ok = check_insert();
+  print(ok);
+}

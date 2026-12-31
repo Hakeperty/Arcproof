@@ -1,0 +1,19 @@
+// expect: proven
+use "library/vector.arcp";
+
+fn check_find_contains() -> (ok: bool)
+  ensures ok
+{
+  let a = [7u64, 3, 7, 9, 1];
+  let n: u64 = 5;
+  if vec_find(a, n, 7) != 0 { return false; }
+  if vec_find(a, n, 9) != 3 { return false; }
+  if vec_find(a, n, 42) != 5 { return false; }
+  if not vec_contains(a, n, 3) { return false; }
+  return not vec_contains(a, n, 42);
+}
+
+fn main() {
+  let ok = check_find_contains();
+  print(ok);
+}
