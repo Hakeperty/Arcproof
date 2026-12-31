@@ -1,0 +1,15 @@
+// expect: proven
+// No line is longer than the width, and there is always progress.
+use "library/wrap.arcp";
+
+fn first(t: [u8; 40], width: u64) -> (r: u64)
+  requires 1 <= width and width <= 20
+  ensures r <= 20
+{
+  let line = wrap_line(t, 0, 40, width);
+  return line.end;
+}
+
+fn main() {
+  print(first([97u8; 40], 7));
+}

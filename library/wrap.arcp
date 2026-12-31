@@ -1,0 +1,124 @@
+// Breaking a text into lines that are not longer than some width, between words where that is possible.
+
+// The line is t[from..end], and the next one starts at next.
+struct WrapLine {
+  end: u64,
+    next: u64,
+    }
+
+// The end without the spaces that stand there.
+fn wrap_trim(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures forall i in r..to: t[i] == 32
+  ensures r > from implies t[r - 1] != 32
+{
+  let mut k = to;
+  while k > from and t[k - 1] == 32
+    invariant from <= k and k <= to
+    invariant forall i in k..to: t[i] == 32
+    decreases k
+  {
+    k -= 1;
+  }
+  return k;
+}
+
+// The first place from here on that has no space, or to.
+fn wrap_skip(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures forall i in from..r: t[i] == 32
+  ensures r < to implies t[r] != 32
+{
+  let mut k = from;
+  while k < to and t[k] == 32
+    invariant from <= k and k <= to
+    invariant forall i in from..k: t[i] == 32
+    decreases to - k
+  {
+    k += 1;
+  }
+  return k;
+}
+
+// The next line of t[from..to]. It has as many words as fit in width, no spaces at its end, and it ends early only at a line break (10) in
+// the text. A word that is longer than width alone is cut. Spaces behind a line break stay, so a paragraph can start with some.
+//
+// The promise with `from + width` says that the line takes all it can: when it ends before the text, and not at a line break, then the word
+// at `next` goes on past the width.
+fn wrap_line(t: [u8], from: u64, to: u64, width: u64) -> (r: WrapLine)
+  requires from < to and to <= t.len and 1 <= width
+  ensures from <= r.end and r.end <= r.next and from < r.next and r.next <= to
+  ensures r.end - from <= width
+  ensures forall i in from..r.end: t[i] != 10
+  ensures r.end > from implies t[r.end - 1] != 32
+  ensures (r.next < to and t[r.next - 1] != 10) implies t[r.next] != 32 and t[r.next] != 10 and from + width < to and forall i in r.next..from + width + 1: t[i] != 32 and t[i] != 10
+  ensures forall i in r.end..r.next - 1: t[i] == 32
+  ensures (r.end == r.next and r.next < to) implies r.end == from + width and forall i in from..r.end: t[i] != 32
+  ensures r.end < r.next implies t[r.next - 1] == 32 or t[r.next - 1] == 10
+{
+  let mut stop = to;
+  if width < to - from { stop = from + width; }
+  let mut k = from;
+  while k < stop and t[k] != 10
+    invariant from <= k and k <= stop
+    invariant forall i in from..k: t[i] != 10
+    decreases stop - k
+  {
+    k += 1;
+  }
+  if k < to and t[k] == 10 {
+    let end = wrap_trim(t, from, k);
+    return WrapLine {
+      end: end, next: k + 1 }
+    ;
+  }
+  if stop == to {
+    let end = wrap_trim(t, from, to);
+    return WrapLine {
+      end: end, next: to }
+    ;
+  }
+  if t[stop] == 32 {
+    let end = wrap_trim(t, from, stop);
+    let next = wrap_skip(t, stop, to);
+    if next < to and t[next] == 10 { return WrapLine { end: end, next: next + 1 }; }
+    return WrapLine {
+      end: end, next: next }
+    ;
+  }
+  let mut p = stop;
+  while p > from and t[p - 1] != 32
+    invariant from <= p and p <= stop
+    invariant forall i in p..stop + 1: t[i] != 32
+    decreases p
+  {
+    p -= 1;
+  }
+  if p == from { return WrapLine { end: stop, next: stop }; }
+  let end = wrap_trim(t, from, p);
+  return WrapLine {
+    end: end, next: p }
+  ;
+}
+
+// How many lines the text has with this width.
+fn wrap_count(t: [u8], from: u64, to: u64, width: u64) -> (r: u64)
+  requires from <= to and to <= t.len and 1 <= width
+  ensures r <= to - from
+  ensures (r == 0) == (from == to)
+{
+  let mut at = from;
+  let mut count: u64 = 0;
+  while at < to
+    invariant from <= at and at <= to and count <= at - from
+    invariant (count == 0) == (at == from)
+    decreases to - at
+  {
+    let line = wrap_line(t, at, to, width);
+    at = line.next;
+    count += 1;
+  }
+  return count;
+}

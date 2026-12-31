@@ -1,0 +1,8 @@
+// expect: refused AP0302
+// A line needs a width.
+use "library/wrap.arcp";
+
+fn main() {
+  let line = wrap_line("abc", 0, 3, 0);
+  print(line.end);
+}

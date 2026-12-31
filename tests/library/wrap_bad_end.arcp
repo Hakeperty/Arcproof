@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// The part ends behind the text.
+use "library/wrap.arcp";
+
+fn main() {
+  print(wrap_count("abc", 0, 4, 5));
+}
