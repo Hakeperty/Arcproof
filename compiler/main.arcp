@@ -291,6 +291,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
 
   if turns == 0 and e_exit_number(errors) == 0 { errors = e_add_error(errors, [2, 0, 2003, 0, 0, 0, 0, 0]); }
   let mut text = [32u8; TEXT];
+  let mut items = [0u64; 451079];
   if what == E_C_FMT {
     text = e_put_file(text, 0, data, length);
     // A mark for the order of bytes in front is no part of the program.
@@ -300,7 +301,6 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
       text[2] = 32;
     }
   } else if e_exit_number(errors) == 0 {
-    let mut items = [0u64; 451079];
     items = e_read_items(all, parts, items);
     if e_cell(items, 0, 0) >= E_MOST_ITEMS { errors = e_add_error(errors, [2, 0, 2, 0, 0, 0, 0, 0]); }
     // Only for names in two files, and it copies all of `items`.
@@ -384,6 +384,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   }
   let mut w = [0u64; TEXT + 1];
   w = p_words(text, toks, w);
+  if what != E_C_FMT { w = e_scope_private_words(text, toks, last, w, parts, items); }
   let mut n = [0u64; NODES];
   n = p_parse(w, last, n);
   if n[1] % 16 >= 2 { print_error("the parser has no room"); return 3; }

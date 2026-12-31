@@ -1,0 +1,13 @@
+// expect: refused AP0303
+use "priv_a.arcp";
+use "priv_b.arcp";
+
+fn wrong() -> (r: u32)
+  ensures r == 2
+{
+  return call_a();
+}
+
+fn main() {
+  print(wrong());
+}

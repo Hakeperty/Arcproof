@@ -1,0 +1,18 @@
+// expect: proven
+use "priv_a.arcp";
+
+fn helper() -> (r: u32)
+  ensures r == 3
+{
+  return 3;
+}
+
+fn check_both() -> (r: u32)
+  ensures r == 4
+{
+  return call_a() + helper();
+}
+
+fn main() {
+  print(check_both());
+}
