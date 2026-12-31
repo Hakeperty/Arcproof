@@ -3,7 +3,7 @@ name: ci
 # Proves and builds the compiler with itself, checks the fixpoint and runs every test. On a tag v*, makes the release files.
 on:
   push:
-    branches: [main, "helium/**", "lead/**"]
+    branches: [main, "helium/**", "lead/**", "opus/**"]
     tags: ["v*"]
   pull_request:
 
