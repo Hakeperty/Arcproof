@@ -1,0 +1,46 @@
+// expect: proven
+// 20000 changes and questions among 20000 numbers.
+use "library/ranges.arcp";
+
+fn rounds(n: u64, m: u64, count: u64, seed: u64) -> (r: u64)
+  requires 1 <= n and n <= 20000 and 2 <= m and m <= 65536 and seed < 1000000
+{
+  let mut a = [0i64; 20000];
+  let mut from = [0u64; 65536];
+  let mut to = [0u64; 65536];
+  let mut low = [0i64; 65536];
+  let mut at = [0u64; 65536];
+  let mut leaf = [0u64; 20000];
+  ranges_start(a, n, mut from, mut to, mut low, mut at, mut leaf, m);
+  let mut s = seed;
+  let mut sum: u64 = 0;
+  let mut k: u64 = 0;
+  while k < count
+    invariant s < 1000000 and sum < 1000003
+    invariant forall i in 1..m: from[i] < to[i] implies from[i] <= at[i] and at[i] < to[i]
+    invariant forall i in 1..m, p in 0..n: (from[i] < to[i] and at[i] == p) implies a[p] == low[i]
+    invariant forall i in 1..m, p in 0..n: (from[i] <= p and p < to[i]) implies low[i] <= a[p]
+    invariant forall i in 1..m, p in 0..n: (from[i] < to[i] and from[i] <= p and p < at[i]) implies low[i] < a[p]
+    decreases count - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    let place = s % n;
+    s = (s * 7621 + 1) % 999983;
+    let value: i64 = (s % 1000) as i64 - 500;
+    ranges_put(mut a, n, from, to, mut low, mut at, leaf, m, place, value);
+    s = (s * 7621 + 1) % 999983;
+    let start = s % n;
+    s = (s * 7621 + 1) % 999983;
+    let end = start + 1 + s % (n - start);
+    let r = ranges_least(a, n, from, to, low, at, m, start, end);
+    if r.value >= -500 and r.value < 500 {
+      sum = (sum * 31 + r.place * 1000 % 1000003 + (r.value + 500) as u64) % 1000003;
+    }
+    k += 1;
+  }
+  return sum;
+}
+
+fn main() {
+  print(rounds(20000, 65536, 20000, 5));
+}
