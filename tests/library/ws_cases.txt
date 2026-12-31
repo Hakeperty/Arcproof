@@ -1,0 +1,9 @@
+rfc_err=0 fin=true op=1 masked=true len=5
+rfc_msg=Hello
+enc_err=0 enc_len=11 match=true
+len16_err=0 hlen=4 plen=200
+ping_err=0 op=9 body=ping
+close_err=0 op=8 plen=5
+frag_ctrl_err=2
+nonmin_err=2
+trunc_err=1

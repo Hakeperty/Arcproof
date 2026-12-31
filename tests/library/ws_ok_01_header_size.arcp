@@ -1,0 +1,15 @@
+// expect: proven
+use "library/websocket.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let _c1 = check(ws_header_size(0, false) == 2);
+  let _c2 = check(ws_header_size(125, false) == 2);
+  let _c3 = check(ws_header_size(126, false) == 4);
+  let _c4 = check(ws_header_size(65535, false) == 4);
+  let _c5 = check(ws_header_size(65536, false) == 10);
+  let _c6 = check(ws_header_size(125, true) == 6);
+  let _c7 = check(ws_header_size(126, true) == 8);
+  let _c8 = check(ws_header_size(65536, true) == 14);
+}

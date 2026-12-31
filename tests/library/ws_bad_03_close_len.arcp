@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/websocket.arcp";
+
+fn main() {
+  let mut buf = [0u8; 256];
+  let reason = [65u8; 130];
+  let _w = ws_put_close(mut buf, 0, 1000, reason, 0, 124, false, 0, 0, 0, 0);
+}

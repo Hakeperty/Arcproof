@@ -1373,3 +1373,43 @@ fn main() {
 **Proven:** big-endian `u16`/`u32`, flag packing, and header encode/decode round trips; all returned offsets lie inside `msg_from..msg_to`; compression pointer jump count stays `<= max_jumps` with backward-only pointers; writers never write past `out.len`.
 
 **Tested, not proven:** full RFC 1035 wire acceptance/rejection and multi-record encode/decode round trips (covered by `tests/library/dns_cases.arcp`).
+
+## websocket: WebSocket frames
+
+`library/websocket.arcp` encodes and decodes RFC 6455 WebSocket frames with 7-bit, 16-bit, and 64-bit payload lengths, 4-byte XOR masking (in pure arithmetic), and control frames (`ping`, `pong`, `close`).
+
+| Constant | Meaning |
+|---|---|
+| `WS_OK`, `WS_NEED_MORE`, `WS_BAD_FRAME`, `WS_BUFFER_FULL` | result codes (`u8`: 0 to 3) |
+| `WS_OP_CONT`, `WS_OP_TEXT`, `WS_OP_BINARY`, `WS_OP_CLOSE`, `WS_OP_PING`, `WS_OP_PONG` | frame opcodes (`0, 1, 2, 8, 9, 10`) |
+
+| Function | What it does |
+|---|---|
+| `ws_xor_u8(a, b)` | XOR of two bytes (exact bit formula in `ensures`) |
+| `ws_mask_bytes(mut buf, from, to, k0, k1, k2, k3)` | masks or unmasks `buf[from..to]` in place with a 4-byte key |
+| `ws_header_size(payload_len, masked)` | returns the exact header size (2 to 14 bytes) |
+| `ws_put_frame(mut out, at, fin, opcode, masked, k0, k1, k2, k3, payload, p_from, p_to)` | encodes one RFC 6455 frame with 7/16/64-bit length |
+| `ws_parse_frame(buf, from, to)` | parses one frame from `buf[from..to]`, validating RSV, opcode, control frame rules, and minimal length encoding |
+| `ws_put_ping(...)`, `ws_put_pong(...)`, `ws_put_close(...)` | convenience writers for control frames (`<= 125` bytes; close reason `<= 123` bytes) |
+
+```arcp file=websocket.arcp
+use "library/websocket.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let w = ws_put_frame(mut buf, 0, true, WS_OP_TEXT, true, 55, 250, 33, 61, "Hello", 0, 5);
+  let f = ws_parse_frame(buf, 0, w.end);
+  if f.err == WS_OK {
+    ws_mask_bytes(mut buf, f.payload_from, f.payload_to, f.mask_key0, f.mask_key1, f.mask_key2, f.mask_key3);
+    print(buf[f.payload_from..f.payload_to]);
+  }
+}
+```
+
+```text
+Hello
+```
+
+**Proven:** exact byte-level XOR formula; exact header sizing for 7/16/64-bit lengths; all returned frame and payload bounds lie inside `from..to`; control frames enforce `FIN = 1` and length `<= 125`; writers never write past `out.len`.
+
+**Tested, not proven:** full RFC 6455 frame encode/decode/mask round trips across all length modes (covered by `tests/library/ws_cases.arcp`).

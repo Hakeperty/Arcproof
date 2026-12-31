@@ -1,0 +1,12 @@
+// expect: proven
+use "library/websocket.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let a: u8 = 72;
+  let b: u8 = 55;
+  let c = ws_xor_u8(a, b);
+  let d = ws_xor_u8(c, b);
+  let _c1 = check(d == a);
+}

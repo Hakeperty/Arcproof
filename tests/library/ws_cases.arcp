@@ -1,0 +1,50 @@
+// expect: proven
+use "library/websocket.arcp";
+
+fn main() {
+  // 1. RFC 6455 §5.7 single-frame masked text message "Hello"
+  let mut rfc = [129u8, 133, 55, 250, 33, 61, 127, 159, 77, 81, 88];
+  let fr = ws_parse_frame(rfc, 0, rfc.len);
+  print("rfc_err=", fr.err, " fin=", fr.fin, " op=", fr.opcode, " masked=", fr.masked, " len=", fr.payload_len);
+  if fr.err == WS_OK {
+    ws_mask_bytes(mut rfc, fr.payload_from, fr.payload_to, fr.mask_key0, fr.mask_key1, fr.mask_key2, fr.mask_key3);
+    print("rfc_msg=", rfc[fr.payload_from..fr.payload_to]);
+  }
+
+  // 2. Encode masked text frame and verify exact wire bytes match RFC vector
+  let mut out = [0u8; 64];
+  let w = ws_put_frame(mut out, 0, true, WS_OP_TEXT, true, 55, 250, 33, 61, "Hello", 0, 5);
+  print("enc_err=", w.err, " enc_len=", w.end, " match=", w.end == 11 and out[0] == 129 and out[1] == 133 and out[6] == 127 and out[10] == 88);
+
+  // 3. 16-bit length frame (200 bytes)
+  let mut buf16 = [0u8; 256];
+  let p200 = [65u8; 200];
+  let w16 = ws_put_frame(mut buf16, 0, true, WS_OP_BINARY, false, 0, 0, 0, 0, p200, 0, 200);
+  let f16 = ws_parse_frame(buf16, 0, w16.end);
+  print("len16_err=", f16.err, " hlen=", f16.header_len, " plen=", f16.payload_len);
+
+  // 4. Control frames: ping and close
+  let mut ctrl = [0u8; 64];
+  let wp = ws_put_ping(mut ctrl, 0, "ping", 0, 4, false, 0, 0, 0, 0);
+  let fp = ws_parse_frame(ctrl, 0, wp.end);
+  print("ping_err=", fp.err, " op=", fp.opcode, " body=", ctrl[fp.payload_from..fp.payload_to]);
+
+  let wc = ws_put_close(mut ctrl, 0, 1000, "bye", 0, 3, false, 0, 0, 0, 0);
+  let fc = ws_parse_frame(ctrl, 0, wc.end);
+  print("close_err=", fc.err, " op=", fc.opcode, " plen=", fc.payload_len);
+
+  // 5. Fragmented control frame rejected
+  let bad_ctrl = [9u8, 0]; // FIN=0, op=PING
+  let fbc = ws_parse_frame(bad_ctrl, 0, 2);
+  print("frag_ctrl_err=", fbc.err);
+
+  // 6. Non-minimal 16-bit length (100 encoded with 126) rejected
+  let bad_len = [130u8, 126, 0, 100];
+  let fbl = ws_parse_frame(bad_len, 0, 4);
+  print("nonmin_err=", fbl.err);
+
+  // 7. Need more bytes
+  let trunc = [129u8, 5, 65, 66];
+  let ft = ws_parse_frame(trunc, 0, 4);
+  print("trunc_err=", ft.err);
+}

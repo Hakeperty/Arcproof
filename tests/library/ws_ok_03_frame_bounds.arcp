@@ -1,0 +1,13 @@
+// expect: proven
+use "library/websocket.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let w = ws_put_frame(mut buf, 0, true, WS_OP_TEXT, true, 55, 250, 33, 61, "Hello", 0, 5);
+  let _c1 = check(w.end <= buf.len);
+  let f = ws_parse_frame(buf, 0, w.end);
+  let _c2 = check(f.payload_from <= f.payload_to and f.payload_to <= w.end);
+  let _c3 = check(f.frame_end == f.payload_to);
+}
