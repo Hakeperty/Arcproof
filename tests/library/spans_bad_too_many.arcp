@@ -1,0 +1,14 @@
+// expect: refused AP0302
+// There are 4 spans, not 5.
+use "library/spans.arcp";
+
+fn main() {
+  let start = [1u64, 3, 3, 8];
+  let mut end = [5u64, 4, 9, 9];
+  let mut jump = [0u64; 4];
+  let mut top = [0u64; 4];
+  let mut found = [0u64; 4];
+  spans_start(end, 4, mut jump, mut top);
+  let r = spans_at(start, end, 5, jump, top, 4, mut found);
+  print(r);
+}

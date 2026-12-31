@@ -1,0 +1,17 @@
+// expect: refused AP0303
+// The end does not belong to a span.
+use "library/spans.arcp";
+
+fn ask(start: [u64; 9], end: [u64; 9], x: u64, y: u64, q: u64) -> (r: u64)
+  requires q < 9
+  requires forall i in 0..9, j in i..9: start[i] <= start[j]
+  requires start[q] <= x and x <= end[q]
+  ensures r > 0
+{
+  let mut jump = [0u64; 9];
+  let mut top = [0u64; 9];
+  let mut found = [0u64; 9];
+  spans_start(end, 9, mut jump, mut top);
+  let r = spans_at(start, end, 9, jump, top, x, mut found);
+  return r;
+}

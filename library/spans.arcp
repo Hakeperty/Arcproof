@@ -1,0 +1,156 @@
+// Which spans contain a number, and which meet another span? Span i goes from start[i] up to, but not including, end[i]. The spans are in
+// order of their starts.
+//
+// Two arrays make the search fast. top[i] is at least the end of each span in jump[i]..i, i itself included. So when top[i] is not above x,
+// all of those have ended before x, and the search jumps over them. The parts are those of a Fenwick tree: their lengths are powers of two,
+// so between two spans that are found there are about log2(n) steps. The answers are right for any parts.
+use "sort_search.arcp";
+
+// The length of the part that ends at i: the largest power of two that divides i + 1.
+fn spans_length(i: u64) -> (r: u64)
+  requires i < 4611686018427387904
+  ensures 1 <= r and r <= i + 1
+{
+  let mut r: u64 = 1;
+  while r <= (i + 1) / 2 and (i + 1) % (r * 2) == 0
+    invariant 1 <= r and r <= i + 1
+    decreases i + 1 - r
+  {
+    r = r * 2;
+  }
+  return r;
+}
+
+// Prepares jump and top for the spans that end at end[0..n].
+fn spans_start(end: [u64], n: u64, mut jump: [u64], mut top: [u64])
+  requires n <= end.len and n <= jump.len and n <= top.len and n < 4611686018427387904
+  ensures forall i in 0..n: jump[i] <= i
+  ensures forall i in 0..n, p in 0..n: (jump[i] <= p and p <= i) implies end[p] <= top[i]
+{
+  let mut i: u64 = 0;
+  while i < n
+    invariant i <= n
+    invariant forall k in 0..i: jump[k] <= k
+    invariant forall k in 0..i, p in 0..n: (jump[k] <= p and p <= k) implies end[p] <= top[k]
+    decreases n - i
+  {
+    let length = spans_length(i);
+    let first = i + 1 - length;
+    let mut most = end[i];
+    let mut k = i;
+    // The spans k..i are in `most`; the part that ends before k is added as a whole.
+    while k > first
+      invariant k <= i
+      invariant forall p in k..i + 1: end[p] <= most
+      decreases k
+    {
+      if top[k - 1] > most { most = top[k - 1]; }
+      k = jump[k - 1];
+    }
+    jump[i] = k;
+    top[i] = most;
+    i += 1;
+  }
+}
+
+// The last span before span k that ends after x, or n when there is none.
+fn spans_before(end: [u64], n: u64, jump: [u64], top: [u64], k: u64, x: u64) -> (r: u64)
+  requires n <= end.len and n <= jump.len and n <= top.len and k <= n
+  requires forall i in 0..n: jump[i] <= i
+  requires forall i in 0..n, p in 0..n: (jump[i] <= p and p <= i) implies end[p] <= top[i]
+  ensures r < k or r == n
+  ensures r < n implies end[r] > x
+  ensures forall p in 0..k: (r == n or p > r) implies end[p] <= x
+{
+  let mut i = k;
+  while i > 0
+    invariant i <= k
+    invariant forall p in i..k: end[p] <= x
+    decreases i
+  {
+    if top[i - 1] <= x {
+      i = jump[i - 1];
+    } else {
+      if end[i - 1] > x { return i - 1; }
+      i -= 1;
+    }
+  }
+  return n;
+}
+
+// The spans before span `before` that end after x, the last one first: found[0..r].
+fn spans_collect(end: [u64], n: u64, jump: [u64], top: [u64], before: u64, x: u64, mut found: [u64]) -> (r: u64)
+  requires n <= end.len and n <= jump.len and n <= top.len and before <= n and n <= found.len
+  requires forall i in 0..n: jump[i] <= i
+  requires forall i in 0..n, p in 0..n: (jump[i] <= p and p <= i) implies end[p] <= top[i]
+  ensures r <= n
+  ensures forall k in 0..r: found[k] < n
+  ensures forall k in 0..r, p in 0..n: found[k] == p implies p < before and end[p] > x
+  ensures forall k in 0..r, l in 0..r: k < l implies found[k] > found[l]
+  ensures forall p in 0..n: r == 0 implies (p >= before or end[p] <= x)
+  ensures forall p in 0..n: (r > 0 and p > found[0]) implies (p >= before or end[p] <= x)
+  ensures forall k in 1..r, p in 0..n: (found[k] < p and p < found[k - 1]) implies (p >= before or end[p] <= x)
+  ensures forall p in 0..n: (r > 0 and p < found[r - 1]) implies (p >= before or end[p] <= x)
+{
+  let mut r: u64 = 0;
+  let mut low = before;
+  let mut next = spans_before(end, n, jump, top, before, x);
+  while next < n
+    invariant r + low <= before and (next < low or next == n) and (next < n implies end[next] > x)
+    invariant forall p in 0..low: (next == n or p > next) implies end[p] <= x
+    invariant r == 0 implies low == before
+    invariant r > 0 implies found[r - 1] == low
+    invariant forall k in 0..r: found[k] < n
+    invariant forall k in 0..r, p in 0..n: found[k] == p implies p < before and end[p] > x
+    invariant forall k in 0..r, l in 0..r: k < l implies found[k] > found[l]
+    invariant forall p in 0..n: (r > 0 and p > found[0]) implies (p >= before or end[p] <= x)
+    invariant forall k in 1..r, p in 0..n: (found[k] < p and p < found[k - 1]) implies (p >= before or end[p] <= x)
+    decreases low
+  {
+    found[r] = next;
+    r += 1;
+    low = next;
+    next = spans_before(end, n, jump, top, low, x);
+  }
+  return r;
+}
+
+// The spans that contain x, the last one first: found[0..r].
+fn spans_at(start: [u64], end: [u64], n: u64, jump: [u64], top: [u64], x: u64, mut found: [u64]) -> (r: u64)
+  requires n <= start.len and n <= end.len and n <= jump.len and n <= top.len and n <= found.len
+  requires forall i in 0..n, j in i..n: start[i] <= start[j]
+  requires forall i in 0..n: jump[i] <= i
+  requires forall i in 0..n, p in 0..n: (jump[i] <= p and p <= i) implies end[p] <= top[i]
+  ensures r <= n
+  ensures forall k in 0..r: found[k] < n
+  ensures forall k in 0..r, p in 0..n: found[k] == p implies start[p] <= x and x < end[p]
+  ensures forall k in 0..r, l in 0..r: k < l implies found[k] > found[l]
+  ensures forall p in 0..n: r == 0 implies (x < start[p] or end[p] <= x)
+  ensures forall p in 0..n: (r > 0 and p > found[0]) implies (x < start[p] or end[p] <= x)
+  ensures forall k in 1..r, p in 0..n: (found[k] < p and p < found[k - 1]) implies (x < start[p] or end[p] <= x)
+  ensures forall p in 0..n: (r > 0 and p < found[r - 1]) implies (x < start[p] or end[p] <= x)
+{
+  let before = upper_bound_u64(start, n, x);
+  let r = spans_collect(end, n, jump, top, before, x, mut found);
+  return r;
+}
+
+// The spans that start before y and end after x, the last one first: found[0..r]. These are the spans that meet the one from x to y.
+fn spans_meet(start: [u64], end: [u64], n: u64, jump: [u64], top: [u64], x: u64, y: u64, mut found: [u64]) -> (r: u64)
+  requires n <= start.len and n <= end.len and n <= jump.len and n <= top.len and n <= found.len
+  requires forall i in 0..n, j in i..n: start[i] <= start[j]
+  requires forall i in 0..n: jump[i] <= i
+  requires forall i in 0..n, p in 0..n: (jump[i] <= p and p <= i) implies end[p] <= top[i]
+  ensures r <= n
+  ensures forall k in 0..r: found[k] < n
+  ensures forall k in 0..r, p in 0..n: found[k] == p implies start[p] < y and x < end[p]
+  ensures forall k in 0..r, l in 0..r: k < l implies found[k] > found[l]
+  ensures forall p in 0..n: r == 0 implies (y <= start[p] or end[p] <= x)
+  ensures forall p in 0..n: (r > 0 and p > found[0]) implies (y <= start[p] or end[p] <= x)
+  ensures forall k in 1..r, p in 0..n: (found[k] < p and p < found[k - 1]) implies (y <= start[p] or end[p] <= x)
+  ensures forall p in 0..n: (r > 0 and p < found[r - 1]) implies (y <= start[p] or end[p] <= x)
+{
+  let before = lower_bound_u64(start, n, y);
+  let r = spans_collect(end, n, jump, top, before, x, mut found);
+  return r;
+}
