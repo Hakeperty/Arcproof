@@ -5,9 +5,7 @@ use "library/motion.arcp";
 fn ball(steps: u64) -> (r: i64)
   ensures 0 <= r and r <= 5000
 {
-  let mut m = Motion {
-    place: 100, speed: 777 }
-  ;
+  let mut m = Motion { place: 100, speed: 777 };
   let mut k: u64 = 0;
   while k < steps
     invariant 0 <= m.place and m.place <= 5000 and -777 <= m.speed and m.speed <= 777

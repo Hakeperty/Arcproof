@@ -6,8 +6,7 @@ fn drop(pull: i64) -> (r: i64)
   requires 0 <= pull and pull <= 1000000
   ensures -6000 <= r and r <= 6000
 {
-  let m = motion_steps(Motion {
-    place: 0, speed: 0 }, pull, 100, 60);
+  let m = motion_steps(Motion { place: 0, speed: 0 }, pull, 100, 60);
     return m.place;
   }
 

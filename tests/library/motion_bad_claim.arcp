@@ -6,8 +6,7 @@ fn lower(speed: i64) -> (r: i64)
   requires -50 <= speed and speed <= 50
   ensures r >= 0
 {
-  let m = motion_step(Motion {
-    place: 0, speed: speed }, 3, 100);
+  let m = motion_step(Motion { place: 0, speed: speed }, 3, 100);
     return m.place;
   }
 

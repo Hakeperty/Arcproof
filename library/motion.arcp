@@ -13,8 +13,8 @@ const MOTION_MOST: i64 = 1_000_000_000_000;
 
 struct Motion {
   place: i64,
-    speed: i64,
-    }
+  speed: i64,
+}
 
 // The pixel of a place. Also below 0 it is the one to the left, so nothing jumps at 0.
 fn motion_pixel(place: i64) -> (r: i64)
@@ -58,9 +58,7 @@ fn motion_step(m: Motion, pull: i64, most: i64) -> (r: Motion)
   ensures r.place == m.place + r.speed
 {
   let speed = motion_limit(m.speed + pull, most);
-  return Motion {
-    place: m.place + speed, speed: speed }
-  ;
+  return Motion { place: m.place + speed, speed: speed };
 }
 
 // The farthest that something gets in all these steps.
@@ -111,7 +109,5 @@ fn motion_bounce(m: Motion, low: i64, high: i64) -> (r: Motion)
   let next = m.place + m.speed;
   if next > high { return Motion { place: high - (next - high), speed: -m.speed }; }
   if next < low { return Motion { place: low + (low - next), speed: -m.speed }; }
-  return Motion {
-    place: next, speed: m.speed }
-  ;
+  return Motion { place: next, speed: m.speed };
 }
