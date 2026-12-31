@@ -1,0 +1,16 @@
+// expect: proven
+// Every common multiple is a whole number of times the least one.
+use "library/number.arcp";
+
+fn times(a: u64, b: u64, i: u64, j: u64) -> (w: u64)
+  requires a > 0 and b > 0
+  requires a * i == b * j
+{
+  let r = common_divisor_u64(a, b);
+  let w = multiple_of_least(a, b, r, i, j);
+  return w;
+}
+
+fn main() {
+  print(times(4, 6, 9, 6));
+}

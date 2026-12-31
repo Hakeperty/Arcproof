@@ -1,0 +1,8 @@
+// expect: proven
+use "library/number.arcp";
+
+fn last_digit(base: u64, exponent: u64) -> (r: u64)
+  ensures r < 10
+{
+  return power_mod_u64(base, exponent, 10);
+}

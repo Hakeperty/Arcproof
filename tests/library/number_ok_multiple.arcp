@@ -1,0 +1,10 @@
+// expect: proven
+// The result is a multiple of both.
+use "library/number.arcp";
+
+fn meet(a: u32, b: u32) -> (r: Multiple)
+  ensures r.a_times * a == r.b_times * b
+  ensures r.fits implies r.value == r.b_times * b
+{
+  return common_multiple_u64(a as u64, b as u64);
+}

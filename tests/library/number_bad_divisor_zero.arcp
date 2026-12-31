@@ -1,0 +1,8 @@
+// expect: refused AP0306
+// the result is 0 for 0 and 0
+use "library/number.arcp";
+
+fn f(a: u64, b: u64) -> (r: u64) {
+  let d = common_divisor_u64(a, b);
+  return a / d.value;
+}

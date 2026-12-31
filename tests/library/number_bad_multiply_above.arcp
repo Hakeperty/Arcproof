@@ -1,0 +1,9 @@
+// expect: refused AP0302
+// the second factor has to be below m
+use "library/number.arcp";
+
+fn f(a: u64, b: u64, m: u64) -> (r: Divided)
+  requires m > 0
+{
+  return multiply_mod_u64(a, b, m);
+}

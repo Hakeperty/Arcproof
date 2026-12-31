@@ -1,0 +1,10 @@
+// expect: proven
+use "library/number.arcp";
+
+fn undo(a: u64) -> (r: Inverse)
+  ensures r.exists implies r.value * a == r.turns * 1000000007 + 1
+  ensures r.exists implies r.value < 1000000007
+  ensures not r.exists implies r.common * r.a_part == a
+{
+  return inverse_mod_u64(a, 1000000007);
+}

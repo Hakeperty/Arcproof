@@ -387,6 +387,80 @@ gcd 6, digit_sum 17, digit_count 3
 
 **Tested, not proven:** `power` for an exponent above 2, that `gcd` divides both and is the greatest, and which number `digit_sum` gives above 9.
 
+## number: divisors, multiples and calculating modulo m
+
+All of it is for `u64`, and right up to the largest one: `multiply_mod_u64` does not need the product to fit.
+
+A contract cannot say "there is a number k with `a == g * k`". So these functions give that k too: a result comes with the numbers that show it is right.
+
+| Function | What it gives |
+|---|---|
+| `common_divisor_u64(a, b)` | a `Divisor`: `value`, the greatest number that divides both, with `value * a_part == a` and `value * b_part == b`. Also `x` and `y` with `x * a == y * b + value`, or `y * b == x * a + value` when `less` |
+| `common_multiple_u64(a, b)` | a `Multiple`: `value`, the least number that is a multiple of both, when it `fits`. `a_times * a == b_times * b` is that number also when it does not |
+| `multiply_mod_u64(a, b, m)` | a `Divided`: `a * b == turns * m + rest` with `rest < m`. Requires `b < m` |
+| `inverse_mod_u64(a, m)` | an `Inverse`: `value * a == turns * m + 1` when it `exists`. Else `common` is above 1 and divides both, with `a_part` and `m_part`. Requires `m >= 2` |
+| `power_mod_u64(base, exponent, m)` | base to the power, modulo m. Requires `m > 0` |
+
+Three functions are only there for proofs, and give what a proof needs:
+
+| Function | What is known after it |
+|---|---|
+| `divides_common(a, b, r, d, i, j)` | for `a == d * i` and `b == d * j`: d divides `r.value` too, as `d * k == r.value` for the result k. So no common divisor is larger |
+| `multiple_of_least(a, b, r, i, j)` | for `a * i == b * j`: this common multiple is w times the least one, `w * (r.b_part * a) == a * i`. So none is smaller |
+| `product_order(x, y, z)` | `(x * y) * z == x * (y * z)`, which the compiler does not know by itself |
+
+`r` is what `common_divisor_u64(a, b)` gave. The square root is `root_u64` of `math`.
+
+```arcp file=number.arcp
+use "library/number.arcp";
+
+fn main() {
+  let d = common_divisor_u64(12, 18);
+  print(d.value, ": ", d.a_part, " and ", d.b_part);
+  let c = common_multiple_u64(12, 18);
+  print(c.value);
+  let p = multiply_mod_u64(18446744073709551615, 1_000_000_006, 1_000_000_007);
+  print(p.rest);
+  let i = inverse_mod_u64(3, 11);
+  print(i.exists, " ", i.value);
+  print(power_mod_u64(2, 1000, 1_000_000_007));
+}
+```
+
+```text
+6: 2 and 3
+36
+417656000
+true 4
+688423210
+```
+
+A proof that nothing larger divides both:
+
+```arcp
+use "library/number.arcp";
+
+fn not_above(d: u64, k: u64, value: u64) -> (ok: bool)
+  requires d * k == value and value > 0
+  ensures d <= value
+{
+  return true;
+}
+
+fn largest(a: u64, b: u64, d: u64, i: u64, j: u64) -> (value: u64)
+  requires a > 0 and d > 0
+  requires a == d * i and b == d * j
+  ensures d <= value
+{
+  let r = common_divisor_u64(a, b);
+  let k = divides_common(a, b, r, d, i, j);
+  let step = not_above(d, k, r.value);
+  return r.value;
+}
+```
+
+**Tested, not proven:** which number `power_mod_u64` gives for an exponent above 1, because a contract cannot say "to the power" for an exponent that is a variable. That the result is below m, and what it is for the exponents 0 and 1, is proven, and so is each multiplication in it.
+
 ## env: environment variables
 
 For reading `NAME=value` pairs separated by 0 bytes, such as `/proc/self/environ` loaded with `read_file`.

@@ -1,0 +1,9 @@
+// expect: proven
+use "library/number.arcp";
+
+fn volume(x: u64, y: u64, z: u64) -> (ok: bool)
+  ensures (x * y) * z == x * (y * z)
+{
+  let step = product_order(x, y, z);
+  return step;
+}

@@ -1,0 +1,9 @@
+// expect: refused AP0303
+// the least common multiple can be too large
+use "library/number.arcp";
+
+fn f(a: u64, b: u64) -> (r: Multiple)
+  ensures r.fits
+{
+  return common_multiple_u64(a, b);
+}

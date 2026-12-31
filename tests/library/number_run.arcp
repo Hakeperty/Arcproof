@@ -1,0 +1,173 @@
+// expect: proven
+// Known values, and every small case against counting.
+use "library/number.arcp";
+
+// The remainder by multiplying again and again.
+fn slow_power(b: u64, e: u64, m: u64) -> (r: u64)
+  requires 0 < m and m <= 1000 and b <= 1000
+{
+  let mut r = 1 % m;
+  let mut k: u64 = 0;
+  while k < e
+    invariant r < m
+    decreases e - k
+  {
+    r = r * b % m;
+    k += 1;
+  }
+  return r;
+}
+
+// The largest number that divides both, by trying all.
+fn slow_divisor(a: u64, b: u64) -> (r: u64)
+  requires a <= 1000 and b <= 1000
+{
+  if a == 0 { return b; }
+  let mut d = a;
+  while d > 1 and (a % d != 0 or b % d != 0)
+    invariant 1 <= d
+    decreases d
+  {
+    d = d - 1;
+  }
+  return d;
+}
+
+fn slow_inverse(a: u64, m: u64) -> (r: u64)
+  requires 2 <= m and m <= 1000 and a <= 1000
+{
+  let mut v: u64 = 1;
+  while v < m and a * v % m != 1
+    invariant 1 <= v and v <= m
+    decreases m - v
+  {
+    v += 1;
+  }
+  return v;
+}
+
+fn main() {
+  let d0 = common_divisor_u64(0, 0);
+  print(d0.value);
+  let d1 = common_divisor_u64(0, 7);
+  print(d1.value);
+  let c1 = common_multiple_u64(0, 7);
+  print(c1.fits, " ", c1.value);
+  let d2 = common_divisor_u64(7, 0);
+  print(d2.value);
+  let c2 = common_multiple_u64(7, 0);
+  print(c2.fits, " ", c2.value);
+  let d3 = common_divisor_u64(12, 18);
+  print(d3.value);
+  let c3 = common_multiple_u64(12, 18);
+  print(c3.fits, " ", c3.value);
+  let d4 = common_divisor_u64(1071, 462);
+  print(d4.value);
+  let c4 = common_multiple_u64(1071, 462);
+  print(c4.fits, " ", c4.value);
+  let d5 = common_divisor_u64(9223372036854775808, 4611686018427387904);
+  print(d5.value);
+  let c5 = common_multiple_u64(9223372036854775808, 4611686018427387904);
+  print(c5.fits, " ", c5.value);
+  let d6 = common_divisor_u64(18446744073709551615, 18446744073709551614);
+  print(d6.value);
+  let c6 = common_multiple_u64(18446744073709551615, 18446744073709551614);
+  print(c6.fits, " ", c6.value);
+  let d7 = common_divisor_u64(12200160415121876738, 7540113804746346429);
+  print(d7.value);
+  let c7 = common_multiple_u64(12200160415121876738, 7540113804746346429);
+  print(c7.fits, " ", c7.value);
+  let d8 = common_divisor_u64(18446744073709551615, 3);
+  print(d8.value);
+  let c8 = common_multiple_u64(18446744073709551615, 3);
+  print(c8.fits, " ", c8.value);
+  let d9 = common_divisor_u64(1, 18446744073709551615);
+  print(d9.value);
+  let c9 = common_multiple_u64(1, 18446744073709551615);
+  print(c9.fits, " ", c9.value);
+  let d10 = common_divisor_u64(4294967297, 6693716583);
+  print(d10.value);
+  let c10 = common_multiple_u64(4294967297, 6693716583);
+  print(c10.fits, " ", c10.value);
+  let m0 = multiply_mod_u64(18446744073709551615, 18446744073709551614, 18446744073709551615);
+  print(m0.turns, " ", m0.rest);
+  let m1 = multiply_mod_u64(18446744073709551615, 9223372036854775808, 9223372036854775837);
+  print(m1.turns, " ", m1.rest);
+  let m2 = multiply_mod_u64(123456789012345678, 987654321098765432, 1000000000000000009);
+  print(m2.turns, " ", m2.rest);
+  let m3 = multiply_mod_u64(0, 0, 1);
+  print(m3.turns, " ", m3.rest);
+  let m4 = multiply_mod_u64(18446744073709551615, 0, 5);
+  print(m4.turns, " ", m4.rest);
+  let m5 = multiply_mod_u64(3, 4, 5);
+  print(m5.turns, " ", m5.rest);
+  let m6 = multiply_mod_u64(4294967295, 4294967295, 4294967296);
+  print(m6.turns, " ", m6.rest);
+  let m7 = multiply_mod_u64(4294967296, 4294967295, 4294967297);
+  print(m7.turns, " ", m7.rest);
+  let v0 = inverse_mod_u64(3, 11);
+  print(v0.exists, " ", v0.value, " ", v0.common);
+  let v1 = inverse_mod_u64(10, 17);
+  print(v1.exists, " ", v1.value, " ", v1.common);
+  let v2 = inverse_mod_u64(6, 9);
+  print(v2.exists, " ", v2.value, " ", v2.common);
+  let v3 = inverse_mod_u64(0, 5);
+  print(v3.exists, " ", v3.value, " ", v3.common);
+  let v4 = inverse_mod_u64(18446744073709551614, 18446744073709551615);
+  print(v4.exists, " ", v4.value, " ", v4.common);
+  let v5 = inverse_mod_u64(2, 9223372036854775808);
+  print(v5.exists, " ", v5.value, " ", v5.common);
+  let v6 = inverse_mod_u64(3, 9223372036854775808);
+  print(v6.exists, " ", v6.value, " ", v6.common);
+  let v7 = inverse_mod_u64(65537, 1000000007);
+  print(v7.exists, " ", v7.value, " ", v7.common);
+  let v8 = inverse_mod_u64(123456789, 18446744073709551557);
+  print(v8.exists, " ", v8.value, " ", v8.common);
+  let p0 = power_mod_u64(2, 10, 1000);
+  print(p0);
+  let p1 = power_mod_u64(4, 13, 497);
+  print(p1);
+  let p2 = power_mod_u64(2, 18446744073709551556, 18446744073709551557);
+  print(p2);
+  let p3 = power_mod_u64(3, 18446744073709551615, 18446744073709551615);
+  print(p3);
+  let p4 = power_mod_u64(0, 0, 1);
+  print(p4);
+  let p5 = power_mod_u64(0, 0, 7);
+  print(p5);
+  let p6 = power_mod_u64(0, 9, 7);
+  print(p6);
+  let p7 = power_mod_u64(7, 0, 1);
+  print(p7);
+  let p8 = power_mod_u64(18446744073709551615, 18446744073709551615, 18446744073709551557);
+  print(p8);
+  let p9 = power_mod_u64(5, 117, 19);
+  print(p9);
+  let p10 = power_mod_u64(2, 64, 18446744073709551615);
+  print(p10);
+  let mut wrong: u64 = 0;
+  let mut a: u64 = 0;
+  while a < 60
+    invariant a <= 60 and wrong <= a * 60 * 4
+    decreases 60 - a
+  {
+    let mut b: u64 = 0;
+    while b < 60
+      invariant b <= 60 and wrong <= a * 60 * 4 + b * 4
+      decreases 60 - b
+    {
+      let d = common_divisor_u64(a, b);
+      if d.value != slow_divisor(a, b) { wrong += 1; }
+      let c = common_multiple_u64(a, b);
+      if not c.fits { wrong += 1; }
+      let p = power_mod_u64(a, b, a + b + 1);
+      if p != slow_power(a, b, a + b + 1) { wrong += 1; }
+      let v = inverse_mod_u64(a, b + 2);
+      let s = slow_inverse(a, b + 2);
+      if v.exists != (s < b + 2) or v.exists and v.value != s { wrong += 1; }
+      b += 1;
+    }
+    a += 1;
+  }
+  print("wrong: ", wrong);
+}
