@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// 65521 is no sum modulo 65521.
+use "library/adler.arcp";
+
+fn main() {
+  print(adler_add(65521, "abc", 0, 3));
+}

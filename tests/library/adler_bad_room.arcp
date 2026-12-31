@@ -1,0 +1,10 @@
+// expect: refused AP0302
+// a and b need one place more than there are bytes.
+use "library/adler.arcp";
+
+fn main() {
+  let mut a = [0u64; 3];
+  let mut b = [0u64; 3];
+  let r = adler_add_all(ADLER_START, "abc", 0, 3, mut a, mut b);
+  print(r);
+}

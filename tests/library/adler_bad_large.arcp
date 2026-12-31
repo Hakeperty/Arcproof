@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// A checksum fits in 32 bits.
+use "library/adler.arcp";
+
+fn main() {
+  print(adler_step(4294967296, 97));
+}

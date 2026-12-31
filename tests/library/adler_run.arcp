@@ -1,0 +1,48 @@
+// expect: proven
+// Known checksums (made with zlib), and 200 texts of up to 300 bytes: in one go, in two pieces, and with the whole way.
+use "library/adler.arcp";
+
+fn next_random(x: u64) -> (r: u64)
+  requires x < 2147483648
+  ensures r < 2147483648
+{
+  return (x * 1103515245 + 12345) % 2147483648;
+}
+
+fn main() {
+  print(adler_add(ADLER_START, "a", 0, 0), " ", adler_add(ADLER_START, "a", 0, 1), " ", adler_add(ADLER_START, "abc", 0, 3));
+  print(adler_add(ADLER_START, "Wikipedia", 0, 9), " ", adler_add(ADLER_START, "message digest", 0, 14));
+  let large = [255u8; 20000];
+  print(adler_add(ADLER_START, large, 0, 20000));
+  let mut t = [0u8; 300];
+  let mut a = [0u64; 301];
+  let mut b = [0u64; 301];
+  let mut x: u64 = 1;
+  let mut g: u64 = 0;
+  let mut wrong: u64 = 0;
+  let mut sum: u64 = 0;
+  while g < 200
+    invariant g <= 200 and x < 2147483648 and wrong <= g * 2 and sum < 1000003
+    decreases 200 - g
+  {
+    let mut k: u64 = 0;
+    while k < 300
+      invariant k <= 300 and x < 2147483648
+      decreases 300 - k
+    {
+      x = next_random(x);
+      t[k] = (x / 65536 % 256) as u8;
+      k += 1;
+    }
+    x = next_random(x);
+    let n = x / 65536 % 301;
+    let r = adler_add(ADLER_START, t, 0, n);
+    let first = adler_add(ADLER_START, t, 0, n / 3);
+    if adler_add(first, t, n / 3, n) != r { wrong += 1; }
+    let all = adler_add_all(ADLER_START, t, 0, n, mut a, mut b);
+    if all != r { wrong += 1; }
+    sum = (sum * 31 + r % 1000003) % 1000003;
+    g += 1;
+  }
+  print("wrong ", wrong, ", sum ", sum);
+}

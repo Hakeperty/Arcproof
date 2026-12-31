@@ -1,0 +1,75 @@
+// Adler-32, the checksum at the end of zlib data (RFC 1950). It finds damage by accident. It does not protect against anybody who changes the
+// data on purpose.
+//
+// It is made of two sums modulo 65521: a is 1 and all bytes, b is all values that a had after a byte. The checksum is b * 65536 + a.
+
+// The checksum of no bytes, to begin with.
+const ADLER_START: u64 = 1;
+const ADLER_PRIME: u64 = 65521;
+
+// Is x a checksum: are both sums below ADLER_PRIME?
+fn adler_fits(x: u64) -> (r: bool) = x / 65536 < 65521 and x % 65536 < 65521;
+
+// The checksum after one more byte.
+fn adler_step(x: u64, c: u8) -> (r: u64)
+  requires adler_fits(x)
+  ensures adler_fits(r)
+  ensures r % 65536 == (x % 65536 + c) % 65521
+  ensures r / 65536 == (x / 65536 + r % 65536) % 65521
+{
+  let a = (x % 65536 + c as u64) % 65521;
+  let b = (x / 65536 + a) % 65521;
+  return b * 65536 + a;
+}
+
+// The checksum of what x is the checksum of and then t[from..to]. Begin with ADLER_START. A long text can be given in pieces.
+fn adler_add(x: u64, t: [u8], from: u64, to: u64) -> (r: u64)
+  requires adler_fits(x) and from <= to and to <= t.len
+  ensures adler_fits(r)
+  ensures from == to implies r == x
+  ensures from + 1 == to implies r % 65536 == (x % 65536 + t[from]) % 65521 and r / 65536 == (x / 65536 + r % 65536) % 65521
+{
+  let mut a = x % 65536;
+  let mut b = x / 65536;
+  let mut i = from;
+  while i < to
+    invariant from <= i and i <= to and a < 65521 and b < 65521
+    invariant i == from implies a == x % 65536 and b == x / 65536
+    invariant i == from + 1 implies a == (x % 65536 + t[from]) % 65521 and b == (x / 65536 + a) % 65521
+    decreases to - i
+  {
+    a = (a + t[i] as u64) % 65521;
+    b = (b + a) % 65521;
+    i += 1;
+  }
+  return b * 65536 + a;
+}
+
+// The same, with the whole way: a[i] and b[i] are the two sums before byte from + i. Here everything is promised.
+fn adler_add_all(x: u64, t: [u8], from: u64, to: u64, mut a: [u64], mut b: [u64]) -> (r: u64)
+  requires adler_fits(x) and from <= to and to <= t.len and to - from < a.len and to - from < b.len
+  ensures a[0] == x % 65536 and b[0] == x / 65536
+  ensures forall i in 0..to - from: a[i + 1] == (a[i] + t[from + i]) % 65521
+  ensures forall i in 0..to - from: b[i + 1] == (b[i] + a[i + 1]) % 65521
+  ensures adler_fits(r) and r % 65536 == a[to - from] and r / 65536 == b[to - from]
+{
+  let mut low = x % 65536;
+  let mut high = x / 65536;
+  a[0] = low;
+  b[0] = high;
+  let mut k: u64 = 0;
+  while k < to - from
+    invariant k <= to - from and a[0] == x % 65536 and b[0] == x / 65536
+    invariant a[k] == low and b[k] == high and low < 65521 and high < 65521
+    invariant forall i in 0..k: a[i + 1] == (a[i] + t[from + i]) % 65521
+    invariant forall i in 0..k: b[i + 1] == (b[i] + a[i + 1]) % 65521
+    decreases to - from - k
+  {
+    low = (low + t[from + k] as u64) % 65521;
+    high = (high + low) % 65521;
+    k += 1;
+    a[k] = low;
+    b[k] = high;
+  }
+  return high * 65536 + low;
+}

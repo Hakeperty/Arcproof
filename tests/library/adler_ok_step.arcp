@@ -1,0 +1,21 @@
+// expect: proven
+// One byte: adler_step and adler_add give the same. Another byte gives another checksum.
+use "library/adler.arcp";
+
+fn same(x: u64, t: [u8; 4], i: u64) -> (ok: bool)
+  requires adler_fits(x) and i < 4
+  ensures ok
+{
+  let p = adler_step(x, t[i]);
+  let q = adler_add(x, t, i, i + 1);
+  return p == q;
+}
+
+fn differ(c: u8, d: u8) -> (ok: bool)
+  requires c != d
+  ensures ok
+{
+  let p = adler_step(ADLER_START, c);
+  let q = adler_step(ADLER_START, d);
+  return p % 65536 != q % 65536;
+}

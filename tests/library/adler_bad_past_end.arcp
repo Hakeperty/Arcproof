@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// The text has 3 bytes.
+use "library/adler.arcp";
+
+fn main() {
+  print(adler_add(ADLER_START, "abc", 0, 4));
+}
