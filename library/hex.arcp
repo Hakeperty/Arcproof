@@ -1,0 +1,175 @@
+// Hexadecimal encoding and decoding (RFC 4648 §8, lower and upper case).
+// A part of a text or byte array is `t, from, to` with `from <= to <= t.len`.
+//
+// Full correctness contracts:
+// - `hex_encode` writes the exact hex digits for `data[from..to]`, preserves bytes outside `at..end`,
+//   and proves exact output nibbles.
+// - `hex_decode` accepts upper and lower case, rejects odd length or non-hex bytes with the exact
+//   error place `err`, and proves exact decoded nibbles so `hex_decode(hex_encode(x)) == x`.
+
+struct HexResult {
+  len: u64,
+  err: u64,
+  ok: bool,
+}
+
+// Is `c` an ASCII hex digit (`0-9`, `A-F`, `a-f`)?
+fn hex_is_digit(c: u8) -> (r: bool)
+  = (48 <= c and c <= 57) or (65 <= c and c <= 70) or (97 <= c and c <= 102);
+
+// Lowercase hex digit for a nibble (0..15).
+fn hex_nibble_lower(n: u8) -> (c: u8)
+  requires n < 16
+  = if n < 10 { 48 + n } else { 87 + n };
+
+// Uppercase hex digit for a nibble (0..15).
+fn hex_nibble_upper(n: u8) -> (c: u8)
+  requires n < 16
+  = if n < 10 { 48 + n } else { 55 + n };
+
+// Numeric value (0..15) of an ASCII hex digit `c`.
+fn hex_nibble_val(c: u8) -> (n: u8)
+  requires hex_is_digit(c)
+  = if 48 <= c and c <= 57 { c - 48 } else if 65 <= c and c <= 70 { c - 55 } else { c - 87 };
+
+// Encode `data[from..to]` as hex into `out[at..]` (uppercase when `upper` is true, lowercase otherwise).
+// Returns the index right after the written bytes: `at + 2 * (to - from)`.
+fn hex_encode(data: [u8], from: u64, to: u64, mut out: [u8], at: u64, upper: bool) -> (end: u64)
+  requires from <= to and to <= data.len and at <= out.len and to - from <= (out.len - at) / 2
+  ensures end == at + 2 * (to - from)
+  ensures end <= out.len
+  ensures forall i in 0..to - from: (data[from + i] / 16 < 10) implies out[at + 2 * i] == 48 + data[from + i] / 16
+  ensures forall i in 0..to - from: (upper and data[from + i] / 16 >= 10) implies out[at + 2 * i] == 55 + data[from + i] / 16
+  ensures forall i in 0..to - from: ((not upper) and data[from + i] / 16 >= 10) implies out[at + 2 * i] == 87 + data[from + i] / 16
+  ensures forall i in 0..to - from: (data[from + i] % 16 < 10) implies out[at + 2 * i + 1] == 48 + data[from + i] % 16
+  ensures forall i in 0..to - from: (upper and data[from + i] % 16 >= 10) implies out[at + 2 * i + 1] == 55 + data[from + i] % 16
+  ensures forall i in 0..to - from: ((not upper) and data[from + i] % 16 >= 10) implies out[at + 2 * i + 1] == 87 + data[from + i] % 16
+  ensures forall i in at..end: (48 <= out[i] and out[i] <= 57) or (upper and 65 <= out[i] and out[i] <= 70) or ((not upper) and 97 <= out[i] and out[i] <= 102)
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let n = to - from;
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: (data[from + i] / 16 < 10) implies out[at + 2 * i] == 48 + data[from + i] / 16
+    invariant forall i in 0..k: (upper and data[from + i] / 16 >= 10) implies out[at + 2 * i] == 55 + data[from + i] / 16
+    invariant forall i in 0..k: ((not upper) and data[from + i] / 16 >= 10) implies out[at + 2 * i] == 87 + data[from + i] / 16
+    invariant forall i in 0..k: (data[from + i] % 16 < 10) implies out[at + 2 * i + 1] == 48 + data[from + i] % 16
+    invariant forall i in 0..k: (upper and data[from + i] % 16 >= 10) implies out[at + 2 * i + 1] == 55 + data[from + i] % 16
+    invariant forall i in 0..k: ((not upper) and data[from + i] % 16 >= 10) implies out[at + 2 * i + 1] == 87 + data[from + i] % 16
+    invariant forall i in at..at + 2 * k: (48 <= out[i] and out[i] <= 57) or (upper and 65 <= out[i] and out[i] <= 70) or ((not upper) and 97 <= out[i] and out[i] <= 102)
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in at + 2 * k..out.len: out[i] == old(out)[i]
+    decreases n - k
+  {
+    let b = data[from + k];
+    let hi = b / 16;
+    let lo = b % 16;
+    if upper {
+      out[at + 2 * k] = hex_nibble_upper(hi);
+      out[at + 2 * k + 1] = hex_nibble_upper(lo);
+    } else {
+      out[at + 2 * k] = hex_nibble_lower(hi);
+      out[at + 2 * k + 1] = hex_nibble_lower(lo);
+    }
+    k = k + 1;
+  }
+  return at + 2 * n;
+}
+
+// Convenience wrapper: lowercase hex encoding.
+fn hex_encode_lower(data: [u8], from: u64, to: u64, mut out: [u8], at: u64) -> (end: u64)
+  requires from <= to and to <= data.len and at <= out.len and to - from <= (out.len - at) / 2
+  ensures end == at + 2 * (to - from)
+  ensures end <= out.len
+  ensures forall i in 0..to - from: (data[from + i] / 16 < 10) implies out[at + 2 * i] == 48 + data[from + i] / 16
+  ensures forall i in 0..to - from: (data[from + i] / 16 >= 10) implies out[at + 2 * i] == 87 + data[from + i] / 16
+  ensures forall i in 0..to - from: (data[from + i] % 16 < 10) implies out[at + 2 * i + 1] == 48 + data[from + i] % 16
+  ensures forall i in 0..to - from: (data[from + i] % 16 >= 10) implies out[at + 2 * i + 1] == 87 + data[from + i] % 16
+  ensures forall i in at..end: (48 <= out[i] and out[i] <= 57) or (97 <= out[i] and out[i] <= 102)
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return hex_encode(data, from, to, mut out, at, false);
+}
+
+// Convenience wrapper: uppercase hex encoding.
+fn hex_encode_upper(data: [u8], from: u64, to: u64, mut out: [u8], at: u64) -> (end: u64)
+  requires from <= to and to <= data.len and at <= out.len and to - from <= (out.len - at) / 2
+  ensures end == at + 2 * (to - from)
+  ensures end <= out.len
+  ensures forall i in 0..to - from: (data[from + i] / 16 < 10) implies out[at + 2 * i] == 48 + data[from + i] / 16
+  ensures forall i in 0..to - from: (data[from + i] / 16 >= 10) implies out[at + 2 * i] == 55 + data[from + i] / 16
+  ensures forall i in 0..to - from: (data[from + i] % 16 < 10) implies out[at + 2 * i + 1] == 48 + data[from + i] % 16
+  ensures forall i in 0..to - from: (data[from + i] % 16 >= 10) implies out[at + 2 * i + 1] == 55 + data[from + i] % 16
+  ensures forall i in at..end: (48 <= out[i] and out[i] <= 57) or (65 <= out[i] and out[i] <= 70)
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return hex_encode(data, from, to, mut out, at, true);
+}
+
+// Decode hex digits `t[from..to]` (upper or lower case) into `out[at..]`.
+// On success: `ok == true`, `len == (to - from) / 2`, `err == to`, and every decoded byte's high and low nibbles match.
+// On failure: `ok == false`, `err` is the byte index of the first non-hex byte, or `to` if length is odd.
+fn hex_decode(t: [u8], from: u64, to: u64, mut out: [u8], at: u64) -> (r: HexResult)
+  requires from <= to and to <= t.len and at <= out.len and (to - from) / 2 <= out.len - at
+  ensures from <= r.err and r.err <= to
+  ensures r.ok implies (
+    (to - from) % 2 == 0 and
+    r.len == (to - from) / 2 and
+    r.err == to and
+    (forall i in from..to: (48 <= t[i] and t[i] <= 57) or (65 <= t[i] and t[i] <= 70) or (97 <= t[i] and t[i] <= 102)) and
+    (forall i in 0..r.len:
+      (48 <= t[from + 2 * i] and t[from + 2 * i] <= 57 implies out[at + i] / 16 == t[from + 2 * i] - 48) and
+      (65 <= t[from + 2 * i] and t[from + 2 * i] <= 70 implies out[at + i] / 16 == t[from + 2 * i] - 55) and
+      (97 <= t[from + 2 * i] and t[from + 2 * i] <= 102 implies out[at + i] / 16 == t[from + 2 * i] - 87) and
+      (48 <= t[from + 2 * i + 1] and t[from + 2 * i + 1] <= 57 implies out[at + i] % 16 == t[from + 2 * i + 1] - 48) and
+      (65 <= t[from + 2 * i + 1] and t[from + 2 * i + 1] <= 70 implies out[at + i] % 16 == t[from + 2 * i + 1] - 55) and
+      (97 <= t[from + 2 * i + 1] and t[from + 2 * i + 1] <= 102 implies out[at + i] % 16 == t[from + 2 * i + 1] - 87)
+    ) and
+    (forall i in at + r.len..out.len: out[i] == old(out)[i])
+  )
+  ensures (not r.ok) implies (
+    r.len == 0 and
+    (r.err < to implies not hex_is_digit(t[r.err])) and
+    (r.err == to implies (to - from) % 2 == 1)
+  )
+  ensures forall i in 0..at: out[i] == old(out)[i]
+{
+  let count = (to - from) / 2;
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count
+    invariant forall i in from..from + 2 * k: (48 <= t[i] and t[i] <= 57) or (65 <= t[i] and t[i] <= 70) or (97 <= t[i] and t[i] <= 102)
+    invariant forall i in 0..k:
+      (48 <= t[from + 2 * i] and t[from + 2 * i] <= 57 implies out[at + i] / 16 == t[from + 2 * i] - 48) and
+      (65 <= t[from + 2 * i] and t[from + 2 * i] <= 70 implies out[at + i] / 16 == t[from + 2 * i] - 55) and
+      (97 <= t[from + 2 * i] and t[from + 2 * i] <= 102 implies out[at + i] / 16 == t[from + 2 * i] - 87) and
+      (48 <= t[from + 2 * i + 1] and t[from + 2 * i + 1] <= 57 implies out[at + i] % 16 == t[from + 2 * i + 1] - 48) and
+      (65 <= t[from + 2 * i + 1] and t[from + 2 * i + 1] <= 70 implies out[at + i] % 16 == t[from + 2 * i + 1] - 55) and
+      (97 <= t[from + 2 * i + 1] and t[from + 2 * i + 1] <= 102 implies out[at + i] % 16 == t[from + 2 * i + 1] - 87)
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in at + k..out.len: out[i] == old(out)[i]
+    decreases count - k
+  {
+    let c0 = t[from + 2 * k];
+    if not hex_is_digit(c0) {
+      return HexResult { len: 0, err: from + 2 * k, ok: false };
+    }
+    let c1 = t[from + 2 * k + 1];
+    if not hex_is_digit(c1) {
+      return HexResult { len: 0, err: from + 2 * k + 1, ok: false };
+    }
+    out[at + k] = hex_nibble_val(c0) * 16 + hex_nibble_val(c1);
+    k = k + 1;
+  }
+  if (to - from) % 2 == 1 {
+    if not hex_is_digit(t[to - 1]) {
+      return HexResult { len: 0, err: to - 1, ok: false };
+    }
+    return HexResult { len: 0, err: to, ok: false };
+  }
+  return HexResult { len: count, err: to, ok: true };
+}

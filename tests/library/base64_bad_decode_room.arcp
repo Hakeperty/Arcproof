@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/base64.arcp";
+
+fn main() {
+  let b = "Zm9v";
+  let mut out = [0u8; 2];
+  let r = b64_decode(b, 0, 4, mut out, 0, false, true);
+  print(r.len);
+}

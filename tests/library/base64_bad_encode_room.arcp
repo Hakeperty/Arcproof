@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/base64.arcp";
+
+fn main() {
+  let msg = "a";
+  let mut out = [0u8; 3];
+  let end = b64_encode(msg, 0, 1, mut out, 0, false, true);
+  print(end);
+}

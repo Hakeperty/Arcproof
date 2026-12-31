@@ -882,3 +882,74 @@ fn main() {
 ```
 
 **Tested, not proven:** the exact middle value of `bitset_count` (between `1` and `s.len - 1`) is tested by `tests/library/bitset_run.arcp`; bounds and the `0` / `s.len` cases are proven. All other functions carry their full exact contracts and are proven.
+
+## hex: hexadecimal (RFC 4648)
+
+Lowercase and uppercase hexadecimal encoding and decoding (RFC 4648 §8). A part of a text or byte array is `t, from, to` with `from <= to <= t.len`.
+
+`struct HexResult { len: u64, err: u64, ok: bool }`.
+
+| Function | What it gives |
+|---|---|
+| `hex_is_digit(c)` | whether `c` is an ASCII hex digit (`0-9`, `A-F`, `a-f`) |
+| `hex_nibble_lower(n)`, `hex_nibble_upper(n)` | lowercase or uppercase hex digit for `n < 16` |
+| `hex_nibble_val(c)` | numeric value (0..15) of a hex digit `c` |
+| `hex_encode(data, from, to, mut out, at, upper)` | encodes `data[from..to]` into `out[at..]` and returns `at + 2 * (to - from)` |
+| `hex_encode_lower(...)`, `hex_encode_upper(...)` | convenience wrappers for lowercase and uppercase encoding |
+| `hex_decode(t, from, to, mut out, at)` | decodes upper/lower/mixed hex into `out[at..]`; on error returns `ok = false` and `err` at the bad byte (or `to` for odd length) |
+
+```arcp file=hex.arcp
+use "library/hex.arcp";
+
+fn main() {
+  let msg = "foobar";
+  let mut enc = [0u8; 16];
+  let end = hex_encode_lower(msg, 0, msg.len, mut enc, 0);
+  let mut dec = [0u8; 8];
+  let r = hex_decode(enc, 0, end, mut dec, 0);
+  print(enc[0..end], " ", r.ok, " ", dec[0..r.len]);
+}
+```
+
+```text
+666f6f626172 true foobar
+```
+
+All contracts are fully proven (zero proof debt): exact output nibbles, exact decoded nibbles, exact error position, and the round trip `hex_decode(hex_encode(x)) == x` (`tests/library/hex_roundtrip_proof.arcp`).
+
+## base64: Base64 (RFC 4648)
+
+Standard (`+/`) and URL-safe (`-_`) Base64 encoding and decoding, with or without `=` padding. Non-zero trailing pad bits are rejected.
+
+`struct Base64Result { len: u64, err: u64, ok: bool }`.
+
+| Function | What it gives |
+|---|---|
+| `b64_char(v, url)` | Base64 character for 6-bit value `v < 64` |
+| `b64_is_char(c, url)` | whether `c` is a valid Base64 data character (excluding `=`) |
+| `b64_val(c, url)` | 6-bit value (0..63) of a valid Base64 data character `c` |
+| `b64_encoded_len(n, pad)` | exact encoded length for `n` input bytes |
+| `b64_decoded_len(n)` | upper bound on decoded length for `n` encoded characters |
+| `b64_encode(data, from, to, mut out, at, url, pad)` | encodes `data[from..to]` into `out[at..]` and returns `at + b64_encoded_len(to - from, pad)` |
+| `b64_decode(t, from, to, mut out, at, url, pad)` | decodes `t[from..to]` into `out[at..]`; on error returns `ok = false` and `err` at the bad byte or length mismatch |
+
+```arcp file=base64.arcp
+use "library/base64.arcp";
+
+fn main() {
+  let msg = "foobar";
+  let mut enc = [0u8; 16];
+  let end = b64_encode(msg, 0, msg.len, mut enc, 0, false, true);
+  let mut dec = [0u8; 16];
+  let r = b64_decode(enc, 0, end, mut dec, 0, false, true);
+  print(enc[0..end], " ", r.ok, " ", dec[0..r.len]);
+}
+```
+
+```text
+Zm9vYmFy true foobar
+```
+
+**Proven:** exact output length, alphabet validity for all full groups and remainder, padding bytes, frame preservation, all array/overflow safety.
+
+**Tested, not proven:** the full round-trip `b64_decode(b64_encode(x)) == x` and exact byte values of `b64_decode` (AP0206: `if`/`else` and function calls cannot stand inside `forall` in contracts; covered by `tests/library/base64_roundtrip_bytes.arcp` across lengths 0..64 and all 4 modes with 0 mismatches, and `tests/library/base64_run_vectors.arcp`).

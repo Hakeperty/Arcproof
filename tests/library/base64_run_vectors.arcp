@@ -1,0 +1,58 @@
+// expect: proven
+use "library/base64.arcp";
+
+fn main() {
+  // RFC 4648 §10 Base64 test vectors (padded)
+  let v = "foobar";
+  let mut enc = [0u8; 32];
+  let mut dec = [0u8; 32];
+  let mut k: u64 = 0;
+  while k <= 6
+    invariant k <= 7
+    decreases 7 - k
+  {
+    let end = b64_encode(v, 0, k, mut enc, 0, false, true);
+    let r = b64_decode(enc, 0, end, mut dec, 0, false, true);
+    print(enc[0..end], " ", r.ok, " ", r.len);
+    k = k + 1;
+  }
+
+  // Unpadded
+  let e1 = b64_encode(v, 0, 1, mut enc, 0, false, false);
+  let r1 = b64_decode(enc, 0, e1, mut dec, 0, false, false);
+  print(enc[0..e1], " ", r1.ok, " ", r1.len);
+  let e2 = b64_encode(v, 0, 2, mut enc, 0, false, false);
+  let r2 = b64_decode(enc, 0, e2, mut dec, 0, false, false);
+  print(enc[0..e2], " ", r2.ok, " ", r2.len);
+  let e4 = b64_encode(v, 0, 4, mut enc, 0, false, false);
+  let r4 = b64_decode(enc, 0, e4, mut dec, 0, false, false);
+  print(enc[0..e4], " ", r4.ok, " ", r4.len);
+  let e5 = b64_encode(v, 0, 5, mut enc, 0, false, false);
+  let r5 = b64_decode(enc, 0, e5, mut dec, 0, false, false);
+  print(enc[0..e5], " ", r5.ok, " ", r5.len);
+
+  // URL-safe alphabet (-_ instead of +/)
+  let raw = [251u8, 239u8, 255u8];
+  let mut std_out = [0u8; 8];
+  let mut url_out = [0u8; 8];
+  let es = b64_encode(raw, 0, 3, mut std_out, 0, false, true);
+  let eu = b64_encode(raw, 0, 3, mut url_out, 0, true, true);
+  print(std_out[0..es], " ", url_out[0..eu]);
+
+  // Error positions: bad char, length % 4 != 0 when padded, length % 4 == 1 unpadded, non-zero pad bits
+  let bad = "Zm9v$g==";
+  let rb = b64_decode(bad, 0, bad.len, mut dec, 0, false, true);
+  print(rb.ok, " ", rb.err);
+
+  let bad_len = "Zm9";
+  let rbl = b64_decode(bad_len, 0, bad_len.len, mut dec, 0, false, true);
+  print(rbl.ok, " ", rbl.err);
+
+  let bad_nopad = "Z";
+  let rbn = b64_decode(bad_nopad, 0, bad_nopad.len, mut dec, 0, false, false);
+  print(rbn.ok, " ", rbn.err);
+
+  let bad_bits = "Zx==";
+  let rbb = b64_decode(bad_bits, 0, bad_bits.len, mut dec, 0, false, true);
+  print(rbb.ok, " ", rbb.err);
+}

@@ -1,0 +1,48 @@
+// expect: proven
+use "library/base64.arcp";
+
+fn check_mode(data: [u8], n: u64, url: bool, pad: bool) -> (bad: u64)
+  requires n <= 64 and n <= data.len
+  ensures bad <= 1
+{
+  let mut enc = [0u8; 100];
+  let end = b64_encode(data, 0, n, mut enc, 0, url, pad);
+  let mut dec = [0u8; 100];
+  let r = b64_decode(enc, 0, end, mut dec, 0, url, pad);
+  if (not r.ok) or r.len != n { return 1; }
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    decreases n - k
+  {
+    if dec[k] != data[k] { return 1; }
+    k = k + 1;
+  }
+  return 0;
+}
+
+fn main() {
+  let mut data = [0u8; 64];
+  let mut i: u64 = 0;
+  while i < 64
+    invariant i <= 64
+    decreases 64 - i
+  {
+    data[i] = ((i * 37 + 13) % 256) as u8;
+    i = i + 1;
+  }
+  let mut bad: u64 = 0;
+  let mut n: u64 = 0;
+  while n <= 64
+    invariant n <= 65
+    invariant bad <= 4 * n
+    decreases 65 - n
+  {
+    bad = bad + check_mode(data, n, false, true);
+    bad = bad + check_mode(data, n, false, false);
+    bad = bad + check_mode(data, n, true, true);
+    bad = bad + check_mode(data, n, true, false);
+    n = n + 1;
+  }
+  print(bad);
+}

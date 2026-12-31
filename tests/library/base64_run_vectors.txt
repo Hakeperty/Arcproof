@@ -1,0 +1,16 @@
+ true 0
+Zg== true 1
+Zm8= true 2
+Zm9v true 3
+Zm9vYg== true 4
+Zm9vYmE= true 5
+Zm9vYmFy true 6
+Zg true 1
+Zm8 true 2
+Zm9vYg true 4
+Zm9vYmE true 5
+++// --__
+false 4
+false 3
+false 1
+false 1

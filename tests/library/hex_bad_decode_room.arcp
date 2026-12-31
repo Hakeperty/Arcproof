@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/hex.arcp";
+
+fn main() {
+  let h = "6162";
+  let mut out = [0u8; 1];
+  let r = hex_decode(h, 0, 4, mut out, 0);
+  print(r.len);
+}

@@ -1,0 +1,11 @@
+  true true 0
+66 66 true true 1
+666F 666f true true 2
+666F6F 666f6f true true 3
+666F6F62 666f6f62 true true 4
+666F6F6261 666f6f6261 true true 5
+666F6F626172 666f6f626172 true true 6
+true foobaR
+false 3
+false 3
+false 2

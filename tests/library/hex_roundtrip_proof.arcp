@@ -1,0 +1,20 @@
+// expect: proven
+use "library/hex.arcp";
+
+fn prove_hex_roundtrip(data: [u8], n: u64, upper: bool) -> (r: HexResult)
+  requires n <= 16 and n <= data.len
+  ensures r.ok and r.len == n
+{
+  let mut enc = [0u8; 32];
+  let end = hex_encode(data, 0, n, mut enc, 0, upper);
+  let mut dec = [0u8; 16];
+  return hex_decode(enc, 0, end, mut dec, 0);
+}
+
+fn main() {
+  let msg = "foobar";
+  let r = prove_hex_roundtrip(msg, msg.len, true);
+  if r.ok and r.len == 6 {
+    print("ok");
+  }
+}

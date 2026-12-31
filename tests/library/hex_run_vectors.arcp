@@ -1,0 +1,40 @@
+// expect: proven
+use "library/hex.arcp";
+
+fn main() {
+  // RFC 4648 §10 Base16 test vectors
+  let v = "foobar";
+  let mut up = [0u8; 32];
+  let mut lo = [0u8; 32];
+  let mut dec = [0u8; 16];
+  let mut k: u64 = 0;
+  while k <= 6
+    invariant k <= 7
+    decreases 7 - k
+  {
+    let eu = hex_encode_upper(v, 0, k, mut up, 0);
+    let el = hex_encode_lower(v, 0, k, mut lo, 0);
+    let r = hex_decode(up, 0, eu, mut dec, 0);
+    let r2 = hex_decode(lo, 0, el, mut dec, 0);
+    print(up[0..eu], " ", lo[0..el], " ", r.ok, " ", r2.ok, " ", r.len);
+    k = k + 1;
+  }
+
+  // Mixed case decode
+  let mix = "666f6F626152";
+  let rm = hex_decode(mix, 0, mix.len, mut dec, 0);
+  print(rm.ok, " ", dec[0..rm.len]);
+
+  // Errors: odd length, invalid char at index 3, invalid trailing char
+  let odd = "666";
+  let ro = hex_decode(odd, 0, odd.len, mut dec, 0);
+  print(ro.ok, " ", ro.err);
+
+  let bad = "666G";
+  let rb = hex_decode(bad, 0, bad.len, mut dec, 0);
+  print(rb.ok, " ", rb.err);
+
+  let bad_odd = "66z";
+  let rbo = hex_decode(bad_odd, 0, bad_odd.len, mut dec, 0);
+  print(rbo.ok, " ", rbo.err);
+}
