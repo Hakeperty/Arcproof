@@ -1,0 +1,17 @@
+// expect: refused AP0302
+// b can have at most 1023 elements.
+use "library/changes.arcp";
+
+fn find(a: [u64; 1], b: [u64; 1024]) -> (r: u64)
+{
+  let mut t = [0u64; 4096];
+  let mut both = [0u64; 1024];
+  let mut in_a = [0u64; 1024];
+  let mut in_b = [0u64; 1024];
+  let mut kind = [0u64; 1025];
+  let mut at_a = [0u64; 1026];
+  let mut at_b = [0u64; 1026];
+  let mut what = [0u64; 1025];
+  let steps = changes_find(a, 1, b, 1024, mut t, mut both, mut in_a, mut in_b, mut kind, mut at_a, mut at_b, mut what);
+  return steps;
+}

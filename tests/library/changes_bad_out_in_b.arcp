@@ -1,0 +1,19 @@
+// expect: refused AP0311
+// What was taken out is not in b.
+use "library/changes.arcp";
+
+fn find(a: [u64; 3], b: [u64; 3]) -> (r: u64)
+{
+  let mut t = [0u64; 4096];
+  let mut both = [0u64; 3];
+  let mut in_a = [0u64; 3];
+  let mut in_b = [0u64; 3];
+  let mut kind = [0u64; 6];
+  let mut at_a = [0u64; 7];
+  let mut at_b = [0u64; 7];
+  let mut what = [0u64; 6];
+  let steps = changes_find(a, 3, b, 3, mut t, mut both, mut in_a, mut in_b, mut kind, mut at_a, mut at_b, mut what);
+  if steps > 0 and kind[0] == CHANGES_OUT { return b[at_b[0] + 2]; }
+  if steps > 5 and kind[5] == CHANGES_OUT { return b[at_b[5]]; }
+  return 0;
+}

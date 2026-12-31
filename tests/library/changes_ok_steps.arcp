@@ -1,0 +1,24 @@
+// expect: proven
+// What a program knows about the steps: never more than all out and all in, and the first one begins at the beginning.
+use "library/changes.arcp";
+
+fn find(a: [u64; 3], b: [u64; 3]) -> (r: u64)
+  ensures r <= 6
+{
+  let mut t = [0u64; 4096];
+  let mut both = [0u64; 3];
+  let mut in_a = [0u64; 3];
+  let mut in_b = [0u64; 3];
+  let mut kind = [0u64; 6];
+  let mut at_a = [0u64; 7];
+  let mut at_b = [0u64; 7];
+  let mut what = [0u64; 6];
+  let steps = changes_find(a, 3, b, 3, mut t, mut both, mut in_a, mut in_b, mut kind, mut at_a, mut at_b, mut what);
+  if steps > 0 and kind[0] == CHANGES_OUT {
+    let x = a[at_a[0]];
+    let y = a[0];
+    if x != y { return 100; }
+    if what[0] != y { return 100; }
+  }
+  return steps;
+}
