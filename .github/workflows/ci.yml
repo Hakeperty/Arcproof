@@ -74,14 +74,14 @@ jobs:
           for t in tests/programs/*.txt; do
             f="${t%.txt}.arcp"; [ -f "$f" ] || continue; n=$((n+1))
             args=$(sed -n '1s/^inputs: //p' "$t")
-            got=$(timeout 900 ./new2 run "$f" $args 2>&1 | grep -v '^(ends with')
-            want=$(grep -v '^(ends with' "$t" | grep -v '^inputs: ' | grep -v '^ends with ')
+            got=$(timeout 900 ./new2 run "$f" $args 2>&1 | grep -v '^(ends with') || true
+            want=$(grep -v '^(ends with' "$t" | grep -v '^inputs: ' | grep -v '^ends with ') || true
             if [ "$got" != "$want" ]; then echo "DIFF $f"; bad=$((bad+1)); fi
           done
           for t in $(find tests/hard tests/library -name '*.txt' ! -name cases.txt ! -name later.txt 2>/dev/null | sort); do
             f="${t%.txt}.arcp"; [ -f "$f" ] || continue; n=$((n+1))
             args=$(sed -n '1s/^inputs: //p' "$t")
-            got=$(timeout 900 ./new2 run "$f" $args 2>/dev/null)
+            got=$(timeout 900 ./new2 run "$f" $args 2>/dev/null) || true
             if [ "$got" != "$(grep -v '^inputs: ' "$t")" ]; then echo "DIFF $f"; bad=$((bad+1)); fi
           done
           echo "of $n programs with output: $((n-bad)) print what they should"
