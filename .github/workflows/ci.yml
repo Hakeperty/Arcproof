@@ -1,0 +1,180 @@
+name: ci
+
+# Proves and builds the compiler with itself, checks the fixpoint and runs every test. On a tag v*, makes the release files.
+on:
+  push:
+    branches: [main, "helium/**", "lead/**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The bootstrap compiler is the one in SHA256.txt
+        run: |
+          want=$(awk '{print $1}' bootstrap/SHA256.txt)
+          have=$(sha256sum bootstrap/arcproof | awk '{print $1}')
+          echo "want $want"; echo "have $have"
+          test "$want" = "$have"
+
+      - name: The compiler builds itself, and again with the same bytes
+        run: |
+          bootstrap/arcproof build compiler/main.arcp -o new1
+          ./new1 build compiler/main.arcp -o new2
+          ./new2 build compiler/main.arcp -o new3
+          cmp new2 new3
+          sha256sum bootstrap/arcproof new1 new2 | tee compiler-sha256.txt
+          if cmp -s bootstrap/arcproof new1; then echo "new1 is the bootstrap compiler"; else echo "new1 differs from the bootstrap compiler (the compiler changed since bootstrap/ was made)"; fi
+
+      - name: Every test with an expected result
+        run: |
+          cat > one.sh <<'EOF'
+          f="$1"
+          exp=$(grep -m1 "^// expect:" "$f" | sed 's|^// expect: *||')
+          gap=$(grep -c "known gap" "$f")
+          out=$(timeout 900 ./new2 check "$f" 2>&1); rc=$?
+          codes=$(printf '%s' "$out" | grep -o 'AP[0-9]\{4\}' | sort -u | tr '\n' ' ')
+          case "$exp" in
+            proven*)
+              if [ $rc -eq 0 ]; then echo "OK $f"
+              elif [ "$gap" -gt 0 ]; then echo "KNOWN_GAP $f [$codes]"
+              else echo "FAIL refused but must be proven: $f rc=$rc [$codes]"; fi ;;
+            refused*)
+              if [ $rc -eq 0 ]; then echo "WRONGLY_PROVEN $f"; exit 0; fi
+              miss=""
+              for c in ${exp#refused}; do case "$c" in AP*) printf '%s' "$codes" | grep -q "$c" || miss="$miss $c";; esac; done
+              if [ -z "$miss" ]; then echo "OK $f"
+              elif [ "$gap" -gt 0 ]; then echo "KNOWN_GAP $f missing:$miss got:[$codes]"
+              else echo "FAIL $f missing:$miss got:[$codes]"; fi ;;
+            *) echo "FAIL no expectation understood: $f" ;;
+          esac
+          EOF
+          chmod +x one.sh
+          grep -rl "^// expect:" tests --include=*.arcp | sort | xargs -P "$(nproc)" -n 1 ./one.sh > expect.txt
+          total=$(wc -l < expect.txt); ok=$(grep -c '^OK' expect.txt || true)
+          known=$(grep -c '^KNOWN_GAP' expect.txt || true); wrong=$(grep -c '^WRONGLY_PROVEN' expect.txt || true)
+          fail=$(grep -c '^FAIL' expect.txt || true)
+          grep -v '^OK' expect.txt || true
+          echo "of $total tests with an expected result: $ok as expected, $known known gaps, $fail unexpected, $wrong wrongly proven"
+          echo "### $total tests: $ok as expected, $known known gaps, $fail unexpected, $wrong wrongly proven" >> "$GITHUB_STEP_SUMMARY"
+          test "$wrong" -eq 0 && test "$fail" -eq 0
+
+      - name: Programs that print what the .txt beside them says
+        run: |
+          bad=0; n=0
+          for t in tests/programs/*.txt; do
+            f="${t%.txt}.arcp"; [ -f "$f" ] || continue; n=$((n+1))
+            args=$(sed -n '1s/^inputs: //p' "$t")
+            got=$(timeout 900 ./new2 run "$f" $args 2>&1 | grep -v '^(ends with')
+            want=$(grep -v '^(ends with' "$t" | grep -v '^inputs: ' | grep -v '^ends with ')
+            if [ "$got" != "$want" ]; then echo "DIFF $f"; bad=$((bad+1)); fi
+          done
+          for t in $(find tests/hard tests/library -name '*.txt' ! -name cases.txt ! -name later.txt 2>/dev/null | sort); do
+            f="${t%.txt}.arcp"; [ -f "$f" ] || continue; n=$((n+1))
+            args=$(sed -n '1s/^inputs: //p' "$t")
+            got=$(timeout 900 ./new2 run "$f" $args 2>/dev/null)
+            if [ "$got" != "$(grep -v '^inputs: ' "$t")" ]; then echo "DIFF $f"; bad=$((bad+1)); fi
+          done
+          echo "of $n programs with output: $((n-bad)) print what they should"
+          echo "### $n output tests: $((n-bad)) right" >> "$GITHUB_STEP_SUMMARY"
+          test "$bad" -eq 0
+
+      - name: The release files, as for 0.6.x (arcproof-linux-x64 and arcproof-texts.json), with every program in the texts checked
+        run: |
+          version=0.0.0
+          case "$GITHUB_REF" in refs/tags/v*) version="${GITHUB_REF_NAME#v}";; esac
+          python3 - "$version" <<'EOF'
+          # Makes arcproof-linux-x64 and arcproof-texts.json in dist/, as for 0.1.0 to 0.6.2: the compiler is tried with a right
+          # and a wrong program, every program in the skill texts is checked, and every library file too.
+          import hashlib, json, os, re, shutil, subprocess, sys, tempfile
+          version = sys.argv[1]
+          if not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", version): sys.exit("the tag is v and three numbers, as in v0.7.0")
+          sha = lambda b: hashlib.sha256(b).hexdigest()
+          program = open("new2", "rb").read()
+          if not program.startswith(b"\x7fELF"): sys.exit("new2 is not a program for Linux")
+          # As goodName and LIMIT in the ArcFlare apps (lib/arcproof-install.js): anything else would be refused there.
+          GOOD = re.compile(r"guide\.md|LICENSE|skills/arcproof/[A-Z][A-Z0-9_-]{0,40}\.md|library/(?!(?:con|prn|aux|nul|com\d|lpt\d)\.)[a-z][a-z0-9_]{0,40}\.arcp")
+          texts = {"guide.md": "docs/apps/guide.md", "skills/arcproof/SKILL.md": "docs/apps/SKILL.md",
+                   "skills/arcproof/LIBRARY.md": "docs/library.md", "LICENSE": "LICENSE"}
+          for f in sorted(os.listdir("library")):
+              if f.endswith(".arcp"): texts["library/" + f] = "library/" + f
+          for n in texts:
+              if not GOOD.fullmatch(n): sys.exit("the apps do not take a file called " + n)
+          if len(texts) > 200: sys.exit("more than 200 texts")
+          RIGHT = "fn larger(a: i32, b: i32) -> (r: i32)\n  ensures r >= a and r >= b\n{\n  if a > b { return a; }\n  return b;\n}\n\nfn main() {\n  print(larger(1, 2));\n}\n"
+          with tempfile.TemporaryDirectory() as d:
+              exe = os.path.join(d, "arcproof"); open(exe, "wb").write(program); os.chmod(exe, 0o755)
+              shutil.copytree("library", os.path.join(d, "library"))
+              def check(text):
+                  open(os.path.join(d, "p.arcp"), "w").write(text)
+                  return subprocess.run([exe, "check", "p.arcp", "--json"], cwd=d, capture_output=True, text=True, timeout=900)
+              for text, want in ((RIGHT, True), (RIGHT.replace("return b;", "return a;"), False)):
+                  if json.loads(check(text).stdout)["proven"] is not want:
+                      sys.exit("the compiler " + ("refuses a right program" if want else "accepts a wrong program"))
+              bad = 0
+              for n in ("skills/arcproof/SKILL.md", "skills/arcproof/LIBRARY.md"):
+                  for i, m in enumerate(re.finditer(r"```(arcproof|arcp)([^\n]*)\n(.*?)```", open(texts[n]).read(), re.S)):
+                      if "norun" in m[2]: continue
+                      r = check(m[3]); want = re.search(r"refused (\w+)", m[2])
+                      ok = (r.returncode == 0) if not want else want[1] in r.stdout + r.stderr
+                      print("right" if ok else "WRONG", n, i + 1, "" if ok else (r.stdout + r.stderr)[:600], flush=True)
+                      bad += not ok
+              for n in texts:
+                  if n.startswith("library/"):
+                      r = subprocess.run([exe, "check", n], cwd=d, capture_output=True, text=True, timeout=900)
+                      print("right" if r.returncode == 0 else "WRONG", n, flush=True)
+                      bad += r.returncode != 0
+              if bad: sys.exit("nothing written: %d programs are not as the texts say" % bad)
+          files = {n: open(p, encoding="utf-8").read() for n, p in sorted(texts.items())}
+          body = json.dumps({"format": 1, "version": version, "compilers": {"arcproof-linux-x64": sha(program)}, "files": files},
+                            ensure_ascii=False, indent=1) + "\n"
+          if len(body.encode()) > 8 * 1024 * 1024: sys.exit("the texts are larger than 8 MB")
+          os.makedirs("dist", exist_ok=True)
+          open("dist/arcproof-linux-x64", "wb").write(program); os.chmod("dist/arcproof-linux-x64", 0o755)
+          open("dist/arcproof-texts.json", "w", encoding="utf-8").write(body)
+          EOF
+          cd dist && sha256sum arcproof-linux-x64 arcproof-texts.json | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            dist/arcproof-linux-x64
+            dist/arcproof-texts.json
+            dist/SHA256SUMS.txt
+            compiler-sha256.txt
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+
+      - name: A draft release with these files (published by hand after it is checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          notes="docs/releases/$version.md"
+          [ -f "$notes" ] || { echo "ArcProof $version" > notes.md; notes=notes.md; }
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "ArcProof $version" --notes-file "$notes" \
+            dist/arcproof-linux-x64 dist/arcproof-texts.json
