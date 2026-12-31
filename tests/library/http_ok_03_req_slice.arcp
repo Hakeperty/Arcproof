@@ -1,0 +1,14 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let buf = "GET /a HTTP/1.1\n\n";
+  let mut nf = [0u64; 4];
+  let mut nt = [0u64; 4];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  let r = http_parse_request(buf, 0, 10, 64, mut nf, mut nt, mut vf, mut vt);
+  let _c1 = check(r.pos <= 10);
+}

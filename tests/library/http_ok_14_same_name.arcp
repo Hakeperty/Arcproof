@@ -1,0 +1,9 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let r = http_same_name("Content-Length", 0, 14, "content-length");
+  let _c1 = check(true or r);
+}

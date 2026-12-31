@@ -1,0 +1,43 @@
+// expect: proven
+// Tests http_decode_path percent-decoding and traversal refusal.
+use "library/http.arcp";
+
+fn main() {
+  let mut out = [0u8; 128];
+
+  let p1 = "/index.html";
+  let d1 = http_decode_path(p1, 0, p1.len, mut out);
+  print("1 ", d1.ok, " ", out[0..d1.len]);
+
+  let p2 = "/hello%20world/a%2Fb?x=1";
+  let d2 = http_decode_path(p2, 0, p2.len, mut out);
+  print("2 ", d2.ok, " ", out[0..d2.len]);
+
+  let p3 = "/a/b/../c/./d";
+  let d3 = http_decode_path(p3, 0, p3.len, mut out);
+  print("3 ", d3.ok, " ", out[0..d3.len]);
+
+  let p4 = "/../etc/passwd";
+  let d4 = http_decode_path(p4, 0, p4.len, mut out);
+  print("4 ", d4.ok, " ", d4.err_pos);
+
+  let p5 = "/a/../../b";
+  let d5 = http_decode_path(p5, 0, p5.len, mut out);
+  print("5 ", d5.ok, " ", d5.err_pos);
+
+  let p6 = "/%2e%2e/secret";
+  let d6 = http_decode_path(p6, 0, p6.len, mut out);
+  print("6 ", d6.ok, " ", d6.err_pos);
+
+  let p7 = "/bad%2g";
+  let d7 = http_decode_path(p7, 0, p7.len, mut out);
+  print("7 ", d7.ok, " ", d7.err_pos);
+
+  let p8 = "/trunc%2";
+  let d8 = http_decode_path(p8, 0, p8.len, mut out);
+  print("8 ", d8.ok, " ", d8.err_pos);
+
+  let p9 = "/nul%00byte";
+  let d9 = http_decode_path(p9, 0, p9.len, mut out);
+  print("9 ", d9.ok, " ", d9.err_pos);
+}

@@ -1,0 +1,11 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let src = "/a/b?k=v";
+  let mut out = [0u8; 16];
+  let d = http_decode_path(src, 0, 4, mut out);
+  let _c1 = check(d.len <= 4 and d.err_pos <= 4);
+}

@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/http.arcp";
+
+fn main() {
+  let src = "/hello";
+  let mut out = [0u8; 3]; // smaller than src.len
+  let d = http_decode_path(src, 0, src.len, mut out);
+  let _ = d;
+}

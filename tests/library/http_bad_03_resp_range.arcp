@@ -1,0 +1,13 @@
+// expect: refused AP0302
+use "library/http.arcp";
+
+fn main() {
+  let resp = "HTTP/1.1 200 OK\n\n";
+  let mut nf = [0u64; 4];
+  let mut nt = [0u64; 4];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  // to > resp.len
+  let r = http_parse_response(resp, 0, resp.len + 1, 64, mut nf, mut nt, mut vf, mut vt);
+  let _ = r;
+}

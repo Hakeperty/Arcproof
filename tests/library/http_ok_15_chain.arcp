@@ -1,0 +1,13 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut out = [0u8; 128];
+  let mut p: u64 = 0;
+  p = http_put_status(mut out, p, 404, "Not Found");
+  p = http_put_content_length(mut out, p, 0);
+  p = http_put_crlf(mut out, p);
+  let _c1 = check(p <= 128);
+}

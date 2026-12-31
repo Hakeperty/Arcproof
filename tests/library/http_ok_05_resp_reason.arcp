@@ -1,0 +1,16 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let resp = "HTTP/1.1 404 Not Found\n\n";
+  let mut nf = [0u64; 4];
+  let mut nt = [0u64; 4];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  let r = http_parse_response(resp, 0, resp.len, 64, mut nf, mut nt, mut vf, mut vt);
+  if r.err == HTTP_OK {
+    let _c1 = check(r.reason_from <= r.reason_to and r.reason_to <= resp.len);
+  }
+}

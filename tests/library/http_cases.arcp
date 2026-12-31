@@ -1,0 +1,121 @@
+// expect: proven
+// Tests http_parse_request and http_parse_response on 42 inputs (valid and invalid).
+use "library/http.arcp";
+
+// Convert `\n` (10) in `src` to `\r\n` (13, 10) in `dst`.
+fn to_crlf(src: [u8], mut dst: [u8]) -> (n: u64)
+  requires src.len <= dst.len / 2
+  ensures n <= dst.len
+{
+  let mut p: u64 = 0;
+  let mut i: u64 = 0;
+  while i < src.len
+    invariant i <= src.len and p <= 2 * i and p <= dst.len
+    decreases src.len - i
+  {
+    if src[i] == 10 {
+      dst[p] = 13;
+      dst[p + 1] = 10;
+      p = p + 2;
+    } else {
+      dst[p] = src[i];
+      p = p + 1;
+    }
+    i = i + 1;
+  }
+  return p;
+}
+
+fn req_case(src: [u8], max_head: u64, max_hdr: u64) -> (r: HttpRequest)
+  requires src.len <= 128 and max_hdr <= 8
+{
+  let mut buf = [0u8; 256];
+  let n = to_crlf(src, mut buf);
+  let mut nf = [0u64; 8];
+  let mut nt = [0u64; 8];
+  let mut vf = [0u64; 8];
+  let mut vt = [0u64; 8];
+  return http_parse_request(buf, 0, n, max_head, mut nf, mut nt, mut vf, mut vt);
+}
+
+fn req_raw_case(src: [u8], max_head: u64) -> (r: HttpRequest) {
+  let mut nf = [0u64; 8];
+  let mut nt = [0u64; 8];
+  let mut vf = [0u64; 8];
+  let mut vt = [0u64; 8];
+  return http_parse_request(src, 0, src.len, max_head, mut nf, mut nt, mut vf, mut vt);
+}
+
+fn req_cap2(src: [u8]) -> (r: HttpRequest)
+  requires src.len <= 128
+{
+  let mut buf = [0u8; 256];
+  let n = to_crlf(src, mut buf);
+  let mut nf = [0u64; 2];
+  let mut nt = [0u64; 2];
+  let mut vf = [0u64; 2];
+  let mut vt = [0u64; 2];
+  return http_parse_request(buf, 0, n, 256, mut nf, mut nt, mut vf, mut vt);
+}
+
+fn resp_case(src: [u8], max_head: u64) -> (r: HttpResponse)
+  requires src.len <= 128
+{
+  let mut buf = [0u8; 256];
+  let n = to_crlf(src, mut buf);
+  let mut nf = [0u64; 8];
+  let mut nt = [0u64; 8];
+  let mut vf = [0u64; 8];
+  let mut vt = [0u64; 8];
+  return http_parse_response(buf, 0, n, max_head, mut nf, mut nt, mut vf, mut vt);
+}
+
+fn main() {
+  // Valid requests (14)
+  let r01 = req_case("GET / HTTP/1.1\n\n", 256, 8); print("01 ", r01.err, " ", r01.header_count, " ", r01.keep_alive);
+  let r02 = req_case("GET /index.html HTTP/1.1\nHost: example.com\n\n", 256, 8); print("02 ", r02.err, " ", r02.header_count, " ", r02.body_start);
+  let r03 = req_case("POST /api HTTP/1.1\nContent-Length: 5\n\nhello", 256, 8); print("03 ", r03.err, " ", r03.has_length, " ", r03.content_length);
+  let r04 = req_case("GET / HTTP/1.0\n\n", 256, 8); print("04 ", r04.err, " ", r04.keep_alive);
+  let r05 = req_case("GET / HTTP/1.0\nConnection: keep-alive\n\n", 256, 8); print("05 ", r05.err, " ", r05.keep_alive);
+  let r06 = req_case("GET / HTTP/1.1\nConnection: close\n\n", 256, 8); print("06 ", r06.err, " ", r06.keep_alive);
+  let r07 = req_case("GET / HTTP/1.1\ncontent-length:  12 \t \n\n", 256, 8); print("07 ", r07.err, " ", r07.content_length);
+  let r08 = req_case("GET / HTTP/1.1\nContent-Length: 7\nContent-Length: 7\n\n", 256, 8); print("08 ", r08.err, " ", r08.content_length);
+  let r09 = req_case("DELETE /a/b?x=1 HTTP/1.1\nX-A: 1\nX-B: 2\n\n", 256, 8); print("09 ", r09.err, " ", r09.header_count);
+  let r10 = req_case("HEAD /status HTTP/1.1\n\n", 256, 8); print("10 ", r10.err, " ", if r10.method_to >= r10.method_from { r10.method_to - r10.method_from } else { 0 });
+  let r11 = req_case("PUT /item HTTP/1.1\nContent-Length: 0\n\n", 256, 8); print("11 ", r11.err, " ", r11.content_length);
+  let r12 = req_case("OPTIONS * HTTP/1.1\n\n", 256, 8); print("12 ", r12.err, " ", if r12.target_to >= r12.target_from { r12.target_to - r12.target_from } else { 0 });
+  let r13 = req_case("GET / HTTP/1.1\nX-Empty:\n\n", 256, 8); print("13 ", r13.err, " ", r13.header_count);
+  let r14 = req_case("GET / HTTP/1.1\nX-Tab: a\tb\n\n", 256, 8); print("14 ", r14.err, " ", r14.header_count);
+
+  // Invalid / incomplete requests (16)
+  let r15 = req_case("GET / HTTP/1.1\nHost: a\n", 256, 8); print("15 ", r15.err);
+  let r16 = req_case("GET / HTTP/1.1", 256, 8); print("16 ", r16.err);
+  let r17 = req_raw_case("GET / HTTP/1.1\n\n", 256); print("17 ", r17.err, " ", r17.pos);
+  let r18 = req_case("GET / HTTP/2.0\n\n", 256, 8); print("18 ", r18.err, " ", r18.pos);
+  let r19 = req_case("GET  / HTTP/1.1\n\n", 256, 8); print("19 ", r19.err, " ", r19.pos);
+  let r20 = req_case(" / HTTP/1.1\n\n", 256, 8); print("20 ", r20.err, " ", r20.pos);
+  let r21 = req_case("GET / HTTP/1.1\nBad Header: 1\n\n", 256, 8); print("21 ", r21.err, " ", r21.pos);
+  let r22 = req_case("GET / HTTP/1.1\nNoColon\n\n", 256, 8); print("22 ", r22.err, " ", r22.pos);
+  let r23 = req_case("GET / HTTP/1.1\n: emptyname\n\n", 256, 8); print("23 ", r23.err, " ", r23.pos);
+  let r24 = req_case("GET / HTTP/1.1\nContent-Length: 5\nContent-Length: 6\n\n", 256, 8); print("24 ", r24.err);
+  let r25 = req_case("GET / HTTP/1.1\nContent-Length: abc\n\n", 256, 8); print("25 ", r25.err);
+  let r26 = req_case("GET / HTTP/1.1\nContent-Length: -1\n\n", 256, 8); print("26 ", r26.err);
+  let r27 = req_case("GET / HTTP/1.1\nContent-Length: 99999999999999999999999\n\n", 256, 8); print("27 ", r27.err);
+  let r28 = req_case("GET / HTTP/1.1\nHost: example.com\n\n", 10, 8); print("28 ", r28.err);
+  let r29 = req_cap2("GET / HTTP/1.1\nA: 1\nB: 2\nC: 3\n\n"); print("29 ", r29.err);
+  let r30 = req_case("GET / HTTP/1.1\nContent-Length: \n\n", 256, 8); print("30 ", r30.err);
+
+  // Valid and invalid responses (12)
+  let s31 = resp_case("HTTP/1.1 200 OK\nContent-Length: 2\n\nhi", 256); print("31 ", s31.err, " ", s31.status, " ", s31.content_length);
+  let s32 = resp_case("HTTP/1.1 404 Not Found\nConnection: close\n\n", 256); print("32 ", s32.err, " ", s32.status, " ", s32.keep_alive);
+  let s33 = resp_case("HTTP/1.0 204 No Content\n\n", 256); print("33 ", s33.err, " ", s33.status, " ", s33.keep_alive);
+  let s34 = resp_case("HTTP/1.1 500 Internal Server Error\n\n", 256); print("34 ", s34.err, " ", s34.status);
+  let s35 = resp_case("HTTP/1.1 301\n\n", 256); print("35 ", s35.err, " ", s35.status);
+  let s36 = resp_case("HTTP/1.1 200 OK\n", 256); print("36 ", s36.err);
+  let s37 = resp_case("HTTP/2.0 200 OK\n\n", 256); print("37 ", s37.err);
+  let s38 = resp_case("HTTP/1.1 20A OK\n\n", 256); print("38 ", s38.err);
+  let s39 = resp_case("HTTP/1.1 099 Bad\n\n", 256); print("39 ", s39.err);
+  let s40 = resp_case("HTTP/1.1 200OK\n\n", 256); print("40 ", s40.err);
+  let s41 = resp_case("HTTP/1.1 200 OK\nContent-Length: 1\nContent-Length: 2\n\n", 256); print("41 ", s41.err);
+  let s42 = resp_case("HTTP/1.1 200 OK\nHost: a\n\n", 8); print("42 ", s42.err);
+}

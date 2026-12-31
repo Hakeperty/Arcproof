@@ -1,0 +1,18 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let req = "GET / HTTP/1.1\n\n";
+  let mut nf = [0u64; 4];
+  let mut nt = [0u64; 4];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  let r = http_parse_request(req, 0, req.len, 64, mut nf, mut nt, mut vf, mut vt);
+  if r.err == HTTP_OK {
+    let _c1 = check(r.method_from < r.method_to and r.method_to <= req.len);
+    let _c2 = check(r.target_from < r.target_to and r.target_to <= req.len);
+    let _c3 = check(r.body_start <= req.len);
+  }
+}

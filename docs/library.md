@@ -531,3 +531,59 @@ age true 42
 **Proven:** every token lies inside `from..to`; a parent index is always smaller than its child's index (or `JSON_NO_PARENT` for the root); the nesting depth never goes above `max_depth`; writing never goes past `out.len`.
 
 **Tested, not proven:** that every valid JSON input is accepted and every invalid one is refused (covered by `tests/library/json_cases.arcp`, 48 inputs).
+
+## http: HTTP/1.1 heads and paths
+
+`library/http.arcp` parses HTTP/1.1 request and response heads from bytes, writes heads into a byte array requiring room, and percent-decodes request target paths while refusing `..` traversal past the root.
+
+| Constant | Meaning |
+|---|---|
+| `HTTP_OK`, `HTTP_NEED_MORE`, `HTTP_BAD`, `HTTP_TOO_LONG`, `HTTP_TOO_MANY_HEADERS`, `HTTP_BAD_LENGTH` | parse result codes (`u8`: 0 to 5) |
+
+| Function | What it does |
+|---|---|
+| `http_parse_request(t, from, to, max_head, mut name_from, mut name_to, mut val_from, mut val_to)` | parses an HTTP/1.1 or HTTP/1.0 request head; returns `HttpRequest` with `method`, `target`, `version` ranges, `header_count`, `body_start`, `has_length`, `content_length`, and `keep_alive`. Refuses conflicting or overflowing `Content-Length` values |
+| `http_parse_response(t, from, to, max_head, mut name_from, mut name_to, mut val_from, mut val_to)` | parses an HTTP/1.1 or HTTP/1.0 response head; returns `HttpResponse` with `status` (`100..999`), `reason` and `version` ranges, headers, `body_start`, `content_length`, and `keep_alive` |
+| `http_find_header(t, name_from, name_to, count, name)` | finds the first header whose name matches `name` (case-insensitive ASCII); returns `count` when missing |
+| `http_decode_path(src, from, to, mut out)` | percent-decodes `src[from..to]` (stopping at `?` if present) into `out`; returns `HttpDecode { len, ok, err_pos }`. Refuses invalid `%` escapes, NUL bytes, and `..` segments that leave the root |
+| `http_put_request(mut out, at, method, target)` | writes `METHOD TARGET HTTP/1.1\r\n`; requires room for `method.len + target.len + 12` |
+| `http_put_status(mut out, at, status, reason)` | writes `HTTP/1.1 <status> <reason>\r\n`; requires `100 <= status <= 999` and room for `15 + reason.len` |
+| `http_put_header(mut out, at, name, value)` | writes `<name>: <value>\r\n`; requires room for `name.len + value.len + 4` |
+| `http_put_content_length(mut out, at, len)` | writes `Content-Length: <len>\r\n`; requires room for `50` bytes |
+| `http_put_crlf(mut out, at)` | writes `\r\n`; requires `at + 2 <= out.len` |
+
+```arcp file=http.arcp
+use "library/http.arcp";
+use "library/write.arcp";
+
+fn main() {
+  let mut buf = [0u8; 256];
+  let mut p: u64 = 0;
+  p = http_put_request(mut buf, p, "GET", "/index.html");
+  p = http_put_header(mut buf, p, "Host", "example.com");
+  p = http_put_content_length(mut buf, p, 0);
+  p = http_put_crlf(mut buf, p);
+
+  let mut nf = [0u64; 8];
+  let mut nt = [0u64; 8];
+  let mut vf = [0u64; 8];
+  let mut vt = [0u64; 8];
+  let r = http_parse_request(buf, 0, p, 256, mut nf, mut nt, mut vf, mut vt);
+  if r.err == HTTP_OK {
+    print(buf[r.method_from..r.method_to], " ", buf[r.target_from..r.target_to], " keep=", r.keep_alive);
+  }
+
+  let mut out = [0u8; 64];
+  let d = http_decode_path("/a%20b/../c", 0, 11, mut out);
+  if d.ok { print(out[0..d.len]); }
+}
+```
+
+```text
+GET /index.html keep=true
+/a b/../c
+```
+
+**Proven:** all returned byte ranges lie inside `from..to`; `header_count` never exceeds the caller's arrays; `body_start <= to`; writers never write past `out.len`; decoded paths never exceed `out.len`.
+
+**Tested, not proven:** that every valid HTTP/1.1 head is accepted and every invalid one is refused (covered by `tests/library/http_cases.arcp`, 42 inputs).

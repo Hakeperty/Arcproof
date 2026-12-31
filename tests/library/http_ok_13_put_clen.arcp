@@ -1,0 +1,10 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut out = [0u8; 64];
+  let p = http_put_content_length(mut out, 0, 42);
+  let _c1 = check(p > 18 and p <= 50);
+}

@@ -1,0 +1,665 @@
+// HTTP/1.1 request and response head parser, writer, and target path percent-decoder.
+// Header names and values are returned as byte ranges inside the input buffer `t[from..to]`.
+// Proven: all returned byte ranges lie inside `from..to`; header count stays within the caller's arrays;
+// body_start <= to; writers never write past `out.len`; decoded paths stay inside `out.len`.
+// Tested, not proven: that every valid HTTP/1.1 head is accepted and every invalid one is refused.
+use "text.arcp";
+use "read.arcp";
+use "write.arcp";
+
+// Result codes.
+const HTTP_OK: u8 = 0;
+const HTTP_NEED_MORE: u8 = 1;
+const HTTP_BAD: u8 = 2;
+const HTTP_TOO_LONG: u8 = 3;
+const HTTP_TOO_MANY_HEADERS: u8 = 4;
+const HTTP_BAD_LENGTH: u8 = 5;
+
+struct HttpRequest {
+  err: u8,
+  pos: u64,
+  method_from: u64,
+  method_to: u64,
+  target_from: u64,
+  target_to: u64,
+  version_from: u64,
+  version_to: u64,
+  header_count: u64,
+  body_start: u64,
+  has_length: bool,
+  content_length: u64,
+  keep_alive: bool,
+}
+
+struct HttpResponse {
+  err: u8,
+  pos: u64,
+  version_from: u64,
+  version_to: u64,
+  status: u64,
+  reason_from: u64,
+  reason_to: u64,
+  header_count: u64,
+  body_start: u64,
+  has_length: bool,
+  content_length: u64,
+  keep_alive: bool,
+}
+
+struct HttpHeadersResult {
+  err: u8,
+  pos: u64,
+  header_count: u64,
+  body_start: u64,
+  has_length: bool,
+  content_length: u64,
+  keep_alive: bool,
+}
+
+struct HttpDecode {
+  len: u64,
+  ok: bool,
+  err_pos: u64,
+}
+
+fn http_is_hex(c: u8) -> (r: bool) = (48 <= c and c <= 57) or (65 <= c and c <= 70) or (97 <= c and c <= 102);
+
+fn http_hex_val(c: u8) -> (r: u8)
+  requires http_is_hex(c)
+  ensures r <= 15
+{
+  if 48 <= c and c <= 57 { return c - 48; }
+  if 65 <= c and c <= 70 { return c - 55; }
+  return c - 87;
+}
+
+// RFC 9110 token character (tchar).
+fn http_is_tchar(c: u8) -> (r: bool)
+  = is_digit(c) or is_letter(c)
+    or c == 33 or c == 35 or c == 36 or c == 37 or c == 38 or c == 39 or c == 42
+    or c == 43 or c == 45 or c == 46 or c == 94 or c == 95 or c == 96 or c == 124 or c == 126;
+
+// Optional whitespace in HTTP headers (space or horizontal tab).
+fn http_is_ows(c: u8) -> (r: bool) = c == 32 or c == 9;
+
+// Case-insensitive ASCII comparison of `t[from..to]` with `w`.
+fn http_same_name(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
+  requires from <= to and to <= t.len
+{
+  if to - from != w.len { return false; }
+  return same_letters(t, from, w, 0, w.len);
+}
+
+fn http_skip_ows(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = from;
+  while k < to and http_is_ows(t[k])
+    invariant from <= k and k <= to
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn http_trim_ows_end(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = to;
+  while k > from and http_is_ows(t[k - 1])
+    invariant from <= k and k <= to
+    decreases k - from
+  {
+    k = k - 1;
+  }
+  return k;
+}
+
+// Find the end of the current line (index of `\r` in `\r\n`), or `limit` when no `\r\n` is present.
+// Rejects bare `\n` and bare `\r` not followed by `\n`.
+struct HttpLine {
+  end: u64,
+  err: u8,
+  pos: u64,
+}
+
+fn http_find_crlf(t: [u8], from: u64, limit: u64, max_end: u64) -> (r: HttpLine)
+  requires from <= limit and limit <= t.len
+  ensures from <= r.end and r.end <= limit
+  ensures r.err == HTTP_OK implies (r.end + 2 <= limit and t[r.end] == 13 and t[r.end + 1] == 10)
+  ensures r.pos <= limit
+{
+  let mut k = from;
+  while k < limit
+    invariant from <= k and k <= limit
+    decreases limit - k
+  {
+    let c = t[k];
+    if c == 13 {
+      if k + 1 >= limit {
+        if limit >= max_end { return HttpLine { end: k, err: HTTP_TOO_LONG, pos: k }; }
+        return HttpLine { end: k, err: HTTP_NEED_MORE, pos: k };
+      }
+      if t[k + 1] != 10 {
+        return HttpLine { end: k, err: HTTP_BAD, pos: k + 1 };
+      }
+      return HttpLine { end: k, err: HTTP_OK, pos: k + 2 };
+    }
+    if c == 10 {
+      return HttpLine { end: k, err: HTTP_BAD, pos: k };
+    }
+    k = k + 1;
+  }
+  if limit >= max_end { return HttpLine { end: limit, err: HTTP_TOO_LONG, pos: limit }; }
+  return HttpLine { end: limit, err: HTTP_NEED_MORE, pos: limit };
+}
+
+fn http_empty_req(err: u8, pos: u64) -> (r: HttpRequest)
+  ensures r.err == err and r.pos == pos
+  ensures r.header_count == 0
+{
+  return HttpRequest {
+    err: err,
+    pos: pos,
+    method_from: 0,
+    method_to: 0,
+    target_from: 0,
+    target_to: 0,
+    version_from: 0,
+    version_to: 0,
+    header_count: 0,
+    body_start: 0,
+    has_length: false,
+    content_length: 0,
+    keep_alive: false,
+  };
+}
+
+fn http_empty_resp(err: u8, pos: u64) -> (r: HttpResponse)
+  ensures r.err == err and r.pos == pos
+  ensures r.header_count == 0
+{
+  return HttpResponse {
+    err: err,
+    pos: pos,
+    version_from: 0,
+    version_to: 0,
+    status: 0,
+    reason_from: 0,
+    reason_to: 0,
+    header_count: 0,
+    body_start: 0,
+    has_length: false,
+    content_length: 0,
+    keep_alive: false,
+  };
+}
+
+// Parse header lines starting at `start_pos` up to the blank `\r\n` line.
+fn http_parse_headers(
+  t: [u8],
+  from: u64,
+  start_pos: u64,
+  limit: u64,
+  max_end: u64,
+  default_keep_alive: bool,
+  mut name_from: [u64],
+  mut name_to: [u64],
+  mut val_from: [u64],
+  mut val_to: [u64]
+) -> (r: HttpHeadersResult)
+  requires from <= start_pos and start_pos <= limit and limit <= t.len
+  requires name_from.len == name_to.len and name_from.len == val_from.len and name_from.len == val_to.len
+  ensures r.header_count <= name_from.len
+  ensures r.pos <= limit
+  ensures r.err == HTTP_OK implies (start_pos <= r.body_start and r.body_start <= limit)
+  ensures forall i in 0..r.header_count: from <= name_from[i] and name_from[i] <= name_to[i] and name_to[i] <= limit
+  ensures forall i in 0..r.header_count: from <= val_from[i] and val_from[i] <= val_to[i] and val_to[i] <= limit
+{
+  let cap = name_from.len;
+  let mut k = start_pos;
+  let mut count: u64 = 0;
+  let mut has_len = false;
+  let mut clen: u64 = 0;
+  let mut keep = default_keep_alive;
+
+  while true
+    invariant start_pos <= k and k <= limit
+    invariant count <= cap
+    invariant forall i in 0..count: from <= name_from[i] and name_from[i] <= name_to[i] and name_to[i] <= limit
+    invariant forall i in 0..count: from <= val_from[i] and val_from[i] <= val_to[i] and val_to[i] <= limit
+    decreases limit - k
+  {
+    if k >= limit {
+      let code = if limit >= max_end { HTTP_TOO_LONG } else { HTTP_NEED_MORE };
+      return HttpHeadersResult { err: code, pos: k, header_count: count, body_start: k, has_length: has_len, content_length: clen, keep_alive: keep };
+    }
+    let line = http_find_crlf(t, k, limit, max_end);
+    if line.err != HTTP_OK {
+      return HttpHeadersResult { err: line.err, pos: line.pos, header_count: count, body_start: k, has_length: has_len, content_length: clen, keep_alive: keep };
+    }
+    if line.end == k {
+      return HttpHeadersResult { err: HTTP_OK, pos: line.end + 2, header_count: count, body_start: line.end + 2, has_length: has_len, content_length: clen, keep_alive: keep };
+    }
+    // Parse header name up to `:`.
+    let mut n_end = k;
+    while n_end < line.end and http_is_tchar(t[n_end])
+      invariant k <= n_end and n_end <= line.end
+      decreases line.end - n_end
+    {
+      n_end = n_end + 1;
+    }
+    if n_end == k or n_end >= line.end or t[n_end] != 58 {
+      return HttpHeadersResult { err: HTTP_BAD, pos: n_end, header_count: count, body_start: k, has_length: has_len, content_length: clen, keep_alive: keep };
+    }
+    // Check header value characters (no control bytes other than tab).
+    let raw_v_from = n_end + 1;
+    let mut vc = raw_v_from;
+    while vc < line.end
+      invariant raw_v_from <= vc and vc <= line.end
+      decreases line.end - vc
+    {
+      let b = t[vc];
+      if b < 32 and b != 9 {
+        return HttpHeadersResult { err: HTTP_BAD, pos: vc, header_count: count, body_start: k, has_length: has_len, content_length: clen, keep_alive: keep };
+      }
+      vc = vc + 1;
+    }
+    let v_from = http_skip_ows(t, raw_v_from, line.end);
+    let v_to = http_trim_ows_end(t, v_from, line.end);
+    if count >= cap {
+      return HttpHeadersResult { err: HTTP_TOO_MANY_HEADERS, pos: k, header_count: count, body_start: k, has_length: has_len, content_length: clen, keep_alive: keep };
+    }
+    name_from[count] = k;
+    name_to[count] = n_end;
+    val_from[count] = v_from;
+    val_to[count] = v_to;
+    count = count + 1;
+
+    if http_same_name(t, k, n_end, "Content-Length") {
+      if not is_u64(t, v_from, v_to) {
+        return HttpHeadersResult { err: HTTP_BAD_LENGTH, pos: v_from, header_count: count, body_start: k, has_length: has_len, content_length: clen, keep_alive: keep };
+      }
+      let parsed_len = u64_of(t, v_from, v_to);
+      if has_len and clen != parsed_len {
+        return HttpHeadersResult { err: HTTP_BAD_LENGTH, pos: v_from, header_count: count, body_start: k, has_length: has_len, content_length: clen, keep_alive: keep };
+      }
+      has_len = true;
+      clen = parsed_len;
+    } else if http_same_name(t, k, n_end, "Connection") {
+      if http_same_name(t, v_from, v_to, "close") {
+        keep = false;
+      } else if http_same_name(t, v_from, v_to, "keep-alive") {
+        keep = true;
+      }
+    }
+
+    k = line.end + 2;
+  }
+  return HttpHeadersResult { err: HTTP_NEED_MORE, pos: k, header_count: count, body_start: k, has_length: has_len, content_length: clen, keep_alive: keep };
+}
+
+// Parse an HTTP/1.1 request head from `t[from..to]` with at most `max_head` bytes.
+fn http_parse_request(
+  t: [u8],
+  from: u64,
+  to: u64,
+  max_head: u64,
+  mut name_from: [u64],
+  mut name_to: [u64],
+  mut val_from: [u64],
+  mut val_to: [u64]
+) -> (r: HttpRequest)
+  requires from <= to and to <= t.len
+  requires name_from.len == name_to.len and name_from.len == val_from.len and name_from.len == val_to.len
+  ensures r.header_count <= name_from.len
+  ensures r.pos <= to
+  ensures r.err == HTTP_OK implies (from <= r.method_from and r.method_from < r.method_to and r.method_to <= to)
+  ensures r.err == HTTP_OK implies (from <= r.target_from and r.target_from < r.target_to and r.target_to <= to)
+  ensures r.err == HTTP_OK implies (from <= r.version_from and r.version_from < r.version_to and r.version_to <= to)
+  ensures r.err == HTTP_OK implies (from <= r.body_start and r.body_start <= to)
+  ensures forall i in 0..r.header_count: from <= name_from[i] and name_from[i] <= name_to[i] and name_to[i] <= to
+  ensures forall i in 0..r.header_count: from <= val_from[i] and val_from[i] <= val_to[i] and val_to[i] <= to
+{
+  let avail = to - from;
+  let limit = if avail > max_head { from + max_head } else { to };
+  let max_end = if avail >= max_head { limit } else { to + 1 };
+
+  let line = http_find_crlf(t, from, limit, max_end);
+  if line.err != HTTP_OK { return http_empty_req(line.err, line.pos); }
+
+  // Method
+  let mut m_end = from;
+  while m_end < line.end and http_is_tchar(t[m_end])
+    invariant from <= m_end and m_end <= line.end
+    decreases line.end - m_end
+  {
+    m_end = m_end + 1;
+  }
+  if m_end == from or m_end >= line.end or t[m_end] != 32 {
+    return http_empty_req(HTTP_BAD, m_end);
+  }
+
+  // Target
+  let t_from = m_end + 1;
+  let mut t_end = t_from;
+  while t_end < line.end and 33 <= t[t_end] and t[t_end] <= 126
+    invariant t_from <= t_end and t_end <= line.end
+    decreases line.end - t_end
+  {
+    t_end = t_end + 1;
+  }
+  if t_end == t_from or t_end >= line.end or t[t_end] != 32 {
+    return http_empty_req(HTTP_BAD, t_end);
+  }
+
+  // Version
+  let v_from = t_end + 1;
+  let v_to = line.end;
+  let is_11 = is_word(t, v_from, v_to, "HTTP/1.1");
+  let is_10 = is_word(t, v_from, v_to, "HTTP/1.0");
+  if not is_11 and not is_10 {
+    return http_empty_req(HTTP_BAD, v_from);
+  }
+
+  let hdr = http_parse_headers(t, from, line.end + 2, limit, max_end, is_11, mut name_from, mut name_to, mut val_from, mut val_to);
+  if hdr.err != HTTP_OK {
+    return HttpRequest {
+      err: hdr.err,
+      pos: hdr.pos,
+      method_from: from,
+      method_to: m_end,
+      target_from: t_from,
+      target_to: t_end,
+      version_from: v_from,
+      version_to: v_to,
+      header_count: hdr.header_count,
+      body_start: hdr.body_start,
+      has_length: hdr.has_length,
+      content_length: hdr.content_length,
+      keep_alive: hdr.keep_alive,
+    };
+  }
+  return HttpRequest {
+    err: HTTP_OK,
+    pos: hdr.body_start,
+    method_from: from,
+    method_to: m_end,
+    target_from: t_from,
+    target_to: t_end,
+    version_from: v_from,
+    version_to: v_to,
+    header_count: hdr.header_count,
+    body_start: hdr.body_start,
+    has_length: hdr.has_length,
+    content_length: hdr.content_length,
+    keep_alive: hdr.keep_alive,
+  };
+}
+
+// Parse an HTTP/1.1 response head from `t[from..to]` with at most `max_head` bytes.
+fn http_parse_response(
+  t: [u8],
+  from: u64,
+  to: u64,
+  max_head: u64,
+  mut name_from: [u64],
+  mut name_to: [u64],
+  mut val_from: [u64],
+  mut val_to: [u64]
+) -> (r: HttpResponse)
+  requires from <= to and to <= t.len
+  requires name_from.len == name_to.len and name_from.len == val_from.len and name_from.len == val_to.len
+  ensures r.header_count <= name_from.len
+  ensures r.pos <= to
+  ensures r.err == HTTP_OK implies (from <= r.version_from and r.version_from < r.version_to and r.version_to <= to)
+  ensures r.err == HTTP_OK implies (100 <= r.status and r.status <= 999)
+  ensures r.err == HTTP_OK implies (from <= r.reason_from and r.reason_from <= r.reason_to and r.reason_to <= to)
+  ensures r.err == HTTP_OK implies (from <= r.body_start and r.body_start <= to)
+  ensures forall i in 0..r.header_count: from <= name_from[i] and name_from[i] <= name_to[i] and name_to[i] <= to
+  ensures forall i in 0..r.header_count: from <= val_from[i] and val_from[i] <= val_to[i] and val_to[i] <= to
+{
+  let avail = to - from;
+  let limit = if avail > max_head { from + max_head } else { to };
+  let max_end = if avail >= max_head { limit } else { to + 1 };
+
+  let line = http_find_crlf(t, from, limit, max_end);
+  if line.err != HTTP_OK { return http_empty_resp(line.err, line.pos); }
+
+  if line.end - from < 12 { return http_empty_resp(HTTP_BAD, from); }
+  let v_to = from + 8;
+  let is_11 = is_word(t, from, v_to, "HTTP/1.1");
+  let is_10 = is_word(t, from, v_to, "HTTP/1.0");
+  if not is_11 and not is_10 { return http_empty_resp(HTTP_BAD, from); }
+  if t[v_to] != 32 { return http_empty_resp(HTTP_BAD, v_to); }
+
+  let s0 = t[v_to + 1];
+  let s1 = t[v_to + 2];
+  let s2 = t[v_to + 3];
+  if not is_digit(s0) or not is_digit(s1) or not is_digit(s2) {
+    return http_empty_resp(HTTP_BAD, v_to + 1);
+  }
+  let status = (s0 as u64 - 48) * 100 + (s1 as u64 - 48) * 10 + (s2 as u64 - 48);
+  if status < 100 or status > 999 {
+    return http_empty_resp(HTTP_BAD, v_to + 1);
+  }
+
+  let mut r_from = v_to + 4;
+  if r_from < line.end {
+    if t[r_from] != 32 { return http_empty_resp(HTTP_BAD, r_from); }
+    r_from = r_from + 1;
+  }
+  let mut rc = r_from;
+  while rc < line.end
+    invariant r_from <= rc and rc <= line.end
+    decreases line.end - rc
+  {
+    let b = t[rc];
+    if b != 9 and (b < 32 or b > 126) {
+      return http_empty_resp(HTTP_BAD, rc);
+    }
+    rc = rc + 1;
+  }
+
+  let hdr = http_parse_headers(t, from, line.end + 2, limit, max_end, is_11, mut name_from, mut name_to, mut val_from, mut val_to);
+  if hdr.err != HTTP_OK {
+    return HttpResponse {
+      err: hdr.err,
+      pos: hdr.pos,
+      version_from: from,
+      version_to: v_to,
+      status: status,
+      reason_from: r_from,
+      reason_to: line.end,
+      header_count: hdr.header_count,
+      body_start: hdr.body_start,
+      has_length: hdr.has_length,
+      content_length: hdr.content_length,
+      keep_alive: hdr.keep_alive,
+    };
+  }
+  return HttpResponse {
+    err: HTTP_OK,
+    pos: hdr.body_start,
+    version_from: from,
+    version_to: v_to,
+    status: status,
+    reason_from: r_from,
+    reason_to: line.end,
+    header_count: hdr.header_count,
+    body_start: hdr.body_start,
+    has_length: hdr.has_length,
+    content_length: hdr.content_length,
+    keep_alive: hdr.keep_alive,
+  };
+}
+
+// Find a header by name (case-insensitive ASCII). Returns index in `0..count`, or `count` when missing.
+fn http_find_header(
+  t: [u8],
+  name_from: [u64],
+  name_to: [u64],
+  count: u64,
+  name: [u8]
+) -> (r: u64)
+  requires count <= name_from.len and name_from.len == name_to.len
+  requires forall i in 0..count: name_from[i] <= name_to[i] and name_to[i] <= t.len
+  ensures r <= count
+{
+  let mut i: u64 = 0;
+  while i < count
+    invariant i <= count
+    decreases count - i
+  {
+    if http_same_name(t, name_from[i], name_to[i], name) {
+      return i;
+    }
+    i = i + 1;
+  }
+  return count;
+}
+
+// Percent-decode a request target path `src[from..to]` (stopping at `?` if present) into `out`.
+// Refuses invalid `%` escapes, NUL bytes, and `..` segments that would leave the root.
+fn http_decode_path(src: [u8], from: u64, to: u64, mut out: [u8]) -> (r: HttpDecode)
+  requires from <= to and to <= src.len
+  requires to - from <= out.len
+  ensures r.len <= to - from and r.len <= out.len
+  ensures r.err_pos <= to
+{
+  let q = find_byte(src, from, to, 63);
+  let mut k = from;
+  let mut p: u64 = 0;
+  let mut depth: i64 = 0;
+
+  while k < q
+    invariant from <= k and k <= q and q <= to
+    invariant p <= k - from and p <= out.len
+    decreases q - k
+  {
+    if src[k] == 47 {
+      out[p] = 47;
+      p = p + 1;
+      k = k + 1;
+    } else {
+      let seg_out_start = p;
+      let seg_src_start = k;
+      while k < q and src[k] != 47
+        invariant seg_src_start <= k and k <= q
+        invariant seg_out_start <= p and p <= k - from and p <= out.len
+        decreases q - k
+      {
+        if src[k] == 37 {
+          if q - k < 3 {
+            return HttpDecode { len: p, ok: false, err_pos: k };
+          }
+          if not http_is_hex(src[k + 1]) or not http_is_hex(src[k + 2]) {
+            return HttpDecode { len: p, ok: false, err_pos: k };
+          }
+          let b = http_hex_val(src[k + 1]) * 16 + http_hex_val(src[k + 2]);
+          if b == 0 {
+            return HttpDecode { len: p, ok: false, err_pos: k };
+          }
+          out[p] = b;
+          p = p + 1;
+          k = k + 3;
+        } else {
+          if src[k] == 0 {
+            return HttpDecode { len: p, ok: false, err_pos: k };
+          }
+          out[p] = src[k];
+          p = p + 1;
+          k = k + 1;
+        }
+      }
+      let seg_len = p - seg_out_start;
+      if seg_len == 1 and out[seg_out_start] == 46 {
+        // `.` stays at current depth
+      } else if seg_len == 2 and out[seg_out_start] == 46 and out[seg_out_start + 1] == 46 {
+        if depth <= 0 {
+          return HttpDecode { len: p, ok: false, err_pos: seg_src_start };
+        }
+        depth = depth - 1;
+      } else if seg_len > 0 {
+        if depth < 1000000000 {
+          depth = depth + 1;
+        }
+      }
+    }
+  }
+  return HttpDecode { len: p, ok: true, err_pos: q };
+}
+
+// Writers: each requires room and returns the new end position. Never writes past `out.len`.
+
+fn http_put_crlf(mut out: [u8], at: u64) -> (end: u64)
+  requires at + 2 <= out.len
+  ensures end == at + 2 and out[at] == 13 and out[at + 1] == 10
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = 13;
+  out[at + 1] = 10;
+  return at + 2;
+}
+
+fn http_put_request(mut out: [u8], at: u64, method: [u8], target: [u8]) -> (end: u64)
+  requires at + 12 <= out.len
+  requires method.len <= out.len - at - 12
+  requires target.len <= out.len - at - 12 - method.len
+  ensures end == at + method.len + target.len + 12
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = put_text(mut out, at, method);
+  p = put_byte(mut out, p, 32);
+  p = put_text(mut out, p, target);
+  p = put_text(mut out, p, " HTTP/1.1");
+  return http_put_crlf(mut out, p);
+}
+
+fn http_put_status(mut out: [u8], at: u64, status: u64, reason: [u8]) -> (end: u64)
+  requires 100 <= status and status <= 999
+  requires at + 15 <= out.len
+  requires reason.len <= out.len - at - 15
+  ensures end == at + 15 + reason.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = put_text(mut out, at, "HTTP/1.1 ");
+  out[p] = (48 + status / 100) as u8;
+  out[p + 1] = (48 + (status / 10) % 10) as u8;
+  out[p + 2] = (48 + status % 10) as u8;
+  p = p + 3;
+  p = put_byte(mut out, p, 32);
+  p = put_text(mut out, p, reason);
+  return http_put_crlf(mut out, p);
+}
+
+fn http_put_header(mut out: [u8], at: u64, name: [u8], value: [u8]) -> (end: u64)
+  requires at + 4 <= out.len
+  requires name.len <= out.len - at - 4
+  requires value.len <= out.len - at - 4 - name.len
+  ensures end == at + name.len + value.len + 4
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = put_text(mut out, at, name);
+  p = put_text(mut out, p, ": ");
+  p = put_text(mut out, p, value);
+  return http_put_crlf(mut out, p);
+}
+
+fn http_put_content_length(mut out: [u8], at: u64, len: u64) -> (end: u64)
+  requires at + 50 <= out.len
+  ensures at + 18 < end and end <= at + 50
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let p = put_text(mut out, at, "Content-Length: ");
+  let d = put_least(mut out, p, len, 1);
+  return http_put_crlf(mut out, d);
+}

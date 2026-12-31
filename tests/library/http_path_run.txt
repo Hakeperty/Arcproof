@@ -1,0 +1,9 @@
+1 true /index.html
+2 true /hello world/a/b
+3 true /a/b/../c/./d
+4 false 1
+5 false 6
+6 false 1
+7 false 4
+8 false 6
+9 false 4

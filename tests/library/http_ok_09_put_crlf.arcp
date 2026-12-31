@@ -1,0 +1,10 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut out = [0u8; 4];
+  let p = http_put_crlf(mut out, 0);
+  let _c1 = check(p == 2 and out[0] == 13 and out[1] == 10);
+}

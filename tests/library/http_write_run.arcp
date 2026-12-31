@@ -1,0 +1,42 @@
+// expect: proven
+// Tests HTTP/1.1 request and response writers and round-trips through the parsers.
+use "library/http.arcp";
+use "library/write.arcp";
+
+fn main() {
+  let mut req = [0u8; 256];
+  let mut p: u64 = 0;
+  p = http_put_request(mut req, p, "POST", "/submit");
+  p = http_put_header(mut req, p, "Host", "example.com");
+  p = http_put_content_length(mut req, p, 5);
+  p = http_put_crlf(mut req, p);
+  p = put_text(mut req, p, "hello");
+
+  let mut nf = [0u64; 8];
+  let mut nt = [0u64; 8];
+  let mut vf = [0u64; 8];
+  let mut vt = [0u64; 8];
+  let rr = http_parse_request(req, 0, p, 256, mut nf, mut nt, mut vf, mut vt);
+  if rr.err == HTTP_OK {
+    print("req ", rr.err, " ", req[rr.method_from..rr.method_to], " ", req[rr.target_from..rr.target_to], " ", rr.content_length);
+    print("req_body ", req[rr.body_start..p]);
+    let host_i = http_find_header(req, nf, nt, rr.header_count, "host");
+    if host_i < rr.header_count {
+      print("host ", req[vf[host_i]..vt[host_i]]);
+    }
+  }
+
+  let mut resp = [0u8; 256];
+  let mut q: u64 = 0;
+  q = http_put_status(mut resp, q, 201, "Created");
+  q = http_put_header(mut resp, q, "Content-Type", "application/json");
+  q = http_put_content_length(mut resp, q, 11);
+  q = http_put_crlf(mut resp, q);
+  q = put_text(mut resp, q, "{\"ok\":true}");
+
+  let rs = http_parse_response(resp, 0, q, 256, mut nf, mut nt, mut vf, mut vt);
+  if rs.err == HTTP_OK {
+    print("resp ", rs.err, " ", rs.status, " ", resp[rs.reason_from..rs.reason_to], " ", rs.content_length);
+    print("resp_body ", resp[rs.body_start..q]);
+  }
+}

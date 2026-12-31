@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/http.arcp";
+
+fn main() {
+  let mut out = [0u8; 64];
+  // status 99 < 100
+  let p = http_put_status(mut out, 0, 99, "Bad");
+  let _ = p;
+}

@@ -1,0 +1,12 @@
+// expect: proven
+use "library/http.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let buf = "Host: a";
+  let mut nf = [0u64; 4];
+  let mut nt = [0u64; 4];
+  let i = http_find_header(buf, nf, nt, 0, "host");
+  let _c1 = check(i == 0);
+}

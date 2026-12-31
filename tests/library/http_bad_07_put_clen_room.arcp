@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/http.arcp";
+
+fn main() {
+  let mut out = [0u8; 40];
+  // http_put_content_length needs 50 bytes
+  let p = http_put_content_length(mut out, 0, 1);
+  let _ = p;
+}

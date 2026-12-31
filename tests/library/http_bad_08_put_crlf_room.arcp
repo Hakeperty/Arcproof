@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/http.arcp";
+
+fn main() {
+  let mut out = [0u8; 1];
+  // http_put_crlf needs 2 bytes
+  let p = http_put_crlf(mut out, 0);
+  let _ = p;
+}
