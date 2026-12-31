@@ -1,0 +1,16 @@
+// expect: refused AP0303
+// Two numbers that were not joined are not together.
+use "library/sets.arcp";
+
+fn f(a: u64, b: u64, c: u64) -> (ok: bool)
+  requires a < 5 and b < 5 and c < 5
+  ensures ok
+{
+  let mut label = [0u64; 5];
+  let mut next = [0u64; 5];
+  let mut place = [0u64; 5];
+  let mut last = [0u64; 5];
+  sets_start(mut label, mut next, mut place, mut last, 5);
+  let r = sets_join(mut label, mut next, mut place, mut last, 5, a, b);
+  return label[c] == label[a];
+}

@@ -1,0 +1,87 @@
+// expect: proven
+// 3000 rounds of joining 12 numbers in the slow way, against an easy method.
+use "library/sets.arcp";
+
+fn slow_join(mut easy: [u64; 12], a: u64, b: u64)
+  requires a < 12 and b < 12
+{
+  let x = easy[a];
+  let y = easy[b];
+  let mut k: u64 = 0;
+  while k < 12
+    decreases 12 - k
+  {
+    if easy[k] == y { easy[k] = x; }
+    k += 1;
+  }
+}
+
+fn round(seed: u64, joins: u64) -> (wrong: u64)
+  requires seed < 1000000
+  ensures wrong <= 144
+{
+  let n: u64 = 12;
+  let mut label = [0u64; 12];
+  let mut next = [0u64; 12];
+  let mut place = [0u64; 12];
+  let mut last = [0u64; 12];
+  let mut easy = [0u64; 12];
+  sets_start(mut label, mut next, mut place, mut last, n);
+  let mut i: u64 = 0;
+  while i < 12
+    decreases 12 - i
+  {
+    easy[i] = i;
+    i += 1;
+  }
+  let mut s = seed;
+  let mut k: u64 = 0;
+  while k < joins
+    invariant s < 1000000
+    invariant forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+    invariant forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+    invariant forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+    invariant forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+    decreases joins - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    let a = s % 12;
+    let b = s / 12 % 12;
+    let x = label[a];
+    let y = label[b];
+    let r = sets_collect(mut label, mut next, mut place, mut last, n, x, y);
+    slow_join(mut easy, a, b);
+    k += 1;
+  }
+  let mut wrong: u64 = 0;
+  let mut p: u64 = 0;
+  while p < 144
+    invariant p <= 144 and wrong <= p
+    invariant forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+    invariant forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+    invariant forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+    invariant forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+    decreases 144 - p
+  {
+    if (label[p / 12] == label[p % 12]) != (easy[p / 12] == easy[p % 12]) { wrong += 1; }
+    p += 1;
+  }
+  return wrong;
+}
+
+fn main() {
+  let mut wrong: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 3000
+    invariant k <= 3000 and wrong <= 144 * k
+    decreases 3000 - k
+  {
+    wrong += round(k * 37, k % 14);
+    k += 1;
+  }
+  print("wrong: ", wrong);
+}

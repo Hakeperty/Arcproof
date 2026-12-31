@@ -1,0 +1,12 @@
+// expect: refused AP0302
+// The arrays need n places.
+use "library/sets.arcp";
+
+fn main() {
+  let mut label = [0u64; 5];
+  let mut next = [0u64; 5];
+  let mut place = [0u64; 5];
+  let mut last = [0u64; 5];
+  sets_start(mut label, mut next, mut place, mut last, 6);
+  print(label[0]);
+}

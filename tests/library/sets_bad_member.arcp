@@ -1,0 +1,13 @@
+// expect: refused AP0302
+// There is no 5.
+use "library/sets.arcp";
+
+fn main() {
+  let mut label = [0u64; 5];
+  let mut next = [0u64; 5];
+  let mut place = [0u64; 5];
+  let mut last = [0u64; 5];
+  sets_start(mut label, mut next, mut place, mut last, 5);
+  let r = sets_join(mut label, mut next, mut place, mut last, 5, 1, 5);
+  print(r);
+}

@@ -1,0 +1,30 @@
+// expect: proven
+// After joining each number with the next one, all are in one set.
+use "library/sets.arcp";
+
+fn all(n: u64) -> (ok: bool)
+  requires 0 < n and n <= 100
+  ensures ok
+{
+  let mut label = [0u64; 100];
+  let mut next = [0u64; 100];
+  let mut place = [0u64; 100];
+  let mut last = [0u64; 100];
+  sets_start(mut label, mut next, mut place, mut last, n);
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= k and k <= n
+    invariant forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+    invariant forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+    invariant forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+    invariant forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+    invariant forall v in 0..k: label[v] == label[0]
+    decreases n - k
+  {
+    let r = sets_join(mut label, mut next, mut place, mut last, n, k - 1, k);
+    k += 1;
+  }
+  return label[n - 1] == label[0];
+}
