@@ -1,0 +1,18 @@
+// expect: refused AP0302
+// edge needs a place for each edge.
+use "library/parts.arcp";
+
+fn main() {
+  let from = [0u64, 1, 3];
+  let to = [1u64, 2, 4];
+  let colour = [0u64; 5];
+  let tint = [0u64; 3];
+  let mut part = [0u64; 5];
+  let mut edge = [0u64; 2];
+  let mut first = [0u64; 5];
+  let mut label = [0u64; 5];
+  let mut place = [0u64; 5];
+  let mut last = [0u64; 5];
+  let r = parts_find(from, to, 3, 5, colour, tint, mut part, mut edge, mut first, mut label, mut place, mut last);
+  print(r);
+}
