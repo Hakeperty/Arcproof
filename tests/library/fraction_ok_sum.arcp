@@ -1,0 +1,23 @@
+// expect: proven
+// The bottom of a sum of tenths is at most 100: the result is never larger than the calculation at school.
+use "library/fraction.arcp";
+
+fn tenths(a: i64, b: i64) -> (r: bool)
+  requires -100 <= a and a <= 100 and -100 <= b and b <= 100
+  ensures r
+{
+  let s = fraction_add(Fraction { top: a, bottom: 10 }, Fraction { top: b, bottom: 10 });
+  return same(s, a, b);
+}
+
+fn same(s: Lowest, a: i64, b: i64) -> (r: bool)
+  requires -100 <= a and a <= 100 and -100 <= b and b <= 100
+  requires s.common * s.top == a * 10 + b * 10 and s.common * s.bottom == 100 and s.common > 0 and s.bottom > 0
+  ensures r
+{
+  return s.common <= 100 and s.bottom <= 100;
+}
+
+fn main() {
+  print(tenths(1, 2));
+}

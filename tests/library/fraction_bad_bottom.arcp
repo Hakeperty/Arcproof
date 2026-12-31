@@ -1,0 +1,8 @@
+// expect: refused AP0302
+// A fraction needs a bottom above 0.
+use "library/fraction.arcp";
+
+fn main() {
+  let r = fraction_add(Fraction { top: 1, bottom: 2 }, Fraction { top: 1, bottom: 0 });
+  print(r.top);
+}

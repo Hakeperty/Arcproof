@@ -722,6 +722,41 @@ fn largest(a: u64, b: u64, d: u64, i: u64, j: u64) -> (value: u64)
 
 **Tested, not proven:** which number `power_mod_u64` gives for an exponent above 1, because a contract cannot say "to the power" for an exponent that is a variable. That the result is below m, and what it is for the exponents 0 and 1, is proven, and so is each multiplication in it.
 
+## fraction: exact fractions
+
+1/10 + 2/10 is 3/10, and nothing is ever rounded. A `Fraction { top, bottom }` has a bottom above 0, and both parts are at most `FRACTION_MOST`, 2,000,000,000, from 0.
+
+| Function | What it does |
+|---|---|
+| `fraction_add(a, b)`, `fraction_subtract(a, b)`, `fraction_multiply(a, b)`, `fraction_divide(a, b)` | the exact result in lowest terms, as a `Lowest { top, bottom, common, fits, .. }`. `fraction_divide` needs `b.top != 0` |
+| `fraction_of(r)` | the `Fraction` of a result, to go on with. Needs `r.fits` |
+| `fraction_make(top, bottom)` | top / bottom in lowest terms, for all `i64` with a bottom above 0 |
+| `fraction_compare(a, b)` | -1 when a is below b, 0 when they are the same number, 1 when a is above b |
+| `fraction_floor(a)` | the largest whole number that is not above a |
+| `fraction_ok(a)` | whether a is in the limits |
+
+A result is always exact, also when its parts are above the limit. Then `fits` is `false`, and the prover does not let the program go on with it unseen.
+
+```arcp file=fraction.arcp
+use "library/fraction.arcp";
+
+fn main() {
+  let r = fraction_add(Fraction { top: 1, bottom: 10 }, Fraction { top: 2, bottom: 10 });
+  print("1/10 + 2/10 = ", r.top, "/", r.bottom);
+  if r.fits {
+    let s = fraction_divide(fraction_of(r), Fraction { top: -9, bottom: 4 });
+    print("divided by -9/4: ", s.top, "/", s.bottom);
+  }
+}
+```
+
+```text
+1/10 + 2/10 = 3/10
+divided by -9/4: -2/15
+```
+
+**Proven**: `common * top` and `common * bottom` are exactly the top and bottom of the calculation as at school, and the result is in lowest terms: it comes with x and y for which `x * top` and `y * bottom` differ by 1, so nothing above 1 divides both. The library uses `number.arcp`, and takes about 14 seconds to prove.
+
 ## env: environment variables
 
 For reading `NAME=value` pairs separated by 0 bytes, such as `/proc/self/environ` loaded with `read_file`.
@@ -1639,6 +1674,56 @@ fn main() {
 ```
 
 A loop that calls `ranges_put` repeats the four rules about `low` and `at` as invariants. `tests/library/ranges_run.arcp` shows it.
+
+## spans: which spans contain a number or meet another one
+
+Span i goes from `start[i]` up to, but not including, `end[i]`, for example a meeting, a part of a text or a range of addresses. The spans have to be in order of their starts; `sort_by_key_u64` of [sort_search](#sort_search-extra-sorting-and-searching-helpers) helps with that.
+
+| Function | What it gives |
+|---|---|
+| `spans_start(end, n, mut jump, mut top)` | prepares `jump` and `top`, which the others need. Call it again when an end changes |
+| `spans_at(start, end, n, jump, top, x, mut found)` | the spans that contain x, in `found[0..r]`, the last one first |
+| `spans_meet(start, end, n, jump, top, x, y, mut found)` | the spans that start before y and end after x, so those that meet the span from x to y, the last one first |
+| `spans_before(end, n, jump, top, k, x)` | the last span before span k that ends after x, or n. With it a program can go through them without `found` |
+
+All arrays need n places. Two spans that only touch do not meet. The search jumps over spans that have ended, so it takes about log2(n) steps for each span that it finds.
+
+```arcp file=spans.arcp
+use "library/spans.arcp";
+
+// Meetings: from, until (minutes after midnight), in order of from.
+const START: [u64; 5] = [540, 555, 600, 660, 690];
+const END: [u64; 5] = [720, 585, 630, 690, 750];
+
+fn main() {
+  let mut jump = [0u64; 5];
+  let mut top = [0u64; 5];
+  let mut found = [0u64; 5];
+  spans_start(END, 5, mut jump, mut top);
+  let r = spans_at(START, END, 5, jump, top, 690, mut found);
+  print(r, " at 11:30");
+  let s = spans_meet(START, END, 5, jump, top, 580, 610, mut found);
+  let mut k: u64 = 0;
+  while k < s
+    invariant k <= s
+    decreases s - k
+  {
+    print("meets meeting ", found[k]);
+    k += 1;
+  }
+}
+```
+
+```text
+2 at 11:30
+meets meeting 2
+meets meeting 1
+meets meeting 0
+```
+
+**Proven**: every span in `found` is right, each stands there once, from the last to the first, and none is missing: no span in between, before or behind them would have been right.
+
+**Not proven:** how many steps it takes.
 
 ## heap: binary min-heap priority queue
 

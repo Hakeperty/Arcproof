@@ -1,0 +1,13 @@
+// expect: proven
+// 1/2 and 2/4 are the same number.
+use "library/fraction.arcp";
+
+fn half() -> (r: i64)
+  ensures r == 0
+{
+  return fraction_compare(Fraction { top: 1, bottom: 2 }, Fraction { top: 2, bottom: 4 });
+}
+
+fn main() {
+  print(half());
+}

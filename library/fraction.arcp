@@ -1,0 +1,259 @@
+// Exact fractions: 1/3 is 1/3, and 1/10 + 2/10 is 3/10. Nothing is ever rounded.
+//
+// top and bottom of a fraction are at most FRACTION_MOST, so that every sum and product of two fits. A result can be larger. It is always
+// exact and in lowest terms, and `fits` says whether it can be used to go on with.
+use "number.arcp";
+
+const FRACTION_MOST: i64 = 2_000_000_000;
+
+struct Fraction {
+  top: i64,
+  bottom: i64,
+}
+
+// A result in lowest terms. common is what top and bottom were divided by. x and y are the proof that nothing divides both any more:
+// without the sign of top, x * top - y * bottom is 1, or -1 when `less`, and what divides both would divide that too.
+struct Lowest {
+  top: i64,
+  bottom: i64,
+  common: i64,
+  fits: bool,
+  x: u64,
+  y: u64,
+  less: bool,
+}
+
+// Can this be used in a calculation? The bottom is above 0, and both are at most FRACTION_MOST from 0.
+fn fraction_ok(a: Fraction) -> (r: bool) = a.bottom > 0 and a.bottom <= FRACTION_MOST and -FRACTION_MOST <= a.top and a.top <= FRACTION_MOST;
+
+// The fraction of a result that fits.
+fn fraction_of(r: Lowest) -> (a: Fraction)
+  requires r.fits and r.bottom > 0 and r.bottom <= FRACTION_MOST and -FRACTION_MOST <= r.top and r.top <= FRACTION_MOST
+  ensures fraction_ok(a) and a.top == r.top and a.bottom == r.bottom
+{
+  return Fraction { top: r.top, bottom: r.bottom };
+}
+
+// ---- lowest terms ----
+
+// Two numbers without their common divisor. Nothing above 1 divides both p and q: it would divide x * p - y * q too, and that is 1 (or -1
+// when `less`).
+struct Parts {
+  g: u64,
+  p: u64,
+  q: u64,
+  x: u64,
+  y: u64,
+  less: bool,
+}
+
+fn fraction_group(g: u64, h: u64, p: u64, a: u64) -> (r: u64)
+  requires g * (h * p) == a and a > 0 and h > 0 and p > 0
+  ensures r == g * h and r * p == a and r <= a
+{
+  let k1 = product_order(g, h, p);
+  let k2 = fraction_smaller(g, h, p, a);
+  return g * h;
+}
+
+fn fraction_smaller(g: u64, h: u64, p: u64, a: u64) -> (ok: bool)
+  requires (g * h) * p == a and p > 0
+  ensures g * h <= a
+{
+  return true;
+}
+
+fn fraction_grouped(g: u64, h: u64, p: u64, a: u64) -> (ok: bool)
+  requires g * (h * p) == a
+  ensures (g * h) * p == a
+{
+  let k1 = product_order(g, h, p);
+  return true;
+}
+
+// Divides a and b by their greatest common divisor, and does that again until it is 1. Once is enough, so the second pass only gives the
+// proof that nothing is left.
+fn fraction_parts(a: u64, b: u64) -> (r: Parts)
+  requires b > 0
+  ensures r.g > 0 and r.g * r.p == a and r.g * r.q == b
+  ensures r.g <= b and 0 < r.q and r.q <= b and r.p <= a
+  ensures not r.less implies r.x * r.p == r.y * r.q + 1
+  ensures r.less implies r.y * r.q == r.x * r.p + 1
+{
+  let mut g: u64 = 1;
+  let mut p = a;
+  let mut q = b;
+  let mut d = common_divisor_u64(p, q);
+  while d.value > 1
+    invariant g > 0 and g <= b and g * p == a and g * q == b
+    invariant 0 < q and q <= b and p <= a
+    invariant d.value > 0 and d.value * d.a_part == p and d.value * d.b_part == q
+    invariant not d.less implies d.x * p == d.y * q + d.value
+    invariant d.less implies d.y * q == d.x * p + d.value
+    decreases q
+  {
+    let s = fraction_less(g, d.value, d.a_part, d.b_part, p, q, a, b);
+    g = s.g;
+    p = s.p;
+    q = s.q;
+    d = common_divisor_u64(p, q);
+  }
+  return Parts { g: g, p: p, q: q, x: d.x, y: d.y, less: d.less };
+}
+
+struct Smaller {
+  g: u64,
+  p: u64,
+  q: u64,
+}
+
+// One pass: g gets the factor h, and p and q lose it.
+fn fraction_less(g: u64, h: u64, i: u64, j: u64, p: u64, q: u64, a: u64, b: u64) -> (r: Smaller)
+  requires h > 1 and h * i == p and h * j == q and q > 0 and b > 0
+  requires g * p == a and g * q == b
+  ensures r.g > 0 and r.g <= b and r.g * r.p == a and r.g * r.q == b
+  ensures 0 < r.q and r.q < q and r.p <= p
+{
+  let k0 = fraction_halved(h, i, p);
+  let k1 = fraction_halved(h, j, q);
+  let k2 = fraction_grouped(g, h, i, a);
+  let n = fraction_group(g, h, j, b);
+  return Smaller { g: n, p: i, q: j };
+}
+
+fn fraction_halved(h: u64, i: u64, p: u64) -> (ok: bool)
+  requires h > 1 and h * i == p
+  ensures i <= p and (p > 0 implies 0 < i and i < p)
+{
+  return true;
+}
+
+// g * p == |top| with the sign of top.
+fn fraction_sign(top: i64, g: i64, p: i64) -> (t: i64)
+  requires g > 0 and p >= 0
+  requires g * p == (if top < 0 { -top } else { top })
+  ensures g * t == top
+  ensures t == (if top < 0 { -p } else { p })
+{
+  if top < 0 { return -p; }
+  return p;
+}
+
+// top / bottom in lowest terms.
+fn fraction_make(top: i64, bottom: i64) -> (r: Lowest)
+  requires bottom > 0 and top > -9223372036854775808
+  ensures r.common * r.top == top and r.common * r.bottom == bottom
+  ensures r.bottom > 0 and r.common > 0
+  ensures r.fits == (r.bottom <= FRACTION_MOST and -FRACTION_MOST <= r.top and r.top <= FRACTION_MOST)
+  ensures (r.top >= 0 and not r.less) implies r.x * r.top == r.y * r.bottom + 1
+  ensures (r.top >= 0 and r.less) implies r.y * r.bottom == r.x * r.top + 1
+  ensures (r.top < 0 and not r.less) implies r.x * -r.top == r.y * r.bottom + 1
+  ensures (r.top < 0 and r.less) implies r.y * r.bottom == r.x * -r.top + 1
+  ensures r.bottom <= bottom
+{
+  let mut size = top;
+  if top < 0 { size = -top; }
+  let d = fraction_parts(size as u64, bottom as u64);
+  let t = fraction_sign(top, d.g as i64, d.p as i64);
+  let b = d.q as i64;
+  let fits = b <= FRACTION_MOST and -FRACTION_MOST <= t and t <= FRACTION_MOST;
+  return Lowest { top: t, bottom: b, common: d.g as i64, x: d.x, y: d.y, less: d.less, fits: fits };
+}
+
+// ---- calculating ----
+
+fn fraction_product(a: i64, b: i64) -> (r: i64)
+  requires -FRACTION_MOST <= a and a <= FRACTION_MOST and -FRACTION_MOST <= b and b <= FRACTION_MOST
+  ensures r == a * b and -4_000_000_000_000_000_000 <= r and r <= 4_000_000_000_000_000_000
+  ensures (a > 0 and b > 0) implies r > 0
+{
+  return a * b;
+}
+
+// a + b.
+fn fraction_add(a: Fraction, b: Fraction) -> (r: Lowest)
+  requires fraction_ok(a) and fraction_ok(b)
+  ensures r.bottom > 0 and r.common > 0
+  ensures r.fits == (r.bottom <= FRACTION_MOST and -FRACTION_MOST <= r.top and r.top <= FRACTION_MOST)
+  ensures (r.top >= 0 and not r.less) implies r.x * r.top == r.y * r.bottom + 1
+  ensures (r.top >= 0 and r.less) implies r.y * r.bottom == r.x * r.top + 1
+  ensures (r.top < 0 and not r.less) implies r.x * -r.top == r.y * r.bottom + 1
+  ensures (r.top < 0 and r.less) implies r.y * r.bottom == r.x * -r.top + 1
+  ensures r.common * r.top == a.top * b.bottom + b.top * a.bottom
+  ensures r.common * r.bottom == a.bottom * b.bottom
+{
+  let x = fraction_product(a.top, b.bottom);
+  let y = fraction_product(b.top, a.bottom);
+  return fraction_make(x + y, fraction_product(a.bottom, b.bottom));
+}
+
+// a - b.
+fn fraction_subtract(a: Fraction, b: Fraction) -> (r: Lowest)
+  requires fraction_ok(a) and fraction_ok(b)
+  ensures r.bottom > 0 and r.common > 0
+  ensures r.fits == (r.bottom <= FRACTION_MOST and -FRACTION_MOST <= r.top and r.top <= FRACTION_MOST)
+  ensures (r.top >= 0 and not r.less) implies r.x * r.top == r.y * r.bottom + 1
+  ensures (r.top >= 0 and r.less) implies r.y * r.bottom == r.x * r.top + 1
+  ensures (r.top < 0 and not r.less) implies r.x * -r.top == r.y * r.bottom + 1
+  ensures (r.top < 0 and r.less) implies r.y * r.bottom == r.x * -r.top + 1
+  ensures r.common * r.top == a.top * b.bottom - b.top * a.bottom
+  ensures r.common * r.bottom == a.bottom * b.bottom
+{
+  let x = fraction_product(a.top, b.bottom);
+  let y = fraction_product(b.top, a.bottom);
+  return fraction_make(x - y, fraction_product(a.bottom, b.bottom));
+}
+
+// a * b.
+fn fraction_multiply(a: Fraction, b: Fraction) -> (r: Lowest)
+  requires fraction_ok(a) and fraction_ok(b)
+  ensures r.bottom > 0 and r.common > 0
+  ensures r.fits == (r.bottom <= FRACTION_MOST and -FRACTION_MOST <= r.top and r.top <= FRACTION_MOST)
+  ensures (r.top >= 0 and not r.less) implies r.x * r.top == r.y * r.bottom + 1
+  ensures (r.top >= 0 and r.less) implies r.y * r.bottom == r.x * r.top + 1
+  ensures (r.top < 0 and not r.less) implies r.x * -r.top == r.y * r.bottom + 1
+  ensures (r.top < 0 and r.less) implies r.y * r.bottom == r.x * -r.top + 1
+  ensures r.common * r.top == a.top * b.top
+  ensures r.common * r.bottom == a.bottom * b.bottom
+{
+  return fraction_make(fraction_product(a.top, b.top), fraction_product(a.bottom, b.bottom));
+}
+
+// a / b, for b that is not 0. The sign goes to the top.
+fn fraction_divide(a: Fraction, b: Fraction) -> (r: Lowest)
+  requires fraction_ok(a) and fraction_ok(b)
+  requires b.top != 0
+  ensures r.bottom > 0 and r.common > 0
+  ensures r.fits == (r.bottom <= FRACTION_MOST and -FRACTION_MOST <= r.top and r.top <= FRACTION_MOST)
+  ensures (r.top >= 0 and not r.less) implies r.x * r.top == r.y * r.bottom + 1
+  ensures (r.top >= 0 and r.less) implies r.y * r.bottom == r.x * r.top + 1
+  ensures (r.top < 0 and not r.less) implies r.x * -r.top == r.y * r.bottom + 1
+  ensures (r.top < 0 and r.less) implies r.y * r.bottom == r.x * -r.top + 1
+  ensures r.common * r.top == (if b.top > 0 { a.top * b.bottom } else { -(a.top * b.bottom) })
+  ensures r.common * r.bottom == (if b.top > 0 { a.bottom * b.top } else { -(a.bottom * b.top) })
+{
+  let x = fraction_product(a.top, b.bottom);
+  if b.top > 0 { return fraction_make(x, fraction_product(a.bottom, b.top)); }
+  return fraction_make(-x, fraction_product(a.bottom, -b.top));
+}
+
+// Which is larger? -1 when a is below b, 0 when they are the same number (also 1/2 and 2/4), 1 when a is above b.
+fn fraction_compare(a: Fraction, b: Fraction) -> (r: i64)
+  requires fraction_ok(a) and fraction_ok(b)
+  ensures r == (if a.top * b.bottom < b.top * a.bottom { -1 } else { if a.top * b.bottom > b.top * a.bottom { 1 } else { 0 } })
+{
+  let x = fraction_product(a.top, b.bottom);
+  let y = fraction_product(b.top, a.bottom);
+  if x < y { return -1; }
+  if x > y { return 1; }
+  return 0;
+}
+
+// The largest whole number that is not above a: 7/2 gives 3, and -7/2 gives -4.
+fn fraction_floor(a: Fraction) -> (r: i64)
+  requires fraction_ok(a)
+  ensures r * a.bottom <= a.top and a.top < r * a.bottom + a.bottom
+{
+  if a.top >= 0 { return a.top / a.bottom; }
+  return -((a.bottom - 1 - a.top) / a.bottom);
+}

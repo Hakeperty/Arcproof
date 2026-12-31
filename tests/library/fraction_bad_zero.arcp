@@ -1,0 +1,8 @@
+// expect: refused AP0302
+// Nothing can be divided by 0.
+use "library/fraction.arcp";
+
+fn main() {
+  let r = fraction_divide(Fraction { top: 1, bottom: 2 }, Fraction { top: 0, bottom: 1 });
+  print(r.top);
+}

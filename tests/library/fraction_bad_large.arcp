@@ -1,0 +1,8 @@
+// expect: refused AP0302
+// The top is too large for a calculation.
+use "library/fraction.arcp";
+
+fn main() {
+  let r = fraction_multiply(Fraction { top: 3000000000, bottom: 1 }, Fraction { top: 1, bottom: 2 });
+  print(r.top);
+}

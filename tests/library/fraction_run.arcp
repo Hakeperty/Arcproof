@@ -1,0 +1,77 @@
+// expect: proven
+// 3000 pairs of fractions in all calculations, and 1 + 1/2 + ... + 1/20. The numbers come from the fractions of Python.
+use "library/fraction.arcp";
+
+fn put(before: u64, r: Lowest) -> (sum: u64)
+  requires before < 1000003
+  ensures sum < 1000003
+{
+  if r.top < -4000000000000 or r.top > 4000000000000 or r.bottom < 0 { return 0; }
+  let one = (before * 31 + ((r.top + 4000000000000) % 1000003) as u64) % 1000003;
+  return (one * 31 + (r.bottom % 1000003) as u64) % 1000003;
+}
+
+fn next(s: u64) -> (r: u64)
+  requires s < 1000000
+  ensures r < 1000000
+{
+  return (s * 7621 + 1) % 999983;
+}
+
+fn make(a: u64, b: u64) -> (r: Fraction)
+  ensures fraction_ok(r) and -1000 <= r.top and r.top <= 1000 and r.bottom <= 1000
+{
+  return Fraction { top: (a % 2001) as i64 - 1000, bottom: 1 + (b % 1000) as i64 };
+}
+
+fn round(a: Fraction, b: Fraction, before: u64) -> (sum: u64)
+  requires fraction_ok(a) and fraction_ok(b) and before < 1000003
+  ensures sum < 1000003
+{
+  let mut sum = put(before, fraction_add(a, b));
+  sum = put(sum, fraction_subtract(a, b));
+  sum = put(sum, fraction_multiply(a, b));
+  if b.top != 0 { sum = put(sum, fraction_divide(a, b)); }
+  return looks(a, b, sum);
+}
+
+fn looks(a: Fraction, b: Fraction, before: u64) -> (r: u64)
+  requires fraction_ok(a) and fraction_ok(b) and before < 1000003
+  ensures r < 1000003
+{
+  let side = fraction_compare(a, b);
+  if side < -1 or side > 1 { return 0; }
+  let sum = (before * 31 + (side + 1) as u64) % 1000003;
+  let f = fraction_floor(a);
+  if f < -1000 or f > 1000 { return 0; }
+  return (sum * 31 + (f + 1000) as u64) % 1000003;
+}
+
+fn main() {
+  let mut s: u64 = 13;
+  let mut sum: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 3000
+    invariant s < 1000000 and sum < 1000003
+    decreases 3000 - k
+  {
+    let a = next(s);
+    let b = next(a);
+    let c = next(b);
+    s = next(c);
+    sum = round(make(a, b), make(c, s), sum);
+    k += 1;
+  }
+  print(sum);
+  let mut h = Fraction { top: 0, bottom: 1 };
+  let mut i: i64 = 1;
+  while i <= 20
+    invariant 1 <= i and fraction_ok(h)
+    decreases 21 - i
+  {
+    let r = fraction_add(h, Fraction { top: 1, bottom: i });
+    if r.fits { h = fraction_of(r); }
+    i += 1;
+  }
+  print(h.top, "/", h.bottom);
+}
