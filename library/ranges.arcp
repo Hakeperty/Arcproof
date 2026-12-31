@@ -8,15 +8,15 @@
 // The least number of a part, and the first place of the part that has it.
 struct Least {
   value: i64,
-    place: u64,
-    }
+  place: u64,
+}
 
 // The same, and where the part ends.
 struct LeastPiece {
   value: i64,
-    place: u64,
-    end: u64,
-    }
+  place: u64,
+  end: u64,
+}
 
 // The least number in a[start..end], by looking at all of them.
 fn least_scan(a: [i64], start: u64, end: u64) -> (r: Least)
@@ -40,9 +40,7 @@ fn least_scan(a: [i64], start: u64, end: u64) -> (r: Least)
     }
     k += 1;
   }
-  return Least {
-    value: value, place: place }
-  ;
+  return Least { value: value, place: place };
 }
 
 // The least number of node q, from its halves when it has them.
@@ -63,9 +61,7 @@ fn ranges_node(a: [i64], n: u64, from: [u64], to: [u64], low: [i64], at: [u64], 
     let y = x + 1;
     if from[x] == from[q] and to[x] == from[y] and to[y] == to[q] and from[x] < to[x] and from[y] < to[y] {
       if low[y] < low[x] { return Least { value: low[y], place: at[y] }; }
-      return Least {
-        value: low[x], place: at[x] }
-      ;
+      return Least { value: low[x], place: at[x] };
     }
   }
   return least_scan(a, from[q], to[q]);
@@ -271,15 +267,11 @@ fn ranges_piece(a: [i64], n: u64, from: [u64], to: [u64], low: [i64], at: [u64],
       let mut stop = end;
       if to[q] < end { stop = to[q]; }
       let s = least_scan(a, start, stop);
-      return LeastPiece {
-        value: s.value, place: s.place, end: stop }
-      ;
+      return LeastPiece { value: s.value, place: s.place, end: stop };
     }
     q = next;
   }
-  return LeastPiece {
-    value: low[q], place: at[q], end: to[q] }
-  ;
+  return LeastPiece { value: low[q], place: at[q], end: to[q] };
 }
 
 // The least number in a[start..end], and the first place there that has it.
@@ -313,7 +305,5 @@ fn ranges_least(a: [i64], n: u64, from: [u64], to: [u64], low: [i64], at: [u64],
     }
     k = r.end;
   }
-  return Least {
-    value: value, place: place }
-  ;
+  return Least { value: value, place: place };
 }
