@@ -1,0 +1,13 @@
+isqrt 0 1 3 4 1000000
+d2 25000000
+orient 1 -1 0
+bbox 0 0 1000 0 true false
+isect true false
+clr_pp true false
+clr_ps true false true false
+clr_ss true false false true
+clr_big true false
+pip 1 0 -1
+area2 2000000 2000000
+tri2 -100 100
+sag 200 true false

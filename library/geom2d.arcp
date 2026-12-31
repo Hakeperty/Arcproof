@@ -1,0 +1,477 @@
+// 2D board geometry in integer nanometres (i64 nm).
+// No floating point is used. Coordinate bounds keep every intermediate
+// calculation strictly inside i64 / u64 without overflow or i128.
+//
+// Safe limits:
+//   GEOM_COORD_MAX = 1_000_000_000 (1 m; covers a 2 m x 2 m board).
+//   GEOM_GAP_MAX   = 1_000_000_000 (1 m).
+//   GEOM_AREA_COORD_MAX = 100_000_000 (100 mm; covers a 200 mm x 200 mm polygon).
+//   GEOM_AREA_MAX_N = 400 vertices.
+//
+// Note: geom_isqrt_u64 is kept local with a geom_ prefix until OPUS's
+// library/number.arcp is merged, to avoid name collisions (AP0102).
+
+const GEOM_COORD_MAX: i64 = 1000000000;
+const GEOM_GAP_MAX: i64 = 1000000000;
+const GEOM_AREA_COORD_MAX: i64 = 100000000;
+const GEOM_AREA_MAX_N: u64 = 400;
+const GEOM_ISQRT_MAX: u64 = 4294967295;
+const GEOM_U32_BASE: u64 = 4294967296;
+
+struct Point2 {
+  x: i64,
+  y: i64,
+}
+
+struct Seg2 {
+  ax: i64,
+  ay: i64,
+  bx: i64,
+  by: i64,
+}
+
+struct BBox2 {
+  min_x: i64,
+  min_y: i64,
+  max_x: i64,
+  max_y: i64,
+}
+  invariant min_x <= max_x and min_y <= max_y
+
+struct U128 {
+  hi: u64,
+  lo: u64,
+}
+
+// --- Range predicates (one-line so contracts can call them) ---
+
+fn geom_in_bounds(v: i64) -> (ok: bool)
+  = -GEOM_COORD_MAX <= v and v <= GEOM_COORD_MAX;
+
+fn geom_point_ok(p: Point2) -> (ok: bool)
+  = geom_in_bounds(p.x) and geom_in_bounds(p.y);
+
+fn geom_seg_ok(s: Seg2) -> (ok: bool)
+  = geom_in_bounds(s.ax) and geom_in_bounds(s.ay) and geom_in_bounds(s.bx) and geom_in_bounds(s.by);
+
+fn geom_gap_ok(gap: i64) -> (ok: bool)
+  = 0 <= gap and gap <= GEOM_GAP_MAX;
+
+fn geom_area_coord_ok(v: i64) -> (ok: bool)
+  = -GEOM_AREA_COORD_MAX <= v and v <= GEOM_AREA_COORD_MAX;
+
+// --- Basic scalar helpers ---
+
+fn geom_min_i64(a: i64, b: i64) -> (r: i64)
+  = if a < b { a } else { b };
+
+fn geom_max_i64(a: i64, b: i64) -> (r: i64)
+  = if a > b { a } else { b };
+
+fn geom_abs_i64(x: i64) -> (r: u64)
+  requires x > -9223372036854775808
+  ensures x >= 0 implies r == x
+  ensures x < 0 implies r == -x
+{
+  if x < 0 {
+    return (-x) as u64;
+  }
+  return x as u64;
+}
+
+// Floor integer square root of a u64: r * r <= n < (r + 1) * (r + 1).
+// Uses binary search on [0, 2^32 - 1] so r * r always fits in u64.
+// Local helper with geom_ prefix until library/number.arcp is merged.
+fn geom_isqrt_u64(n: u64) -> (r: u64)
+  ensures r <= GEOM_ISQRT_MAX
+  ensures r * r <= n
+  ensures r < GEOM_ISQRT_MAX implies (r + 1) * (r + 1) > n
+  ensures r == GEOM_ISQRT_MAX implies n >= GEOM_ISQRT_MAX * GEOM_ISQRT_MAX
+{
+  if n == 0 {
+    return 0;
+  }
+  if n >= GEOM_ISQRT_MAX * GEOM_ISQRT_MAX {
+    return GEOM_ISQRT_MAX;
+  }
+  let mut lo: u64 = 1;
+  let mut hi: u64 = GEOM_ISQRT_MAX;
+  while lo + 1 < hi
+    invariant 1 <= lo and lo < hi and hi <= GEOM_ISQRT_MAX
+    invariant lo * lo <= n
+    invariant hi * hi > n
+    decreases hi - lo
+  {
+    let mid = lo + (hi - lo) / 2;
+    if mid * mid <= n {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+// --- Exact 128-bit unsigned multiplication and comparison ---
+
+fn geom_u128_ge(a: U128, b: U128) -> (ge: bool)
+  = a.hi > b.hi or (a.hi == b.hi and a.lo >= b.lo);
+
+fn geom_u128_eq(a: U128, b: U128) -> (eq: bool)
+  = a.hi == b.hi and a.lo == b.lo;
+
+// Multiplies two u64 values into an exact (hi, lo) pair using 32-bit halves.
+// No overflow is proven. Full 128-bit reconstruction proof (hi * 2^64 + lo == a * b)
+// hits AP0390 in the current prover and is recorded as proof debt.
+fn geom_mul_u64(a: u64, b: u64) -> (p: U128)
+{
+  let a_lo = a % GEOM_U32_BASE;
+  let a_hi = a / GEOM_U32_BASE;
+  let b_lo = b % GEOM_U32_BASE;
+  let b_hi = b / GEOM_U32_BASE;
+
+  let p0 = a_lo * b_lo;
+  let p1 = a_lo * b_hi;
+  let p2 = a_hi * b_lo;
+  let p3 = a_hi * b_hi;
+
+  let mid1 = (p0 / GEOM_U32_BASE) + (p1 % GEOM_U32_BASE) + (p2 % GEOM_U32_BASE);
+  let carry = mid1 / GEOM_U32_BASE;
+  let lo = (p0 % GEOM_U32_BASE) + (mid1 % GEOM_U32_BASE) * GEOM_U32_BASE;
+  let hi = p3 + (p1 / GEOM_U32_BASE) + (p2 / GEOM_U32_BASE) + carry;
+  return U128 { hi: hi, lo: lo };
+}
+
+// --- Points, vectors, and orientation ---
+
+fn geom_dist_sq_pp(ax: i64, ay: i64, bx: i64, by: i64) -> (d2: i64)
+  requires geom_in_bounds(ax) and geom_in_bounds(ay)
+  requires geom_in_bounds(bx) and geom_in_bounds(by)
+  ensures d2 >= 0
+  ensures d2 == (bx - ax) * (bx - ax) + (by - ay) * (by - ay)
+{
+  let dx = bx - ax;
+  let dy = by - ay;
+  return dx * dx + dy * dy;
+}
+
+// Cross product (A - O) x (B - O).
+// Positive when O -> A -> B turns counter-clockwise.
+fn geom_cross(ox: i64, oy: i64, ax: i64, ay: i64, bx: i64, by: i64) -> (c: i64)
+  requires geom_in_bounds(ox) and geom_in_bounds(oy)
+  requires geom_in_bounds(ax) and geom_in_bounds(ay)
+  requires geom_in_bounds(bx) and geom_in_bounds(by)
+  = (ax - ox) * (by - oy) - (ay - oy) * (bx - ox);
+
+// Dot product (A - O) . (B - O).
+fn geom_dot(ox: i64, oy: i64, ax: i64, ay: i64, bx: i64, by: i64) -> (d: i64)
+  requires geom_in_bounds(ox) and geom_in_bounds(oy)
+  requires geom_in_bounds(ax) and geom_in_bounds(ay)
+  requires geom_in_bounds(bx) and geom_in_bounds(by)
+  = (ax - ox) * (bx - ox) + (ay - oy) * (by - oy);
+
+// Orientation of triangle (O, A, B): 1 = CCW, -1 = CW, 0 = collinear.
+fn geom_orient(ox: i64, oy: i64, ax: i64, ay: i64, bx: i64, by: i64) -> (s: i8)
+  requires geom_in_bounds(ox) and geom_in_bounds(oy)
+  requires geom_in_bounds(ax) and geom_in_bounds(ay)
+  requires geom_in_bounds(bx) and geom_in_bounds(by)
+  ensures s == 1 or s == -1 or s == 0
+  ensures (s == 1) == (geom_cross(ox, oy, ax, ay, bx, by) > 0)
+  ensures (s == -1) == (geom_cross(ox, oy, ax, ay, bx, by) < 0)
+  ensures (s == 0) == (geom_cross(ox, oy, ax, ay, bx, by) == 0)
+{
+  let c = geom_cross(ox, oy, ax, ay, bx, by);
+  if c > 0 { return 1; }
+  if c < 0 { return -1; }
+  return 0;
+}
+
+// --- Bounding boxes ---
+
+fn geom_bbox_seg(s: Seg2) -> (b: BBox2)
+  ensures b.min_x <= s.ax and s.ax <= b.max_x
+  ensures b.min_x <= s.bx and s.bx <= b.max_x
+  ensures b.min_y <= s.ay and s.ay <= b.max_y
+  ensures b.min_y <= s.by and s.by <= b.max_y
+{
+  return BBox2 {
+    min_x: geom_min_i64(s.ax, s.bx),
+    min_y: geom_min_i64(s.ay, s.by),
+    max_x: geom_max_i64(s.ax, s.bx),
+    max_y: geom_max_i64(s.ay, s.by),
+  };
+}
+
+fn geom_bbox_points(px: [i64], py: [i64], n: u64) -> (b: BBox2)
+  requires n > 0 and n <= px.len and n <= py.len
+  ensures forall i in 0..n: b.min_x <= px[i] and px[i] <= b.max_x
+  ensures forall i in 0..n: b.min_y <= py[i] and py[i] <= b.max_y
+{
+  let mut min_x = px[0];
+  let mut max_x = px[0];
+  let mut min_y = py[0];
+  let mut max_y = py[0];
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= k and k <= n
+    invariant min_x <= max_x and min_y <= max_y
+    invariant forall i in 0..k: min_x <= px[i] and px[i] <= max_x
+    invariant forall i in 0..k: min_y <= py[i] and py[i] <= max_y
+    decreases n - k
+  {
+    if px[k] < min_x { min_x = px[k]; }
+    if px[k] > max_x { max_x = px[k]; }
+    if py[k] < min_y { min_y = py[k]; }
+    if py[k] > max_y { max_y = py[k]; }
+    k = k + 1;
+  }
+  return BBox2 { min_x: min_x, min_y: min_y, max_x: max_x, max_y: max_y };
+}
+
+fn geom_bbox_contains(b: BBox2, px: i64, py: i64) -> (inside: bool)
+  = b.min_x <= px and px <= b.max_x and b.min_y <= py and py <= b.max_y;
+
+fn geom_bbox_overlaps(a: BBox2, b: BBox2) -> (hit: bool)
+  = a.min_x <= b.max_x and b.min_x <= a.max_x and a.min_y <= b.max_y and b.min_y <= a.max_y;
+
+fn geom_bbox_expand(b: BBox2, pad: i64) -> (out: BBox2)
+  requires pad >= 0
+  requires b.min_x >= -GEOM_COORD_MAX and b.max_x <= GEOM_COORD_MAX
+  requires b.min_y >= -GEOM_COORD_MAX and b.max_y <= GEOM_COORD_MAX
+  requires pad <= GEOM_GAP_MAX
+  ensures out.min_x == b.min_x - pad and out.max_x == b.max_x + pad
+  ensures out.min_y == b.min_y - pad and out.max_y == b.max_y + pad
+{
+  return BBox2 {
+    min_x: b.min_x - pad,
+    min_y: b.min_y - pad,
+    max_x: b.max_x + pad,
+    max_y: b.max_y + pad,
+  };
+}
+
+// Fast broad-phase clearance check: true when the axis-aligned separation
+// along X or Y is at least `gap`.
+fn geom_bbox_clear(a: BBox2, b: BBox2, gap: i64) -> (ok: bool)
+  requires geom_gap_ok(gap)
+  requires a.min_x >= -GEOM_COORD_MAX and a.max_x <= GEOM_COORD_MAX
+  requires a.min_y >= -GEOM_COORD_MAX and a.max_y <= GEOM_COORD_MAX
+  requires b.min_x >= -GEOM_COORD_MAX and b.max_x <= GEOM_COORD_MAX
+  requires b.min_y >= -GEOM_COORD_MAX and b.max_y <= GEOM_COORD_MAX
+  = (a.max_x + gap <= b.min_x) or (b.max_x + gap <= a.min_x) or
+    (a.max_y + gap <= b.min_y) or (b.max_y + gap <= a.min_y);
+
+// --- Segment intersection ---
+
+// True when point (px, py) lies on the closed segment from (ax, ay) to (bx, by).
+fn geom_on_segment(px: i64, py: i64, ax: i64, ay: i64, bx: i64, by: i64) -> (on: bool)
+  requires geom_in_bounds(px) and geom_in_bounds(py)
+  requires geom_in_bounds(ax) and geom_in_bounds(ay)
+  requires geom_in_bounds(bx) and geom_in_bounds(by)
+  = geom_cross(ax, ay, bx, by, px, py) == 0 and
+    geom_min_i64(ax, bx) <= px and px <= geom_max_i64(ax, bx) and
+    geom_min_i64(ay, by) <= py and py <= geom_max_i64(ay, by);
+
+// Exact intersection test between two closed segments.
+fn geom_segments_intersect(a: Seg2, b: Seg2) -> (hit: bool)
+  requires geom_seg_ok(a) and geom_seg_ok(b)
+{
+  let o1 = geom_orient(a.ax, a.ay, a.bx, a.by, b.ax, b.ay);
+  let o2 = geom_orient(a.ax, a.ay, a.bx, a.by, b.bx, b.by);
+  let o3 = geom_orient(b.ax, b.ay, b.bx, b.by, a.ax, a.ay);
+  let o4 = geom_orient(b.ax, b.ay, b.bx, b.by, a.bx, a.by);
+
+  if (o1 != o2) and (o3 != o4) {
+    return true;
+  }
+  if o1 == 0 and geom_on_segment(b.ax, b.ay, a.ax, a.ay, a.bx, a.by) {
+    return true;
+  }
+  if o2 == 0 and geom_on_segment(b.bx, b.by, a.ax, a.ay, a.bx, a.by) {
+    return true;
+  }
+  if o3 == 0 and geom_on_segment(a.ax, a.ay, b.ax, b.ay, b.bx, b.by) {
+    return true;
+  }
+  if o4 == 0 and geom_on_segment(a.bx, a.by, b.ax, b.ay, b.bx, b.by) {
+    return true;
+  }
+  return false;
+}
+
+// --- Exact clearance checks ---
+
+// True exactly when the squared distance between two points >= gap * gap.
+fn geom_clear_point_point(ax: i64, ay: i64, bx: i64, by: i64, gap: i64) -> (ok: bool)
+  requires geom_in_bounds(ax) and geom_in_bounds(ay)
+  requires geom_in_bounds(bx) and geom_in_bounds(by)
+  requires geom_gap_ok(gap)
+  ensures ok == ((bx - ax) * (bx - ax) + (by - ay) * (by - ay) >= gap * gap)
+{
+  let d2 = geom_dist_sq_pp(ax, ay, bx, by);
+  let g2 = gap * gap;
+  return d2 >= g2;
+}
+
+// Exact clearance check between point (px, py) and closed segment `s`.
+// True when the Euclidean distance from P to S is >= gap.
+// Uses exact U128 comparison cross^2 >= gap^2 * len_sq for the interior case
+// so the full +-1 m range never overflows.
+fn geom_clear_point_seg(px: i64, py: i64, s: Seg2, gap: i64) -> (ok: bool)
+  requires geom_in_bounds(px) and geom_in_bounds(py)
+  requires geom_seg_ok(s)
+  requires geom_gap_ok(gap)
+{
+  let g2 = (gap * gap) as u64;
+  let len_sq = geom_dist_sq_pp(s.ax, s.ay, s.bx, s.by);
+  if len_sq == 0 {
+    return geom_dist_sq_pp(px, py, s.ax, s.ay) as u64 >= g2;
+  }
+  let dot = geom_dot(s.ax, s.ay, s.bx, s.by, px, py);
+  if dot <= 0 {
+    return geom_dist_sq_pp(px, py, s.ax, s.ay) as u64 >= g2;
+  }
+  if dot >= len_sq {
+    return geom_dist_sq_pp(px, py, s.bx, s.by) as u64 >= g2;
+  }
+  let c = geom_abs_i64(geom_cross(s.ax, s.ay, s.bx, s.by, px, py));
+  let lhs = geom_mul_u64(c, c);
+  let rhs = geom_mul_u64(g2, len_sq as u64);
+  return geom_u128_ge(lhs, rhs);
+}
+
+// Exact clearance check between two closed segments `a` and `b`.
+// True when the minimum Euclidean distance between them is >= gap.
+fn geom_clear_seg_seg(a: Seg2, b: Seg2, gap: i64) -> (ok: bool)
+  requires geom_seg_ok(a) and geom_seg_ok(b)
+  requires geom_gap_ok(gap)
+{
+  if gap == 0 {
+    return true;
+  }
+  if geom_segments_intersect(a, b) {
+    return false;
+  }
+  return geom_clear_point_seg(a.ax, a.ay, b, gap) and
+         geom_clear_point_seg(a.bx, a.by, b, gap) and
+         geom_clear_point_seg(b.ax, b.ay, a, gap) and
+         geom_clear_point_seg(b.bx, b.by, a, gap);
+}
+
+// --- Point in polygon (exact integer ray casting) ---
+
+// Returns:
+//   0  if (px, py) lies on the polygon boundary,
+//   1  if (px, py) is strictly inside,
+//  -1  if (px, py) is strictly outside.
+// Vertices are in order (vx[0], vy[0]) .. (vx[n-1], vy[n-1]), closed automatically.
+fn geom_point_in_polygon(px: i64, py: i64, vx: [i64], vy: [i64], n: u64) -> (status: i8)
+  requires n >= 3 and n <= vx.len and n <= vy.len
+  requires geom_in_bounds(px) and geom_in_bounds(py)
+  requires forall i in 0..n: -GEOM_COORD_MAX <= vx[i] and vx[i] <= GEOM_COORD_MAX
+  requires forall i in 0..n: -GEOM_COORD_MAX <= vy[i] and vy[i] <= GEOM_COORD_MAX
+  ensures status == -1 or status == 0 or status == 1
+{
+  let mut inside: bool = false;
+  let mut i: u64 = 0;
+  let mut j: u64 = n - 1;
+  while i < n
+    invariant i <= n and j < n
+    decreases n - i
+  {
+    let xi = vx[i];
+    let yi = vy[i];
+    let xj = vx[j];
+    let yj = vy[j];
+
+    if geom_on_segment(px, py, xj, yj, xi, yi) {
+      return 0;
+    }
+
+    // Half-open vertical range check avoids double-counting vertices.
+    if (yi > py) != (yj > py) {
+      let c = geom_cross(xj, yj, xi, yi, px, py);
+      // Edge goes upward (yi > yj): point is left of edge iff cross(j, i, p) > 0.
+      // Edge goes downward (yi < yj): point is left of edge iff cross(j, i, p) < 0.
+      if (yi > yj and c > 0) or (yi < yj and c < 0) {
+        inside = not inside;
+      }
+    }
+    j = i;
+    i = i + 1;
+  }
+  if inside {
+    return 1;
+  }
+  return -1;
+}
+
+// --- Polygon area (shoelace, exact) ---
+
+// Twice the signed area of polygon (vx, vy) with n vertices.
+// Positive for counter-clockwise orientation, negative for clockwise.
+// Safe for coordinates in [-100 mm, +100 mm] and up to 400 vertices.
+fn geom_polygon_area2(vx: [i64], vy: [i64], n: u64) -> (area2: i64)
+  requires n >= 3 and n <= GEOM_AREA_MAX_N and n <= vx.len and n <= vy.len
+  requires forall i in 0..n: -GEOM_AREA_COORD_MAX <= vx[i] and vx[i] <= GEOM_AREA_COORD_MAX
+  requires forall i in 0..n: -GEOM_AREA_COORD_MAX <= vy[i] and vy[i] <= GEOM_AREA_COORD_MAX
+  ensures -20000000000000000 * n <= area2 and area2 <= 20000000000000000 * n
+{
+  let mut sum: i64 = 0;
+  let mut i: u64 = 0;
+  let mut j: u64 = n - 1;
+  while i < n
+    invariant i <= n and j < n
+    invariant -20000000000000000 * i <= sum and sum <= 20000000000000000 * i
+    decreases n - i
+  {
+    let term = vx[j] * vy[i] - vx[i] * vy[j];
+    sum = sum + term;
+    j = i;
+    i = i + 1;
+  }
+  return sum;
+}
+
+// Twice the absolute area of polygon (vx, vy).
+fn geom_polygon_area_abs2(vx: [i64], vy: [i64], n: u64) -> (area2: u64)
+  requires n >= 3 and n <= GEOM_AREA_MAX_N and n <= vx.len and n <= vy.len
+  requires forall i in 0..n: -GEOM_AREA_COORD_MAX <= vx[i] and vx[i] <= GEOM_AREA_COORD_MAX
+  requires forall i in 0..n: -GEOM_AREA_COORD_MAX <= vy[i] and vy[i] <= GEOM_AREA_COORD_MAX
+{
+  let a2 = geom_polygon_area2(vx, vy, n);
+  return geom_abs_i64(a2);
+}
+
+// --- Arc approximation error bound ---
+
+// Proven upper bound on the sagitta (maximum radial distance between a
+// circular arc of radius `r` and a chord of length `chord_len`).
+// Since floor_sqrt(r^2 - h^2) <= sqrt(r^2 - h^2), r - floor_sqrt(r^2 - h^2) >= sagitta.
+fn geom_arc_sagitta_upper(r: u64, chord_len: u64) -> (err: u64)
+  requires r <= GEOM_COORD_MAX
+  requires chord_len <= 2 * r
+  ensures err <= r
+{
+  let half_c = chord_len / 2;
+  // Round half_chord UP when chord_len is odd so the bound stays conservative.
+  let h = if chord_len % 2 == 1 { half_c + 1 } else { half_c };
+  if h >= r {
+    return r;
+  }
+  let inner = r * r - h * h;
+  let apothem = geom_isqrt_u64(inner);
+  if apothem >= r {
+    return 0;
+  }
+  return r - apothem;
+}
+
+// True when a chord of length `chord_len` on a circle of radius `r`
+// is proven to deviate from the arc by at most `max_err` nm.
+fn geom_arc_chord_ok(r: u64, chord_len: u64, max_err: u64) -> (ok: bool)
+  requires r <= GEOM_COORD_MAX
+  requires chord_len <= 2 * r
+{
+  return geom_arc_sagitta_upper(r, chord_len) <= max_err;
+}
