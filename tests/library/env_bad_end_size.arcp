@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/env.arcp";
+
+fn main() {
+  let mut env = "A=1|";
+  env[3] = 0;
+  let e = env_end(env, env.len + 1, 0);
+  print(e);
+}

@@ -1,0 +1,16 @@
+// expect: proven
+use "library/env.arcp";
+
+fn main() {
+  let mut env = "A=1|B=2|C=3";
+  env[3] = 0;
+  env[7] = 0;
+  let s1 = env_find(env, env.len, "A");
+  let e1 = env_end(env, env.len, s1);
+  let s2 = env_find(env, env.len, "B");
+  let e2 = env_end(env, env.len, s2);
+  let s3 = env_find(env, env.len, "C");
+  let e3 = env_end(env, env.len, s3);
+  let s4 = env_find(env, env.len, "D");
+  print(env[s1..e1], " ", env[s2..e2], " ", env[s3..e3], " ", s4 == env.len);
+}

@@ -1,0 +1,10 @@
+// expect: proven
+use "library/time.arcp";
+
+fn main() {
+  let feb2000 = days_in_month(2000, 2);
+  let feb1900 = days_in_month(1900, 2);
+  let apr = days_in_month(2026, 4);
+  let jan = days_in_month(2026, 1);
+  print(feb2000 == 29 and feb1900 == 28 and apr == 30 and jan == 31);
+}

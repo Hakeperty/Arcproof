@@ -1,0 +1,8 @@
+// expect: proven
+use "library/time.arcp";
+
+fn main() {
+  let s1: i64 = 3723;
+  let s2: i64 = -1;
+  print(hour_of(s1), ":", minute_of(s1), ":", second_of(s1), " ", day_of_seconds(s2), " ", hour_of(s2), ":", minute_of(s2), ":", second_of(s2));
+}

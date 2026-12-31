@@ -1,0 +1,6 @@
+// expect: proven
+use "library/time.arcp";
+
+fn main() {
+  print(is_leap_year(2000), " ", is_leap_year(1900), " ", is_leap_year(2024), " ", is_leap_year(2026));
+}

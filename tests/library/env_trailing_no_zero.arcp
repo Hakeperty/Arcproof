@@ -1,0 +1,12 @@
+// expect: proven
+use "library/env.arcp";
+
+fn main() {
+  let mut env = "FOO=bar|BAZ=qux";
+  env[7] = 0;
+  let s = env_find(env, env.len, "BAZ");
+  if s < env.len {
+    let e = env_end(env, env.len, s);
+    print(env[s..e]);
+  }
+}

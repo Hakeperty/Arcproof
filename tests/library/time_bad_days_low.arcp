@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/time.arcp";
+
+fn main() {
+  let d = date_from_days(-719163);
+  print(d.year);
+}

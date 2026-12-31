@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/time.arcp";
+
+fn main() {
+  let mut buf = [0u8; 29];
+  let end = put_http_date(mut buf, 0, 253402300800);
+  print(end);
+}

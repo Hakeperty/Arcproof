@@ -1,0 +1,202 @@
+// Dates and HTTP dates from a count of seconds since 1970-01-01 00:00:00 UTC.
+// Pure arithmetic for years 1 to 9999 (proleptic Gregorian calendar).
+use "write.arcp";
+
+// Days from 0001-01-01 and 9999-12-31 relative to 1970-01-01.
+const MIN_DAYS: i64 = -719162;
+const MAX_DAYS: i64 = 2932896;
+const MIN_SECONDS: i64 = -62135596800;
+const MAX_SECONDS: i64 = 253402300799;
+
+struct Date {
+  year: i64,
+  month: u8,
+  day: u8,
+}
+  invariant 1 <= month and month <= 12 and 1 <= day and day <= 31
+
+// Is `year` a leap year in the Gregorian calendar?
+fn is_leap_year(year: i64) -> (r: bool)
+  = (year % 4 == 0 and year % 100 != 0) or year % 400 == 0;
+
+// How many days `month` has in `year`: 28 to 31.
+fn days_in_month(year: i64, month: u8) -> (r: u8)
+  requires 1 <= month and month <= 12
+  = if month == 2 { if is_leap_year(year) { 29 } else { 28 } } else if month == 4 or month == 6 or month == 9 or month == 11 { 30 } else { 31 };
+
+// Helper expressions for the shifted civil calendar (year starts in March).
+fn shifted_year(year: i64, month: u8) -> (y: i64)
+  requires 1 <= year and year <= 9999
+  = if month <= 2 { year - 1 } else { year };
+
+fn shifted_month(month: u8) -> (mp: i64) = if month > 2 { (month - 3) as i64 } else { (month + 9) as i64 };
+
+fn days_of_y_mp_d(y: i64, mp: i64, d: i64) -> (days: i64)
+  requires 0 <= y and y <= 9999 and 0 <= mp and mp <= 11 and 1 <= d and d <= 31
+  = (y / 400) * 146097 + (y - (y / 400) * 400) * 365 + (y - (y / 400) * 400) / 4 - (y - (y / 400) * 400) / 100 + (153 * mp + 2) / 5 + d - 719469;
+
+// Days since 1970-01-01 for a date in years 1 to 9999.
+// Uses the shifted civil calendar (year starts in March) so only division by fixed numbers is needed.
+fn days_from_date(d: Date) -> (days: i64)
+  requires 1 <= d.year and d.year <= 9999
+  requires d.day <= days_in_month(d.year, d.month)
+  = days_of_y_mp_d(shifted_year(d.year, d.month), shifted_month(d.month), d.day as i64);
+
+// The calendar date for `days` since 1970-01-01, for years 1 to 9999.
+fn date_from_days(days: i64) -> (d: Date)
+  requires MIN_DAYS <= days and days <= MAX_DAYS
+  ensures 1 <= d.year and d.year <= 9999
+  ensures 1 <= d.month and d.month <= 12
+  ensures 1 <= d.day and d.day <= days_in_month(d.year, d.month)
+{
+  let z = days + 719468;
+  let era = z / 146097;
+  let doe = z - era * 146097;
+  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  let y = yoe + era * 400;
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp = (5 * doy + 2) / 153;
+  let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
+  let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
+  let year = if month <= 2 { y + 1 } else { y };
+  return Date { year: year, month: month, day: day };
+}
+
+// Day of the week: 0 = Sunday, 1 = Monday, ..., 4 = Thursday (1970-01-01), ..., 6 = Saturday.
+fn weekday(days: i64) -> (r: u8)
+  ensures r <= 6
+  = (((days % 7) + 11) % 7) as u8;
+
+// Whole days since 1970-01-01 (rounded down toward minus infinity) for `seconds`.
+fn day_of_seconds(seconds: i64) -> (days: i64)
+  requires MIN_SECONDS <= seconds and seconds <= MAX_SECONDS
+  ensures MIN_DAYS <= days and days <= MAX_DAYS
+  ensures days * 86400 <= seconds and seconds < (days + 1) * 86400
+{
+  let mut d = seconds / 86400;
+  let rem = seconds % 86400;
+  if rem < 0 { d = d - 1; }
+  return d;
+}
+
+// Seconds elapsed inside the UTC day: 0 to 86399.
+fn seconds_in_day(seconds: i64) -> (r: u64)
+  requires MIN_SECONDS <= seconds and seconds <= MAX_SECONDS
+  ensures r < 86400
+{
+  let mut rem = seconds % 86400;
+  if rem < 0 { rem = rem + 86400; }
+  return rem as u64;
+}
+
+// Hour of the UTC day: 0 to 23.
+fn hour_of(seconds: i64) -> (r: u8)
+  requires MIN_SECONDS <= seconds and seconds <= MAX_SECONDS
+  ensures r <= 23
+{
+  return (seconds_in_day(seconds) / 3600) as u8;
+}
+
+// Minute of the hour: 0 to 59.
+fn minute_of(seconds: i64) -> (r: u8)
+  requires MIN_SECONDS <= seconds and seconds <= MAX_SECONDS
+  ensures r <= 59
+{
+  return ((seconds_in_day(seconds) % 3600) / 60) as u8;
+}
+
+// Second of the minute: 0 to 59.
+fn second_of(seconds: i64) -> (r: u8)
+  requires MIN_SECONDS <= seconds and seconds <= MAX_SECONDS
+  ensures r <= 59
+{
+  return (seconds_in_day(seconds) % 60) as u8;
+}
+
+// Writes the 3-letter weekday name for `wday` (0 = Sun, ..., 6 = Sat).
+fn put_weekday_name(mut out: [u8], at: u64, wday: u8) -> (end: u64)
+  requires at <= out.len and out.len - at >= 3 and wday <= 6
+  ensures end == at + 3
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let names = "SunMonTueWedThuFriSat";
+  let pos = (wday as u64) * 3;
+  return put_part(mut out, at, names, pos, pos + 3);
+}
+
+// Writes the 3-letter month name for `month` (1 = Jan, ..., 12 = Dec).
+fn put_month_name(mut out: [u8], at: u64, month: u8) -> (end: u64)
+  requires at <= out.len and out.len - at >= 3 and 1 <= month and month <= 12
+  ensures end == at + 3
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let names = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  let pos = ((month - 1) as u64) * 3;
+  return put_part(mut out, at, names, pos, pos + 3);
+}
+
+// Writes a 2-digit non-negative number (0 to 99) with a leading zero when below 10.
+fn put_two_digits(mut out: [u8], at: u64, x: u64) -> (end: u64)
+  requires at <= out.len and out.len - at >= 2 and x < 100
+  ensures end == at + 2
+  ensures 48 <= out[at] and out[at] <= 57
+  ensures 48 <= out[at + 1] and out[at + 1] <= 57
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = (48 + x / 10) as u8;
+  out[at + 1] = (48 + x % 10) as u8;
+  return at + 2;
+}
+
+// Writes a 4-digit year (1 to 9999) with leading zeros.
+fn put_four_digits(mut out: [u8], at: u64, x: u64) -> (end: u64)
+  requires at <= out.len and out.len - at >= 4 and x < 10000
+  ensures end == at + 4
+  ensures forall i in at..at + 4: 48 <= out[i] and out[i] <= 57
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = (48 + x / 1000) as u8;
+  out[at + 1] = (48 + (x / 100) % 10) as u8;
+  out[at + 2] = (48 + (x / 10) % 10) as u8;
+  out[at + 3] = (48 + x % 10) as u8;
+  return at + 4;
+}
+
+// Writes an HTTP date (IMF-fixdate), e.g. `Thu, 01 Jan 2026 00:00:00 GMT` (29 bytes), at `at`.
+fn put_http_date(mut out: [u8], at: u64, seconds: i64) -> (end: u64)
+  requires at <= out.len and out.len - at >= 29
+  requires MIN_SECONDS <= seconds and seconds <= MAX_SECONDS
+  ensures end == at + 29
+  ensures out[at + 3] == 44 and out[at + 4] == 32
+  ensures out[at + 7] == 32 and out[at + 11] == 32 and out[at + 16] == 32
+  ensures out[at + 19] == 58 and out[at + 22] == 58 and out[at + 25] == 32
+  ensures out[at + 26] == 71 and out[at + 27] == 77 and out[at + 28] == 84
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let days = day_of_seconds(seconds);
+  let d = date_from_days(days);
+  let wday = weekday(days);
+  let hh = hour_of(seconds);
+  let mm = minute_of(seconds);
+  let ss = second_of(seconds);
+  let mut p = put_weekday_name(mut out, at, wday);
+  p = put_text(mut out, p, ", ");
+  p = put_two_digits(mut out, p, d.day as u64);
+  p = put_byte(mut out, p, 32);
+  p = put_month_name(mut out, p, d.month);
+  p = put_byte(mut out, p, 32);
+  p = put_four_digits(mut out, p, d.year as u64);
+  p = put_byte(mut out, p, 32);
+  p = put_two_digits(mut out, p, hh as u64);
+  p = put_byte(mut out, p, 58);
+  p = put_two_digits(mut out, p, mm as u64);
+  p = put_byte(mut out, p, 58);
+  p = put_two_digits(mut out, p, ss as u64);
+  p = put_text(mut out, p, " GMT");
+  return p;
+}

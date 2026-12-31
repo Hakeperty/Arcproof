@@ -1,0 +1,9 @@
+// expect: proven
+use "library/env.arcp";
+
+fn main() {
+  let env = "A=1";
+  let s = env_find(env, 0, "A");
+  let e = env_end(env, 0, 0);
+  print(s == 0 and e == 0);
+}

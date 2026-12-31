@@ -1,0 +1,12 @@
+// expect: proven
+use "library/time.arcp";
+
+fn main() {
+  let mut buf = [0u8; 40];
+  let e1 = put_http_date(mut buf, 0, 1767225600);
+  print(buf[0..e1]);
+  let e2 = put_http_date(mut buf, 0, -1);
+  print(buf[0..e2]);
+  let e3 = put_http_date(mut buf, 0, 951782400);
+  print(buf[0..e3]);
+}

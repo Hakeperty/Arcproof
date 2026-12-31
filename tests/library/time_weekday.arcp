@@ -1,0 +1,9 @@
+// expect: proven
+use "library/time.arcp";
+
+fn main() {
+  let w0 = weekday(-4);
+  let w4 = weekday(0);
+  let w6 = weekday(-5);
+  print(w0 == 0 and w4 == 4 and w6 == 6);
+}

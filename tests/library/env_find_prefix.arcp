@@ -1,0 +1,15 @@
+// expect: proven
+use "library/env.arcp";
+
+fn main() {
+  let mut env = "MYHOME=/a|HOME=/b|";
+  env[9] = 0;
+  env[17] = 0;
+  let s = env_find(env, env.len, "HOME");
+  if s < env.len {
+    let e = env_end(env, env.len, s);
+    print(env[s..e]);
+  } else {
+    print("not set");
+  }
+}

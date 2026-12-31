@@ -386,3 +386,74 @@ gcd 6, digit_sum 17, digit_count 3
 ```
 
 **Tested, not proven:** `power` for an exponent above 2, that `gcd` divides both and is the greatest, and which number `digit_sum` gives above 9.
+
+## env: environment variables
+
+For reading `NAME=value` pairs separated by 0 bytes, such as `/proc/self/environ` loaded with `read_file`.
+
+| Function | What it gives |
+|---|---|
+| `env_find(data, size, name)` | where the value of `name` starts in `data[0..size]`, or `size` when there is none |
+| `env_end(data, size, start)` | the first 0 from `start` on (up to `size`), or `size` |
+
+```arcp file=env.arcp
+use "library/env.arcp";
+
+fn main() {
+  let mut data = [0u8; 65536];
+  let mut size: i64 = 0;
+  data, size = read_file("/proc/self/environ");
+  if size > 0 {
+    let n = size as u64;
+    let start = env_find(data, n, "HOME");
+    if start < n {
+      let end = env_end(data, n, start);
+      print(data[start..end]);
+    } else {
+      print("not set");
+    }
+  } else {
+    print("not set");
+  }
+}
+```
+
+Proven: `start <= size`, and when `start < size`, the bytes right in front of `start` are `name` followed by `=`, starting at `0` or right after a `0`. `env_end` gives the first `0` from `start` on, or `size`.
+
+## time: dates and HTTP dates
+
+Pure arithmetic for the proleptic Gregorian calendar, years 1 to 9999 (`MIN_DAYS` = -719162 to `MAX_DAYS` = 2932896, `MIN_SECONDS` = -62135596800 to `MAX_SECONDS` = 253402300799).
+
+`struct Date { year: i64, month: u8, day: u8 }` with `invariant 1 <= month and month <= 12 and 1 <= day and day <= 31`.
+
+| Function | What it gives |
+|---|---|
+| `is_leap_year(year)` | whether `year` is a leap year |
+| `days_in_month(year, month)` | how many days `month` has in `year` (28 to 31); requires `1 <= month <= 12` |
+| `days_from_date(d)` | days since 1970-01-01 for years 1 to 9999 |
+| `date_from_days(days)` | the `Date` for `days` since 1970-01-01 (years 1 to 9999) |
+| `weekday(days)` | 0 = Sunday, 1 = Monday, ..., 4 = Thursday (1970-01-01), ..., 6 = Saturday |
+| `day_of_seconds(seconds)` | whole days since 1970-01-01, rounded down toward minus infinity |
+| `seconds_in_day(seconds)` | seconds inside the UTC day (0 to 86399) |
+| `hour_of(seconds)`, `minute_of(seconds)`, `second_of(seconds)` | UTC hour (0..23), minute (0..59), second (0..59) |
+| `put_http_date(mut out, at, seconds)` | writes e.g. `Thu, 01 Jan 2026 00:00:00 GMT` (29 bytes) at `at`; requires `out.len - at >= 29` |
+
+```arcp file=time.arcp
+use "library/time.arcp";
+
+fn main() {
+  let d = date_from_days(0);
+  let days = days_from_date(d);
+  let mut buf = [0u8; 29];
+  let end = put_http_date(mut buf, 0, 1767225600);
+  print(d.year, "-", d.month, "-", d.day, " ", days, " ", weekday(days), " ", is_leap_year(2024), " ", days_in_month(2024, 2));
+  print(hour_of(3723), ":", minute_of(3723), ":", second_of(3723), " ", buf[0..end]);
+}
+```
+
+```text
+1970-1-1 0 4 true 29
+1:2:3 Thu, 01 Jan 2026 00:00:00 GMT
+```
+
+**Tested, not proven:** the round trip `days_from_date(date_from_days(days)) == days` is not proven in the contract of `date_from_days`, because the prover times out on the nested integer divisions. It is tested for every single day from year 1 to year 9999 in `tests/library/time_roundtrip.arcp` (0 mismatches). The exact weekday and month name bytes written by `put_http_date` are also tested rather than proven; the length (29), separators, `GMT`, and digit ranges are proven.

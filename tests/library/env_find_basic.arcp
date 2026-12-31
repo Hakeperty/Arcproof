@@ -1,0 +1,30 @@
+// expect: proven
+use "library/env.arcp";
+
+fn check_find(data: [u8], size: u64, name: [u8]) -> (r: u64)
+  requires size <= data.len
+  ensures r <= size
+  ensures r < size implies r >= name.len + 1
+  ensures r < size implies data[r - 1] == 61
+{
+  return env_find(data, size, name);
+}
+
+fn check_end(data: [u8], size: u64, start: u64) -> (r: u64)
+  requires start <= size and size <= data.len
+  ensures start <= r and r <= size
+  ensures r < size implies data[r] == 0
+{
+  return env_end(data, size, start);
+}
+
+fn main() {
+  let mut env = "HOME=/home/user|PATH=/bin|";
+  env[15] = 0;
+  env[25] = 0;
+  let s = check_find(env, env.len, "HOME");
+  if s < env.len {
+    let e = check_end(env, env.len, s);
+    print(env[s..e]);
+  }
+}

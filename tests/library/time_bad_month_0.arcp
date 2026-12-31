@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/time.arcp";
+
+fn main() {
+  print(days_in_month(2026, 0));
+}

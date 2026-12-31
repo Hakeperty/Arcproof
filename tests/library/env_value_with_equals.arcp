@@ -1,0 +1,13 @@
+// expect: proven
+use "library/env.arcp";
+
+fn main() {
+  let mut env = "A=1|FOO=x=y=z|";
+  env[3] = 0;
+  env[13] = 0;
+  let s = env_find(env, env.len, "FOO");
+  if s < env.len {
+    let e = env_end(env, env.len, s);
+    print(env[s..e]);
+  }
+}

@@ -1,0 +1,10 @@
+// expect: proven
+use "library/time.arcp";
+
+fn main() {
+  let d1 = date_from_days(MIN_DAYS);
+  let d2 = date_from_days(MAX_DAYS);
+  let day1 = day_of_seconds(MIN_SECONDS);
+  let day2 = day_of_seconds(MAX_SECONDS);
+  print(d1.year == 1 and d1.month == 1 and d1.day == 1 and d2.year == 9999 and d2.month == 12 and d2.day == 31 and day1 == MIN_DAYS and day2 == MAX_DAYS);
+}
