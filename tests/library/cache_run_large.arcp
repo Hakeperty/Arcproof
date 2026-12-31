@@ -4,8 +4,8 @@ use "library/cache.arcp";
 
 struct Done {
   count: u64,
-    add: u64,
-    }
+  add: u64,
+}
 
 fn change(mut keys: [u64; 300], mut values: [u64; 300], n: u64, key: u64, value: u64, what: u64) -> (r: Done)
   requires n <= 300
@@ -16,21 +16,15 @@ fn change(mut keys: [u64; 300], mut values: [u64; 300], n: u64, key: u64, value:
   if what < 4 {
     let p = cache_put(mut keys, mut values, n, 300, key, value);
     if p.full { return Done { count: p.count, add: (p.key % 1000003 + p.value % 1000003 + 1) % 1000003 }; }
-    return Done {
-      count: p.count, add: 0 }
-    ;
+    return Done { count: p.count, add: 0 };
   }
   if what < 7 {
     let found = cache_use(mut keys, mut values, n, key);
     if found { return Done { count: n, add: (values[0] % 1000003 + 1) % 1000003 }; }
-    return Done {
-      count: n, add: 0 }
-    ;
+    return Done { count: n, add: 0 };
   }
   let less = cache_forget(mut keys, mut values, n, key);
-  return Done {
-    count: less, add: 0 }
-  ;
+  return Done { count: less, add: 0 };
 }
 
 fn main() {

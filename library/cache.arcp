@@ -6,10 +6,10 @@
 // What cache_put did: how many keys there are now, and which one had to go, when there was no room.
 struct CachePut {
   count: u64,
-    full: bool,
-    key: u64,
-    value: u64,
-    }
+  full: bool,
+  key: u64,
+  value: u64,
+}
 
 // The place of the key, or n. Changes nothing, also not the order.
 fn cache_find(keys: [u64], n: u64, key: u64) -> (r: u64)
@@ -91,22 +91,16 @@ fn cache_put(mut keys: [u64], mut values: [u64], n: u64, room: u64, key: u64, va
   let p = cache_find(keys, n, key);
   if p < n {
     cache_front(mut keys, mut values, p, key, value);
-    return CachePut {
-      count: n, full: false, key: 0, value: 0 }
-    ;
+    return CachePut { count: n, full: false, key: 0, value: 0 };
   }
   if n < room {
     cache_front(mut keys, mut values, n, key, value);
-    return CachePut {
-      count: n + 1, full: false, key: 0, value: 0 }
-    ;
+    return CachePut { count: n + 1, full: false, key: 0, value: 0 };
   }
   let last = keys[n - 1];
   let gone = values[n - 1];
   cache_front(mut keys, mut values, n - 1, key, value);
-  return CachePut {
-    count: n, full: true, key: last, value: gone }
-  ;
+  return CachePut { count: n, full: true, key: last, value: gone };
 }
 
 // Forgets the key, for example because its value is no longer right. The result is the new n. The others keep their order.
