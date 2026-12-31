@@ -1,0 +1,67 @@
+// expect: proven
+// 500 graphs with 12 points. The sums were worked out by another program. The way with sets has to be right by itself each time, and the
+// slow way has to agree with it.
+use "library/parts.arcp";
+
+fn next_random(x: u64) -> (r: u64)
+  requires x < 2147483648
+  ensures r < 2147483648
+{
+  return (x * 1103515245 + 12345) % 2147483648;
+}
+
+fn main() {
+  let mut from = [0u64; 12];
+  let mut to = [0u64; 12];
+  let colour = [0u64; 12];
+  let tint = [0u64; 12];
+  let mut part = [0u64; 12];
+  let mut edge = [0u64; 12];
+  let mut first = [0u64; 12];
+  let mut label = [0u64; 12];
+  let mut place = [0u64; 12];
+  let mut last = [0u64; 12];
+  let mut part_2 = [0u64; 12];
+  let mut x: u64 = 1;
+  let mut g: u64 = 0;
+  let mut wrong: u64 = 0;
+  let mut parts: u64 = 0;
+  let mut sum: u64 = 0;
+  while g < 500
+    invariant g <= 500 and x < 2147483648 and wrong <= g * 100 and parts <= g * 12 and sum < 1000003
+    decreases 500 - g
+  {
+    let mut e: u64 = 0;
+    let m = g % 13;
+    while e < m
+      invariant e <= m and x < 2147483648
+      invariant forall i in 0..e: from[i] < 12 and to[i] < 12
+      decreases m - e
+    {
+      x = next_random(x);
+      from[e] = x / 65536 % 12;
+      x = next_random(x);
+      to[e] = x / 65536 % 12;
+      e += 1;
+    }
+    parts_join(from, to, m, 12, colour, tint, mut label, mut part, mut place, mut last);
+    let right = parts_right(from, to, m, 12, label, mut edge);
+    if not right { wrong += 1; }
+    parts_slow(from, to, m, 12, colour, tint, mut label, mut edge);
+    let slow = parts_number(12, label, mut part_2, mut first, mut place, mut last);
+    let r = parts_find(from, to, m, 12, colour, tint, mut part, mut edge, mut first, mut label, mut place, mut last);
+    if slow != r { wrong += 1; }
+    parts += r;
+    let mut v: u64 = 0;
+    while v < 12
+      invariant v <= 12 and wrong <= g * 100 + 2 + v and sum < 1000003
+      decreases 12 - v
+    {
+      if part[v] != part_2[v] { wrong += 1; }
+      sum = (sum * 31 + part[v]) % 1000003;
+      v += 1;
+    }
+    g += 1;
+  }
+  print("wrong ", wrong, ", parts ", parts, ", sum ", sum);
+}
