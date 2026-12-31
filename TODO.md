@@ -57,6 +57,18 @@ useful for more programs.
 - [ ] A `forall` over a large array after many branches settles fast
 - [ ] More than 2,200,000 bytes of source in one program
 
+### Compile speed
+
+The goal: the compiler proves and builds itself in about half a second, without leaving out or weakening a single proof, and without
+making the programs that it writes slower. Measured on the compiler itself (55,477 lines), cold (nothing remembered in `.arcproof/store/`),
+warm (everything remembered) and after a change of one line. Every faster way has to give the same verdicts and the same bytes as the
+ordinary one, and the compiler still has to build itself byte for byte.
+
+- [x] Proven functions are remembered in `.arcproof/store/`: `check` of the compiler 33 s cold, 2.8 s warm, 5.3 s after a change of one line
+- [ ] G1: cold `check` and `build` in at most 5 s, warm in at most 1 s, with functions proven in up to 8 processes at once (`--jobs`)
+- [ ] G2: cold at most 2 s, warm and after a change of one line at most 0.5 s
+- [ ] G3: cold at most 0.6 s (about 100,000 lines a second with every proof done); warm at least 1,000,000 lines a second
+
 ## 5. The language
 
 - [x] Whole numbers up to 64 bits, `if`, `while`, functions, contracts, one-line functions, constants
