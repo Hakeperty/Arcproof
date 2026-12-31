@@ -6,8 +6,8 @@
 // Where a key is or was, and how many keys there are now.
 struct MapPlace {
   place: u64,
-    count: u64,
-    }
+  count: u64,
+}
 
 // The place of the first key that is not below `key`, or n. So the key is in the map exactly when this is below n and keys[r] == key.
 // To go through all keys from a to b, start here for a and go on while keys[i] <= b.
@@ -71,9 +71,7 @@ fn map_put(mut keys: [u64], mut values: [u64], n: u64, key: u64, value: u64) -> 
   let p = map_place(keys, n, key);
   if p < n and keys[p] == key {
     values[p] = value;
-    return MapPlace {
-      place: p, count: n }
-    ;
+    return MapPlace { place: p, count: n };
   }
   let mut k = n;
   while k > p
@@ -88,9 +86,7 @@ fn map_put(mut keys: [u64], mut values: [u64], n: u64, key: u64, value: u64) -> 
   }
   keys[p] = key;
   values[p] = value;
-  return MapPlace {
-    place: p, count: n + 1 }
-  ;
+  return MapPlace { place: p, count: n + 1 };
 }
 
 // Takes the key out. count is n - 1 then, or n when the key was not there and nothing changed. All other keys keep their values.
@@ -119,7 +115,5 @@ fn map_remove(mut keys: [u64], mut values: [u64], n: u64, key: u64) -> (r: MapPl
     values[k - 1] = values[k];
     k += 1;
   }
-  return MapPlace {
-    place: p, count: n - 1 }
-  ;
+  return MapPlace { place: p, count: n - 1 };
 }
