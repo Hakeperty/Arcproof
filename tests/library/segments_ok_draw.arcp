@@ -1,0 +1,19 @@
+// expect: proven
+// A drawn line starts and ends where it should.
+use "library/segments.arcp";
+
+fn ends(a: SegmentPoint, b: SegmentPoint) -> (r: bool)
+  requires 0 <= a.x and a.x < 50 and 0 <= a.y and a.y < 50 and 0 <= b.x and b.x < 50 and 0 <= b.y and b.y < 50
+  ensures r
+{
+  let mut xs = [0i64; 50];
+  let mut ys = [0i64; 50];
+  let count = segment_points(a, b, mut xs, mut ys);
+  return xs[0] == a.x and ys[0] == a.y and xs[count - 1] == b.x and ys[count - 1] == b.y;
+}
+
+fn main() {
+  print(ends(SegmentPoint {
+    x: 3, y: 4 }, SegmentPoint {
+      x: 40, y: 9 }));
+    }

@@ -1,0 +1,14 @@
+// expect: refused AP0303
+// The place after some steps can be the start.
+use "library/segments.arcp";
+
+fn moved(step: i64) -> (r: i64)
+  requires 1 <= step and step <= 10
+  ensures r >= 1
+{
+  return segment_at(0, 4, step, 10);
+}
+
+fn main() {
+  print(moved(5));
+}
