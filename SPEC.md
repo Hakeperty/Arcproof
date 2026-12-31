@@ -464,12 +464,14 @@ also when nothing looks at the result. This order is part of what a program mean
 run work in separate Linux processes.
 
 - `split_process()` writes out what was printed first, so text printed before the split is never printed twice. If flushing fails, it does not
-  split and returns -5. Its contract is `-4095 <= p`.
+  split and returns -5. Its contract is `-4095 <= p`. After a split, both the parent and the child run the rest of the program from that
+  line on. The child inherits copies of the parent's memory and shares open connections, files being written, and the output (stdout and
+  stderr) with the parent.
 - `wait_process(p)` rejects `p <= 0` or `p > 2147483647` with -10 (`-ECHILD`). Otherwise it waits for that child (retrying if interrupted)
   and gives its exit number `0..255`, `256 + (status & 0x7f)` when a signal ended it (up to 383), or `-errno` below 0. Its contract is
   `-4095 <= code and code <= 383`.
 - `end_program(code)` is a statement with no result. It writes out what was printed first; if flushing fails it exits with 74, otherwise with
-  `code`, via `exit_group`.
+  `code`, via `exit_group`. Nothing behind `end_program` ever runs.
 
 ## Other programs, and the clock
 

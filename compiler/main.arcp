@@ -397,7 +397,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     wrong = slips[1] % 65536;
     place = slips[0];
   }
-  if wrong == 0 and (slips[1] != 0 or n[1] % 16 >= 2) { wrong = 1; }
+  if wrong == 0 and (slips[1] != 0 or n[1] != 0) { wrong = 1; }
   // Where the words of the error are in `names`, see messages/syntax.arcp.
   let words_from = e_used(names);
   if wrong != 0 { names = q_say(names, w, n, toks, text, parts, last, [slips[0], slips[1], slips[2]]); }

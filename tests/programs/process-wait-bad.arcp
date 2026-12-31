@@ -1,0 +1,9 @@
+fn main() -> (code: u8) {
+  let a = wait_process(0);
+  let b = wait_process(-1);
+  let c = wait_process(99999999);
+  print(a < 0);
+  print(b < 0);
+  print(c < 0);
+  return 0;
+}

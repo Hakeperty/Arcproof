@@ -1432,6 +1432,8 @@ fn p_parse(w: [u64], last: u64, old: [u64]) -> (r: [u64; old.len])
     let more = act / 8589934592; // from P_RUN1 on
     // The slip.
     let mut note = more / 4 % 8;
+    // A standalone call to `end_program(...)` has no result to discard, so do not record the slip.
+    if note == 3 and ft == P_X_STRAY and ftok < w.len and w[ftok] / 2 % 128 == P_K_ENDPROG { note = 0; }
     if k != word { note = 1; }
     if note > 0 {
       let place = p_note_place(note, at, ftok);

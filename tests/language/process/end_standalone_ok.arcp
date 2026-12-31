@@ -1,0 +1,4 @@
+// expect: proven
+fn main() {
+  end_program(3);
+}

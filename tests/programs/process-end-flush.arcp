@@ -1,0 +1,5 @@
+fn main() -> (code: u8) {
+  print("flushed");
+  end_program(0);
+  return 1;
+}

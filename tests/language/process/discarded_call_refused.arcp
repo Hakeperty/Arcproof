@@ -1,0 +1,5 @@
+// expect: refused AP0001
+fn foo(a: i64) -> (r: i64) { return a; }
+fn main() {
+  foo(1);
+}
