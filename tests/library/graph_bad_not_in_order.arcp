@@ -1,0 +1,10 @@
+// expect: refused AP0302
+// The edges have to stand in the order of from.
+use "library/graph.arcp";
+
+fn main() {
+  let from = [1u64, 0];
+  let mut start = [0u64; 3];
+  graph_starts(from, 2, 2, mut start);
+  print(start[0]);
+}

@@ -1,0 +1,10 @@
+// expect: refused AP0302
+// start needs n + 1 places.
+use "library/graph.arcp";
+
+fn main() {
+  let from = [0u64, 1];
+  let mut start = [0u64; 2];
+  graph_starts(from, 2, 2, mut start);
+  print(start[0]);
+}

@@ -1,0 +1,17 @@
+// expect: refused AP0302
+// There is no point 3.
+use "library/graph.arcp";
+
+fn main() {
+  let from = [0u64, 0, 1];
+  let to = [1u64, 2, 2];
+  let mut start = [0u64; 4];
+  graph_starts(from, 3, 3, mut start);
+  let mut dist = [0u64; 3];
+  let mut via = [0u64; 3];
+  let mut edge = [0u64; 3];
+  let mut q = [0u64; 3];
+  let mut at = [0u64; 3];
+  let r = graph_distances(from, to, 3, start, 3, 3, mut dist, mut via, mut edge, mut q, mut at);
+  print(r);
+}

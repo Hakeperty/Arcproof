@@ -1,0 +1,107 @@
+// expect: proven
+// All 65536 graphs with 4 points, against methods that try everything.
+use "library/graph.arcp";
+
+// The edges of graph number g: bit 4 * u + w says whether there is an edge from u to w.
+fn make(g: u64, mut from: [u64; 16], mut to: [u64; 16]) -> (m: u64)
+  ensures m <= 16
+  ensures forall e in 0..m: from[e] < 4 and to[e] < 4
+  ensures forall i in 0..m, j in 0..m: i <= j implies from[i] <= from[j]
+{
+  let mut m: u64 = 0;
+  let mut k: u64 = 0;
+  let mut rest = g;
+  while k < 16
+    invariant k <= 16 and m <= k
+    invariant forall e in 0..m: from[e] < 4 and to[e] < 4
+    invariant forall e in 0..m: from[e] <= k / 4
+    invariant forall i in 0..m, j in 0..m: i <= j implies from[i] <= from[j]
+    decreases 16 - k
+  {
+    if rest % 2 == 1 {
+      from[m] = k / 4;
+      to[m] = k % 4;
+      m += 1;
+    }
+    rest = rest / 2;
+    k += 1;
+  }
+  return m;
+}
+
+// Distances by going over all edges 4 times. 100 is "not reached".
+fn slow(from: [u64; 16], to: [u64; 16], m: u64, source: u64, mut far: [u64; 4])
+  requires m <= 16 and source < 4
+  requires forall e in 0..m: from[e] < 4 and to[e] < 4
+{
+  let mut i: u64 = 0;
+  while i < 4
+    invariant i <= 4 and forall v in 0..i: far[v] <= 100
+    decreases 4 - i
+  {
+    far[i] = 100;
+    i += 1;
+  }
+  far[source] = 0;
+  let mut round: u64 = 0;
+  while round < 4
+    invariant forall v in 0..4: far[v] <= 100
+    decreases 4 - round
+  {
+    let mut e: u64 = 0;
+    while e < m
+      invariant forall v in 0..4: far[v] <= 100
+      decreases m - e
+    {
+      if far[from[e]] < 100 and far[from[e]] + 1 < far[to[e]] { far[to[e]] = far[from[e]] + 1; }
+      e += 1;
+    }
+    round += 1;
+  }
+}
+
+fn main() {
+  let mut from = [0u64; 16];
+  let mut to = [0u64; 16];
+  let mut start = [0u64; 5];
+  let mut dist = [0u64; 4];
+  let mut via = [0u64; 4];
+  let mut edge = [0u64; 16];
+  let mut q = [0u64; 4];
+  let mut at = [0u64; 4];
+  let mut next = [0u64; 4];
+  let mut far = [0u64; 4];
+  let mut path = [0u64; 4];
+  let mut points = [0u64; 4];
+  let mut wrong: u64 = 0;
+  let mut ordered: u64 = 0;
+  let mut steps: u64 = 0;
+  let mut g: u64 = 0;
+  while g < 65536
+    invariant g <= 65536 and wrong <= 10 * g and ordered <= g and steps <= 4 * g
+    decreases 65536 - g
+  {
+    let m = make(g, mut from, mut to);
+    graph_starts(from, m, 4, mut start);
+    let reached = graph_distances(from, to, m, start, 4, g % 4, mut dist, mut via, mut edge, mut q, mut at);
+    slow(from, to, m, g % 4, mut far);
+    let mut v: u64 = 0;
+    while v < 4
+      invariant v <= 4 and wrong <= 10 * g + v
+      decreases 4 - v
+    {
+      if dist[v] == GRAPH_FAR and far[v] != 100 or dist[v] != GRAPH_FAR and far[v] != dist[v] { wrong += 1; }
+      v += 1;
+    }
+    if dist[3] != GRAPH_FAR {
+      let k = graph_path(from, to, m, 4, g % 4, dist, via, edge, 3, mut path, mut points);
+      steps += k;
+    }
+    let r = graph_order(from, to, m, start, 4, mut q, mut at, mut via, mut next, mut edge);
+    if r.ok { ordered += 1; }
+    g += 1;
+  }
+  print("wrong: ", wrong);
+  print("graphs without a circle: ", ordered);
+  print("steps to point 3: ", steps);
+}

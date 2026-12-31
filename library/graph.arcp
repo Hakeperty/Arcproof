@@ -1,0 +1,461 @@
+// Graphs: points 0..n and edges 0..m, where edge e goes from point from[e] to point to[e].
+//
+// The edges stand in the order of `from`: first all edges of point 0, then those of point 1. graph_starts makes the array `start` from it,
+// and the edges of point v are then start[v]..start[v + 1]. For a graph without directions give each edge both ways.
+//
+// A contract cannot look up a place of an array in another array: not `dist[to[e]]`. It is said with a second name instead:
+// `forall e in 0..m, w in 0..n: to[e] == w implies ... dist[w] ...` is the same, and so all promises here are for the whole graph.
+
+// The distance of a point that cannot be reached.
+const GRAPH_FAR = 18446744073709551615;
+
+// Where the edges of each point start: those of v are start[v]..start[v + 1]. There are n + 1 places in it.
+fn graph_starts(from: [u64], m: u64, n: u64, mut start: [u64])
+  requires m <= from.len and n < start.len
+  requires forall i in 0..m, j in 0..m: i <= j implies from[i] <= from[j]
+  ensures forall v in 0..n + 1: start[v] <= m
+  ensures forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+{
+  let mut v: u64 = 0;
+  let mut e: u64 = 0;
+  while v <= n
+    invariant v <= n + 1 and e <= m
+    invariant forall u in 0..v: start[u] <= m
+    invariant forall u in 0..v, k in 0..m: (k < start[u]) == (from[k] < u)
+    invariant forall k in 0..e: from[k] < v
+    decreases n + 1 - v
+  {
+    while e < m and from[e] < v
+      invariant e <= m
+      invariant forall k in 0..e: from[k] < v
+      decreases m - e
+    {
+      e += 1;
+    }
+    start[v] = e;
+    v += 1;
+  }
+}
+
+// ---- helpers ----
+
+// q has all points, each once, and at says where each is. Puts w at `place`, and what stood there where w was.
+fn graph_put_at(mut q: [u64], mut at: [u64], n: u64, place: u64, w: u64)
+  requires n <= q.len and n <= at.len and place < n and w < n
+  requires forall v in 0..n: at[v] < n
+  requires forall i in 0..n: q[i] < n
+  requires forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures at[w] == place and q[place] == w
+  ensures forall v in 0..n: v != w implies at[v] != place
+  ensures forall i in 0..n: (i != place and i != old(at)[w]) implies q[i] == old(q)[i]
+  ensures forall v in 0..n: at[v] < n
+  ensures forall i in 0..n: q[i] < n
+  ensures forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures forall v in 0..n: (v != w and old(at)[v] == place) implies at[v] == old(at)[w]
+  ensures forall v in 0..n: (v != w and old(at)[v] != place) implies at[v] == old(at)[v]
+{
+  let k = at[w];
+  let y = q[place];
+  q[k] = y;
+  at[y] = k;
+  q[place] = w;
+  at[w] = place;
+}
+
+fn graph_identity(mut q: [u64], mut at: [u64], n: u64)
+  requires n <= q.len and n <= at.len
+  ensures forall v in 0..n: at[v] == v and q[v] == v
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall v in 0..k: at[v] == v and q[v] == v
+    decreases n - k
+  {
+    q[k] = k;
+    at[k] = k;
+    k += 1;
+  }
+}
+
+fn graph_fill(mut a: [u64], n: u64, x: u64)
+  requires n <= a.len
+  ensures forall i in 0..n: a[i] == x
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: a[i] == x
+    decreases n - k
+  {
+    a[k] = x;
+    k += 1;
+  }
+}
+
+// The edges of x end where they start, or behind that.
+fn graph_in_order(from: [u64], m: u64, start: [u64], n: u64, x: u64) -> (ok: bool)
+  requires m <= from.len and n < start.len and x < n
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  ensures start[x] <= start[x + 1]
+  ensures forall e in 0..m: (start[x] <= e and e < start[x + 1]) == (from[e] == x)
+{
+  let end = start[x + 1];
+  if start[x] <= end { return true; }
+  return from[end] < x;
+}
+
+fn graph_copy(mut a: [u64], b: [u64], n: u64)
+  requires n <= a.len and n <= b.len
+  ensures forall i in 0..n: a[i] == b[i]
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: a[i] == b[i]
+    decreases n - k
+  {
+    a[k] = b[k];
+    k += 1;
+  }
+}
+
+// ---- distances ----
+
+// When all edges of x have its distance, those of all points up to place `head` have the distance of their point.
+fn graph_row_done(from: [u64], m: u64, start: [u64], n: u64, x: u64, edge: [u64], dist: [u64], q: [u64], at: [u64], head: u64) -> (ok: bool)
+  requires m <= from.len and m <= edge.len and n < start.len and n <= dist.len and n <= q.len and n <= at.len
+  requires x < n and head < n and q[head] == x
+  requires forall e in 0..m: from[e] == x implies e < start[x + 1]
+  requires forall e in 0..m: (from[e] == x and e < start[x + 1]) implies edge[e] == dist[x]
+  requires forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  requires forall e in 0..m, u in 0..n: (from[e] == u and at[u] < head) implies edge[e] == dist[u]
+  ensures forall e in 0..m, u in 0..n: (from[e] == u and at[u] <= head) implies edge[e] == dist[u]
+{
+  return true;
+}
+
+// How many edges the shortest way from source to each point has, or GRAPH_FAR when there is none.
+// edge[e] is the distance of the point where e starts, and via[v] the edge by which v was reached. With these the contract says both halves:
+// - no edge leads to a point that is more than one step farther, so no way is shorter than dist;
+// - each point that was reached, except source, has an edge that comes from a point one step nearer, so there is a way that long.
+// q[0..r] are the points that were reached, the nearest first. at is for the work only.
+fn graph_distances(from: [u64], to: [u64], m: u64, start: [u64], n: u64, source: u64, mut dist: [u64], mut via: [u64], mut edge: [u64], mut q: [u64], mut at: [u64]) -> (reached: u64)
+  requires m <= from.len and m <= to.len and m <= edge.len
+  requires n < start.len and n <= dist.len and n <= via.len and n <= q.len and n <= at.len
+  requires source < n
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  ensures reached <= n
+  ensures dist[source] == 0
+  ensures forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] < n
+  ensures forall e in 0..m, u in 0..n: from[e] == u implies edge[e] == dist[u]
+  ensures forall e in 0..m, w in 0..n: (to[e] == w and edge[e] != GRAPH_FAR) implies dist[w] <= edge[e] + 1
+  ensures forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  ensures forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] + 1 == dist[v]
+{
+  graph_fill(mut dist, n, GRAPH_FAR);
+  graph_fill(mut edge, m, GRAPH_FAR);
+  graph_identity(mut q, mut at, n);
+  graph_put_at(mut q, mut at, n, 0, source);
+  dist[source] = 0;
+  let mut head: u64 = 0;
+  let mut tail: u64 = 1;
+  let mut level: u64 = 0;
+  while head < tail
+    invariant head <= tail and tail <= n and level <= head
+    invariant dist[source] == 0
+    invariant forall v in 0..n: at[v] < n
+    invariant forall i in 0..n: q[i] < n
+    invariant forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+    invariant forall v in 0..n: (at[v] < tail) == (dist[v] != GRAPH_FAR)
+    invariant forall v in 0..n: at[v] < tail implies dist[v] <= level + 1 and dist[v] <= at[v]
+    invariant forall v in 0..n: head <= at[v] and at[v] < tail implies level <= dist[v]
+    invariant forall v in 0..n, w in 0..n: (at[v] <= at[w] and at[w] < tail) implies dist[v] <= dist[w]
+    invariant forall e in 0..m, u in 0..n: (from[e] == u and at[u] < head) implies edge[e] == dist[u]
+    invariant forall e in 0..m, u in 0..n: (from[e] == u and at[u] >= head) implies edge[e] == GRAPH_FAR
+    invariant forall e in 0..m, w in 0..n: (to[e] == w and edge[e] != GRAPH_FAR) implies dist[w] <= edge[e] + 1
+    invariant forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+    invariant forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] + 1 == dist[v]
+    decreases n - head
+  {
+    let x = q[head];
+    level = dist[x];
+    let ordered = graph_in_order(from, m, start, n, x);
+    let mut e = start[x];
+    let end = start[x + 1];
+    while e < end
+      invariant start[x] <= e and e <= end
+      invariant head < tail and tail <= n and at[x] == head and dist[x] == level and level <= head
+      invariant dist[source] == 0
+      invariant forall v in 0..n: at[v] < n
+      invariant forall i in 0..n: q[i] < n
+      invariant forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+      invariant forall v in 0..n: (at[v] < tail) == (dist[v] != GRAPH_FAR)
+      invariant forall v in 0..n: at[v] < tail implies dist[v] <= level + 1 and dist[v] <= at[v]
+      invariant forall v in 0..n: head <= at[v] and at[v] < tail implies level <= dist[v]
+      invariant forall v in 0..n, w in 0..n: (at[v] <= at[w] and at[w] < tail) implies dist[v] <= dist[w]
+      invariant forall k in 0..m, u in 0..n: (from[k] == u and at[u] < head) implies edge[k] == dist[u]
+      invariant forall k in 0..m, u in 0..n: (from[k] == u and at[u] > head) implies edge[k] == GRAPH_FAR
+      invariant forall k in 0..m: (from[k] == x and k < e) implies edge[k] == level
+      invariant forall k in 0..m: (from[k] == x and k >= e) implies edge[k] == GRAPH_FAR
+      invariant forall k in 0..m, w in 0..n: (to[k] == w and edge[k] != GRAPH_FAR) implies dist[w] <= edge[k] + 1
+      invariant forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+      invariant forall v in 0..n, k in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == k) implies to[k] == v and edge[k] + 1 == dist[v]
+      decreases end - e
+    {
+      let w = to[e];
+      let u = from[e];
+      edge[e] = level;
+      if dist[w] == GRAPH_FAR {
+        graph_put_at(mut q, mut at, n, tail, w);
+        dist[w] = level + 1;
+        via[w] = e;
+        tail += 1;
+      }
+      e += 1;
+    }
+    let written = graph_row_done(from, m, start, n, x, edge, dist, q, at, head);
+    head += 1;
+  }
+  return tail;
+}
+
+// The edge that led to x: it ends there, and where it starts is one step nearer.
+fn graph_back(from: [u64], to: [u64], m: u64, n: u64, source: u64, dist: [u64], via: [u64], edge: [u64], x: u64, e: u64) -> (ok: bool)
+  requires m <= from.len and m <= to.len and m <= edge.len
+  requires n <= dist.len and n <= via.len
+  requires x < n and e < m
+  requires forall k in 0..m: from[k] < n
+  requires forall k in 0..m, y in 0..n: from[k] == y implies edge[k] == dist[y]
+  requires forall y in 0..n, k in 0..m: (y != source and dist[y] != GRAPH_FAR and via[y] == k) implies to[k] == y and edge[k] + 1 == dist[y]
+  ensures (x != source and dist[x] != GRAPH_FAR and via[x] == e) implies to[e] == x and dist[from[e]] + 1 == dist[x]
+{
+  let y = from[e];
+  return edge[e] == dist[y];
+}
+
+// A shortest way from source to v: its edges in order in path[0..r], and the points on it in points[0..r + 1].
+// dist, via and edge are what graph_distances gave.
+fn graph_path(from: [u64], to: [u64], m: u64, n: u64, source: u64, dist: [u64], via: [u64], edge: [u64], v: u64, mut path: [u64], mut points: [u64]) -> (r: u64)
+  requires m <= from.len and m <= to.len and m <= edge.len
+  requires n <= dist.len and n <= via.len and n <= path.len and n <= points.len
+  requires source < n and v < n
+  requires dist[v] != GRAPH_FAR
+  requires forall e in 0..m: from[e] < n
+  requires dist[source] == 0
+  requires forall x in 0..n: dist[x] == GRAPH_FAR or dist[x] < n
+  requires forall e in 0..m, x in 0..n: from[e] == x implies edge[e] == dist[x]
+  requires forall x in 0..n: (x != source and dist[x] != GRAPH_FAR) implies via[x] < m
+  requires forall x in 0..n, e in 0..m: (x != source and dist[x] != GRAPH_FAR and via[x] == e) implies to[e] == x and edge[e] + 1 == dist[x]
+  ensures r == dist[v] and r < n
+  ensures points[0] == source and points[r] == v
+  ensures forall i in 0..r: path[i] < m
+  ensures forall i in 0..r, e in 0..m: path[i] == e implies from[e] == points[i] and to[e] == points[i + 1]
+{
+  let r = dist[v];
+  let mut k = r;
+  let mut x = v;
+  points[k] = v;
+  while x != source
+    invariant x < n and k <= r and r < n and dist[x] == k and points[k] == x and points[r] == v
+    invariant forall i in k..r: path[i] < m
+    invariant forall i in k..r, e in 0..m: path[i] == e implies from[e] == points[i] and to[e] == points[i + 1]
+    decreases k
+  {
+    let e = via[x];
+    let step = graph_back(from, to, m, n, source, dist, via, edge, x, e);
+    x = from[e];
+    k = k - 1;
+    path[k] = e;
+    points[k] = x;
+  }
+  return r;
+}
+
+// ---- order ----
+
+// The next edge of x that leads to a point that is not done, or m. Edges to points that are done get a 0 in `edge`.
+fn graph_next_open(from: [u64], to: [u64], m: u64, start: [u64], n: u64, at: [u64], done: u64, x: u64, mut next: [u64], mut edge: [u64]) -> (r: u64)
+  requires m <= from.len and m <= to.len and m <= edge.len
+  requires n < start.len and n <= next.len and n <= at.len
+  requires x < n and 0 < done and at[x] < done
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  requires start[x] <= next[x] and next[x] <= start[x + 1]
+  requires forall e in 0..m, w in 0..n: (to[e] == w and edge[e] != GRAPH_FAR) implies at[w] >= done and edge[e] < at[w]
+  ensures r <= m
+  ensures start[x] <= next[x] and next[x] <= start[x + 1]
+  ensures forall v in 0..n: v != x implies next[v] == old(next)[v]
+  ensures next[x] >= old(next)[x]
+  ensures r < m implies r == next[x] and r < start[x + 1] and from[r] == x and at[to[r]] < done
+  ensures r == m implies next[x] == start[x + 1]
+  ensures forall e in 0..m: (old(next)[x] <= e and e < next[x]) implies edge[e] == 0
+  ensures forall e in 0..m: (e < old(next)[x] or next[x] <= e) implies edge[e] == old(edge)[e]
+  ensures forall e in 0..m, w in 0..n: (to[e] == w and edge[e] != GRAPH_FAR) implies at[w] >= done and edge[e] < at[w]
+{
+  let ordered = graph_in_order(from, m, start, n, x);
+  let end = start[x + 1];
+  let first = next[x];
+  let mut e = first;
+  while e < end
+    invariant first <= e and e <= end
+    invariant forall v in 0..n: next[v] == old(next)[v]
+    invariant forall k in 0..m: (first <= k and k < e) implies edge[k] == 0
+    invariant forall k in 0..m: (k < first or e <= k) implies edge[k] == old(edge)[k]
+    invariant forall k in 0..m, w in 0..n: (to[k] == w and edge[k] != GRAPH_FAR) implies at[w] >= done and edge[k] < at[w]
+    decreases end - e
+  {
+    let w = to[e];
+    if at[w] < done {
+      next[x] = e;
+      return e;
+    }
+    edge[e] = 0;
+    e += 1;
+  }
+  next[x] = end;
+  return m;
+}
+
+// Writes `place` at all edges of x.
+fn graph_number(from: [u64], m: u64, start: [u64], n: u64, x: u64, place: u64, mut edge: [u64])
+  requires m <= from.len and m <= edge.len and n < start.len and x < n
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  ensures forall e in 0..m: from[e] == x implies edge[e] == place
+  ensures forall e in 0..m: from[e] != x implies edge[e] == old(edge)[e]
+{
+  let ordered = graph_in_order(from, m, start, n, x);
+  let end = start[x + 1];
+  let mut e = start[x];
+  while e < end
+    invariant start[x] <= e and e <= end
+    invariant forall k in 0..m: (start[x] <= k and k < e) implies edge[k] == place
+    invariant forall k in 0..m: (k < start[x] or e <= k) implies edge[k] == old(edge)[k]
+    decreases end - e
+  {
+    edge[e] = place;
+    e += 1;
+  }
+}
+
+fn graph_all_in_order(from: [u64], m: u64, start: [u64], n: u64) -> (ok: bool)
+  requires m <= from.len and n < start.len
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  ensures forall v in 0..n: start[v] <= start[v + 1]
+{
+  let mut x: u64 = 0;
+  while x < n
+    invariant x <= n
+    invariant forall v in 0..x: start[v] <= start[v + 1]
+    decreases n - x
+  {
+    let step = graph_in_order(from, m, start, n, x);
+    x += 1;
+  }
+  return true;
+}
+
+fn graph_numbered(from: [u64], m: u64, n: u64, at: [u64], edge: [u64]) -> (ok: bool)
+  requires m <= from.len and m <= edge.len and n <= at.len
+  requires forall e in 0..m: from[e] < n
+  requires forall v in 0..n: at[v] < n
+  requires forall e in 0..m, u in 0..n: from[e] == u implies edge[e] == at[u]
+  ensures forall e in 0..m: edge[e] < n
+{
+  let mut k: u64 = 0;
+  while k < m
+    invariant k <= m
+    invariant forall e in 0..k: edge[e] < n
+    decreases m - k
+  {
+    if edge[k] != at[from[k]] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+// What graph_order gives. When it is ok there is an order. Else the points q[first..end] are a circle: via[i] is the edge from q[i - 1] to
+// q[i], and `edge` goes from the last one back to the first one.
+struct GraphOrder {
+  ok: bool,
+    first: u64,
+    end: u64,
+    edge: u64,
+    }
+
+// An order of all points in which every edge goes forward: q has the points in that order, and at says where each is.
+// There is one exactly when no edges make a circle, and when they do, it gives the circle.
+// next and edge are for the work: at the end edge[e] is the place of the point where e starts.
+//
+// It goes deep first. q has three parts: q[0..top] is the way to where it is now, q[done..n] are the points that are done, with their places,
+// and the rest between them was not seen yet. So one array does for all, and nothing has to be counted.
+fn graph_order(from: [u64], to: [u64], m: u64, start: [u64], n: u64, mut q: [u64], mut at: [u64], mut via: [u64], mut next: [u64], mut edge: [u64]) -> (r: GraphOrder)
+  requires m <= from.len and m <= to.len and m <= edge.len
+  requires n < start.len and n <= via.len and n <= next.len and n <= q.len and n <= at.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  ensures forall v in 0..n: at[v] < n
+  ensures forall i in 0..n: q[i] < n
+  ensures forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures r.ok implies forall e in 0..m, u in 0..n: from[e] == u implies edge[e] == at[u]
+  ensures r.ok implies forall e in 0..m, w in 0..n: to[e] == w implies edge[e] < at[w]
+  ensures not r.ok implies r.first < r.end and r.end <= n and r.edge < m
+  ensures not r.ok implies from[r.edge] == q[r.end - 1] and to[r.edge] == q[r.first]
+  ensures not r.ok implies forall i in r.first + 1..r.end: via[i] < m
+  ensures not r.ok implies forall i in r.first + 1..r.end, e in 0..m: via[i] == e implies from[e] == q[i - 1] and to[e] == q[i]
+{
+  graph_identity(mut q, mut at, n);
+  graph_fill(mut edge, m, GRAPH_FAR);
+  graph_copy(mut next, start, n);
+  let ordered = graph_all_in_order(from, m, start, n);
+  let mut top: u64 = 0;
+  let mut done = n;
+  while done > 0
+    invariant top <= done and done <= n
+    invariant forall v in 0..n: at[v] < n
+    invariant forall i in 0..n: q[i] < n
+    invariant forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+    invariant forall v in 0..n: start[v] <= next[v] and next[v] <= start[v + 1]
+    invariant forall e in 0..m, u in 0..n: (from[e] == u and at[u] >= done) implies edge[e] == at[u]
+    invariant forall e in 0..m, u in 0..n: (from[e] == u and at[u] < done and e < next[u]) implies edge[e] == 0
+    invariant forall e in 0..m, u in 0..n: (from[e] == u and at[u] < done and e >= next[u]) implies edge[e] == GRAPH_FAR
+    invariant forall e in 0..m, w in 0..n: (to[e] == w and edge[e] != GRAPH_FAR) implies at[w] >= done and edge[e] < at[w]
+    invariant forall i in 1..top: via[i] < m
+    invariant forall i in 1..top, e in 0..m: via[i] == e implies from[e] == q[i - 1] and to[e] == q[i]
+    decreases 2 * done - top
+  {
+    if top == 0 {
+      top = 1;
+    } else {
+      let x = q[top - 1];
+      let e = graph_next_open(from, to, m, start, n, at, done, x, mut next, mut edge);
+      if e < m {
+        let w = to[e];
+        if at[w] < top {
+          return GraphOrder {
+            ok: false, first: at[w], end: top, edge: e }
+          ;
+        }
+        graph_put_at(mut q, mut at, n, top, w);
+        via[top] = e;
+        top += 1;
+      } else {
+        graph_number(from, m, start, n, x, done - 1, mut edge);
+        graph_put_at(mut q, mut at, n, done - 1, x);
+        done = done - 1;
+        top = top - 1;
+      }
+    }
+  }
+  let numbered = graph_numbered(from, m, n, at, edge);
+  return GraphOrder {
+    ok: true, first: 0, end: 0, edge: 0 }
+  ;
+}

@@ -1,0 +1,19 @@
+// expect: refused AP0303
+// Not every point can be reached.
+use "library/graph.arcp";
+
+fn all(from: [u64; 40], to: [u64; 40], m: u64, start: [u64; 11], n: u64) -> (r: u64)
+  requires m <= 40 and 0 < n and n <= 10
+  requires forall k in 0..m: from[k] < n and to[k] < n
+  requires forall x in 0..n + 1: start[x] <= m
+  requires forall x in 0..n + 1, k in 0..m: (k < start[x]) == (from[k] < x)
+  ensures r == n
+{
+  let mut dist = [0u64; 10];
+  let mut via = [0u64; 10];
+  let mut edge = [0u64; 40];
+  let mut q = [0u64; 10];
+  let mut at = [0u64; 10];
+  let r = graph_distances(from, to, m, start, n, 0, mut dist, mut via, mut edge, mut q, mut at);
+  return r;
+}

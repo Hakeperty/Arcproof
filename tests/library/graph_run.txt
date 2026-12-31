@@ -1,0 +1,3 @@
+wrong: 0
+graphs without a circle: 543
+steps to point 3: 48384
