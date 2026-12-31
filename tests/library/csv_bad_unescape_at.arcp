@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/csv.arcp";
+
+fn main() {
+  let mut out = [0u8; 4];
+  let _ = csv_unescape_field(mut out, 5, "abc", 0, 3);
+}

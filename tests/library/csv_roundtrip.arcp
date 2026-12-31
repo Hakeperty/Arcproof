@@ -1,0 +1,51 @@
+// expect: proven
+use "library/csv.arcp";
+
+fn check_rt(field: [u8], from: u64, to: u64) -> (mismatch: u64)
+  requires from <= to and to <= field.len and to - from <= 60
+  ensures mismatch <= 1
+{
+  let mut wire = [0u8; 160];
+  let mut dec = [0u8; 160];
+  let w_end = csv_put_field(mut wire, 0, field, from, to);
+  if not csv_field_valid(wire, 0, w_end) {
+    return 1;
+  }
+  let f_end = csv_field_end(wire, 0, w_end);
+  if f_end != w_end {
+    return 1;
+  }
+  let d_end = csv_unescape_field(mut dec, 0, wire, 0, f_end);
+  if d_end != to - from {
+    return 1;
+  }
+  let mut k: u64 = 0;
+  while k < d_end
+    invariant k <= d_end
+    decreases d_end - k
+  {
+    if dec[k] != field[from + k] {
+      return 1;
+    }
+    k = k + 1;
+  }
+  return 0;
+}
+
+fn main() {
+  let mut bad: u64 = 0;
+  bad = bad + check_rt("x", 0, 0);
+  bad = bad + check_rt("plain", 0, 5);
+  bad = bad + check_rt("a,b", 0, 3);
+  bad = bad + check_rt("say \"hi\"", 0, 8);
+  bad = bad + check_rt("\"", 0, 1);
+  bad = bad + check_rt("\"\"", 0, 2);
+  bad = bad + check_rt("line1\nline2", 0, 11);
+  let mut crlf = "crlf|\nhere";
+  crlf[4] = 13;
+  bad = bad + check_rt(crlf, 0, crlf.len);
+  let mut mix = "a,\"b\"|\nc";
+  mix[5] = 13;
+  bad = bad + check_rt(mix, 0, mix.len);
+  print(bad);
+}

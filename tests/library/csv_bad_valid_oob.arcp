@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/csv.arcp";
+
+fn main() {
+  let _ = csv_field_valid("abc", 0, 9);
+}

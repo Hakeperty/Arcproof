@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/csv.arcp";
+
+fn main() {
+  let _ = csv_needs_quote("abc", 2, 1);
+}

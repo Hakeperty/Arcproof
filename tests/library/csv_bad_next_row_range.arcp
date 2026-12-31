@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/csv.arcp";
+
+fn main() {
+  let _ = csv_next_row("ab", 2, 1);
+}

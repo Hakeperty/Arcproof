@@ -1,0 +1,33 @@
+// expect: proven
+use "library/csv.arcp";
+
+fn prove_unquoted_roundtrip(field: [u8], from: u64, to: u64, mut wire: [u8], mut out: [u8]) -> (ok: bool)
+  requires from <= to and to <= field.len
+  requires forall i in from..to: field[i] != 44 and field[i] != 34 and field[i] != 10 and field[i] != 13
+  requires wire.len >= to - from and out.len >= to - from
+  ensures ok
+{
+  let w_end = csv_put_field(mut wire, 0, field, from, to);
+  if w_end != to - from { return false; }
+  let f_end = csv_field_end(wire, 0, w_end);
+  if f_end != w_end { return false; }
+  let o_end = csv_unescape_field(mut out, 0, wire, 0, f_end);
+  if o_end != to - from { return false; }
+  let mut k: u64 = 0;
+  while k < to - from
+    invariant k <= to - from
+    decreases to - from - k
+  {
+    if out[k] != field[from + k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+fn main() {
+  let f = "hello world 123";
+  let mut wire = [0u8; 32];
+  let mut out = [0u8; 32];
+  let ok = prove_unquoted_roundtrip(f, 0, f.len, mut wire, mut out);
+  if ok { print("ok"); }
+}

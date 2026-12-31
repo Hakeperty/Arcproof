@@ -513,6 +513,47 @@ fn main() {
 
 Proven: all array bounds, slice bounds, `arg_parse_i64` / `arg_parse_u64` range guarantees (`lo <= val <= hi`), exact byte copy and slot updates in `args_push`, exact matching in `arg_matches_long_flag` / `arg_matches_long_eq`, and exact output bytes in `put_usage_header` when `out` has room. Note: `arg_find_flag` and `arg_find_option` cannot repeat the `forall` byte comparison over `buf[starts[idx] + 2 + i]` in their contract (AP0206); the byte match is checked inside the loop via `arg_matches_long_flag` / `arg_matches_long_eq` and verified by `tests/library/args_parse.arcp`.
 
+## csv: RFC 4180 CSV
+
+Read and write RFC 4180 CSV fields over byte slices `(t, from, to)`. Fields containing `,` (44), `"` (34), `\n` (10), or `\r` (13) are quoted with doubled quotes `""`.
+
+| Function | What it gives |
+|---|---|
+| `csv_is_special(c)` | whether byte `c` requires quoting (`,`, `"`, `\n`, `\r`) |
+| `csv_needs_quote(t, from, to)` | whether `t[from..to]` contains any special byte |
+| `csv_quote_count(t, from, to)` | number of `"` bytes in `t[from..to]` |
+| `csv_put_field(mut out, at, t, from, to)` | writes a field into `out`, quoting and doubling `"` when needed; saturates at `out.len` |
+| `csv_put_sep(mut out, at)` | writes `,` |
+| `csv_put_crlf(mut out, at)` | writes `\r\n` |
+| `csv_put_lf(mut out, at)` | writes `\n` |
+| `csv_field_end(t, from, to)` | index of the next unquoted `,`, `\r`, `\n`, or `to` |
+| `csv_field_valid(t, from, to)` | whether a raw field slice is syntactically valid RFC 4180 |
+| `csv_unescape_field(mut out, at, t, from, to)` | decodes a raw field (strips outer quotes, collapses `""` to `"`) |
+| `csv_next_row(t, from, to)` | skips `\r\n` (+2), `\n` (+1), or `\r` (+1) |
+| `csv_row_end(t, from, to)` | index of the next unquoted `\r`, `\n`, or `to` |
+
+```arcp file=csv.arcp
+use "library/csv.arcp";
+
+fn main() {
+  let mut wire = [0u8; 64];
+  let mut dec = [0u8; 64];
+  let src = "Ada, \"L.\"";
+  let w = csv_put_field(mut wire, 0, src, 0, src.len);
+  let fe = csv_field_end(wire, 0, w);
+  let d = csv_unescape_field(mut dec, 0, wire, 0, fe);
+  print(wire[0..w], " -> ", dec[0..d]);
+}
+```
+
+```text
+"Ada, ""L.""" -> Ada, "L."
+```
+
+Proven: all array and slice bounds, termination, exact `csv_needs_quote` and `csv_next_row` semantics, delimiter guarantees for `csv_field_end` and `csv_row_end`, opening quote for quoted `csv_put_field`, and the full unquoted round trip `csv_put_field` -> `csv_field_end` -> `csv_unescape_field` (verified in `tests/library/csv_roundtrip_unquoted.arcp`).
+
+**Tested, not proven:** the quoted-field round trip (escaping and unescaping arbitrary doubled `""` sequences in coupled loops) is tested rather than proven, in `tests/library/csv_roundtrip.arcp` (0 mismatches) and `tests/library/csv_parse_rfc4180.arcp`.
+
 ## json: reading and writing JSON
 
 `library/json.arcp` parses JSON (RFC 8259: objects, arrays, strings with escapes including `\uXXXX` and surrogate pairs, numbers, `true`, `false`, `null`, white space) into flat parallel arrays using an explicit stack instead of recursion.

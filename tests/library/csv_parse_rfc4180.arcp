@@ -1,0 +1,42 @@
+// expect: proven
+use "library/csv.arcp";
+
+fn main() {
+  let mut doc = "name,note|\n\"Ada, L.\",\"said \"\"hi\"\"\"|\nBob,\"a\nb\"\n";
+  // Replace '|' placeholders with CR (13) so we test real CRLF endings.
+  doc[9] = 13;
+  doc[34] = 13;
+  let mut dec = [0u8; 64];
+  let mut pos: u64 = 0;
+  let mut row: u64 = 0;
+  while pos < doc.len
+    invariant pos <= doc.len and row <= pos
+    decreases doc.len - pos
+  {
+    let r_end = csv_row_end(doc, pos, doc.len);
+    let mut fp = pos;
+    let mut col: u64 = 0;
+    let mut done = false;
+    while not done
+      invariant pos <= fp and fp <= r_end and col <= fp - pos
+      decreases (r_end - fp) + (if done { 0 } else { 1 })
+    {
+      let fe = csv_field_end(doc, fp, r_end);
+      let d_end = csv_unescape_field(mut dec, 0, doc, fp, fe);
+      print("r", row, "c", col, "=[", dec[0..d_end], "]");
+      if fe < r_end and doc[fe] == 44 {
+        fp = fe + 1;
+        col = col + 1;
+      } else {
+        done = true;
+      }
+    }
+    row = row + 1;
+    let next = csv_next_row(doc, r_end, doc.len);
+    if next <= pos {
+      pos = doc.len;
+    } else {
+      pos = next;
+    }
+  }
+}

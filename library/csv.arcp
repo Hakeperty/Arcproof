@@ -1,0 +1,306 @@
+// RFC 4180 CSV reading and writing over byte slices (t, from, to).
+// Bytes: ',' (44), '"' (34), '\n' (10), '\r' (13).
+// Quotes delimit fields containing commas, quotes, or line breaks.
+// Inside a quoted field, a literal quote is doubled as "".
+use "write.arcp";
+
+// Is byte `c` one that requires RFC 4180 quoting (',', '"', '\n', '\r')?
+fn csv_is_special(c: u8) -> (r: bool) = c == 44 or c == 34 or c == 10 or c == 13;
+
+// Does the field t[from..to] need quoting under RFC 4180?
+fn csv_needs_quote(t: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= t.len
+  ensures (not r) implies forall i in from..to: t[i] != 44 and t[i] != 34 and t[i] != 10 and t[i] != 13
+  ensures r == (not forall i in from..to: t[i] != 44 and t[i] != 34 and t[i] != 10 and t[i] != 13)
+{
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    invariant forall i in from..k: t[i] != 44 and t[i] != 34 and t[i] != 10 and t[i] != 13
+    decreases to - k
+  {
+    if csv_is_special(t[k]) {
+      return true;
+    }
+    k = k + 1;
+  }
+  return false;
+}
+
+// Count the number of '"' (34) bytes in t[from..to].
+fn csv_quote_count(t: [u8], from: u64, to: u64) -> (n: u64)
+  requires from <= to and to <= t.len
+  ensures n <= to - from
+  ensures n == 0 implies forall i in from..to: t[i] != 34
+{
+  let mut k = from;
+  let mut n: u64 = 0;
+  while k < to
+    invariant from <= k and k <= to
+    invariant n <= k - from
+    invariant n == 0 implies forall i in from..k: t[i] != 34
+    decreases to - k
+  {
+    if t[k] == 34 {
+      n = n + 1;
+    }
+    k = k + 1;
+  }
+  return n;
+}
+
+// Write a single CSV field t[from..to] into out[at..], quoting with RFC 4180 rules when needed.
+// Saturates at `out.len` if the buffer is too small.
+fn csv_put_field(mut out: [u8], at: u64, t: [u8], from: u64, to: u64) -> (end: u64)
+  requires at <= out.len and from <= to and to <= t.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+  ensures ((forall i in from..to: t[i] != 44 and t[i] != 34 and t[i] != 10 and t[i] != 13) and to - from <= out.len - at) implies (
+    end == at + (to - from) and forall i in 0..to - from: out[at + i] == t[from + i]
+  )
+  ensures ((not forall i in from..to: t[i] != 44 and t[i] != 34 and t[i] != 10 and t[i] != 13) and at < out.len) implies out[at] == 34
+{
+  if not csv_needs_quote(t, from, to) {
+    return put_part(mut out, at, t, from, to);
+  }
+  let mut w = put_byte(mut out, at, 34);
+  let mut k = from;
+  while k < to and w < out.len
+    invariant from <= k and k <= to and at <= w and w <= out.len
+    invariant at < out.len implies (w > at and out[at] == 34)
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in w..out.len: out[i] == old(out)[i]
+    decreases to - k
+  {
+    let c = t[k];
+    w = put_byte(mut out, w, c);
+    if c == 34 and w < out.len {
+      w = put_byte(mut out, w, 34);
+    }
+    k = k + 1;
+  }
+  w = put_byte(mut out, w, 34);
+  return w;
+}
+
+// Write a field separator ',' (44).
+fn csv_put_sep(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at < out.len implies end == at + 1 and out[at] == 44
+  ensures at == out.len implies end == at
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_byte(mut out, at, 44);
+}
+
+// Write an RFC 4180 CRLF line ending ("\r\n").
+fn csv_put_crlf(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 2 <= out.len implies (end == at + 2 and out[at] == 13 and out[at + 1] == 10)
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut w = put_byte(mut out, at, 13);
+  w = put_byte(mut out, w, 10);
+  return w;
+}
+
+// Write a Unix LF line ending ("\n").
+fn csv_put_lf(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at < out.len implies end == at + 1 and out[at] == 10
+  ensures at == out.len implies end == at
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_byte(mut out, at, 10);
+}
+
+// End index of one RFC 4180 field starting at `from` in t[from..to].
+// Stops at the terminating ',', '\r', '\n', or `to`.
+// Handles quoted fields with doubled quotes (""), embedded commas, and embedded line ends.
+fn csv_field_end(t: [u8], from: u64, to: u64) -> (end: u64)
+  requires from <= to and to <= t.len
+  ensures from <= end and end <= to
+  ensures end < to implies (t[end] == 44 or t[end] == 10 or t[end] == 13)
+  ensures (from < to and t[from] != 34) implies forall i in from..end: t[i] != 44 and t[i] != 10 and t[i] != 13
+{
+  if from == to {
+    return to;
+  }
+  if t[from] != 34 {
+    let mut k = from;
+    while k < to and t[k] != 44 and t[k] != 10 and t[k] != 13
+      invariant from <= k and k <= to
+      invariant forall i in from..k: t[i] != 44 and t[i] != 10 and t[i] != 13
+      decreases to - k
+    {
+      k = k + 1;
+    }
+    return k;
+  }
+  // Quoted field: skip opening quote and scan until unescaped closing quote.
+  let mut k = from + 1;
+  while k < to
+    invariant from + 1 <= k and k <= to
+    decreases to - k
+  {
+    if t[k] == 34 {
+      if k + 1 < to and t[k + 1] == 34 {
+        // Escaped quote ("").
+        k = k + 2;
+      } else {
+        // Closing quote found at k; advance past it to delimiter or `to`.
+        let mut e = k + 1;
+        while e < to and t[e] != 44 and t[e] != 10 and t[e] != 13
+          invariant k + 1 <= e and e <= to
+          decreases to - e
+        {
+          e = e + 1;
+        }
+        return e;
+      }
+    } else {
+      k = k + 1;
+    }
+  }
+  return to;
+}
+
+// Check whether a raw field slice t[from..to] is syntactically valid under RFC 4180.
+fn csv_field_valid(t: [u8], from: u64, to: u64) -> (ok: bool)
+  requires from <= to and to <= t.len
+  ensures (ok and (from == to or t[from] != 34)) implies forall i in from..to: t[i] != 34 and t[i] != 44 and t[i] != 10 and t[i] != 13
+  ensures (ok and from < to and t[from] == 34) implies (to - from >= 2 and t[to - 1] == 34)
+{
+  if from == to {
+    return true;
+  }
+  if t[from] != 34 {
+    let mut k = from;
+    while k < to
+      invariant from <= k and k <= to
+      invariant forall i in from..k: t[i] != 34 and t[i] != 44 and t[i] != 10 and t[i] != 13
+      decreases to - k
+    {
+      if csv_is_special(t[k]) {
+        return false;
+      }
+      k = k + 1;
+    }
+    return true;
+  }
+  // Quoted field: must have length >= 2 and end with '"'.
+  if to - from < 2 or t[to - 1] != 34 {
+    return false;
+  }
+  let mut k = from + 1;
+  while k < to - 1
+    invariant from + 1 <= k and k <= to - 1
+    decreases to - 1 - k
+  {
+    if t[k] == 34 {
+      if k + 1 >= to - 1 or t[k + 1] != 34 {
+        return false;
+      }
+      k = k + 2;
+    } else {
+      k = k + 1;
+    }
+  }
+  return true;
+}
+
+// Decode (unescape) a single raw RFC 4180 field t[from..to] into out[at..].
+// If quoted (starts and ends with '"' and length >= 2), strips outer quotes and collapses "" to ".
+// Otherwise copies the bytes verbatim.
+fn csv_unescape_field(mut out: [u8], at: u64, t: [u8], from: u64, to: u64) -> (end: u64)
+  requires at <= out.len and from <= to and to <= t.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+  ensures ((from == to or t[from] != 34) and to - from <= out.len - at) implies (
+    end == at + (to - from) and forall i in 0..to - from: out[at + i] == t[from + i]
+  )
+{
+  if to - from < 2 or t[from] != 34 or t[to - 1] != 34 {
+    return put_part(mut out, at, t, from, to);
+  }
+  let mut w = at;
+  let mut k = from + 1;
+  while k < to - 1 and w < out.len
+    invariant from + 1 <= k and k <= to - 1 and at <= w and w <= out.len
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in w..out.len: out[i] == old(out)[i]
+    decreases to - 1 - k
+  {
+    let c = t[k];
+    w = put_byte(mut out, w, c);
+    if c == 34 and k + 1 < to - 1 and t[k + 1] == 34 {
+      k = k + 2;
+    } else {
+      k = k + 1;
+    }
+  }
+  return w;
+}
+
+// Advance past a row terminator at `from` ("\r\n" -> +2, "\n" or "\r" -> +1, otherwise unchanged).
+fn csv_next_row(t: [u8], from: u64, to: u64) -> (next: u64)
+  requires from <= to and to <= t.len
+  ensures from <= next and next <= to
+  ensures from == to implies next == from
+  ensures (from + 1 < to and t[from] == 13 and t[from + 1] == 10) implies next == from + 2
+  ensures (from < to and t[from] == 10) implies next == from + 1
+  ensures (from < to and t[from] == 13 and (from + 1 == to or t[from + 1] != 10)) implies next == from + 1
+  ensures (from < to and t[from] != 10 and t[from] != 13) implies next == from
+{
+  if from == to {
+    return from;
+  }
+  if t[from] == 13 {
+    if from + 1 < to and t[from + 1] == 10 {
+      return from + 2;
+    }
+    return from + 1;
+  }
+  if t[from] == 10 {
+    return from + 1;
+  }
+  return from;
+}
+
+// End index of the current RFC 4180 row starting at `from` in t[from..to].
+// Stops at the first unquoted '\r' (13), '\n' (10), or `to`.
+fn csv_row_end(t: [u8], from: u64, to: u64) -> (end: u64)
+  requires from <= to and to <= t.len
+  ensures from <= end and end <= to
+  ensures end < to implies (t[end] == 10 or t[end] == 13)
+{
+  let mut k = from;
+  while k < to
+    invariant from <= k and k <= to
+    decreases to - k
+  {
+    let c = t[k];
+    if c == 10 or c == 13 {
+      return k;
+    }
+    if c == 34 {
+      let fe = csv_field_end(t, k, to);
+      if fe == k {
+        return k;
+      }
+      if fe < to and (t[fe] == 10 or t[fe] == 13) {
+        return fe;
+      }
+      k = fe;
+    } else {
+      k = k + 1;
+    }
+  }
+  return to;
+}

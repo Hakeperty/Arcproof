@@ -1,0 +1,12 @@
+// expect: proven
+use "library/csv.arcp";
+
+fn main() {
+  print(csv_field_valid("abc", 0, 3));
+  print(csv_field_valid("\"a\"\"b\"", 0, 6));
+  print(csv_field_valid("\"\"", 0, 2));
+  print(csv_field_valid("\"unterm", 0, 7));
+  print(csv_field_valid("\"a\"b\"", 0, 5));
+  print(csv_field_valid("a\"b", 0, 3));
+  print(csv_field_valid("a,b", 0, 3));
+}
