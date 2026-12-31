@@ -1,0 +1,4 @@
+usage: tool [options] <file>
+  -v, --verbose  enable extra output
+      --port  listen port
+

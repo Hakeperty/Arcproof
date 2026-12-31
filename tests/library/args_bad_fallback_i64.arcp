@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/args.arcp";
+
+fn main() {
+  let a = "50";
+  let _ = arg_parse_i64(a, 0, a.len, 10, 20, 5);
+}

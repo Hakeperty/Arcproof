@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/args.arcp";
+
+fn main() {
+  let buf = "abc";
+  let starts = [0u64; 2];
+  let ends = [1u64; 2];
+  let _ = arg_value_start(buf, starts, ends, 1, 1);
+}

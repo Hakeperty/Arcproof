@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/args.arcp";
+
+fn main() {
+  let mut out = [0u8; 8];
+  let _ = put_usage_header(mut out, 20, "app", "desc");
+}

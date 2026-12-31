@@ -1,0 +1,46 @@
+// expect: proven
+use "library/args.arcp";
+
+fn main() {
+  let mut buf = [0u8; 256];
+  let mut starts = [0u64; 8];
+  let mut ends = [0u64; 8];
+  let mut pos: u64 = 0;
+  let mut count: u64 = 0;
+
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "-v", 2); count = count + 1;
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "--port", 6); count = count + 1;
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "9000", 4); count = count + 1;
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "--host=localhost", 16); count = count + 1;
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "--", 2); count = count + 1;
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "--literal", 9); count = count + 1;
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "input.txt", 9); count = count + 1;
+
+  let sv = arg_find_short(buf, starts, ends, count, 118);
+  let fl = arg_find_flag(buf, starts, ends, count, "literal");
+  let op = arg_find_option(buf, starts, ends, count, "port");
+  let oh = arg_find_option(buf, starts, ends, count, "host");
+  let p0 = arg_find_positional(buf, starts, ends, count, 0);
+  let p1 = arg_find_positional(buf, starts, ends, count, 1);
+  let p2 = arg_find_positional(buf, starts, ends, count, 2);
+
+  print("sv=", sv, " fl=", fl, " count=", count);
+  if op < count {
+    let vs = arg_value_start(buf, starts, ends, count, op);
+    let ve = arg_value_end(buf, starts, ends, count, op);
+    if vs <= ve {
+      let port = arg_parse_u64(buf, vs, ve, 1, 65535, 80);
+      print("port=[", buf[vs..ve], "] parsed=", port);
+    }
+  }
+  if oh < count {
+    let vs = arg_value_start(buf, starts, ends, count, oh);
+    let ve = arg_value_end(buf, starts, ends, count, oh);
+    if vs <= ve {
+      print("host=[", buf[vs..ve], "]");
+    }
+  }
+  if p0 < count { print("pos0=[", buf[starts[p0]..ends[p0]], "]"); }
+  if p1 < count { print("pos1=[", buf[starts[p1]..ends[p1]], "]"); }
+  if p2 < count { print("pos2=[", buf[starts[p2]..ends[p2]], "]"); }
+}

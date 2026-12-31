@@ -1,0 +1,381 @@
+// Command-line argument parsing over packed byte buffers.
+// `main` receives at most 14 fixed-size texts (e.g. `a1: [u8; 256] = ""`).
+// Use `args_push` to pack the non-empty ones into `(buf, starts, ends, count)`,
+// then query flags (`-x`, `--name`), options (`--name value`, `--name=value`),
+// positional arguments, range-checked integers, and format usage text.
+use "text.arcp";
+use "read.arcp";
+use "write.arcp";
+
+// Length of a fixed-size text passed to `main` (stops at the first 0 byte).
+fn arg_len(a: [u8]) -> (n: u64)
+  ensures n <= a.len
+  ensures forall i in 0..n: a[i] != 0
+  ensures n < a.len implies a[n] == 0
+{
+  return text_end(a);
+}
+
+// Append `arg[0..len]` into the packed argument table `(buf, starts, ends)` at slot `count` and byte offset `pos`.
+// Returns the new byte offset `new_pos`. Caller increments `count` by 1.
+fn args_push(mut buf: [u8], pos: u64, mut starts: [u64], mut ends: [u64], count: u64, arg: [u8], len: u64) -> (new_pos: u64)
+  requires pos <= buf.len and len <= arg.len and len <= buf.len - pos
+  requires count < starts.len and count < ends.len
+  ensures new_pos == pos + len and new_pos <= buf.len
+  ensures starts[count] == pos and ends[count] == pos + len
+  ensures forall i in 0..len: buf[pos + i] == arg[i]
+  ensures forall i in 0..pos: buf[i] == old(buf)[i]
+  ensures forall i in 0..count: starts[i] == old(starts)[i]
+  ensures forall i in 0..count: ends[i] == old(ends)[i]
+{
+  let mut k: u64 = 0;
+  while k < len
+    invariant k <= len and pos + k <= buf.len
+    invariant forall i in 0..k: buf[pos + i] == arg[i]
+    invariant forall i in 0..pos: buf[i] == old(buf)[i]
+    decreases len - k
+  {
+    buf[pos + k] = arg[k];
+    k = k + 1;
+  }
+  starts[count] = pos;
+  ends[count] = pos + len;
+  return pos + len;
+}
+
+// Is buf[from..to] exactly "--"?
+fn arg_is_double_dash(buf: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= buf.len
+  ensures r == (to - from == 2 and buf[from] == 45 and buf[from + 1] == 45)
+{
+  return to - from == 2 and buf[from] == 45 and buf[from + 1] == 45;
+}
+
+// Is buf[from..to] a long option starting with "--" and at least one non-'-' character?
+fn arg_is_long(buf: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= buf.len
+  ensures r == (to - from >= 3 and buf[from] == 45 and buf[from + 1] == 45 and buf[from + 2] != 45)
+{
+  return to - from >= 3 and buf[from] == 45 and buf[from + 1] == 45 and buf[from + 2] != 45;
+}
+
+// Is buf[from..to] a short option "-x" (two bytes, '-' followed by non-'-')?
+fn arg_is_short(buf: [u8], from: u64, to: u64) -> (r: bool)
+  requires from <= to and to <= buf.len
+  ensures r == (to - from == 2 and buf[from] == 45 and buf[from + 1] != 45)
+{
+  return to - from == 2 and buf[from] == 45 and buf[from + 1] != 45;
+}
+
+// Is buf[from..to] exactly "--<name>"?
+fn arg_matches_long_flag(buf: [u8], from: u64, to: u64, name: [u8]) -> (r: bool)
+  requires from <= to and to <= buf.len
+  ensures r == (to - from >= 2 and to - from - 2 == name.len and buf[from] == 45 and buf[from + 1] == 45 and forall i in 0..name.len: buf[from + 2 + i] == name[i])
+{
+  if to - from < 2 or to - from - 2 != name.len {
+    return false;
+  }
+  if buf[from] != 45 or buf[from + 1] != 45 {
+    return false;
+  }
+  return is_word(buf, from + 2, to, name);
+}
+
+// Does buf[from..to] start with "--<name>="?
+fn arg_matches_long_eq(buf: [u8], from: u64, to: u64, name: [u8]) -> (r: bool)
+  requires from <= to and to <= buf.len
+  ensures r == (
+    name.len < to - from and
+    to - from - name.len >= 3 and
+    buf[from] == 45 and buf[from + 1] == 45 and
+    (forall i in 0..name.len: buf[from + 2 + i] == name[i]) and
+    buf[from + 2 + name.len] == 61
+  )
+{
+  if name.len >= to - from or to - from - name.len < 3 {
+    return false;
+  }
+  if buf[from] != 45 or buf[from + 1] != 45 {
+    return false;
+  }
+  if buf[from + 2 + name.len] != 61 {
+    return false;
+  }
+  return is_word(buf, from + 2, from + 2 + name.len, name);
+}
+
+// Find the index of long flag "--<name>" before any "--" separator, or `count` if not found.
+fn arg_find_flag(buf: [u8], starts: [u64], ends: [u64], count: u64, name: [u8]) -> (idx: u64)
+  requires count <= starts.len and count <= ends.len
+  requires forall i in 0..count: starts[i] <= ends[i] and ends[i] <= buf.len
+  ensures idx <= count
+  ensures idx < count implies (
+    ends[idx] - starts[idx] >= 2 and
+    ends[idx] - starts[idx] - 2 == name.len and
+    buf[starts[idx]] == 45 and buf[starts[idx] + 1] == 45
+  )
+{
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count
+    decreases count - k
+  {
+    let s = starts[k];
+    let e = ends[k];
+    if arg_is_double_dash(buf, s, e) {
+      return count;
+    }
+    if arg_matches_long_flag(buf, s, e, name) {
+      return k;
+    }
+    k = k + 1;
+  }
+  return count;
+}
+
+// Find the index of short flag "-<ch>" before any "--" separator, or `count` if not found.
+fn arg_find_short(buf: [u8], starts: [u64], ends: [u64], count: u64, ch: u8) -> (idx: u64)
+  requires count <= starts.len and count <= ends.len
+  requires forall i in 0..count: starts[i] <= ends[i] and ends[i] <= buf.len
+  ensures idx <= count
+  ensures idx < count implies (
+    ends[idx] - starts[idx] == 2 and
+    buf[starts[idx]] == 45 and buf[starts[idx] + 1] == ch
+  )
+{
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count
+    decreases count - k
+  {
+    let s = starts[k];
+    let e = ends[k];
+    if arg_is_double_dash(buf, s, e) {
+      return count;
+    }
+    if e - s == 2 and buf[s] == 45 and buf[s + 1] == ch {
+      return k;
+    }
+    k = k + 1;
+  }
+  return count;
+}
+
+// Find the index of option "--<name>=value" or "--<name> value" before any "--" separator.
+// Returns `count` if not found (or if "--<name>" is the very last argument with no value).
+fn arg_find_option(buf: [u8], starts: [u64], ends: [u64], count: u64, name: [u8]) -> (idx: u64)
+  requires count <= starts.len and count <= ends.len
+  requires forall i in 0..count: starts[i] <= ends[i] and ends[i] <= buf.len
+  ensures idx <= count
+  ensures idx < count implies (
+    (
+      name.len < ends[idx] - starts[idx] and
+      ends[idx] - starts[idx] - name.len >= 3 and
+      buf[starts[idx]] == 45 and buf[starts[idx] + 1] == 45 and
+      buf[starts[idx] + 2 + name.len] == 61
+    ) or (
+      idx + 1 < count and
+      ends[idx] - starts[idx] >= 2 and
+      ends[idx] - starts[idx] - 2 == name.len and
+      buf[starts[idx]] == 45 and buf[starts[idx] + 1] == 45
+    )
+  )
+{
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count
+    decreases count - k
+  {
+    let s = starts[k];
+    let e = ends[k];
+    if arg_is_double_dash(buf, s, e) {
+      return count;
+    }
+    if arg_matches_long_eq(buf, s, e, name) {
+      return k;
+    }
+    if arg_matches_long_flag(buf, s, e, name) and k + 1 < count {
+      return k;
+    }
+    k = k + 1;
+  }
+  return count;
+}
+
+// Start byte index of the value for an option returned by `arg_find_option` at `idx`.
+// For "--name=value", returns the index right after '='.
+// For "--name value", returns `starts[idx + 1]`.
+fn arg_value_start(buf: [u8], starts: [u64], ends: [u64], count: u64, idx: u64) -> (v_from: u64)
+  requires count <= starts.len and count <= ends.len and idx < count
+  requires forall i in 0..count: starts[i] <= ends[i] and ends[i] <= buf.len
+  ensures v_from <= buf.len
+{
+  let s = starts[idx];
+  let e = ends[idx];
+  let eq = find_byte(buf, s, e, 61);
+  if eq < e {
+    return eq + 1;
+  }
+  if idx + 1 < count {
+    return starts[idx + 1];
+  }
+  return e;
+}
+
+// End byte index of the value for an option returned by `arg_find_option` at `idx`.
+fn arg_value_end(buf: [u8], starts: [u64], ends: [u64], count: u64, idx: u64) -> (v_to: u64)
+  requires count <= starts.len and count <= ends.len and idx < count
+  requires forall i in 0..count: starts[i] <= ends[i] and ends[i] <= buf.len
+  ensures v_to <= buf.len
+{
+  let s = starts[idx];
+  let e = ends[idx];
+  let eq = find_byte(buf, s, e, 61);
+  if eq < e {
+    return e;
+  }
+  if idx + 1 < count {
+    return ends[idx + 1];
+  }
+  return e;
+}
+
+// Find the `which`-th positional argument (0-indexed).
+// Arguments starting with '-' before "--" are treated as options and skipped.
+// After "--", every remaining argument is positional.
+// Returns `count` if there are fewer than `which + 1` positional arguments.
+fn arg_find_positional(buf: [u8], starts: [u64], ends: [u64], count: u64, which: u64) -> (idx: u64)
+  requires count <= starts.len and count <= ends.len
+  requires forall i in 0..count: starts[i] <= ends[i] and ends[i] <= buf.len
+  ensures idx <= count
+{
+  let mut k: u64 = 0;
+  let mut seen: u64 = 0;
+  let mut after_sep = false;
+  while k < count
+    invariant k <= count and seen <= which
+    decreases count - k
+  {
+    let s = starts[k];
+    let e = ends[k];
+    if not after_sep and arg_is_double_dash(buf, s, e) {
+      after_sep = true;
+    } else if after_sep or not (e > s and buf[s] == 45 and e - s >= 2) {
+      if seen == which {
+        return k;
+      }
+      seen = seen + 1;
+    }
+    k = k + 1;
+  }
+  return count;
+}
+
+// Is buf[from..to] a signed whole number within [lo, hi]?
+fn arg_i64_in_range(buf: [u8], from: u64, to: u64, lo: i64, hi: i64) -> (ok: bool)
+  requires from <= to and to <= buf.len and lo <= hi
+  ensures ok implies from < to
+{
+  if not is_whole(buf, from, to) {
+    return false;
+  }
+  let v = whole_of(buf, from, to);
+  return lo <= v and v <= hi;
+}
+
+// Parse buf[from..to] as a signed whole number in [lo, hi], returning `fallback` if invalid or out of range.
+fn arg_parse_i64(buf: [u8], from: u64, to: u64, lo: i64, hi: i64, fallback: i64) -> (val: i64)
+  requires from <= to and to <= buf.len and lo <= hi and lo <= fallback and fallback <= hi
+  ensures lo <= val and val <= hi
+{
+  if not is_whole(buf, from, to) {
+    return fallback;
+  }
+  let v = whole_of(buf, from, to);
+  if lo <= v and v <= hi {
+    return v;
+  }
+  return fallback;
+}
+
+// Is buf[from..to] an unsigned whole number within [lo, hi]?
+fn arg_u64_in_range(buf: [u8], from: u64, to: u64, lo: u64, hi: u64) -> (ok: bool)
+  requires from <= to and to <= buf.len and lo <= hi
+  ensures ok implies from < to
+{
+  if not is_u64(buf, from, to) {
+    return false;
+  }
+  let v = u64_of(buf, from, to);
+  return lo <= v and v <= hi;
+}
+
+// Parse buf[from..to] as an unsigned whole number in [lo, hi], returning `fallback` if invalid or out of range.
+fn arg_parse_u64(buf: [u8], from: u64, to: u64, lo: u64, hi: u64, fallback: u64) -> (val: u64)
+  requires from <= to and to <= buf.len and lo <= hi and lo <= fallback and fallback <= hi
+  ensures lo <= val and val <= hi
+{
+  if not is_u64(buf, from, to) {
+    return fallback;
+  }
+  let v = u64_of(buf, from, to);
+  if lo <= v and v <= hi {
+    return v;
+  }
+  return fallback;
+}
+
+// Write "usage: <prog> <summary>\n" into `out` at `at`. Saturates at `out.len`.
+fn put_usage_header(mut out: [u8], at: u64, prog: [u8], summary: [u8]) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+  ensures (summary.len == 0 and prog.len <= out.len - at and 8 <= out.len - at - prog.len) implies (
+    end == at + 7 + prog.len + 1 and
+    out[at] == 117 and out[at + 1] == 115 and out[at + 2] == 97 and out[at + 3] == 103 and out[at + 4] == 101 and out[at + 5] == 58 and out[at + 6] == 32 and
+    (forall i in 0..prog.len: out[at + 7 + i] == prog[i]) and
+    out[at + 7 + prog.len] == 10
+  )
+  ensures (summary.len > 0 and prog.len <= out.len - at and summary.len <= out.len - at - prog.len and 9 <= out.len - at - prog.len - summary.len) implies (
+    end == at + 7 + prog.len + 1 + summary.len + 1 and
+    out[at] == 117 and out[at + 1] == 115 and out[at + 2] == 97 and out[at + 3] == 103 and out[at + 4] == 101 and out[at + 5] == 58 and out[at + 6] == 32 and
+    (forall i in 0..prog.len: out[at + 7 + i] == prog[i]) and
+    out[at + 7 + prog.len] == 32 and
+    (forall i in 0..summary.len: out[at + 7 + prog.len + 1 + i] == summary[i]) and
+    out[at + 7 + prog.len + 1 + summary.len] == 10
+  )
+{
+  let mut k = put_text(mut out, at, "usage: ");
+  k = put_text(mut out, k, prog);
+  if summary.len > 0 {
+    k = put_byte(mut out, k, 32);
+    k = put_text(mut out, k, summary);
+  }
+  k = put_byte(mut out, k, 10);
+  return k;
+}
+
+// Write one usage line: "  -x, --<name>  <desc>\n" (or "      --<name>  <desc>\n" if short_ch == 0).
+fn put_usage_option(mut out: [u8], at: u64, short_ch: u8, name: [u8], desc: [u8]) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = at;
+  if short_ch != 0 {
+    k = put_text(mut out, k, "  -");
+    k = put_byte(mut out, k, short_ch);
+    k = put_text(mut out, k, ", --");
+  } else {
+    k = put_text(mut out, k, "      --");
+  }
+  k = put_text(mut out, k, name);
+  if desc.len > 0 {
+    k = put_text(mut out, k, "  ");
+    k = put_text(mut out, k, desc);
+  }
+  k = put_byte(mut out, k, 10);
+  return k;
+}

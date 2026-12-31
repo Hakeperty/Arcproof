@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/args.arcp";
+
+fn main() {
+  let mut buf = [0u8; 4];
+  let mut starts = [0u64; 2];
+  let mut ends = [0u64; 2];
+  let _ = args_push(mut buf, 0, mut starts, mut ends, 0, "hello", 5);
+}

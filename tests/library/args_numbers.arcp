@@ -1,0 +1,28 @@
+// expect: proven
+use "library/args.arcp";
+
+fn check_parse_i64(buf: [u8], from: u64, to: u64) -> (v: i64)
+  requires from <= to and to <= buf.len
+  ensures 1 <= v and v <= 65535
+{
+  return arg_parse_i64(buf, from, to, 1, 65535, 8080);
+}
+
+fn check_parse_u64(buf: [u8], from: u64, to: u64) -> (v: u64)
+  requires from <= to and to <= buf.len
+  ensures 0 <= v and v <= 100
+{
+  return arg_parse_u64(buf, from, to, 0, 100, 50);
+}
+
+fn main() {
+  let a = "80";
+  let b = "99999";
+  let c = "-5";
+  let d = "abc";
+  let r1 = check_parse_i64(a, 0, a.len);
+  let r2 = check_parse_i64(b, 0, b.len);
+  let r3 = check_parse_u64(c, 0, c.len);
+  let r4 = check_parse_u64(d, 0, d.len);
+  print(r1, " ", r2, " ", r3, " ", r4);
+}

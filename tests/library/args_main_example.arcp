@@ -1,0 +1,26 @@
+// expect: proven
+use "library/args.arcp";
+
+fn main(a1: [u8; 64] = "", a2: [u8; 64] = "") {
+  let mut buf = [0u8; 256];
+  let mut starts = [0u64; 4];
+  let mut ends = [0u64; 4];
+  let mut pos: u64 = 0;
+  let mut count: u64 = 0;
+
+  let l1 = arg_len(a1);
+  if l1 > 0 and l1 <= buf.len - pos and count < starts.len {
+    pos = args_push(mut buf, pos, mut starts, mut ends, count, a1, l1);
+    count = count + 1;
+  }
+  let l2 = arg_len(a2);
+  if l2 > 0 and l2 <= buf.len - pos and count < starts.len {
+    pos = args_push(mut buf, pos, mut starts, mut ends, count, a2, l2);
+    count = count + 1;
+  }
+  if arg_find_flag(buf, starts, ends, count, "help") < count {
+    let mut out = [0u8; 128];
+    let n = put_usage_header(mut out, 0, "demo", "[--help]");
+    print(out[0..n]);
+  }
+}

@@ -1,0 +1,10 @@
+// expect: proven
+use "library/args.arcp";
+
+fn main() {
+  let mut out = [0u8; 256];
+  let mut k = put_usage_header(mut out, 0, "tool", "[options] <file>");
+  k = put_usage_option(mut out, k, 118, "verbose", "enable extra output");
+  k = put_usage_option(mut out, k, 0, "port", "listen port");
+  print(out[0..k]);
+}

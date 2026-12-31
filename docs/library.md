@@ -459,6 +459,60 @@ fn main() {
 
 Proven: `date_from_days` returns a valid date in years 1 to 9999 with `1 <= d.day <= days_in_month(d.year, d.month)` and satisfies the exact round trip `days_from_date(date_from_days(days)) == days` (via step-by-step helpers `yoe_from_doe`, `doy_from_doe_yoe`, `mp_from_doy`, `day_from_doy_mp`, and `era_yoe_to_y`). `put_weekday_name`, `put_month_name`, `put_two_digits`, `put_four_digits`, and `put_http_date_parts` prove every output byte exactly; `put_http_date` delegates directly to `put_http_date_parts`.
 
+## args: command-line options
+
+Because `main` receives at most 14 fixed-size texts (e.g. `a1: [u8; 256] = ""`), `args.arcp` packs non-empty arguments into `(buf, starts, ends, count)` and parses flags, options, positionals, range-checked numbers, and usage lines.
+
+| Function | What it gives |
+|---|---|
+| `arg_len(a)` | length of a fixed-size text up to the first 0 byte |
+| `args_push(mut buf, pos, mut starts, mut ends, count, arg, len)` | copies `arg[0..len]` into slot `count` at byte offset `pos`; returns new `pos` |
+| `arg_is_double_dash(buf, from, to)` | whether `buf[from..to]` is `--` |
+| `arg_is_long(buf, from, to)` | whether `buf[from..to]` starts with `--` followed by a non-`-` byte |
+| `arg_is_short(buf, from, to)` | whether `buf[from..to]` is `-x` (2 bytes, second not `-`) |
+| `arg_matches_long_flag(buf, from, to, name)` | whether `buf[from..to]` is `--<name>` |
+| `arg_matches_long_eq(buf, from, to, name)` | whether `buf[from..to]` starts with `--<name>=` |
+| `arg_find_flag(buf, starts, ends, count, name)` | index of `--<name>` before `--`, or `count` |
+| `arg_find_short(buf, starts, ends, count, ch)` | index of `-<ch>` before `--`, or `count` |
+| `arg_find_option(buf, starts, ends, count, name)` | index of `--<name>=value` or `--<name> value` before `--`, or `count` |
+| `arg_value_start(buf, starts, ends, count, idx)` | start byte index of the option's value in `buf` |
+| `arg_value_end(buf, starts, ends, count, idx)` | end byte index of the option's value in `buf` |
+| `arg_find_positional(buf, starts, ends, count, which)` | index of the `which`-th positional argument (0-indexed; everything after `--` is positional) |
+| `arg_i64_in_range(buf, from, to, lo, hi)` | whether `buf[from..to]` is a signed whole number in `[lo, hi]` |
+| `arg_parse_i64(buf, from, to, lo, hi, fallback)` | parses signed whole number in `[lo, hi]`, else `fallback` |
+| `arg_u64_in_range(buf, from, to, lo, hi)` | whether `buf[from..to]` is an unsigned whole number in `[lo, hi]` |
+| `arg_parse_u64(buf, from, to, lo, hi, fallback)` | parses unsigned whole number in `[lo, hi]`, else `fallback` |
+| `put_usage_header(mut out, at, prog, summary)` | writes `usage: <prog> <summary>\n` |
+| `put_usage_option(mut out, at, short_ch, name, desc)` | writes `  -x, --<name>  <desc>\n` (or without `-x, ` when `short_ch == 0`) |
+
+```arcp file=args.arcp
+use "library/args.arcp";
+
+fn main() {
+  let mut buf = [0u8; 128];
+  let mut starts = [0u64; 4];
+  let mut ends = [0u64; 4];
+  let mut pos: u64 = 0;
+  let mut count: u64 = 0;
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "-v", 2); count = count + 1;
+  pos = args_push(mut buf, pos, mut starts, mut ends, count, "--port=8080", 11); count = count + 1;
+  let opt = arg_find_option(buf, starts, ends, count, "port");
+  if opt < count {
+    let vs = arg_value_start(buf, starts, ends, count, opt);
+    let ve = arg_value_end(buf, starts, ends, count, opt);
+    if vs <= ve {
+      print(arg_parse_u64(buf, vs, ve, 1, 65535, 80));
+    }
+  }
+}
+```
+
+```text
+8080
+```
+
+Proven: all array bounds, slice bounds, `arg_parse_i64` / `arg_parse_u64` range guarantees (`lo <= val <= hi`), exact byte copy and slot updates in `args_push`, exact matching in `arg_matches_long_flag` / `arg_matches_long_eq`, and exact output bytes in `put_usage_header` when `out` has room. Note: `arg_find_flag` and `arg_find_option` cannot repeat the `forall` byte comparison over `buf[starts[idx] + 2 + i]` in their contract (AP0206); the byte match is checked inside the loop via `arg_matches_long_flag` / `arg_matches_long_eq` and verified by `tests/library/args_parse.arcp`.
+
 ## json: reading and writing JSON
 
 `library/json.arcp` parses JSON (RFC 8259: objects, arrays, strings with escapes including `\uXXXX` and surrogate pairs, numbers, `true`, `false`, `null`, white space) into flat parallel arrays using an explicit stack instead of recursion.
