@@ -44,7 +44,14 @@ fn f_end(toks: [u64], i: u64) -> (r: u64) {
 }
 
 fn f_is_clause(k: u64) -> (r: bool) = k == P_K_REQUIRES or k == P_K_ENSURES or k == P_K_INVARIANT or k == P_K_DECREASES;
+fn f_is_type(k: u64) -> (r: bool) = k == P_K_STRUCT or k == P_K_STRUCTTOP or k == P_K_ENUM or k == P_K_ENUMTOP;
 fn f_is_name(k: u64) -> (r: bool) = k >= P_K_NAME and k != P_K_IN;
+
+// Does a struct value `{ field: value, ... }` start at token i?
+fn f_is_struct_val(w: [u64], i: u64, last: u64) -> (r: bool) {
+  if f_code(w, i) != P_K_LBRACE or f_more(i, 2) >= last { return false; }
+  return f_is_name(f_code(w, f_more(i, 1))) and f_code(w, f_more(i, 2)) == P_K_COLON;
+}
 
 // Can a value end with this token? Then a `-` behind it takes away.
 fn f_ends_value(k: u64) -> (r: bool) =
@@ -100,6 +107,8 @@ fn f_flat(toks: [u64], w: [u64], first: u64, last: u64, indent: u64) -> (r: bool
     } else if k == P_K_LBRACE {
       if waiting > 0 {
         waiting = f_less(waiting, 1);
+        nest = f_more(nest, 1);
+      } else if f_is_struct_val(w, i, last) {
         nest = f_more(nest, 1);
       } else {
         inside = true;
@@ -206,6 +215,39 @@ fn f_new_line(o: [u8], empty: bool, indent: u64) -> (r: [u8; o.len]) {
   return r;
 }
 
+// Can the struct value starting at `{` (token `first`) stand on one line when starting at column `col`?
+fn f_struct_flat(t: [u8], toks: [u64], w: [u64], first: u64, last: u64, col: u64) -> (r: bool) {
+  let mut wide = col;
+  let mut nest: u64 = 0;
+  let mut before: u64 = 0;
+  let mut minus = false;
+  let mut behind = f_start(toks, first);
+  let mut i = first;
+  while i < last
+    decreases last - i
+  {
+    let k = f_code(w, i);
+    let from = f_start(toks, i);
+    let end = f_end(toks, i);
+    if i > first and f_comment(t, behind, from) < from { return false; }
+    if i > first and not minus and f_space(before, k) { wide = f_more(wide, 1); }
+    wide = f_more(wide, f_less(end, from));
+    if wide > F_WIDE or f_is_clause(k) or k == P_K_WHILE or k == P_K_SEMI { return false; }
+    minus = k == P_K_MINUS and not f_ends_value(before);
+    if k == P_K_LBRACE or k == P_K_LPAREN or k == P_K_LBRACK {
+      nest = f_more(nest, 1);
+    } else if k == P_K_RBRACE or k == P_K_RPAREN or k == P_K_RBRACK {
+      if nest == 0 { return false; }
+      nest = f_less(nest, 1);
+      if nest == 0 and k == P_K_RBRACE { return true; }
+    }
+    before = k;
+    behind = end;
+    i += 1;
+  }
+  return false;
+}
+
 // Writes the program. In front of a comment behind code stands F_MARK: f_align makes spaces of it.
 fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], shut: [u64]) -> (r: [u8; o.len]) {
   let mut r = o;
@@ -222,6 +264,12 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
   let mut function = false;
   let mut flat = false;
   let mut flat_level: u64 = 0;
+  let mut flat_nest: u64 = 0;
+  let mut flat_struct = false;
+  let mut type_head = false;  // between `struct`/`enum` and its `{`
+  let mut type_body = false;  // inside the `{ ... }` of a `struct`/`enum`
+  let mut type_level: u64 = 0;
+  let mut col: u64 = 0;       // current column on the output line
   let mut large = false;  // the function before takes more than one line
   let mut minus = false;
   let mut before: u64 = 0;
@@ -236,7 +284,8 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
     let base = f_more(level, level);
     let next = f_code(w, i + 1);
     let started = fresh and k != P_K_RBRACE and i < last;
-    let block = k == P_K_LBRACE and waiting == 0;
+    let struct_val = not type_head and not type_body and f_is_struct_val(w, i, last);
+    let block = k == P_K_LBRACE and waiting == 0 and not struct_val;
     // Where it goes.
     let mut breaks = false;
     let mut indent = on;
@@ -251,10 +300,12 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
       if started {
         clauses = false;
         function = k == P_K_FN;
+        type_head = f_is_type(k);
         on = f_more(base, if function or k == P_K_IF or k == P_K_WHILE { 4 } else { 2 });
         if function or k == P_K_IF {
           flat = f_flat(toks, w, i, last, base);
           flat_level = level;
+          flat_struct = false;
           large_now = function and not flat;
         }
       }
@@ -269,6 +320,7 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
       if clauses and function {
         flat = f_flat(toks, w, i, last, base);
         flat_level = level;
+        flat_struct = false;
       }
     } else if chain {
       indent = base;
@@ -277,6 +329,7 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
       indent = f_more(base, 2);
     } else {
       breaks = f_breaks(w, i) and not flat and k != P_K_SEMI and k != P_K_COMMA;
+      if type_body and nest == 0 and level == f_more(type_level, 1) and k == P_K_RBRACE { indent = f_less(base, 2); }
       if nest > 0 and (k == P_K_RPAREN or k == P_K_RBRACK or k == P_K_RBRACE) { indent = f_at(close, nest - 1); }
     }
     // The comments before it.
@@ -323,10 +376,20 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
       if breaks {
         r = f_new_line(r, needed or started and not first and f_empty_line(t, at, from), indent);
         line = indent;
+        col = indent;
       } else if i > 0 and not minus and f_space(before, k) {
         r = e_add_byte(r, 32);
+        col = f_more(col, 1);
       }
       r = e_add_part(r, t, from, end);
+      let tok_col = col;
+      col = f_more(col, f_less(end, from));
+      if struct_val and not flat and f_struct_flat(t, toks, w, i, last, tok_col) {
+        flat = true;
+        flat_level = level;
+        flat_nest = nest;
+        flat_struct = true;
+      }
     }
     // What follows.
     if started and level == 0 { large = large_now; }
@@ -340,9 +403,9 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
       if was_chain { chain = true; } else if next == P_K_LBRACE { waiting = f_more(waiting, 1); }
     }
     if opens {
-      if k == P_K_LBRACE { waiting = f_less(waiting, 1); }
+      if k == P_K_LBRACE and not struct_val { waiting = f_less(waiting, 1); }
       was = f_put(was, nest, on);
-      if f_breaks(w, i + 1) {
+      if f_breaks(w, i + 1) and not (flat_struct and level == flat_level and nest == flat_nest) {
         close = f_put(close, nest, line);
         on = f_more(line, 2);
       } else {
@@ -352,18 +415,30 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
     } else if nest > 0 and (k == P_K_RPAREN or k == P_K_RBRACK or k == P_K_RBRACE) {
       nest = f_less(nest, 1);
       on = f_at(was, nest);
+      if flat_struct and k == P_K_RBRACE and level == flat_level and nest == flat_nest {
+        flat = false;
+        flat_struct = false;
+      }
     } else if block {
+      if type_head {
+        type_body = true;
+        type_level = level;
+        type_head = false;
+      }
       level = f_more(level, 1);
       fresh = true;
       clauses = false;
     } else if k == P_K_RBRACE {
       level = f_less(level, 1);
+      if type_body and level == type_level { type_body = false; }
       chain = next == P_K_ELSE;
       fresh = not chain;
-      if fresh and level == flat_level { flat = false; }
+      if fresh and level == flat_level and not flat_struct { flat = false; }
     } else if k == P_K_SEMI and nest == 0 {
       fresh = true;
-      if level == flat_level { flat = false; }
+      if level == flat_level and not flat_struct { flat = false; }
+    } else if k == P_K_COMMA and type_body and nest == 0 and level == f_more(type_level, 1) {
+      fresh = true;
     }
     before = k;
     behind = end;

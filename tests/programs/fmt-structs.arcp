@@ -1,0 +1,38 @@
+// Test for `arcproof fmt` on struct definitions, enum struct variants and struct values.
+
+struct Point {
+  x: i64,
+  y: i64,
+}
+
+struct Line {
+  start: Point,
+  end: Point,
+}
+
+fn make_point(x: i64, y: i64) -> (r: Point)
+  ensures r.x == x and r.y == y
+{
+  return Point { x: x, y: y };
+}
+
+fn origin() -> (r: Point) { return Point { x: 0, y: 0 }; }
+
+fn shift(p: Point, dx: i64, dy: i64) -> (r: Point)
+  requires p.x >= -1000 and p.x <= 1000 and p.y >= -1000 and p.y <= 1000
+  requires dx >= -100 and dx <= 100 and dy >= -100 and dy <= 100
+  ensures r.x == p.x + dx and r.y == p.y + dy
+{
+  return Point { x: p.x + dx, y: p.y + dy };
+}
+
+fn main() {
+  let a = origin();
+  let b = make_point(3, 4);
+  let c = shift(b, 1, -2);
+  let seg = Line { start: a, end: c };
+  print(seg.start.x);
+  print(seg.start.y);
+  print(seg.end.x);
+  print(seg.end.y);
+}
