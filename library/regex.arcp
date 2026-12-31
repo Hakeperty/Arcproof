@@ -236,6 +236,10 @@ fn regex_compile(
   ensures r.nfa_len <= kind.len
   ensures r.rng_len <= rng_lo.len
   ensures r.ok implies (r.nfa_len > 0 and r.start < r.nfa_len and r.match_state < r.nfa_len and kind[r.match_state] == RE_MATCH)
+  ensures r.ok implies forall i in 0..r.nfa_len: kind[i] <= RE_MATCH
+  ensures r.ok implies forall i in 0..r.nfa_len: (kind[i] == RE_MATCH) == (i == r.match_state)
+  ensures r.ok implies forall i in 0..r.nfa_len: (kind[i] == RE_MATCH) implies out1[i] == RE_NONE
+  ensures r.ok implies forall i in 0..r.nfa_len: (kind[i] != RE_SPLIT) implies out2[i] == RE_NONE
   ensures r.ok implies forall i in 0..r.nfa_len: out1[i] == RE_NONE or out1[i] < r.nfa_len
   ensures r.ok implies forall i in 0..r.nfa_len: out2[i] == RE_NONE or out2[i] < r.nfa_len
   ensures r.ok implies forall i in 0..r.nfa_len: cls_start[i] <= cls_end[i] and cls_end[i] <= r.rng_len
@@ -267,6 +271,8 @@ fn regex_compile(
     invariant has_atom implies (atom_s < nfa_len and atom_e < nfa_len)
     invariant forall i in 0..RE_MAX_DEPTH: st_has_alt[i] implies (st_alt_s[i] < nfa_len and st_alt_e[i] < nfa_len)
     invariant forall i in 0..RE_MAX_DEPTH: st_has_seq[i] implies (st_seq_s[i] < nfa_len and st_seq_e[i] < nfa_len)
+    invariant forall i in 0..nfa_len: kind[i] <= RE_EOL
+    invariant forall i in 0..nfa_len: (kind[i] != RE_SPLIT) implies out2[i] == RE_NONE
     invariant forall i in 0..nfa_len: out1[i] == RE_NONE or out1[i] < nfa_len
     invariant forall i in 0..nfa_len: out2[i] == RE_NONE or out2[i] < nfa_len
     invariant forall i in 0..nfa_len: cls_start[i] <= cls_end[i] and cls_end[i] <= rng_len
@@ -824,13 +830,16 @@ fn re_push_eps(
   requires from <= s_start and s_start <= to
   requires top <= nfa_len
   requires forall i in 0..top: eps_stk[i] < nfa_len
+  requires forall i in 0..top, w in 0..nfa_len: eps_stk[i] == w implies seen[w] == gen
   requires forall i in 0..nfa_len: seen[i] <= gen
   requires forall i in 0..nfa_len: seen[i] == gen implies (from <= seen_start[i] and seen_start[i] <= to)
   ensures top <= new_top and new_top <= nfa_len
   ensures forall i in 0..nfa_len: old(seen)[i] == gen implies seen[i] == gen
   ensures forall i in 0..nfa_len: seen[i] <= gen
   ensures forall i in 0..nfa_len: seen[i] == gen implies (from <= seen_start[i] and seen_start[i] <= to)
+  ensures seen[s] == gen
   ensures forall i in 0..new_top: eps_stk[i] < nfa_len
+  ensures forall i in 0..new_top, w in 0..nfa_len: eps_stk[i] == w implies seen[w] == gen
   ensures forall i in 0..top: eps_stk[i] == old(eps_stk)[i]
 {
   if seen[s] != gen {
@@ -878,15 +887,20 @@ fn re_drain_eps(
   requires forall i in 0..nfa_len: out1[i] == RE_NONE or out1[i] < nfa_len
   requires forall i in 0..nfa_len: out2[i] == RE_NONE or out2[i] < nfa_len
   requires forall i in 0..init_top: eps_stk[i] < nfa_len
+  requires forall i in 0..init_top, w in 0..nfa_len: eps_stk[i] == w implies seen[w] == gen
   requires forall i in 0..init_out_len: out_list[i] < nfa_len
+  requires forall i in 0..init_out_len, w in 0..nfa_len: out_list[i] == w implies seen[w] == gen
   requires forall i in 0..init_out_len: from <= out_start[i] and out_start[i] <= to
   requires forall i in 0..nfa_len: seen[i] <= gen
   requires forall i in 0..nfa_len: seen[i] == gen implies (from <= seen_start[i] and seen_start[i] <= to)
   ensures r.list_len <= nfa_len
+  ensures forall i in 0..nfa_len: old(seen)[i] == gen implies seen[i] == gen
   ensures forall i in 0..nfa_len: seen[i] <= gen
   ensures forall i in 0..r.list_len: out_list[i] < nfa_len
+  ensures forall i in 0..r.list_len, w in 0..nfa_len: out_list[i] == w implies seen[w] == gen
   ensures forall i in 0..r.list_len: from <= out_start[i] and out_start[i] <= to
   ensures r.hit_match implies (from <= r.match_start and r.match_start <= to)
+  ensures r.hit_match implies seen[match_state] == gen
 {
   let mut top = init_top;
   let mut out_len = init_out_len;
@@ -897,11 +911,15 @@ fn re_drain_eps(
   while top > 0 and budget > 0
     invariant top <= nfa_len and out_len <= nfa_len and budget <= nfa_len
     invariant forall i in 0..top: eps_stk[i] < nfa_len
+    invariant forall i in 0..top, w in 0..nfa_len: eps_stk[i] == w implies seen[w] == gen
     invariant forall i in 0..out_len: out_list[i] < nfa_len
+    invariant forall i in 0..out_len, w in 0..nfa_len: out_list[i] == w implies seen[w] == gen
     invariant forall i in 0..out_len: from <= out_start[i] and out_start[i] <= to
+    invariant forall i in 0..nfa_len: old(seen)[i] == gen implies seen[i] == gen
     invariant forall i in 0..nfa_len: seen[i] <= gen
     invariant forall i in 0..nfa_len: seen[i] == gen implies (from <= seen_start[i] and seen_start[i] <= to)
     invariant hit_match implies (from <= match_start and match_start <= to)
+    invariant hit_match implies seen[match_state] == gen
     decreases budget
   {
     top = top - 1;
@@ -938,7 +956,7 @@ fn re_drain_eps(
           top = re_push_eps(n1, s_start, from, to, nfa_len, gen, mut seen, mut seen_start, mut eps_stk, top);
         }
       }
-    } else if k == RE_MATCH or s == match_state {
+    } else if s == match_state {
       if (not hit_match) or s_start < match_start {
         hit_match = true;
         match_start = s_start;
@@ -1028,6 +1046,7 @@ fn regex_match_full(
     while i < st.list_len
       invariant i <= st.list_len and top <= nfa_len
       invariant forall j in 0..top: eps_stk[j] < nfa_len
+      invariant forall j in 0..top, w in 0..nfa_len: eps_stk[j] == w implies seen[w] == gen
       invariant forall j in 0..nfa_len: seen[j] <= gen
       invariant forall j in 0..nfa_len: seen[j] == gen implies (from <= seen_start[j] and seen_start[j] <= to)
       decreases st.list_len - i
@@ -1135,6 +1154,7 @@ fn regex_match_prefix(
     while i < st.list_len
       invariant i <= st.list_len and top <= nfa_len
       invariant forall j in 0..top: eps_stk[j] < nfa_len
+      invariant forall j in 0..top, w in 0..nfa_len: eps_stk[j] == w implies seen[w] == gen
       invariant forall j in 0..nfa_len: seen[j] <= gen
       invariant forall j in 0..nfa_len: seen[j] == gen implies (from <= seen_start[j] and seen_start[j] <= to)
       decreases st.list_len - i
@@ -1259,6 +1279,7 @@ fn regex_find(
     while i < st.list_len
       invariant i <= st.list_len and top <= nfa_len
       invariant forall j in 0..top: eps_stk[j] < nfa_len
+      invariant forall j in 0..top, w in 0..nfa_len: eps_stk[j] == w implies seen[w] == gen
       invariant forall j in 0..nfa_len: seen[j] <= gen
       invariant forall j in 0..nfa_len: seen[j] == gen implies (from <= seen_start[j] and seen_start[j] <= to)
       decreases st.list_len - i

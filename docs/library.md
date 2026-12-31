@@ -1319,6 +1319,6 @@ fn main() {
 3 6
 ```
 
-**Proven:** all compiled state indices, edge targets (`RE_NONE` or `< nfa_len`), class ranges (`lo <= hi`, `cls_start <= cls_end <= rng_len`), and stack bounds; termination of compile and match; exact single-character class/step semantics; returned match spans satisfy `from <= start <= end <= to`.
+**Proven:** all compiled state indices, edge targets (`RE_NONE` or `< nfa_len`), node kinds (`kind <= RE_MATCH`), unique accepting state (`kind[i] == RE_MATCH` iff `i == match_state`, `out1[match_state] == RE_NONE`, `out2[i] == RE_NONE` for non-`RE_SPLIT` nodes), class ranges (`lo <= hi`, `cls_start <= cls_end <= rng_len`), and stack bounds; termination of compile and match; `seen` monotonicity and reachability soundness for `eps_stk`, `out_list` (via two-variable `forall`), and `hit_match` (`seen[match_state] == gen`); exact single-character class/step semantics; returned match spans satisfy `from <= start <= end <= to`.
 
 **Tested, not proven:** full equivalence between the regex grammar, the compiled Thompson NFA, and reported matches including leftmost-longest semantics (covered by `tests/library/regex_run.arcp`).
