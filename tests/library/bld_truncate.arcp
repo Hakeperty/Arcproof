@@ -1,0 +1,18 @@
+// expect: proven
+use "library/builder.arcp";
+
+fn check_truncate() -> (ok: bool)
+  ensures ok
+{
+  let mut buf = [0u8; 4];
+  let mut n: u64 = 0;
+  n = bld_add_text(mut buf, n, "abcdef");
+  if n != 4 or not bld_is_full(buf, n) { return false; }
+  if buf[0] != 97 or buf[1] != 98 or buf[2] != 99 or buf[3] != 100 { return false; }
+  n = bld_add_byte(mut buf, n, 120);
+  return n == 4 and buf[0] == 97 and buf[3] == 100;
+}
+
+fn main() {
+  print(check_truncate());
+}

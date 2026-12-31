@@ -634,3 +634,50 @@ fn main() {
 ```
 
 Every function carries its full correctness contract and is proven.
+
+## builder: text builder
+
+A text builder over a fixed byte array `buf` with current length `n` (`n <= buf.len`). Built on `write.arcp`: bytes already in `buf[0..n]` stay unchanged, and writing stops at `buf.len` when full.
+
+| Function | What it gives |
+|---|---|
+| `bld_clear(n)` | returns `0` |
+| `bld_is_empty(n)` | whether `n == 0` |
+| `bld_is_full(buf, n)` | whether `n == buf.len`; requires `n <= buf.len` |
+| `bld_add_byte(mut buf, n, c)` | appends byte `c` |
+| `bld_add_repeat(mut buf, n, c, count)` | appends `count` copies of byte `c` |
+| `bld_add_part(mut buf, n, t, from, to)` | appends `t[from..to]` |
+| `bld_add_text(mut buf, n, w)` | appends all bytes of `w` |
+| `bld_add_u64(mut buf, n, x)` / `bld_add_u64_and(mut buf, n, x, mut v)` | appends unsigned `x` in base 10 (`_and` proves exact digits via `v`) |
+| `bld_add_i64(mut buf, n, x)` / `bld_add_i64_and(mut buf, n, x, mut v)` | appends signed `x` in base 10 (`_and` proves exact digits via `v`) |
+| `bld_add_u64_zero(mut buf, n, x, least)` | appends unsigned `x` zero-padded to at least `least` digits (1..32) |
+| `bld_add_u64_padded(mut buf, n, x, width, pad)` | appends unsigned `x` left-padded with `pad` to at least `width` bytes |
+| `bld_add_i64_padded(mut buf, n, x, width, pad)` | appends signed `x` left-padded with `pad` to at least `width` bytes |
+
+```arcp file=builder.arcp
+use "library/builder.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let mut n: u64 = 0;
+  n = bld_add_text(mut buf, n, "n=");
+  n = bld_add_u64(mut buf, n, 42);
+  n = bld_add_text(mut buf, n, " s=");
+  n = bld_add_i64(mut buf, n, -123);
+  n = bld_add_text(mut buf, n, " z=");
+  n = bld_add_u64_zero(mut buf, n, 7, 4);
+  n = bld_add_text(mut buf, n, " p=");
+  n = bld_add_u64_padded(mut buf, n, 9, 4, 95);
+  n = bld_add_text(mut buf, n, " q=");
+  n = bld_add_i64_padded(mut buf, n, -5, 4, 32);
+  n = bld_add_byte(mut buf, n, 32);
+  n = bld_add_repeat(mut buf, n, 42, 3);
+  print(buf[0..n]);
+}
+```
+
+```text
+n=42 s=-123 z=0007 p=___9 q=  -5 ***
+```
+
+**Tested, not proven:** for `bld_add_u64_padded` and `bld_add_i64_padded`, the exact placement of pad bytes vs digit bytes is covered by `tests/library/bld_run.arcp`; the contracts prove the length bounds (`n <= new_n <= n + width + 32/33`, and `new_n >= n + width` when it fits), frame preservation, and allowed byte classes.

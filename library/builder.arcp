@@ -1,0 +1,191 @@
+// A text builder over a fixed byte array given by the caller.
+// The caller keeps the buffer `buf` and the current length `n` (with `n <= buf.len`).
+// The text built so far lives in `buf[0..n]`.
+// Every mutating call returns the new length; what is in `buf[0..n]` always stays unchanged.
+// When the buffer is full, writing stops at `buf.len`, so the text is complete when `end < buf.len`.
+use "write.arcp";
+
+// Clears the builder by returning a length of 0.
+fn bld_clear(n: u64) -> (new_n: u64)
+  ensures new_n == 0
+{
+  return 0;
+}
+
+// Whether the builder has no bytes yet.
+fn bld_is_empty(n: u64) -> (empty: bool)
+  ensures empty == (n == 0)
+{
+  return n == 0;
+}
+
+// Whether the builder has no room left.
+fn bld_is_full(buf: [u8], n: u64) -> (full: bool)
+  requires n <= buf.len
+  ensures full == (n == buf.len)
+{
+  return n == buf.len;
+}
+
+// Appends one byte `c`.
+fn bld_add_byte(mut buf: [u8], n: u64, c: u8) -> (new_n: u64)
+  requires n <= buf.len
+  ensures n < buf.len implies new_n == n + 1 and buf[n] == c
+  ensures n == buf.len implies new_n == n
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  return put_byte(mut buf, n, c);
+}
+
+// Appends `count` copies of byte `c`.
+fn bld_add_repeat(mut buf: [u8], n: u64, c: u8, count: u64) -> (new_n: u64)
+  requires n <= buf.len
+  ensures n + count <= buf.len implies new_n == n + count
+  ensures n + count > buf.len implies new_n == buf.len
+  ensures forall i in n..new_n: buf[i] == c
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  return put_many(mut buf, n, c, count);
+}
+
+// Appends `t[from..to]`.
+fn bld_add_part(mut buf: [u8], n: u64, t: [u8], from: u64, to: u64) -> (new_n: u64)
+  requires n <= buf.len and from <= to and to <= t.len
+  ensures n + (to - from) <= buf.len implies new_n == n + (to - from)
+  ensures n + (to - from) > buf.len implies new_n == buf.len
+  ensures forall i in 0..new_n - n: buf[n + i] == t[from + i]
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  return put_part(mut buf, n, t, from, to);
+}
+
+// Appends all bytes of `w`.
+fn bld_add_text(mut buf: [u8], n: u64, w: [u8]) -> (new_n: u64)
+  requires n <= buf.len
+  ensures n + w.len <= buf.len implies new_n == n + w.len
+  ensures n + w.len > buf.len implies new_n == buf.len
+  ensures forall i in 0..new_n - n: buf[n + i] == w[i]
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  return put_text(mut buf, n, w);
+}
+
+// Appends unsigned `x` in base 10, proving in `v` that the written bytes are the exact digits of `x`.
+fn bld_add_u64_and(mut buf: [u8], n: u64, x: u64, mut v: [u64]) -> (new_n: u64)
+  requires n <= buf.len and v.len == 33
+  ensures n <= new_n and new_n <= buf.len and new_n <= n + 32
+  ensures v[0] == 0
+  ensures forall i in 0..new_n - n: buf[n + i] == 48 + v[i + 1] - 10 * v[i]
+  ensures forall i in 0..new_n - n: 48 <= buf[n + i] and buf[n + i] <= 57
+  ensures (new_n < buf.len or n + 32 <= buf.len) implies v[new_n - n] == x and new_n >= n + 1
+  ensures (new_n < buf.len and new_n > n + 1) implies buf[n] != 48
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  return put_digits(mut buf, n, x, 1, mut v);
+}
+
+// Appends unsigned `x` in base 10.
+fn bld_add_u64(mut buf: [u8], n: u64, x: u64) -> (new_n: u64)
+  requires n <= buf.len
+  ensures n <= new_n and new_n <= buf.len and new_n <= n + 32
+  ensures (new_n < buf.len or n + 32 <= buf.len) implies new_n >= n + 1
+  ensures forall i in n..new_n: 48 <= buf[i] and buf[i] <= 57
+  ensures (new_n < buf.len and new_n > n + 1) implies buf[n] != 48
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  let mut v = [0u64; 33];
+  return put_digits(mut buf, n, x, 1, mut v);
+}
+
+// Appends signed `x` in base 10, proving in `v` that the written bytes are the exact digits of `x` (or `-` and `-x`).
+fn bld_add_i64_and(mut buf: [u8], n: u64, x: i64, mut v: [u64]) -> (new_n: u64)
+  requires n <= buf.len and v.len == 33
+  ensures n <= new_n and new_n <= buf.len and new_n <= n + 33
+  ensures (new_n < buf.len or n + 33 <= buf.len) implies new_n > n
+  ensures (x < 0 and n < buf.len) implies (new_n > n and buf[n] == 45)
+  ensures x >= 0 implies new_n <= n + 32
+  ensures v[0] == 0
+  ensures x >= 0 implies forall i in 0..new_n - n: buf[n + i] == 48 + v[i + 1] - 10 * v[i]
+  ensures x < 0 implies forall i in 0..new_n - n - 1: buf[n + 1 + i] == 48 + v[i + 1] - 10 * v[i]
+  ensures (new_n < buf.len and x >= 0) implies v[new_n - n] == x
+  ensures (new_n < buf.len and x < 0) implies v[new_n - n - 1] == 0 - x
+  ensures (new_n < buf.len and x >= 0 and new_n > n + 1) implies buf[n] != 48
+  ensures (new_n < buf.len and x < 0 and new_n > n + 2) implies buf[n + 1] != 48
+  ensures x >= 0 implies forall i in n..new_n: 48 <= buf[i] and buf[i] <= 57
+  ensures forall i in n + 1..new_n: 48 <= buf[i] and buf[i] <= 57
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  return put_number_and(mut buf, n, x, mut v);
+}
+
+// Appends signed `x` in base 10.
+fn bld_add_i64(mut buf: [u8], n: u64, x: i64) -> (new_n: u64)
+  requires n <= buf.len
+  ensures n <= new_n and new_n <= buf.len and new_n <= n + 33
+  ensures (new_n < buf.len or n + 33 <= buf.len) implies new_n > n
+  ensures (x < 0 and n < buf.len) implies buf[n] == 45
+  ensures x >= 0 implies forall i in n..new_n: 48 <= buf[i] and buf[i] <= 57
+  ensures forall i in n + 1..new_n: 48 <= buf[i] and buf[i] <= 57
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  return put_number(mut buf, n, x);
+}
+
+// Appends unsigned `x` in base 10, left-padded with byte `pad` to at least `width` bytes.
+// Wider numbers are written in full without trimming.
+fn bld_add_u64_padded(mut buf: [u8], n: u64, x: u64, width: u64, pad: u8) -> (new_n: u64)
+  requires n <= buf.len
+  ensures n <= new_n and new_n <= buf.len and new_n <= n + width + 32
+  ensures n + width <= buf.len implies new_n >= n + width
+  ensures forall i in n..new_n: buf[i] == pad or (48 <= buf[i] and buf[i] <= 57)
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  let mut tmp = [0u8; 33];
+  let len = bld_add_u64(mut tmp, 0, x);
+  let mut at = n;
+  if len < width {
+    at = put_many(mut buf, n, pad, width - len);
+  }
+  return put_part(mut buf, at, tmp, 0, len);
+}
+
+// Appends unsigned `x` in base 10, left-padded with `0` (48) to at least `least` digits (1..32).
+fn bld_add_u64_zero(mut buf: [u8], n: u64, x: u64, least: u64) -> (new_n: u64)
+  requires n <= buf.len and 1 <= least and least <= 32
+  ensures n <= new_n and new_n <= buf.len and new_n <= n + 32
+  ensures (new_n < buf.len or n + 32 <= buf.len) implies new_n >= n + least
+  ensures forall i in n..new_n: 48 <= buf[i] and buf[i] <= 57
+  ensures (new_n < buf.len and new_n > n + least) implies buf[n] != 48
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  return put_least(mut buf, n, x, least);
+}
+
+// Appends signed `x` in base 10, left-padded with byte `pad` to at least `width` bytes.
+// Wider numbers are written in full without trimming.
+fn bld_add_i64_padded(mut buf: [u8], n: u64, x: i64, width: u64, pad: u8) -> (new_n: u64)
+  requires n <= buf.len
+  ensures n <= new_n and new_n <= buf.len and new_n <= n + width + 33
+  ensures n + width <= buf.len implies new_n >= n + width
+  ensures forall i in n..new_n: buf[i] == pad or buf[i] == 45 or (48 <= buf[i] and buf[i] <= 57)
+  ensures forall i in 0..n: buf[i] == old(buf)[i]
+  ensures forall i in new_n..buf.len: buf[i] == old(buf)[i]
+{
+  let mut tmp = [0u8; 34];
+  let len = bld_add_i64(mut tmp, 0, x);
+  let mut at = n;
+  if len < width {
+    at = put_many(mut buf, n, pad, width - len);
+  }
+  return put_part(mut buf, at, tmp, 0, len);
+}

@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/builder.arcp";
+
+fn main() {
+  let mut buf = [0u8; 4];
+  let n = bld_add_byte(mut buf, 5, 65);
+  print(n);
+}

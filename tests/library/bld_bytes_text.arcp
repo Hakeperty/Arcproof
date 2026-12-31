@@ -1,0 +1,21 @@
+// expect: proven
+use "library/builder.arcp";
+
+fn check_bytes_text() -> (ok: bool)
+  ensures ok
+{
+  let mut buf = [0u8; 16];
+  let mut n: u64 = 0;
+  if not bld_is_empty(n) { return false; }
+  n = bld_add_text(mut buf, n, "hi");
+  n = bld_add_byte(mut buf, n, 32);
+  n = bld_add_text(mut buf, n, "ok");
+  if n != 5 { return false; }
+  if buf[0] != 104 or buf[1] != 105 or buf[2] != 32 or buf[3] != 111 or buf[4] != 107 { return false; }
+  n = bld_clear(n);
+  return bld_is_empty(n);
+}
+
+fn main() {
+  print(check_bytes_text());
+}

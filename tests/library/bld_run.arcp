@@ -1,0 +1,20 @@
+// expect: proven
+use "library/builder.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let mut n: u64 = 0;
+  n = bld_add_text(mut buf, n, "n=");
+  n = bld_add_u64(mut buf, n, 42);
+  n = bld_add_text(mut buf, n, " s=");
+  n = bld_add_i64(mut buf, n, -123);
+  n = bld_add_text(mut buf, n, " z=");
+  n = bld_add_u64_zero(mut buf, n, 7, 4);
+  n = bld_add_text(mut buf, n, " p=");
+  n = bld_add_u64_padded(mut buf, n, 9, 4, 95);
+  n = bld_add_text(mut buf, n, " q=");
+  n = bld_add_i64_padded(mut buf, n, -5, 4, 32);
+  n = bld_add_byte(mut buf, n, 32);
+  n = bld_add_repeat(mut buf, n, 42, 3);
+  print(buf[0..n]);
+}

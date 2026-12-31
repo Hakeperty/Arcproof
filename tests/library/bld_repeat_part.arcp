@@ -1,0 +1,17 @@
+// expect: proven
+use "library/builder.arcp";
+
+fn check_repeat_part() -> (ok: bool)
+  ensures ok
+{
+  let mut buf = [0u8; 16];
+  let mut n: u64 = 0;
+  n = bld_add_repeat(mut buf, n, 45, 3);
+  n = bld_add_part(mut buf, n, "abcdef", 2, 5);
+  if n != 6 { return false; }
+  return buf[0] == 45 and buf[1] == 45 and buf[2] == 45 and buf[3] == 99 and buf[4] == 100 and buf[5] == 101;
+}
+
+fn main() {
+  print(check_repeat_part());
+}
