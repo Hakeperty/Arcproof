@@ -86,6 +86,7 @@ const P_K_TEXT0 = 29;
 const P_K_OLD = 84;
 const P_K_MAIN = 85;
 const P_K_BIG = 86;
+const P_K_ENDPROG = 87;
 const P_K_CAP = 90;
 const P_K_CAPTYPE = 91;
 const P_K_FUNCS = 92;
