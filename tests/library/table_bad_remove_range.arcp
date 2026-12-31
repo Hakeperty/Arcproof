@@ -1,0 +1,11 @@
+// expect: refused AP0302
+use "library/table.arcp";
+
+fn main() {
+  let store = [0u8; 16];
+  let kstart = [0u64; 4];
+  let klen = [0u64; 4];
+  let mut state = [0u8; 4];
+  let r = table_remove(store, kstart, klen, mut state, "abc", 0, 4);
+  print(r.slot);
+}

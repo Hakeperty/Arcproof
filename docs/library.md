@@ -756,3 +756,44 @@ fn main() {
 ```
 
 **Tested, not proven:** that `heap_push` and `heap_pop` keep exactly the same elements (the multiset). Proven: the order of the heap after every change, that `heap_pop` gives the smallest key, the count, and that nothing behind the count changes.
+
+## table: open-addressing hash table
+
+Text keys (`key[from..to]`) mapped to `u64` values in caller-owned arrays: `store: [u8]` for key bytes, `kstart: [u64]`, `klen: [u64]`, `vals: [u64]`, and `state: [u8]` (`SLOT_EMPTY = 0`, `SLOT_USED = 1`, `SLOT_DELETED = 2`). Uses a rolling hash modulo `1000000007` (no bit operations needed).
+
+| Function | What it gives |
+|---|---|
+| `table_hash(t, from, to)` | hash of `t[from..to]` below `1000000007` |
+| `table_probe(h, step, cap)` | `(h % cap + step) % cap` without overflow |
+| `table_clear(mut state)` | marks all slots empty (`0`) |
+| `table_count(state)` | number of used slots |
+| `table_find(store, kstart, klen, state, key, from, to)` | `FindResult { slot, start }`; `slot < state.len` when found |
+| `table_get_or(store, kstart, klen, vals, state, key, from, to, fallback)` | value for `key[from..to]`, or `fallback` |
+| `table_put(mut store, store_used, mut kstart, mut klen, mut vals, mut state, key, from, to, val)` | `PutResult { slot, start, store_used, inserted }`; `slot == state.len` when full |
+| `table_remove(store, kstart, klen, mut state, key, from, to)` | marks found slot as `SLOT_DELETED`; returns `FindResult` |
+| `table_grow(old_..., mut new_...)` | clears new table and copies all used entries; returns `GrowResult { copied, store_used, all_fit }` |
+
+```arcp file=table_demo.arcp
+use "library/table.arcp";
+
+fn main() {
+  let mut store = [0u8; 64];
+  let mut kstart = [0u64; 8];
+  let mut klen = [0u64; 8];
+  let mut vals = [0u64; 8];
+  let mut state = [0u8; 8];
+  table_clear(mut state);
+  let r1 = table_put(mut store, 0, mut kstart, mut klen, mut vals, mut state, "alpha", 0, 5, 10);
+  let r2 = table_put(mut store, r1.store_used, mut kstart, mut klen, mut vals, mut state, "beta", 0, 4, 20);
+  let v = table_get_or(store, kstart, klen, vals, state, "alpha", 0, 5, 0);
+  print(table_count(state), " ", v, " ", r2.store_used);
+}
+```
+
+```text
+2 10 9
+```
+
+**Proven:** all array indices and key bounds; `table_find`, `table_put`, and `table_remove` guarantee that a found slot has `state[slot] == SLOT_USED` and its stored key bytes equal `key[from..to]`; `table_put` preserves `store[0..store_used]` and all other slots; `table_remove` modifies at most one slot from `SLOT_USED` to `SLOT_DELETED`; `table_count` counts used slots accurately.
+
+**Tested, not proven:** that `table_find` finds every key that was previously inserted by `table_put` and not removed (probe-chain reachability across tombstones cannot be stated directly because `store[kstart[i] + j]` is not allowed inside `forall`, AP0206). Covered by `tests/library/table_basic.arcp`, `table_update.arcp`, `table_remove.arcp`, `table_collisions.arcp`, and `table_grow.arcp`.

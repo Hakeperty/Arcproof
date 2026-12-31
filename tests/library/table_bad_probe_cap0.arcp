@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/table.arcp";
+
+fn main() {
+  print(table_probe(5, 0, 0));
+}

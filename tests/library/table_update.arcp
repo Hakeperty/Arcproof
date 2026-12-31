@@ -1,0 +1,15 @@
+// expect: proven
+use "library/table.arcp";
+
+fn main() {
+  let mut store = [0u8; 64];
+  let mut kstart = [0u64; 8];
+  let mut klen = [0u64; 8];
+  let mut vals = [0u64; 8];
+  let mut state = [0u8; 8];
+  table_clear(mut state);
+  let r1 = table_put(mut store, 0, mut kstart, mut klen, mut vals, mut state, "key", 0, 3, 1);
+  let r2 = table_put(mut store, r1.store_used, mut kstart, mut klen, mut vals, mut state, "key", 0, 3, 42);
+  let v = table_get_or(store, kstart, klen, vals, state, "key", 0, 3, 0);
+  print(r1.inserted, " ", r2.inserted, " ", r1.store_used == r2.store_used, " ", table_count(state), " ", v);
+}

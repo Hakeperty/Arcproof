@@ -1,0 +1,25 @@
+// expect: proven
+use "library/table.arcp";
+
+fn main() {
+  let mut s1 = [0u8; 32];
+  let mut ks1 = [0u64; 4];
+  let mut kl1 = [0u64; 4];
+  let mut vs1 = [0u64; 4];
+  let mut st1 = [0u8; 4];
+  table_clear(mut st1);
+  let p1 = table_put(mut s1, 0, mut ks1, mut kl1, mut vs1, mut st1, "a", 0, 1, 100);
+  let p2 = table_put(mut s1, p1.store_used, mut ks1, mut kl1, mut vs1, mut st1, "bb", 0, 2, 200);
+  let p3 = table_put(mut s1, p2.store_used, mut ks1, mut kl1, mut vs1, mut st1, "ccc", 0, 3, 300);
+
+  let mut s2 = [0u8; 64];
+  let mut ks2 = [0u64; 8];
+  let mut kl2 = [0u64; 8];
+  let mut vs2 = [0u64; 8];
+  let mut st2 = [0u8; 8];
+  let g = table_grow(s1, ks1, kl1, vs1, st1, mut s2, mut ks2, mut kl2, mut vs2, mut st2);
+  let v1 = table_get_or(s2, ks2, kl2, vs2, st2, "a", 0, 1, 0);
+  let v2 = table_get_or(s2, ks2, kl2, vs2, st2, "bb", 0, 2, 0);
+  let v3 = table_get_or(s2, ks2, kl2, vs2, st2, "ccc", 0, 3, 0);
+  print(g.all_fit, " ", g.copied, " ", table_count(st2), " ", v1, " ", v2, " ", v3);
+}

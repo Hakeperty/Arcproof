@@ -1,0 +1,14 @@
+// expect: proven
+use "library/table.arcp";
+
+fn main() {
+  let mut store = [0u8; 3];
+  let mut kstart = [0u64; 4];
+  let mut klen = [0u64; 4];
+  let mut vals = [0u64; 4];
+  let mut state = [0u8; 4];
+  table_clear(mut state);
+  let p1 = table_put(mut store, 0, mut kstart, mut klen, mut vals, mut state, "ab", 0, 2, 1);
+  let p2 = table_put(mut store, p1.store_used, mut kstart, mut klen, mut vals, mut state, "cd", 0, 2, 2);
+  print(p1.slot < 4 and p2.slot == 4 and p2.store_used == 2);
+}

@@ -1,0 +1,12 @@
+// expect: refused AP0302
+use "library/table.arcp";
+
+fn main() {
+  let mut store = [0u8; 4];
+  let mut kstart = [0u64; 4];
+  let mut klen = [0u64; 4];
+  let mut vals = [0u64; 4];
+  let mut state = [0u8; 4];
+  let r = table_put(mut store, 5, mut kstart, mut klen, mut vals, mut state, "a", 0, 1, 1);
+  print(r.slot);
+}

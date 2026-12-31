@@ -1,0 +1,22 @@
+// expect: proven
+use "library/table.arcp";
+
+fn main() {
+  let mut store = [0u8; 32];
+  let mut kstart = [0u64; 4];
+  let mut klen = [0u64; 4];
+  let mut vals = [0u64; 4];
+  let mut state = [0u8; 4];
+  table_clear(mut state);
+  let p1 = table_put(mut store, 0, mut kstart, mut klen, mut vals, mut state, "k1", 0, 2, 1);
+  let p2 = table_put(mut store, p1.store_used, mut kstart, mut klen, mut vals, mut state, "k2", 0, 2, 2);
+  let p3 = table_put(mut store, p2.store_used, mut kstart, mut klen, mut vals, mut state, "k3", 0, 2, 3);
+  let p4 = table_put(mut store, p3.store_used, mut kstart, mut klen, mut vals, mut state, "k4", 0, 2, 4);
+  let rm1 = table_remove(store, kstart, klen, mut state, "k1", 0, 2);
+  let rm2 = table_remove(store, kstart, klen, mut state, "k3", 0, 2);
+  let v2 = table_get_or(store, kstart, klen, vals, state, "k2", 0, 2, 0);
+  let v4 = table_get_or(store, kstart, klen, vals, state, "k4", 0, 2, 0);
+  let p5 = table_put(mut store, p4.store_used, mut kstart, mut klen, mut vals, mut state, "k5", 0, 2, 5);
+  let v5 = table_get_or(store, kstart, klen, vals, state, "k5", 0, 2, 0);
+  print(rm1.slot < 4, " ", rm2.slot < 4, " ", p5.slot < 4, " ", table_count(state), " ", v2, " ", v4, " ", v5);
+}

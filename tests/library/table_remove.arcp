@@ -1,0 +1,18 @@
+// expect: proven
+use "library/table.arcp";
+
+fn main() {
+  let mut store = [0u8; 64];
+  let mut kstart = [0u64; 8];
+  let mut klen = [0u64; 8];
+  let mut vals = [0u64; 8];
+  let mut state = [0u8; 8];
+  table_clear(mut state);
+  let r1 = table_put(mut store, 0, mut kstart, mut klen, mut vals, mut state, "one", 0, 3, 11);
+  let r2 = table_put(mut store, r1.store_used, mut kstart, mut klen, mut vals, mut state, "two", 0, 3, 22);
+  let rm = table_remove(store, kstart, klen, mut state, "one", 0, 3);
+  let rm2 = table_remove(store, kstart, klen, mut state, "one", 0, 3);
+  let v1 = table_get_or(store, kstart, klen, vals, state, "one", 0, 3, 0);
+  let v2 = table_get_or(store, kstart, klen, vals, state, "two", 0, 3, 0);
+  print(rm.slot < 8, " ", rm2.slot == 8, " ", table_count(state), " ", v1, " ", v2);
+}
