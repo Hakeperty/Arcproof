@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/format.arcp";
+
+fn main() {
+  let mut buf = [0u8; 8];
+  let _ = put_grouped_digits(mut buf, 0, "1234", 3, 1, 44);
+}

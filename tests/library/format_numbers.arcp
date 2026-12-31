@@ -1,0 +1,24 @@
+// expect: proven
+use "library/format.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let e1 = put_signed_padded(mut buf, 0, -42, 6, 48, false, false);
+  print("[", buf[0..e1], "]");
+  let e2 = put_signed_padded(mut buf, 0, 42, 6, 48, true, false);
+  print("[", buf[0..e2], "]");
+  let e3 = put_signed_padded(mut buf, 0, -42, 6, 32, false, false);
+  print("[", buf[0..e3], "]");
+  let e4 = put_signed_padded(mut buf, 0, 42, 6, 32, false, true);
+  print("[", buf[0..e4], "]");
+  let e5 = put_number_grouped(mut buf, 0, 1234567, 44);
+  print("[", buf[0..e5], "]");
+  let e6 = put_number_grouped(mut buf, 0, -987654, 95);
+  print("[", buf[0..e6], "]");
+  let e7 = put_number_grouped(mut buf, 0, 999, 44);
+  print("[", buf[0..e7], "]");
+  let e8 = put_decimal_fixed(mut buf, 0, 1250, 2, 8, 32, true);
+  print("[", buf[0..e8], "]");
+  let e9 = put_decimal_fixed(mut buf, 0, -5, 2, 8, 48, false);
+  print("[", buf[0..e9], "]");
+}

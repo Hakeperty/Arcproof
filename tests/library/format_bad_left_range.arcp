@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/format.arcp";
+
+fn main() {
+  let mut buf = [0u8; 8];
+  let _ = put_left_pad(mut buf, 0, "hi", 2, 1, 6, 32);
+}

@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/format.arcp";
+
+fn main() {
+  let mut buf = [0u8; 8];
+  let _ = put_decimal_fixed(mut buf, 0, 123, 12, 8, 32, false);
+}

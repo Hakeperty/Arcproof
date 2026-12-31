@@ -554,6 +554,41 @@ Proven: all array and slice bounds, termination, exact `csv_needs_quote` and `cs
 
 **Tested, not proven:** the quoted-field round trip (escaping and unescaping arbitrary doubled `""` sequences in coupled loops) is tested rather than proven, in `tests/library/csv_roundtrip.arcp` (0 mismatches) and `tests/library/csv_parse_rfc4180.arcp`.
 
+## format: alignment and number formatting
+
+Extends `library/write.arcp` (without duplicating it) with custom-padded left/right/center alignment, signed and zero-padded numbers, thousands separators, and fixed-decimal formatting.
+
+| Function | What it gives |
+|---|---|
+| `put_left_pad(mut out, at, t, from, to, width, pad)` | left-aligns `t[from..to]` in `width` bytes padded on the right with `pad` |
+| `put_right_pad(mut out, at, t, from, to, width, pad)` | right-aligns `t[from..to]` in `width` bytes padded on the left with `pad` |
+| `put_center(mut out, at, t, from, to, width, pad)` | centers `t[from..to]` in `width` bytes padded with `pad` (odd extra pad on the right) |
+| `put_sign(mut out, at, x, plus_sign, space_sign)` | writes `-`, `+`, ` `, or nothing |
+| `put_signed_padded(mut out, at, x, width, pad, plus_sign, space_sign)` | formats signed `x` with width/pad/sign (when `pad == 48`, sign precedes zeros) |
+| `put_grouped_digits(mut out, at, d, from, to, sep)` | inserts `sep` every 3 digits from the right |
+| `put_number_grouped(mut out, at, x, sep)` | formats signed `x` with thousands separator `sep` |
+| `put_decimal_fixed(mut out, at, x, places, width, pad, plus_sign)` | formats fixed-point `x` with `places` decimals, width, pad, and optional `+` |
+
+```arcp file=format.arcp
+use "library/format.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let a = put_center(mut buf, 0, "ok", 0, 2, 6, 46);
+  let b = put_signed_padded(mut buf, a, -42, 6, 48, false, false);
+  let c = put_number_grouped(mut buf, b, 1234567, 44);
+  if a <= b and b <= c {
+    print(buf[0..a], " ", buf[a..b], " ", buf[b..c]);
+  }
+}
+```
+
+```text
+..ok.. -00042 1,234,567
+```
+
+Proven: exact output bytes and lengths for `put_left_pad`, `put_right_pad`, `put_center`, and `put_sign` when `out` has room; exact output length for `put_grouped_digits` when `out` has room; width and buffer bounds for `put_signed_padded`, `put_number_grouped`, and `put_decimal_fixed`.
+
 ## json: reading and writing JSON
 
 `library/json.arcp` parses JSON (RFC 8259: objects, arrays, strings with escapes including `\uXXXX` and surrogate pairs, numbers, `true`, `false`, `null`, white space) into flat parallel arrays using an explicit stack instead of recursion.

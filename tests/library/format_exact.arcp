@@ -1,0 +1,26 @@
+// expect: proven
+use "library/format.arcp";
+
+fn check_center_exact(mut out: [u8]) -> (end: u64)
+  requires out.len >= 6
+  ensures end == 6
+  ensures out[0] == 46 and out[1] == 46
+  ensures out[2] == 104 and out[3] == 105
+  ensures out[4] == 46 and out[5] == 46
+{
+  return put_center(mut out, 0, "hi", 0, 2, 6, 46);
+}
+
+fn check_sign_exact(mut out: [u8]) -> (end: u64)
+  requires out.len >= 1
+  ensures end == 1 and out[0] == 43
+{
+  return put_sign(mut out, 0, 7, true, false);
+}
+
+fn main() {
+  let mut buf = [0u8; 16];
+  let n1 = check_center_exact(mut buf);
+  let n2 = check_sign_exact(mut buf);
+  print(n1, " ", n2);
+}

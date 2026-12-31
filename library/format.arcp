@@ -1,0 +1,209 @@
+// Formatting helpers extending library/write.arcp:
+// custom-padded left/right/center alignment, signed/zero-padded numbers,
+// thousands separators, and fixed-decimal formatting with width/sign.
+use "write.arcp";
+
+// Left-align t[from..to] in `width` bytes padded on the right with `pad`.
+// Wider texts are written as-is (saturating at `out.len`).
+fn put_left_pad(mut out: [u8], at: u64, t: [u8], from: u64, to: u64, width: u64, pad: u8) -> (end: u64)
+  requires at <= out.len and from <= to and to <= t.len
+  ensures at <= end and end <= out.len
+  ensures (at + width <= out.len and to - from <= width) implies end == at + width
+  ensures (at + (to - from) <= out.len and to - from > width) implies end == at + (to - from)
+  ensures forall i in 0..to - from: at + i < out.len implies out[at + i] == t[from + i]
+  ensures forall i in at + (to - from)..end: out[i] == pad
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let written = put_part(mut out, at, t, from, to);
+  if to - from >= width {
+    return written;
+  }
+  return put_many(mut out, written, pad, width - (to - from));
+}
+
+// Right-align t[from..to] in `width` bytes padded on the left with `pad`.
+// Wider texts are written as-is (saturating at `out.len`).
+fn put_right_pad(mut out: [u8], at: u64, t: [u8], from: u64, to: u64, width: u64, pad: u8) -> (end: u64)
+  requires at <= out.len and from <= to and to <= t.len
+  ensures at <= end and end <= out.len
+  ensures (at + width <= out.len and to - from <= width) implies end == at + width
+  ensures (at + (to - from) <= out.len and to - from > width) implies end == at + (to - from)
+  ensures (at + width <= out.len and to - from <= width) implies forall i in at..at + width - (to - from): out[i] == pad
+  ensures (at + width <= out.len and to - from <= width) implies forall i in 0..to - from: out[at + width - (to - from) + i] == t[from + i]
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut begin = at;
+  if to - from < width {
+    begin = put_many(mut out, at, pad, width - (to - from));
+  }
+  return put_part(mut out, begin, t, from, to);
+}
+
+// Center t[from..to] in `width` bytes padded with `pad`.
+// When the remaining padding is odd, the extra pad byte goes on the right.
+// Wider texts are written as-is (saturating at `out.len`).
+fn put_center(mut out: [u8], at: u64, t: [u8], from: u64, to: u64, width: u64, pad: u8) -> (end: u64)
+  requires at <= out.len and from <= to and to <= t.len
+  ensures at <= end and end <= out.len
+  ensures (at + width <= out.len and to - from <= width) implies end == at + width
+  ensures (at + (to - from) <= out.len and to - from > width) implies end == at + (to - from)
+  ensures (at + width <= out.len and to - from <= width) implies (
+    (forall i in at..at + (width - (to - from)) / 2: out[i] == pad) and
+    (forall i in 0..to - from: out[at + (width - (to - from)) / 2 + i] == t[from + i]) and
+    (forall i in at + (width - (to - from)) / 2 + (to - from)..at + width: out[i] == pad)
+  )
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let len = to - from;
+  if len >= width {
+    return put_part(mut out, at, t, from, to);
+  }
+  let left_pad = (width - len) / 2;
+  let right_pad = width - len - left_pad;
+  let mut k = put_many(mut out, at, pad, left_pad);
+  k = put_part(mut out, k, t, from, to);
+  return put_many(mut out, k, pad, right_pad);
+}
+
+// Write the sign byte for `x`: '-' for negative, '+' if `plus_sign`, ' ' if `space_sign`, else nothing.
+fn put_sign(mut out: [u8], at: u64, x: i64, plus_sign: bool, space_sign: bool) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures (x < 0 and at < out.len) implies (end == at + 1 and out[at] == 45)
+  ensures (x >= 0 and plus_sign and at < out.len) implies (end == at + 1 and out[at] == 43)
+  ensures (x >= 0 and not plus_sign and space_sign and at < out.len) implies (end == at + 1 and out[at] == 32)
+  ensures (x >= 0 and not plus_sign and not space_sign) implies end == at
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if x < 0 {
+    return put_byte(mut out, at, 45);
+  }
+  if plus_sign {
+    return put_byte(mut out, at, 43);
+  }
+  if space_sign {
+    return put_byte(mut out, at, 32);
+  }
+  return at;
+}
+
+// Format signed integer `x` in at least `width` bytes using `pad`.
+// When `pad == 48` ('0'), the sign is placed before the zeros (e.g. "-0042", "+0042").
+// Otherwise the sign is placed immediately before the digits (e.g. "  -42", "  +42").
+fn put_signed_padded(mut out: [u8], at: u64, x: i64, width: u64, pad: u8, plus_sign: bool, space_sign: bool) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+  ensures (at + width <= out.len and end < out.len) implies end >= at + width
+{
+  let mut d = [0u8; 33];
+  let mut v = [0u64; 33];
+  let n = put_digits(mut d, 0, far_from_0(x), 1, mut v);
+  let has_sign = x < 0 or plus_sign or space_sign;
+  let total = n + (if has_sign { 1 } else { 0 });
+  if total >= width {
+    let k = put_sign(mut out, at, x, plus_sign, space_sign);
+    return put_part(mut out, k, d, 0, n);
+  }
+  let pads = width - total;
+  if pad == 48 {
+    let mut k = put_sign(mut out, at, x, plus_sign, space_sign);
+    k = put_many(mut out, k, 48, pads);
+    return put_part(mut out, k, d, 0, n);
+  }
+  let mut k = put_many(mut out, at, pad, pads);
+  k = put_sign(mut out, k, x, plus_sign, space_sign);
+  return put_part(mut out, k, d, 0, n);
+}
+
+// Copy digit slice d[from..to] into out[at..], inserting separator `sep` every 3 digits from the right.
+// For example, "1234567" with sep ',' (44) becomes "1,234,567".
+fn put_grouped_digits(mut out: [u8], at: u64, d: [u8], from: u64, to: u64, sep: u8) -> (end: u64)
+  requires at <= out.len and from <= to and to <= d.len
+  ensures at <= end and end <= out.len
+  ensures from == to implies end == at
+  ensures (from < to and (to - from) <= out.len - at and ((to - from) - 1) / 3 <= out.len - at - (to - from)) implies (
+    end == at + (to - from) + ((to - from) - 1) / 3
+  )
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let len = to - from;
+  if len == 0 {
+    return at;
+  }
+  let mut w = at;
+  let mut k: u64 = 0;
+  while k < len and w < out.len
+    invariant k <= len and at <= w and w <= out.len
+    invariant w == at + k + (if k == 0 { 0 } else { (len - 1) / 3 - (len - k) / 3 })
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in w..out.len: out[i] == old(out)[i]
+    decreases len - k
+  {
+    if k > 0 and (len - k) % 3 == 0 {
+      w = put_byte(mut out, w, sep);
+      if w == out.len {
+        return w;
+      }
+    }
+    w = put_byte(mut out, w, d[from + k]);
+    k = k + 1;
+  }
+  return w;
+}
+
+// Format signed integer `x` with thousands separator `sep` (e.g. ',' = 44 or '_' = 95).
+fn put_number_grouped(mut out: [u8], at: u64, x: i64, sep: u8) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures (x < 0 and at < out.len) implies out[at] == 45
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut d = [0u8; 33];
+  let mut v = [0u64; 33];
+  let n = put_digits(mut d, 0, far_from_0(x), 1, mut v);
+  let mut k = at;
+  if x < 0 {
+    k = put_byte(mut out, k, 45);
+  }
+  return put_grouped_digits(mut out, k, d, 0, n, sep);
+}
+
+// Format fixed-decimal `x` with `places` digits after '.', optional '+' sign,
+// right-aligned to `width` bytes with `pad`.
+// When `pad == 48` ('0'), the sign goes before the leading zeros.
+fn put_decimal_fixed(mut out: [u8], at: u64, x: i64, places: u64, width: u64, pad: u8, plus_sign: bool) -> (end: u64)
+  requires at <= out.len and places <= 9
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if places == 0 {
+    return put_signed_padded(mut out, at, x, width, pad, plus_sign, false);
+  }
+  let mut d = [0u8; 34];
+  let mut v = [0u64; 33];
+  let n = put_point(mut d, 0, far_from_0(x), places, mut v);
+  let has_sign = x < 0 or plus_sign;
+  let total = n + (if has_sign { 1 } else { 0 });
+  if total >= width {
+    let k = put_sign(mut out, at, x, plus_sign, false);
+    return put_part(mut out, k, d, 0, n);
+  }
+  let pads = width - total;
+  if pad == 48 {
+    let mut k = put_sign(mut out, at, x, plus_sign, false);
+    k = put_many(mut out, k, 48, pads);
+    return put_part(mut out, k, d, 0, n);
+  }
+  let mut k = put_many(mut out, at, pad, pads);
+  k = put_sign(mut out, k, x, plus_sign, false);
+  return put_part(mut out, k, d, 0, n);
+}

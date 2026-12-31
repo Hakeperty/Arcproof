@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/format.arcp";
+
+fn main() {
+  let mut buf = [0u8; 8];
+  let _ = put_sign(mut buf, 9, -1, false, false);
+}
