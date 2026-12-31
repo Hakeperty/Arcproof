@@ -1,0 +1,63 @@
+// expect: proven
+// 5000 changes and questions for 20 keys. The numbers come from a Python version.
+use "library/sorted_map.arcp";
+
+fn change(mut keys: [u64; 21], mut values: [u64; 21], n: u64, key: u64, value: u64, what: u64) -> (r: u64)
+  requires n <= 21
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+  ensures r <= 21
+  ensures forall i in 0..r, j in 0..r: i < j implies keys[i] < keys[j]
+{
+  if what < 4 and n < 21 {
+    let p = map_put(mut keys, mut values, n, key, value);
+    return p.count;
+  }
+  if what == 4 or what == 5 {
+    let p = map_remove(mut keys, mut values, n, key);
+    return p.count;
+  }
+  return n;
+}
+
+fn main() {
+  let mut keys = [0u64; 21];
+  let mut values = [0u64; 21];
+  let mut n: u64 = 0;
+  let mut s: u64 = 5;
+  let mut sum: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 5000
+    invariant s < 1000000 and sum < 1000003 and n <= 21
+    invariant forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+    decreases 5000 - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    let key = s % 20;
+    s = (s * 7621 + 1) % 999983;
+    let value = s;
+    s = (s * 7621 + 1) % 999983;
+    let what = s % 8;
+    n = change(mut keys, mut values, n, key, value, what);
+    if what == 6 {
+      sum = (sum * 31 + map_get(keys, values, n, key, 12345) % 1000003) % 1000003;
+    }
+    if what == 7 {
+      let p = map_place(keys, n, key);
+      let mut next: u64 = 7;
+      if p < n { next = keys[p]; }
+      sum = (sum * 31 + p + next % 1000003) % 1000003;
+    }
+    sum = (sum * 31 + n) % 1000003;
+    k += 1;
+  }
+  k = 0;
+  while k < n
+    invariant sum < 1000003 and n <= 21
+    decreases n - k
+  {
+    sum = (sum * 31 + keys[k] % 1000003) % 1000003;
+    sum = (sum * 31 + values[k] % 1000003) % 1000003;
+    k += 1;
+  }
+  print(n, " ", sum);
+}

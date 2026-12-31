@@ -1,0 +1,23 @@
+// expect: proven
+// Putting in one key does not change the value of another.
+use "library/sorted_map.arcp";
+
+fn others(mut keys: [u64; 50], mut values: [u64; 50], n: u64, key: u64, other: u64) -> (r: u64)
+  requires n < 50
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+  requires key != other
+  ensures r == 1
+{
+  let before = map_get(keys, values, n, other, 5);
+  let p = map_put(mut keys, mut values, n, key, 9);
+  let after = map_get(keys, values, p.count, other, 5);
+  if before == after { return 1; }
+  return 0;
+}
+
+fn main() {
+  let mut keys = [0u64; 50];
+  let mut values = [0u64; 50];
+  let r = others(mut keys, mut values, 0, 7, 8);
+  print(r);
+}

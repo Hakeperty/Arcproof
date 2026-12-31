@@ -1,0 +1,125 @@
+// A map from numbers to numbers that keeps its keys in order: keys[i] has the value values[i], for i below n. No key is there twice.
+//
+// Finding a key, and the first key from some number on, halves what is left each time: 20 looks for a million keys. Putting in a new key and
+// taking one out move everything behind it by one place, so they are quick for some thousand keys, and not for millions.
+
+// Where a key is or was, and how many keys there are now.
+struct MapPlace {
+  place: u64,
+    count: u64,
+    }
+
+// The place of the first key that is not below `key`, or n. So the key is in the map exactly when this is below n and keys[r] == key.
+// To go through all keys from a to b, start here for a and go on while keys[i] <= b.
+fn map_place(keys: [u64], n: u64, key: u64) -> (r: u64)
+  requires n <= keys.len
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+  ensures r <= n
+  ensures forall i in 0..r: keys[i] < key
+  ensures forall i in r..n: keys[i] >= key
+  ensures (forall i in 0..n: keys[i] != key) == (r == n or keys[r] != key)
+{
+  let mut low: u64 = 0;
+  let mut high = n;
+  while low < high
+    invariant low <= high and high <= n
+    invariant forall i in 0..low: keys[i] < key
+    invariant forall i in high..n: keys[i] >= key
+    decreases high - low
+  {
+    let middle = low + (high - low) / 2;
+    if keys[middle] < key { low = middle + 1; } else { high = middle; }
+  }
+  return low;
+}
+
+// Is the key in the map?
+fn map_has(keys: [u64], n: u64, key: u64) -> (r: bool)
+  requires n <= keys.len
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+  ensures r != (forall i in 0..n: keys[i] != key)
+{
+  let p = map_place(keys, n, key);
+  return p < n and keys[p] == key;
+}
+
+// The value of the key, or `other` when the key is not in the map.
+fn map_get(keys: [u64], values: [u64], n: u64, key: u64, other: u64) -> (r: u64)
+  requires n <= keys.len and n <= values.len
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+  ensures forall i in 0..n: keys[i] == key implies r == values[i]
+  ensures (forall i in 0..n: keys[i] != key) implies r == other
+{
+  let p = map_place(keys, n, key);
+  if p < n and keys[p] == key { return values[p]; }
+  return other;
+}
+
+// Gives the key this value. A key that was there keeps its place, and count stays n. A new one goes to its place in the order, and those
+// behind it move by one: then count is n + 1. All other keys keep their values.
+fn map_put(mut keys: [u64], mut values: [u64], n: u64, key: u64, value: u64) -> (r: MapPlace)
+  requires n < keys.len and n < values.len
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+  ensures r.count == n or r.count == n + 1
+  ensures (r.count == n + 1) == (forall i in 0..n: old(keys)[i] != key)
+  ensures r.place < r.count and keys[r.place] == key and values[r.place] == value
+  ensures forall i in 0..r.place: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures r.count == n implies forall i in r.place + 1..n: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures r.count == n + 1 implies forall i in r.place..n: keys[i + 1] == old(keys)[i] and values[i + 1] == old(values)[i]
+  ensures forall i in 0..r.count, j in 0..r.count: i < j implies keys[i] < keys[j]
+{
+  let p = map_place(keys, n, key);
+  if p < n and keys[p] == key {
+    values[p] = value;
+    return MapPlace {
+      place: p, count: n }
+    ;
+  }
+  let mut k = n;
+  while k > p
+    invariant p <= k and k <= n
+    invariant forall i in 0..k: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+    invariant forall i in k..n: keys[i + 1] == old(keys)[i] and values[i + 1] == old(values)[i]
+    decreases k - p
+  {
+    keys[k] = keys[k - 1];
+    values[k] = values[k - 1];
+    k -= 1;
+  }
+  keys[p] = key;
+  values[p] = value;
+  return MapPlace {
+    place: p, count: n + 1 }
+  ;
+}
+
+// Takes the key out. count is n - 1 then, or n when the key was not there and nothing changed. All other keys keep their values.
+fn map_remove(mut keys: [u64], mut values: [u64], n: u64, key: u64) -> (r: MapPlace)
+  requires n <= keys.len and n <= values.len
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+  ensures r.count == n or r.count + 1 == n
+  ensures (r.count == n) == (forall i in 0..n: old(keys)[i] != key)
+  ensures r.count + 1 == n implies r.place < n and old(keys)[r.place] == key
+  ensures r.count == n implies forall i in 0..n: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures r.count + 1 == n implies forall i in 0..r.place: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+  ensures r.count + 1 == n implies forall i in r.place + 1..n: keys[i - 1] == old(keys)[i] and values[i - 1] == old(values)[i]
+  ensures forall i in 0..r.count, j in 0..r.count: i < j implies keys[i] < keys[j]
+{
+  let p = map_place(keys, n, key);
+  if p == n or keys[p] != key { return MapPlace { place: p, count: n }; }
+  let mut k = p + 1;
+  while k < n
+    invariant p < k and k <= n
+    invariant forall i in 0..p: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+    invariant forall i in p + 1..k: keys[i - 1] == old(keys)[i] and values[i - 1] == old(values)[i]
+    invariant forall i in k..n: keys[i] == old(keys)[i] and values[i] == old(values)[i]
+    decreases n - k
+  {
+    keys[k - 1] = keys[k];
+    values[k - 1] = values[k];
+    k += 1;
+  }
+  return MapPlace {
+    place: p, count: n - 1 }
+  ;
+}

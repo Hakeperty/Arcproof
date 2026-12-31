@@ -1,0 +1,19 @@
+// expect: proven
+// A key that was taken out is gone.
+use "library/sorted_map.arcp";
+
+fn gone(mut keys: [u64; 50], mut values: [u64; 50], n: u64, key: u64) -> (r: u64)
+  requires n < 50
+  requires forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]
+  ensures r == 5
+{
+  let p = map_remove(mut keys, mut values, n, key);
+  return map_get(keys, values, p.count, key, 5);
+}
+
+fn main() {
+  let mut keys = [0u64; 50];
+  let mut values = [0u64; 50];
+  let r = gone(mut keys, mut values, 0, 7);
+  print(r);
+}

@@ -317,6 +317,50 @@ Anna is now at 3
 
 **Not proven:** how fast it is. If the heap were wrong, the last pass would still sort, in up to n * n steps.
 
+## sorted_map: a map with its keys in order
+
+From numbers to numbers. The map is two arrays and a count: `keys[i]` has the value `values[i]` for i below n, the keys go up, and none is there twice. An empty map is `n = 0`; nothing has to be set up.
+
+| Function | What it does |
+|---|---|
+| `map_get(keys, values, n, key, other)` | the value of the key, or `other` when it is not there |
+| `map_has(keys, n, key)` | whether the key is there |
+| `map_put(mut keys, mut values, n, key, value)` | gives the key this value. The result is a `MapPlace { place, count }`: where it is, and the new n. Needs room for one more: `n < keys.len` |
+| `map_remove(mut keys, mut values, n, key)` | takes the key out, when it is there. `count` is the new n |
+| `map_place(keys, n, key)` | the place of the first key that is not below `key`, or n |
+
+Because the keys are in order, all keys from a to b are next to each other: start at `map_place(keys, n, a)` and go on while `keys[i] <= b`. Finding takes about log2(n) looks; a new key and a removed one move all keys behind them, so this map is for some thousand keys.
+
+```arcp file=sorted_map.arcp
+use "library/sorted_map.arcp";
+
+fn main() {
+  let mut keys = [0u64; 10];
+  let mut values = [0u64; 10];
+  let a = map_put(mut keys, mut values, 0, 1990, 5);
+  let b = map_put(mut keys, mut values, a.count, 1970, 3);
+  let c = map_put(mut keys, mut values, b.count, 1980, 4);
+  let d = map_put(mut keys, mut values, c.count, 1990, 6);
+  let n = d.count;
+  print(n, " keys, 1990 has ", map_get(keys, values, n, 1990, 0));
+  let mut i = map_place(keys, n, 1975);
+  while i < n
+    decreases n - i
+  {
+    print(keys[i], ": ", values[i]);
+    i += 1;
+  }
+}
+```
+
+```text
+3 keys, 1990 has 6
+1980: 4
+1990: 6
+```
+
+**Proven**: everything above: the order, that `map_get` gives the value of exactly this key, and that putting in or taking out one key changes no other. In a loop, repeat the rule about the order as an invariant: `forall i in 0..n, j in 0..n: i < j implies keys[i] < keys[j]`.
+
 ## search: in arrays of numbers
 
 For `i64`, `i32`, `u64`, `u32` and `u8`, always the first n elements, `n <= a.len`. Each contract allows one answer.
