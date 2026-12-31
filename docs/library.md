@@ -755,4 +755,4 @@ fn main() {
 20:2
 ```
 
-Every function carries its full correctness contract and is proven.
+**Tested, not proven:** that `heap_push` and `heap_pop` keep exactly the same elements (the multiset). Proven: the order of the heap after every change, that `heap_pop` gives the smallest key, the count, and that nothing behind the count changes.
