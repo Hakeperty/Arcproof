@@ -443,15 +443,46 @@ fn geom_polygon_area_abs2(vx: [i64], vy: [i64], n: u64) -> (area2: u64)
   return geom_abs_i64(a2);
 }
 
+// Small product lemmas (OPUS style): monotonicity of multiplication and squaring on u64.
+fn geom_lemma_mul_grows(c: u64, x: u64, y: u64) -> (ok: bool)
+  requires x <= y
+  ensures c * x <= c * y
+{
+  return true;
+}
+
+fn geom_lemma_mul_lt(c: u64, x: u64, y: u64) -> (ok: bool)
+  requires c > 0 and x < y
+  ensures c * x < c * y
+{
+  return true;
+}
+
+fn geom_lemma_sq_le_rev(a: u64, b: u64) -> (ok: bool)
+  requires a * a <= b * b
+  ensures a <= b
+{
+  if a > b {
+    let _s1 = geom_lemma_mul_grows(b, b, a);
+    let _s2 = geom_lemma_mul_lt(a, b, a);
+  }
+  return true;
+}
+
 // --- Arc approximation error bound ---
 
 // Proven upper bound on the sagitta (maximum radial distance between a
 // circular arc of radius `r` and a chord of length `chord_len`).
-// Since floor_sqrt(r^2 - h^2) <= sqrt(r^2 - h^2), r - floor_sqrt(r^2 - h^2) >= sagitta.
+// Let h = ceil(chord_len / 2). Since (r - err) = floor_sqrt(r^2 - h^2):
+//   - (r - err)^2 <= r^2 - h^2  (so err >= true sagitta, conservative), and
+//   - when h < r, (r - err + 1)^2 > r^2 - h^2 (tight to within 1 nm).
 fn geom_arc_sagitta_upper(r: u64, chord_len: u64) -> (err: u64)
   requires r <= GEOM_COORD_MAX
   requires chord_len <= 2 * r
   ensures err <= r
+  ensures ((chord_len + 1) / 2) >= r implies err == r
+  ensures ((chord_len + 1) / 2) < r implies (r - err) * (r - err) <= r * r - ((chord_len + 1) / 2) * ((chord_len + 1) / 2)
+  ensures ((chord_len + 1) / 2) < r implies (r - err + 1) * (r - err + 1) > r * r - ((chord_len + 1) / 2) * ((chord_len + 1) / 2)
 {
   let half_c = chord_len / 2;
   // Round half_chord UP when chord_len is odd so the bound stays conservative.
@@ -461,9 +492,7 @@ fn geom_arc_sagitta_upper(r: u64, chord_len: u64) -> (err: u64)
   }
   let inner = r * r - h * h;
   let apothem = geom_isqrt_u64(inner);
-  if apothem >= r {
-    return 0;
-  }
+  let _s = geom_lemma_sq_le_rev(apothem, r);
   return r - apothem;
 }
 

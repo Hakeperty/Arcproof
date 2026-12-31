@@ -2451,6 +2451,6 @@ pip: 1 area2: 2000000
 sagitta: 200
 ```
 
-**Proven:** all bounds and overflow freedom, `geom_isqrt_u64` exact floor root, `geom_dist_sq_pp`, `geom_orient` sign equivalence, `geom_bbox_seg` and `geom_bbox_points` containment, `geom_bbox_expand`, `geom_clear_point_point` exact squared-distance equivalence, `geom_polygon_area2` sum bounds, and `geom_arc_sagitta_upper` range (`err <= r`).
+**Proven:** all bounds and overflow freedom, `geom_isqrt_u64` exact floor root, `geom_dist_sq_pp`, `geom_orient` sign equivalence, `geom_bbox_seg` and `geom_bbox_points` containment, `geom_bbox_expand`, `geom_clear_point_point` exact squared-distance equivalence, `geom_polygon_area2` sum bounds, and `geom_arc_sagitta_upper` exact conservative sagitta bound (`(r - err)^2 <= r^2 - h^2 < (r - err + 1)^2`, tight to within 1 nm).
 
 **Tested, not proven:** exact 128-bit reconstruction of `geom_mul_u64` (`hi * 2^64 + lo == a * b`), the interior `cross^2 >= gap^2 * len_sq` equivalence in `geom_clear_point_seg`, full Euclidean equivalence of `geom_clear_seg_seg`, Jordan curve semantics of `geom_point_in_polygon`, and the exact shoelace sum formula of `geom_polygon_area2`. Covered by `tests/library/geom2d_run.arcp`.
