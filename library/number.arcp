@@ -86,9 +86,9 @@ fn num_order_add(k: u64, c: u64, s: u64, a: u64) -> (ok: bool)
 // q == n * c + k: k is what the bits looked at so far are worth, and c what the next one is worth.
 struct NumBits {
   n: u64,
-    c: u64,
-    k: u64,
-    }
+  c: u64,
+  k: u64,
+}
 
 fn num_bits_next(q: u64, n: u64, c: u64, k: u64, s: u64, a: u64) -> (p: NumBits)
   requires q == n * c + k and n > 0
@@ -103,21 +103,15 @@ fn num_bits_next(q: u64, n: u64, c: u64, k: u64, s: u64, a: u64) -> (p: NumBits)
   let k1 = num_halves(n, h, c);
   if h == 0 {
     let k2 = num_order_add(k, c, s, a);
-    return NumBits {
-      n: 0, c: c, k: k + c }
-    ;
+    return NumBits { n: 0, c: c, k: k + c };
   }
   let k3 = num_order_twice(c, s, a);
   let k4 = num_factor(c + c, h, q);
   if n % 2 == 1 {
     let k5 = num_order_add(k, c, s, a);
-    return NumBits {
-      n: h, c: c + c, k: k + c }
-    ;
+    return NumBits { n: h, c: c + c, k: k + c };
   }
-  return NumBits {
-    n: h, c: c + c, k: k }
-  ;
+  return NumBits { n: h, c: c + c, k: k };
 }
 
 // For proofs with products of three: calling it makes both facts known. It goes over the bits of x, so it takes at most 64 short steps.
@@ -125,9 +119,7 @@ fn product_order(x: u64, y: u64, z: u64) -> (ok: bool)
   ensures ok
   ensures (x * y) * z == x * (y * z)
 {
-  let mut p = NumBits {
-    n: x, c: 1, k: 0 }
-  ;
+  let mut p = NumBits { n: x, c: 1, k: 0 };
   while p.n > 0
     invariant x == p.n * p.c + p.k
     invariant (p.c * y) * z == p.c * (y * z)
@@ -152,28 +144,28 @@ fn num_swap(x: u64, y: u64, z: u64) -> (ok: bool)
 // What common_divisor_u64 gives. value * a_part == a and value * b_part == b, and value is x * a - y * b, or y * b - x * a when `less`.
 struct Divisor {
   value: u64,
-    a_part: u64,
-    b_part: u64,
-    x: u64,
-    y: u64,
-    less: bool,
-    }
+  a_part: u64,
+  b_part: u64,
+  x: u64,
+  y: u64,
+  less: bool,
+}
 
 // One line of Euclid's method: r is s * a - t * b.
 struct NumRow {
   r: u64,
-    s: u64,
-    t: u64,
-    }
+  s: u64,
+  t: u64,
+}
 
 struct NumRows {
   r0: u64,
-    s0: u64,
-    t0: u64,
-    r1: u64,
-    s1: u64,
-    t1: u64,
-    }
+  s0: u64,
+  t0: u64,
+  r1: u64,
+  s1: u64,
+  t1: u64,
+}
 
 fn num_both_twice(s: u64, r1: u64, s1: u64, m: u64) -> (ok: bool)
   requires s * r1 == s1 * m
@@ -235,9 +227,7 @@ fn num_row_grow(a: u64, b: u64, r0: u64, r1: u64, s1: u64, t1: u64) -> (g: NumRo
     s = s + s;
     t = t + t;
   }
-  return NumRow {
-    r: m, s: s, t: t }
-  ;
+  return NumRow { r: m, s: s, t: t };
 }
 
 fn num_cross(r0: u64, r1: u64, s0: u64, s1: u64, m: u64, s: u64, b: u64) -> (ok: bool)
@@ -270,9 +260,7 @@ fn num_row_less(a: u64, b: u64, r0: u64, s0: u64, t0: u64, r1: u64, s1: u64, t1:
   let k1 = num_cross(r0, r1, s0, s1, g.r, g.s, b);
   let k2 = num_cross(r0, r1, t0, t1, g.r, g.t, a);
   let k3 = num_row_minus(a, b, s0, t0, r0, g.s, g.t, g.r);
-  return NumRow {
-    r: r0 - g.r, s: s0 + g.s, t: t0 + g.t }
-  ;
+  return NumRow { r: r0 - g.r, s: s0 + g.s, t: t0 + g.t };
 }
 
 fn num_rows_next(a: u64, b: u64, r0: u64, s0: u64, t0: u64, r1: u64, s1: u64, t1: u64) -> (n: NumRows)
@@ -290,14 +278,10 @@ fn num_rows_next(a: u64, b: u64, r0: u64, s0: u64, t0: u64, r1: u64, s1: u64, t1
 {
   if r0 > r1 {
     let n = num_row_less(a, b, r0, s0, t0, r1, s1, t1);
-    return NumRows {
-      r0: n.r, s0: n.s, t0: n.t, r1: r1, s1: s1, t1: t1 }
-    ;
+    return NumRows { r0: n.r, s0: n.s, t0: n.t, r1: r1, s1: s1, t1: t1 };
   }
   let n = num_row_less(b, a, r1, t1, s1, r0, t0, s0);
-  return NumRows {
-    r0: r0, s0: s0, t0: t0, r1: n.r, s1: n.t, t1: n.s }
-  ;
+  return NumRows { r0: r0, s0: s0, t0: t0, r1: n.r, s1: n.t, t1: n.s };
 }
 
 fn num_part_small(v: u64, p: u64, a: u64) -> (ok: bool)
@@ -316,17 +300,14 @@ fn num_nothing(x: u64, y: u64) -> (ok: bool)
 fn num_divisor(a: u64, b: u64, value: u64, p: u64, q: u64, x: u64, y: u64, less: bool) -> (r: Divisor)
   requires value * p == a
   requires value * q == b
-  ensures r == Divisor
-{ value: value, a_part: p, b_part: q, x: x, y: y, less: less }
+  ensures r == Divisor { value: value, a_part: p, b_part: q, x: x, y: y, less: less }
 
-ensures a > 0 implies r.value <= a and 1 <= r.a_part and r.a_part <= a
+  ensures a > 0 implies r.value <= a and 1 <= r.a_part and r.a_part <= a
   ensures b > 0 implies r.value <= b and 1 <= r.b_part and r.b_part <= b
 {
   let k1 = num_part_small(value, p, a);
   let k2 = num_part_small(value, q, b);
-  return Divisor {
-    value: value, a_part: p, b_part: q, x: x, y: y, less: less }
-  ;
+  return Divisor { value: value, a_part: p, b_part: q, x: x, y: y, less: less };
 }
 
 // The greatest number that divides both a and b, with the numbers that show it: see `struct Divisor`. For 0 and 0 it is 0.
@@ -341,9 +322,7 @@ fn common_divisor_u64(a: u64, b: u64) -> (r: Divisor)
   ensures b > 0 implies r.value <= b and 1 <= r.b_part and r.b_part <= b
   ensures (a > 0 and b > 0) implies r.x <= b and r.y <= a
 {
-  let mut z = NumRows {
-    r0: a, s0: 1, t0: 0, r1: b, s1: 0, t1: 1 }
-  ;
+  let mut z = NumRows { r0: a, s0: 1, t0: 0, r1: b, s1: 0, t1: 1 };
   while z.r0 > 0 and z.r1 > 0
     invariant z.s1 * z.r0 + z.s0 * z.r1 == b
     invariant z.t1 * z.r0 + z.t0 * z.r1 == a
@@ -407,10 +386,10 @@ fn divides_common(a: u64, b: u64, r: Divisor, d: u64, i: u64, j: u64) -> (k: u64
 // value is the multiple when it `fits` in 64 bits, and else 0. a_times * a == b_times * b is the multiple in both cases.
 struct Multiple {
   fits: bool,
-    value: u64,
-    a_times: u64,
-    b_times: u64,
-    }
+  value: u64,
+  a_times: u64,
+  b_times: u64,
+}
 
 fn num_parts_cross(a: u64, b: u64, g: u64, p: u64, q: u64) -> (ok: bool)
   requires g * p == a and g * q == b
@@ -447,14 +426,10 @@ fn common_multiple_u64(a: u64, b: u64) -> (r: Multiple)
   let k1 = num_parts_cross(a, b, d.value, d.a_part, d.b_part);
   if a == 0 { return Multiple { fits: true, value: 0, a_times: d.b_part, b_times: d.a_part }; }
   if d.b_part <= 18446744073709551615 / a {
-    return Multiple {
-      fits: true, value: d.b_part * a, a_times: d.b_part, b_times: d.a_part }
-    ;
+    return Multiple { fits: true, value: d.b_part * a, a_times: d.b_part, b_times: d.a_part };
   }
   let k2 = num_too_many(d.b_part, 18446744073709551615 / a, a, 18446744073709551615 % a);
-  return Multiple {
-    fits: false, value: 0, a_times: d.b_part, b_times: d.a_part }
-  ;
+  return Multiple { fits: false, value: 0, a_times: d.b_part, b_times: d.a_part };
 }
 
 fn num_apart_rest(g: u64, q: u64, w: u64, rest: u64) -> (ok: bool)
@@ -622,15 +597,15 @@ fn multiple_of_least(a: u64, b: u64, r: Divisor, i: u64, j: u64) -> (w: u64)
 // A number is turns * m + rest.
 struct Divided {
   turns: u64,
-    rest: u64,
-    }
+  rest: u64,
+}
 
 struct NumTimes {
   n: u64,
-    c: u64,
-    q: u64,
-    r: u64,
-    }
+  c: u64,
+  q: u64,
+  r: u64,
+}
 
 fn num_turns(a: u64, b: u64, q: u64, h: u64, m: u64) -> (ok: bool)
   requires (q + h) * m <= a * b and b < m
@@ -659,13 +634,9 @@ fn num_mod_add(a: u64, b: u64, m: u64, q: u64, r: u64, c: u64, take: bool) -> (s
   if r >= m - c {
     let k1 = num_one_more(q, m);
     let k2 = num_turns(a, b, q, 1, m);
-    return Divided {
-      turns: q + 1, rest: r - (m - c) }
-    ;
+    return Divided { turns: q + 1, rest: r - (m - c) };
   }
-  return Divided {
-    turns: q, rest: r + c }
-  ;
+  return Divided { turns: q, rest: r + c };
 }
 
 // 2 * c is one m and the rest.
@@ -688,13 +659,9 @@ fn num_times_next(a: u64, b: u64, m: u64, n: u64, c: u64, q: u64, r: u64) -> (t:
     let k2 = num_wrap(h, c, m);
     let k3 = num_apart(s.turns, h, m);
     let k4 = num_turns(a, b, s.turns, h, m);
-    return NumTimes {
-      n: h, c: c - (m - c), q: s.turns + h, r: s.rest }
-    ;
+    return NumTimes { n: h, c: c - (m - c), q: s.turns + h, r: s.rest };
   }
-  return NumTimes {
-    n: h, c: c + c, q: s.turns, r: s.rest }
-  ;
+  return NumTimes { n: h, c: c + c, q: s.turns, r: s.rest };
 }
 
 // a * b divided by m, also when a * b does not fit in 64 bits: turns and rest. One of the two factors has to be below m.
@@ -705,13 +672,9 @@ fn multiply_mod_u64(a: u64, b: u64, m: u64) -> (d: Divided)
 {
   if a <= 4294967295 and b <= 4294967295 {
     let p = a * b;
-    return Divided {
-      turns: p / m, rest: p % m }
-    ;
+    return Divided { turns: p / m, rest: p % m };
   }
-  let mut t = NumTimes {
-    n: a, c: b, q: 0, r: 0 }
-  ;
+  let mut t = NumTimes { n: a, c: b, q: 0, r: 0 };
   while t.n > 0
     invariant t.c < m and t.r < m
     invariant a * b == t.n * t.c + t.q * m + t.r
@@ -719,21 +682,19 @@ fn multiply_mod_u64(a: u64, b: u64, m: u64) -> (d: Divided)
   {
     t = num_times_next(a, b, m, t.n, t.c, t.q, t.r);
   }
-  return Divided {
-    turns: t.q, rest: t.r }
-  ;
+  return Divided { turns: t.q, rest: t.r };
 }
 
 // What inverse_mod_u64 gives. When it `exists`: value * a == turns * m + 1. Else `common` is above 1 and divides a and m:
 // common * a_part == a and common * m_part == m.
 struct Inverse {
   exists: bool,
-    value: u64,
-    turns: u64,
-    common: u64,
-    a_part: u64,
-    m_part: u64,
-    }
+  value: u64,
+  turns: u64,
+  common: u64,
+  a_part: u64,
+  m_part: u64,
+}
 
 fn num_turned(a: u64, m: u64, x: u64, y: u64) -> (ok: bool)
   ensures y * m == x * a + 1 implies (m - x) * a == (a - y) * m + 1
@@ -774,21 +735,15 @@ fn inverse_mod_u64(a: u64, m: u64) -> (r: Inverse)
   if a == 0 { return Inverse { exists: false, value: 0, turns: 0, common: m, a_part: 0, m_part: 1 }; }
   let d = common_divisor_u64(a, m);
   if d.value != 1 {
-    return Inverse {
-      exists: false, value: 0, turns: 0, common: d.value, a_part: d.a_part, m_part: d.b_part }
-    ;
+    return Inverse { exists: false, value: 0, turns: 0, common: d.value, a_part: d.a_part, m_part: d.b_part };
   }
   if d.less {
     let k1 = num_turned(a, m, d.x, d.y);
     let k2 = num_below(a, m, m - d.x, a - d.y);
-    return Inverse {
-      exists: true, value: m - d.x, turns: a - d.y, common: 1, a_part: a, m_part: m }
-    ;
+    return Inverse { exists: true, value: m - d.x, turns: a - d.y, common: 1, a_part: a, m_part: m };
   }
   let k3 = num_below(a, m, d.x, d.y);
-  return Inverse {
-    exists: true, value: d.x, turns: d.y, common: 1, a_part: a, m_part: m }
-  ;
+  return Inverse { exists: true, value: d.x, turns: d.y, common: 1, a_part: a, m_part: m };
 }
 
 // base to the power, modulo m.

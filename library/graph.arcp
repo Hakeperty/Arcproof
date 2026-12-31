@@ -384,10 +384,10 @@ fn graph_numbered(from: [u64], m: u64, n: u64, at: [u64], edge: [u64]) -> (ok: b
 // q[i], and `edge` goes from the last one back to the first one.
 struct GraphOrder {
   ok: bool,
-    first: u64,
-    end: u64,
-    edge: u64,
-    }
+  first: u64,
+  end: u64,
+  edge: u64,
+}
 
 // An order of all points in which every edge goes forward: q has the points in that order, and at says where each is.
 // There is one exactly when no edges make a circle, and when they do, it gives the circle.
@@ -439,9 +439,7 @@ fn graph_order(from: [u64], to: [u64], m: u64, start: [u64], n: u64, mut q: [u64
       if e < m {
         let w = to[e];
         if at[w] < top {
-          return GraphOrder {
-            ok: false, first: at[w], end: top, edge: e }
-          ;
+          return GraphOrder { ok: false, first: at[w], end: top, edge: e };
         }
         graph_put_at(mut q, mut at, n, top, w);
         via[top] = e;
@@ -455,7 +453,5 @@ fn graph_order(from: [u64], to: [u64], m: u64, start: [u64], n: u64, mut q: [u64
     }
   }
   let numbered = graph_numbered(from, m, n, at, edge);
-  return GraphOrder {
-    ok: true, first: 0, end: 0, edge: 0 }
-  ;
+  return GraphOrder { ok: true, first: 0, end: 0, edge: 0 };
 }

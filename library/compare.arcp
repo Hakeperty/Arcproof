@@ -169,8 +169,8 @@ fn common_length(a: [u8], n: u64, b: [u8], m: u64, mut t: [u64]) -> (r: u64)
 
 struct CompareCell {
   i: u64,
-    j: u64,
-    }
+  j: u64,
+}
 
 // The first row and the first column of the table are 0.
 fn common_edge(t: [u64], n: u64, m: u64, i: u64, j: u64) -> (ok: bool)
@@ -208,9 +208,7 @@ fn common_back(a: [u8], n: u64, b: [u8], m: u64, t: [u64], i: u64, j: u64) -> (c
     if t[k] == t[k - 1] { x = x - 1; } else { y = y - 1; }
   }
   let edge = common_edge(t, n, m, y, x);
-  return CompareCell {
-    i: y, j: x }
-  ;
+  return CompareCell { i: y, j: x };
 }
 
 // The common part itself, from the table t that common_length made: in both[0..r], with the place of each in a and in b.
@@ -331,8 +329,8 @@ fn common_length_u64(a: [u64], n: u64, b: [u64], m: u64, mut t: [u64]) -> (r: u6
 
 struct CompareCell_u64 {
   i: u64,
-    j: u64,
-    }
+  j: u64,
+}
 
 // The first row and the first column of the table are 0.
 fn common_edge_u64(t: [u64], n: u64, m: u64, i: u64, j: u64) -> (ok: bool)
@@ -370,9 +368,7 @@ fn common_back_u64(a: [u64], n: u64, b: [u64], m: u64, t: [u64], i: u64, j: u64)
     if t[k] == t[k - 1] { x = x - 1; } else { y = y - 1; }
   }
   let edge = common_edge_u64(t, n, m, y, x);
-  return CompareCell_u64 {
-    i: y, j: x }
-  ;
+  return CompareCell_u64 { i: y, j: x };
 }
 
 // The common part itself, from the table t that common_length_u64 made: in both[0..r], with the place of each in a and in b.
