@@ -1,0 +1,4 @@
+// expect: refused AP0303
+fn bad(x: u64) -> (r: u64) ensures r == x { return bit_and(x, 18446744073709551615); }
+fn wrong(x: u64) -> (r: u64) ensures r == x { return bit_and(x, 9223372036854775807); }
+fn main() { print(bad(3)); }

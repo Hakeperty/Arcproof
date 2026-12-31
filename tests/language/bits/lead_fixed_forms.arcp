@@ -1,0 +1,7 @@
+// expect: proven
+const K = 3;
+fn f(x: u32) -> (r: u32) requires x < 1000 ensures r == x * 8 { return shift_left(x, (3)); }
+fn g(x: u32) -> (r: u32) requires x < 1000 ensures r == x * 8 { return shift_left(x, K); }
+fn h(x: u32) -> (r: u32) requires x < 1000 ensures r == x * 8 { return shift_left((x), 1 + 2); }
+fn n(x: u64) -> (r: u64) ensures r == (x / 16) * 4 { return shift_left(shift_right(x, 4), 2); }
+fn main() { print(f(5), " ", g(5), " ", h(5), " ", n(100)); }

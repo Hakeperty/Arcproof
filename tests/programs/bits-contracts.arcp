@@ -1,0 +1,6 @@
+fn all(a: [u32]) -> (ok: bool)
+  requires a.len < 100
+  ensures ok implies forall i in 0..a.len: bit_and(a[i], 255) == a[i] % 256
+{ return true; }
+fn q(x: u8) -> (r: u8) ensures r <= 15 { return bit_and(x, 15); }
+fn main() { let a = [1u32, 2, 300]; print(all(a), " ", q(200)); }
