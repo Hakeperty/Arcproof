@@ -1,0 +1,98 @@
+// expect: proven
+// Known pairs of words, and all 1521 pairs of texts of 1 to 3 letters a, b, c.
+use "library/compare.arcp";
+
+// Text number k of the texts with n letters from a, b, c.
+fn text_of(k: u64, n: u64, mut a: [u8; 3])
+  requires n <= 3
+{
+  let mut i: u64 = 0;
+  let mut rest = k;
+  while i < n
+    decreases n - i
+  {
+    a[i] = 97 + (rest % 3) as u8;
+    rest = rest / 3;
+    i += 1;
+  }
+}
+
+fn texts(n: u64) -> (r: u64)
+  ensures r <= 27
+{
+  return if n == 1 { 3 } else if n == 2 { 9 } else { 27 };
+}
+
+fn distance(a: [u8], n: u64, b: [u8], m: u64) -> (r: u64)
+  requires n <= a.len and m <= b.len and n < 20 and m < 20
+  ensures r <= 40
+{
+  let mut t = [0u64; 20480];
+  return edit_distance(a, n, b, m, mut t);
+}
+
+fn common(a: [u8], n: u64, b: [u8], m: u64, mut both: [u8; 20]) -> (r: u64)
+  requires n <= a.len and m <= b.len and n < 20 and m < 20
+  ensures r < 20
+{
+  let mut t = [0u64; 20480];
+  let mut in_a = [0u64; 20];
+  let mut in_b = [0u64; 20];
+  let k = common_length(a, n, b, m, mut t);
+  let r = common_places(a, n, b, m, t, mut both, mut in_a, mut in_b);
+  return r;
+}
+
+fn main() {
+  let mut both = [0u8; 20];
+  let c0 = common("kitten", 6, "sitting", 7, mut both);
+  print(distance("kitten", 6, "sitting", 7), " ", c0, " ", both[0..c0]);
+  let c1 = common("saturday", 8, "sunday", 6, mut both);
+  print(distance("saturday", 8, "sunday", 6), " ", c1, " ", both[0..c1]);
+  let c2 = common("flaw", 4, "lawn", 4, mut both);
+  print(distance("flaw", 4, "lawn", 4), " ", c2, " ", both[0..c2]);
+  let c3 = common("intention", 9, "execution", 9, mut both);
+  print(distance("intention", 9, "execution", 9), " ", c3, " ", both[0..c3]);
+  let c4 = common("AGGTAB", 6, "GXTXAYB", 7, mut both);
+  print(distance("AGGTAB", 6, "GXTXAYB", 7), " ", c4, " ", both[0..c4]);
+  let c5 = common("ABCBDAB", 7, "BDCABA", 6, mut both);
+  print(distance("ABCBDAB", 7, "BDCABA", 6), " ", c5, " ", both[0..c5]);
+  let c6 = common("same", 4, "same", 4, mut both);
+  print(distance("same", 4, "same", 4), " ", c6, " ", both[0..c6]);
+  let c7 = common("abc", 3, "xyz", 3, mut both);
+  print(distance("abc", 3, "xyz", 3), " ", c7, " ", both[0..c7]);
+  let mut x = [0u8; 3];
+  let mut y = [0u8; 3];
+  let mut edits: u64 = 0;
+  let mut commons: u64 = 0;
+  let mut n: u64 = 1;
+  while n <= 3
+    invariant 1 <= n and n <= 4
+    decreases 4 - n
+  {
+    let mut m: u64 = 1;
+    while m <= 3
+      invariant 1 <= m and m <= 4
+      decreases 4 - m
+    {
+      let mut k: u64 = 0;
+      while k < 729 and edits < 1000000 and commons < 1000000
+        invariant k <= 729
+        decreases 729 - k
+      {
+        if k / 27 < texts(n) and k % 27 < texts(m) {
+          text_of(k / 27, n, mut x);
+          text_of(k % 27, m, mut y);
+          let d = distance(x, n, y, m);
+          let c = common(x, n, y, m, mut both);
+          edits += d;
+          commons += c;
+        }
+        k += 1;
+      }
+      m += 1;
+    }
+    n += 1;
+  }
+  print(edits, " ", commons);
+}

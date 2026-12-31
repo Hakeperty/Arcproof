@@ -1,0 +1,417 @@
+// Comparing two texts: the edit distance, the longest common part, and where it is.
+//
+// The table t has a row of COMPARE_ROW places for each letter of a and one more. So b can have at most COMPARE_ROW - 1 letters, and t needs
+// (n + 1) * COMPARE_ROW places. Only the first n + 1 rows and m + 1 columns are used.
+
+const COMPARE_ROW = 1024;
+
+fn compare_least(a: u64, b: u64, c: u64) -> (r: u64)
+  ensures r <= a and r <= b and r <= c and (r == a or r == b or r == c)
+{
+  let d = if a < b { a } else { b };
+  return if d < c { d } else { c };
+}
+
+// ---- edit distance ----
+
+// Row i of the table, from the row above it.
+fn edit_distance_row(a: [u8], n: u64, b: [u8], m: u64, mut t: [u64], i: u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  requires 1 <= i and i <= n
+  requires forall j in 0..m + 1: t[(i - 1) * COMPARE_ROW + j] <= i - 1 + j
+  ensures t[i * COMPARE_ROW] == i
+  ensures forall j in 0..m + 1: t[i * COMPARE_ROW + j] <= i + j
+  ensures forall j in 1..m + 1: a[i - 1] == b[j - 1] implies t[i * COMPARE_ROW + j] == t[(i - 1) * COMPARE_ROW + j - 1]
+  ensures forall j in 1..m + 1: a[i - 1] != b[j - 1] implies t[i * COMPARE_ROW + j] <= t[i * COMPARE_ROW + j - 1] + 1 and t[i * COMPARE_ROW + j] <= t[(i - 1) * COMPARE_ROW + j] + 1 and t[i * COMPARE_ROW + j] <= t[(i - 1) * COMPARE_ROW + j - 1] + 1
+  ensures forall j in 1..m + 1: a[i - 1] != b[j - 1] implies t[i * COMPARE_ROW + j] == t[i * COMPARE_ROW + j - 1] + 1 or t[i * COMPARE_ROW + j] == t[(i - 1) * COMPARE_ROW + j] + 1 or t[i * COMPARE_ROW + j] == t[(i - 1) * COMPARE_ROW + j - 1] + 1
+  ensures forall k in 0..i * COMPARE_ROW: t[k] == old(t)[k]
+{
+  let start = i * COMPARE_ROW;
+  t[start] = i;
+  let mut j: u64 = 1;
+  while j <= m
+    invariant 1 <= j and j <= m + 1
+    invariant t[i * COMPARE_ROW] == i
+    invariant forall x in 0..j: t[i * COMPARE_ROW + x] <= i + x
+    invariant forall x in 1..j: a[i - 1] == b[x - 1] implies t[i * COMPARE_ROW + x] == t[(i - 1) * COMPARE_ROW + x - 1]
+    invariant forall x in 1..j: a[i - 1] != b[x - 1] implies t[i * COMPARE_ROW + x] <= t[i * COMPARE_ROW + x - 1] + 1 and t[i * COMPARE_ROW + x] <= t[(i - 1) * COMPARE_ROW + x] + 1 and t[i * COMPARE_ROW + x] <= t[(i - 1) * COMPARE_ROW + x - 1] + 1
+    invariant forall x in 1..j: a[i - 1] != b[x - 1] implies t[i * COMPARE_ROW + x] == t[i * COMPARE_ROW + x - 1] + 1 or t[i * COMPARE_ROW + x] == t[(i - 1) * COMPARE_ROW + x] + 1 or t[i * COMPARE_ROW + x] == t[(i - 1) * COMPARE_ROW + x - 1] + 1
+    invariant forall k in 0..i * COMPARE_ROW: t[k] == old(t)[k]
+    decreases m + 1 - j
+  {
+    let k = start + j;
+    if a[i - 1] == b[j - 1] {
+      t[k] = t[k - COMPARE_ROW - 1];
+    } else {
+      t[k] = compare_least(t[k - 1], t[k - COMPARE_ROW], t[k - COMPARE_ROW - 1]) + 1;
+    }
+    j += 1;
+  }
+}
+
+// The edit distance (Levenshtein): how many letters have to be put in, taken out or changed, at least, to make b[0..m] from a[0..n].
+// t is the table that it is worked out with, and has the distance of a[0..i] and b[0..j] at t[i * COMPARE_ROW + j]. What the contract says about
+// it is the definition of that distance: against nothing it is the length. When the last letters are the same it is that of the rest. Else it is
+// one more than the least of the three with one letter less.
+fn edit_distance(a: [u8], n: u64, b: [u8], m: u64, mut t: [u64]) -> (r: u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  ensures r == t[n * COMPARE_ROW + m] and r <= n + m
+  ensures forall j in 0..m + 1: t[j] == j
+  ensures forall i in 0..n + 1: t[i * COMPARE_ROW] == i
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1]
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] <= t[k - 1] + 1 and t[k] <= t[k - COMPARE_ROW] + 1 and t[k] <= t[k - COMPARE_ROW - 1] + 1
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] + 1 or t[k] == t[k - COMPARE_ROW] + 1 or t[k] == t[k - COMPARE_ROW - 1] + 1
+{
+  let mut j: u64 = 0;
+  while j <= m
+    invariant j <= m + 1
+    invariant forall x in 0..j: t[x] == x
+    decreases m + 1 - j
+  {
+    t[j] = j;
+    j += 1;
+  }
+  let mut i: u64 = 1;
+  while i <= n
+    invariant 1 <= i and i <= n + 1
+    invariant forall x in 0..m + 1: t[x] == x
+    invariant forall x in 0..i: t[x * COMPARE_ROW] == x
+    invariant forall x in 0..m + 1: t[(i - 1) * COMPARE_ROW + x] <= i - 1 + x
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1]
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] <= t[k - 1] + 1 and t[k] <= t[k - COMPARE_ROW] + 1 and t[k] <= t[k - COMPARE_ROW - 1] + 1
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] + 1 or t[k] == t[k - COMPARE_ROW] + 1 or t[k] == t[k - COMPARE_ROW - 1] + 1
+    decreases n + 1 - i
+  {
+    edit_distance_row(a, n, b, m, mut t, i);
+    i += 1;
+  }
+  return t[n * COMPARE_ROW + m];
+}
+
+// ---- the longest common part ----
+
+// Row i of the table, from the row above it.
+fn common_length_row(a: [u8], n: u64, b: [u8], m: u64, mut t: [u64], i: u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  requires 1 <= i and i <= n
+  requires forall j in 0..m + 1: t[(i - 1) * COMPARE_ROW + j] <= j
+  ensures t[i * COMPARE_ROW] == 0
+  ensures forall j in 0..m + 1: t[i * COMPARE_ROW + j] <= j
+  ensures forall j in 1..m + 1: a[i - 1] == b[j - 1] implies t[i * COMPARE_ROW + j] == t[(i - 1) * COMPARE_ROW + j - 1] + 1
+  ensures forall j in 1..m + 1: a[i - 1] != b[j - 1] implies t[i * COMPARE_ROW + j] >= t[i * COMPARE_ROW + j - 1] and t[i * COMPARE_ROW + j] >= t[(i - 1) * COMPARE_ROW + j]
+  ensures forall j in 1..m + 1: a[i - 1] != b[j - 1] implies t[i * COMPARE_ROW + j] == t[i * COMPARE_ROW + j - 1] or t[i * COMPARE_ROW + j] == t[(i - 1) * COMPARE_ROW + j]
+  ensures forall k in 0..i * COMPARE_ROW: t[k] == old(t)[k]
+{
+  let start = i * COMPARE_ROW;
+  t[start] = 0;
+  let mut j: u64 = 1;
+  while j <= m
+    invariant 1 <= j and j <= m + 1
+    invariant t[i * COMPARE_ROW] == 0
+    invariant forall x in 0..j: t[i * COMPARE_ROW + x] <= x
+    invariant forall x in 1..j: a[i - 1] == b[x - 1] implies t[i * COMPARE_ROW + x] == t[(i - 1) * COMPARE_ROW + x - 1] + 1
+    invariant forall x in 1..j: a[i - 1] != b[x - 1] implies t[i * COMPARE_ROW + x] >= t[i * COMPARE_ROW + x - 1] and t[i * COMPARE_ROW + x] >= t[(i - 1) * COMPARE_ROW + x]
+    invariant forall x in 1..j: a[i - 1] != b[x - 1] implies t[i * COMPARE_ROW + x] == t[i * COMPARE_ROW + x - 1] or t[i * COMPARE_ROW + x] == t[(i - 1) * COMPARE_ROW + x]
+    invariant forall k in 0..i * COMPARE_ROW: t[k] == old(t)[k]
+    decreases m + 1 - j
+  {
+    let k = start + j;
+    if a[i - 1] == b[j - 1] {
+      t[k] = t[k - COMPARE_ROW - 1] + 1;
+    } else {
+      t[k] = if t[k - 1] < t[k - COMPARE_ROW] { t[k - COMPARE_ROW] } else { t[k - 1] };
+    }
+    j += 1;
+  }
+}
+
+// How long the longest common part of a[0..n] and b[0..m] is: letters that are in both in the same order, but not always right behind each other.
+// t is the table for it, as for edit_distance: against nothing it is 0. When the last letters are the same it is one more than that of the
+// rest. Else it is the larger of the two with one letter less.
+fn common_length(a: [u8], n: u64, b: [u8], m: u64, mut t: [u64]) -> (r: u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  ensures r == t[n * COMPARE_ROW + m] and r <= m
+  ensures forall j in 0..m + 1: t[j] == 0
+  ensures forall i in 0..n + 1: t[i * COMPARE_ROW] == 0
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1] + 1
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] >= t[k - 1] and t[k] >= t[k - COMPARE_ROW]
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] or t[k] == t[k - COMPARE_ROW]
+{
+  let mut j: u64 = 0;
+  while j <= m
+    invariant j <= m + 1
+    invariant forall x in 0..j: t[x] == 0
+    decreases m + 1 - j
+  {
+    t[j] = 0;
+    j += 1;
+  }
+  let mut i: u64 = 1;
+  while i <= n
+    invariant 1 <= i and i <= n + 1
+    invariant forall x in 0..m + 1: t[x] == 0
+    invariant forall x in 0..i: t[x * COMPARE_ROW] == 0
+    invariant forall x in 0..m + 1: t[(i - 1) * COMPARE_ROW + x] <= x
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1] + 1
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] >= t[k - 1] and t[k] >= t[k - COMPARE_ROW]
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] or t[k] == t[k - COMPARE_ROW]
+    decreases n + 1 - i
+  {
+    common_length_row(a, n, b, m, mut t, i);
+    i += 1;
+  }
+  return t[n * COMPARE_ROW + m];
+}
+
+struct CompareCell {
+  i: u64,
+    j: u64,
+    }
+
+// The first row and the first column of the table are 0.
+fn common_edge(t: [u64], n: u64, m: u64, i: u64, j: u64) -> (ok: bool)
+  requires n < 1000000 and m < COMPARE_ROW and (n + 1) * COMPARE_ROW <= t.len and i <= n and j <= m
+  requires forall v in 0..m + 1: t[v] == 0
+  requires forall v in 0..n + 1: t[v * COMPARE_ROW] == 0
+  ensures t[i * COMPARE_ROW + j] > 0 implies i > 0 and j > 0
+{
+  if i == 0 { return t[j] == 0; }
+  if j == 0 { return t[i * COMPARE_ROW] == 0; }
+  return true;
+}
+
+// From a place in the table back to the next pair that is the same, without losing any of the common part.
+fn common_back(a: [u8], n: u64, b: [u8], m: u64, t: [u64], i: u64, j: u64) -> (c: CompareCell)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  requires i <= n and j <= m
+  requires forall v in 0..m + 1: t[v] == 0
+  requires forall v in 0..n + 1: t[v * COMPARE_ROW] == 0
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1] + 1
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] >= t[k - 1] and t[k] >= t[k - COMPARE_ROW]
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] or t[k] == t[k - COMPARE_ROW]
+  ensures c.i <= i and c.j <= j and t[c.i * COMPARE_ROW + c.j] == t[i * COMPARE_ROW + j]
+  ensures t[i * COMPARE_ROW + j] > 0 implies c.i > 0 and c.j > 0
+  ensures (c.i > 0 and c.j > 0) implies a[c.i - 1] == b[c.j - 1] and t[c.i * COMPARE_ROW + c.j] == t[(c.i - 1) * COMPARE_ROW + c.j - 1] + 1
+{
+  let mut y = i;
+  let mut x = j;
+  while y > 0 and x > 0 and a[y - 1] != b[x - 1]
+    invariant y <= i and x <= j and t[y * COMPARE_ROW + x] == t[i * COMPARE_ROW + j]
+    decreases y + x
+  {
+    let k = y * COMPARE_ROW + x;
+    if t[k] == t[k - 1] { x = x - 1; } else { y = y - 1; }
+  }
+  let edge = common_edge(t, n, m, y, x);
+  return CompareCell {
+    i: y, j: x }
+  ;
+}
+
+// The common part itself, from the table t that common_length made: in both[0..r], with the place of each in a and in b.
+fn common_places(a: [u8], n: u64, b: [u8], m: u64, t: [u64], mut both: [u8], mut in_a: [u64], mut in_b: [u64]) -> (r: u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  requires m <= both.len and m <= in_a.len and m <= in_b.len
+  requires t[n * COMPARE_ROW + m] <= m
+  requires forall j in 0..m + 1: t[j] == 0
+  requires forall i in 0..n + 1: t[i * COMPARE_ROW] == 0
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1] + 1
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] >= t[k - 1] and t[k] >= t[k - COMPARE_ROW]
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] or t[k] == t[k - COMPARE_ROW]
+  ensures r == t[n * COMPARE_ROW + m]
+  ensures forall x in 0..r: in_a[x] < n and in_b[x] < m
+  ensures forall x in 0..r, y in 0..r: x < y implies in_a[x] < in_a[y] and in_b[x] < in_b[y]
+  ensures forall x in 0..r, i in 0..n: in_a[x] == i implies both[x] == a[i]
+  ensures forall x in 0..r, j in 0..m: in_b[x] == j implies both[x] == b[j]
+{
+  let r = t[n * COMPARE_ROW + m];
+  let mut v = r;
+  let mut i = n;
+  let mut j = m;
+  while v > 0
+    invariant i <= n and j <= m and v <= r and r <= m
+    invariant v == t[i * COMPARE_ROW + j]
+    invariant forall x in v..r: i <= in_a[x] and in_a[x] < n and j <= in_b[x] and in_b[x] < m
+    invariant forall x in v..r, y in v..r: x < y implies in_a[x] < in_a[y] and in_b[x] < in_b[y]
+    invariant forall x in v..r, k in 0..n: in_a[x] == k implies both[x] == a[k]
+    invariant forall x in v..r, k in 0..m: in_b[x] == k implies both[x] == b[k]
+    decreases v
+  {
+    let c = common_back(a, n, b, m, t, i, j);
+    i = c.i - 1;
+    j = c.j - 1;
+    v = v - 1;
+    both[v] = a[i];
+    in_a[v] = i;
+    in_b[v] = j;
+  }
+  return r;
+}
+
+// ---- the same for numbers ----
+
+// Row i of the table, from the row above it.
+fn common_length_u64_row(a: [u64], n: u64, b: [u64], m: u64, mut t: [u64], i: u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  requires 1 <= i and i <= n
+  requires forall j in 0..m + 1: t[(i - 1) * COMPARE_ROW + j] <= j
+  ensures t[i * COMPARE_ROW] == 0
+  ensures forall j in 0..m + 1: t[i * COMPARE_ROW + j] <= j
+  ensures forall j in 1..m + 1: a[i - 1] == b[j - 1] implies t[i * COMPARE_ROW + j] == t[(i - 1) * COMPARE_ROW + j - 1] + 1
+  ensures forall j in 1..m + 1: a[i - 1] != b[j - 1] implies t[i * COMPARE_ROW + j] >= t[i * COMPARE_ROW + j - 1] and t[i * COMPARE_ROW + j] >= t[(i - 1) * COMPARE_ROW + j]
+  ensures forall j in 1..m + 1: a[i - 1] != b[j - 1] implies t[i * COMPARE_ROW + j] == t[i * COMPARE_ROW + j - 1] or t[i * COMPARE_ROW + j] == t[(i - 1) * COMPARE_ROW + j]
+  ensures forall k in 0..i * COMPARE_ROW: t[k] == old(t)[k]
+{
+  let start = i * COMPARE_ROW;
+  t[start] = 0;
+  let mut j: u64 = 1;
+  while j <= m
+    invariant 1 <= j and j <= m + 1
+    invariant t[i * COMPARE_ROW] == 0
+    invariant forall x in 0..j: t[i * COMPARE_ROW + x] <= x
+    invariant forall x in 1..j: a[i - 1] == b[x - 1] implies t[i * COMPARE_ROW + x] == t[(i - 1) * COMPARE_ROW + x - 1] + 1
+    invariant forall x in 1..j: a[i - 1] != b[x - 1] implies t[i * COMPARE_ROW + x] >= t[i * COMPARE_ROW + x - 1] and t[i * COMPARE_ROW + x] >= t[(i - 1) * COMPARE_ROW + x]
+    invariant forall x in 1..j: a[i - 1] != b[x - 1] implies t[i * COMPARE_ROW + x] == t[i * COMPARE_ROW + x - 1] or t[i * COMPARE_ROW + x] == t[(i - 1) * COMPARE_ROW + x]
+    invariant forall k in 0..i * COMPARE_ROW: t[k] == old(t)[k]
+    decreases m + 1 - j
+  {
+    let k = start + j;
+    if a[i - 1] == b[j - 1] {
+      t[k] = t[k - COMPARE_ROW - 1] + 1;
+    } else {
+      t[k] = if t[k - 1] < t[k - COMPARE_ROW] { t[k - COMPARE_ROW] } else { t[k - 1] };
+    }
+    j += 1;
+  }
+}
+
+// The same for numbers. For lines of a text give each line a number first, equal lines the same one.
+fn common_length_u64(a: [u64], n: u64, b: [u64], m: u64, mut t: [u64]) -> (r: u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  ensures r == t[n * COMPARE_ROW + m] and r <= m
+  ensures forall j in 0..m + 1: t[j] == 0
+  ensures forall i in 0..n + 1: t[i * COMPARE_ROW] == 0
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1] + 1
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] >= t[k - 1] and t[k] >= t[k - COMPARE_ROW]
+  ensures forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] or t[k] == t[k - COMPARE_ROW]
+{
+  let mut j: u64 = 0;
+  while j <= m
+    invariant j <= m + 1
+    invariant forall x in 0..j: t[x] == 0
+    decreases m + 1 - j
+  {
+    t[j] = 0;
+    j += 1;
+  }
+  let mut i: u64 = 1;
+  while i <= n
+    invariant 1 <= i and i <= n + 1
+    invariant forall x in 0..m + 1: t[x] == 0
+    invariant forall x in 0..i: t[x * COMPARE_ROW] == 0
+    invariant forall x in 0..m + 1: t[(i - 1) * COMPARE_ROW + x] <= x
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1] + 1
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] >= t[k - 1] and t[k] >= t[k - COMPARE_ROW]
+    invariant forall k in COMPARE_ROW..i * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] or t[k] == t[k - COMPARE_ROW]
+    decreases n + 1 - i
+  {
+    common_length_u64_row(a, n, b, m, mut t, i);
+    i += 1;
+  }
+  return t[n * COMPARE_ROW + m];
+}
+
+struct CompareCell_u64 {
+  i: u64,
+    j: u64,
+    }
+
+// The first row and the first column of the table are 0.
+fn common_edge_u64(t: [u64], n: u64, m: u64, i: u64, j: u64) -> (ok: bool)
+  requires n < 1000000 and m < COMPARE_ROW and (n + 1) * COMPARE_ROW <= t.len and i <= n and j <= m
+  requires forall v in 0..m + 1: t[v] == 0
+  requires forall v in 0..n + 1: t[v * COMPARE_ROW] == 0
+  ensures t[i * COMPARE_ROW + j] > 0 implies i > 0 and j > 0
+{
+  if i == 0 { return t[j] == 0; }
+  if j == 0 { return t[i * COMPARE_ROW] == 0; }
+  return true;
+}
+
+// From a place in the table back to the next pair that is the same, without losing any of the common part.
+fn common_back_u64(a: [u64], n: u64, b: [u64], m: u64, t: [u64], i: u64, j: u64) -> (c: CompareCell_u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  requires i <= n and j <= m
+  requires forall v in 0..m + 1: t[v] == 0
+  requires forall v in 0..n + 1: t[v * COMPARE_ROW] == 0
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1] + 1
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] >= t[k - 1] and t[k] >= t[k - COMPARE_ROW]
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] or t[k] == t[k - COMPARE_ROW]
+  ensures c.i <= i and c.j <= j and t[c.i * COMPARE_ROW + c.j] == t[i * COMPARE_ROW + j]
+  ensures t[i * COMPARE_ROW + j] > 0 implies c.i > 0 and c.j > 0
+  ensures (c.i > 0 and c.j > 0) implies a[c.i - 1] == b[c.j - 1] and t[c.i * COMPARE_ROW + c.j] == t[(c.i - 1) * COMPARE_ROW + c.j - 1] + 1
+{
+  let mut y = i;
+  let mut x = j;
+  while y > 0 and x > 0 and a[y - 1] != b[x - 1]
+    invariant y <= i and x <= j and t[y * COMPARE_ROW + x] == t[i * COMPARE_ROW + j]
+    decreases y + x
+  {
+    let k = y * COMPARE_ROW + x;
+    if t[k] == t[k - 1] { x = x - 1; } else { y = y - 1; }
+  }
+  let edge = common_edge_u64(t, n, m, y, x);
+  return CompareCell_u64 {
+    i: y, j: x }
+  ;
+}
+
+// The common part itself, from the table t that common_length_u64 made: in both[0..r], with the place of each in a and in b.
+fn common_places_u64(a: [u64], n: u64, b: [u64], m: u64, t: [u64], mut both: [u64], mut in_a: [u64], mut in_b: [u64]) -> (r: u64)
+  requires n <= a.len and m <= b.len and m < COMPARE_ROW
+  requires n < 1000000 and (n + 1) * COMPARE_ROW <= t.len
+  requires m <= both.len and m <= in_a.len and m <= in_b.len
+  requires t[n * COMPARE_ROW + m] <= m
+  requires forall j in 0..m + 1: t[j] == 0
+  requires forall i in 0..n + 1: t[i * COMPARE_ROW] == 0
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] == b[k % COMPARE_ROW - 1]) implies t[k] == t[k - COMPARE_ROW - 1] + 1
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] >= t[k - 1] and t[k] >= t[k - COMPARE_ROW]
+  requires forall k in COMPARE_ROW..(n + 1) * COMPARE_ROW: (1 <= k % COMPARE_ROW and k % COMPARE_ROW <= m and a[k / COMPARE_ROW - 1] != b[k % COMPARE_ROW - 1]) implies t[k] == t[k - 1] or t[k] == t[k - COMPARE_ROW]
+  ensures r == t[n * COMPARE_ROW + m]
+  ensures forall x in 0..r: in_a[x] < n and in_b[x] < m
+  ensures forall x in 0..r, y in 0..r: x < y implies in_a[x] < in_a[y] and in_b[x] < in_b[y]
+  ensures forall x in 0..r, i in 0..n: in_a[x] == i implies both[x] == a[i]
+  ensures forall x in 0..r, j in 0..m: in_b[x] == j implies both[x] == b[j]
+{
+  let r = t[n * COMPARE_ROW + m];
+  let mut v = r;
+  let mut i = n;
+  let mut j = m;
+  while v > 0
+    invariant i <= n and j <= m and v <= r and r <= m
+    invariant v == t[i * COMPARE_ROW + j]
+    invariant forall x in v..r: i <= in_a[x] and in_a[x] < n and j <= in_b[x] and in_b[x] < m
+    invariant forall x in v..r, y in v..r: x < y implies in_a[x] < in_a[y] and in_b[x] < in_b[y]
+    invariant forall x in v..r, k in 0..n: in_a[x] == k implies both[x] == a[k]
+    invariant forall x in v..r, k in 0..m: in_b[x] == k implies both[x] == b[k]
+    decreases v
+  {
+    let c = common_back_u64(a, n, b, m, t, i, j);
+    i = c.i - 1;
+    j = c.j - 1;
+    v = v - 1;
+    both[v] = a[i];
+    in_a[v] = i;
+    in_b[v] = j;
+  }
+  return r;
+}

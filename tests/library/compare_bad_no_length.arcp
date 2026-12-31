@@ -1,0 +1,10 @@
+// expect: refused AP0302
+// The table was not made with common_length.
+use "library/compare.arcp";
+
+fn f(a: [u8; 3], b: [u8; 3], t: [u64; 4096]) -> (r: u64) {
+  let mut both = [0u8; 3];
+  let mut in_a = [0u64; 3];
+  let mut in_b = [0u64; 3];
+  return common_places(a, 3, b, 3, t, mut both, mut in_a, mut in_b);
+}

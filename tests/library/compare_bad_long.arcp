@@ -1,0 +1,8 @@
+// expect: refused AP0302
+// b can have at most 1023 letters.
+use "library/compare.arcp";
+
+fn f(a: [u8; 3], b: [u8; 2000]) -> (r: u64) {
+  let mut t = [0u64; 4096];
+  return edit_distance(a, 3, b, 2000, mut t);
+}
