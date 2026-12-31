@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/heap.arcp";
+
+fn main() {
+  let mut keys = [1u64, 2];
+  let mut vals = [10u64, 20];
+  let n = heap_push(mut keys, mut vals, 2, 0, 99);
+  print(n);
+}

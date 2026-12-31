@@ -1,0 +1,22 @@
+// expect: proven
+use "library/queue.arcp";
+
+fn main() {
+  let mut buf = [0u64; 4];
+  let mut head: u64 = 0;
+  let mut count: u64 = 0;
+  count = queue_push(mut buf, head, count, 10);
+  count = queue_push(mut buf, head, count, 20);
+  count = queue_push(mut buf, head, count, 30);
+  let a = queue_peek(buf, head, count);
+  head = queue_pop_head(buf, head, count);
+  count = count - 1;
+  let b = queue_peek(buf, head, count);
+  head = queue_pop_head(buf, head, count);
+  count = count - 1;
+  count = queue_push(mut buf, head, count, 40);
+  count = queue_push(mut buf, head, count, 50);
+  count = queue_push(mut buf, head, count, 60);
+  print(a, " ", b, " ", count, " ", queue_is_full(buf, count));
+  print(queue_at(buf, head, count, 0), " ", queue_at(buf, head, count, 1), " ", queue_at(buf, head, count, 2), " ", queue_at(buf, head, count, 3));
+}

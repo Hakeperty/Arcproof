@@ -1,0 +1,27 @@
+// expect: proven
+use "library/queue.arcp";
+
+fn check_queue() -> (ok: bool)
+  ensures ok
+{
+  let mut buf = [0u64; 3];
+  let mut head: u64 = 0;
+  let mut count: u64 = 0;
+  if not queue_is_empty(count) { return false; }
+  count = queue_push(mut buf, head, count, 10);
+  count = queue_push(mut buf, head, count, 20);
+  if queue_peek(buf, head, count) != 10 { return false; }
+  if queue_at(buf, head, count, 1) != 20 { return false; }
+  head = queue_pop_head(buf, head, count);
+  count = queue_pop_count(buf, head, count);
+  count = queue_push(mut buf, head, count, 30);
+  count = queue_push(mut buf, head, count, 40);
+  if not queue_is_full(buf, count) { return false; }
+  if queue_at(buf, head, count, 0) != 20 { return false; }
+  if queue_at(buf, head, count, 1) != 30 { return false; }
+  return queue_at(buf, head, count, 2) == 40;
+}
+
+fn main() {
+  print(check_queue());
+}

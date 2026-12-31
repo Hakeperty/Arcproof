@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/queue.arcp";
+
+fn main() {
+  let buf = [0u64; 4];
+  let h = queue_pop_head(buf, 0, 0);
+  print(h);
+}

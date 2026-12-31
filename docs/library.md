@@ -681,3 +681,78 @@ n=42 s=-123 z=0007 p=___9 q=  -5 ***
 ```
 
 **Tested, not proven:** for `bld_add_u64_padded` and `bld_add_i64_padded`, the exact placement of pad bytes vs digit bytes is covered by `tests/library/bld_run.arcp`; the contracts prove the length bounds (`n <= new_n <= n + width + 32/33`, and `new_n >= n + width` when it fits), frame preservation, and allowed byte classes.
+
+## queue: ring buffer queue
+
+A fixed-capacity ring buffer queue of `u64` values stored in `buf`, with front index `head` and active count `count` (`buf.len > 0 and head < buf.len and count <= buf.len`). Element `i` (`0 <= i < count`) lives at `(head + i) % buf.len`.
+
+| Function | What it gives |
+|---|---|
+| `queue_slot(buf, head, offset)` | wraps `head + offset` into `0..buf.len` without overflow |
+| `queue_is_empty(count)` | whether `count == 0` |
+| `queue_is_full(buf, count)` | whether `count == buf.len` |
+| `queue_at(buf, head, count, i)` | logical element `i` from the front (`0` is front) |
+| `queue_peek(buf, head, count)` | front element `buf[head]`; requires `0 < count` |
+| `queue_push(mut buf, head, count, x)` | appends `x` at the back, leaves other slots unchanged, returns `count + 1` |
+| `queue_pop_head(buf, head, count)` | advances `head` modulo `buf.len`; read front first with `queue_peek` |
+| `queue_pop_count(buf, head, count)` | returns `count - 1` |
+
+```arcp file=queue.arcp
+use "library/queue.arcp";
+
+fn main() {
+  let mut buf = [0u64; 4];
+  let mut head: u64 = 0;
+  let mut count: u64 = 0;
+  count = queue_push(mut buf, head, count, 10);
+  count = queue_push(mut buf, head, count, 20);
+  let a = queue_peek(buf, head, count);
+  head = queue_pop_head(buf, head, count);
+  count = queue_pop_count(buf, head, count);
+  print(a, " ", queue_peek(buf, head, count));
+}
+```
+
+```text
+10 20
+```
+
+Every function carries its full correctness contract and is proven.
+
+## heap: binary min-heap priority queue
+
+A binary min-heap storing `u64` keys with `u64` values in caller-supplied arrays `keys` and `vals`, with active count `n`.
+Invariant: `n <= keys.len and n <= vals.len and forall i in 1..n: keys[(i - 1) / 2] <= keys[i]`.
+
+| Function | What it gives |
+|---|---|
+| `heap_min_is_smallest(keys, n)` | proves `forall i in 0..n: keys[0] <= keys[i]` |
+| `heap_is_empty(n)` | whether `n == 0` |
+| `heap_is_full(keys, vals, n)` | whether `n == keys.len or n == vals.len` |
+| `heap_peek_key(keys, n)` | returns `keys[0]`, proven `<=` every key in `keys[0..n]` |
+| `heap_peek_val(keys, vals, n)` | returns `vals[0]` paired with the smallest key |
+| `heap_push(mut keys, mut vals, n, key, val)` | inserts `(key, val)`, preserves the min-heap invariant, returns `n + 1` |
+| `heap_pop(mut keys, mut vals, n)` | removes the smallest entry, preserves the min-heap invariant, returns `n - 1` |
+
+```arcp file=heap.arcp
+use "library/heap.arcp";
+
+fn main() {
+  let mut keys = [0u64; 4];
+  let mut vals = [0u64; 4];
+  let mut n: u64 = 0;
+  n = heap_push(mut keys, mut vals, n, 30, 3);
+  n = heap_push(mut keys, mut vals, n, 10, 1);
+  n = heap_push(mut keys, mut vals, n, 20, 2);
+  print(heap_peek_key(keys, n), ":", heap_peek_val(keys, vals, n));
+  n = heap_pop(mut keys, mut vals, n);
+  print(heap_peek_key(keys, n), ":", heap_peek_val(keys, vals, n));
+}
+```
+
+```text
+10:1
+20:2
+```
+
+Every function carries its full correctness contract and is proven.

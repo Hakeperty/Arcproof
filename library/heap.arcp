@@ -1,0 +1,145 @@
+// A binary min-heap priority queue storing u64 keys with u64 values.
+// The caller keeps `keys`, `vals`, and the count `n`.
+// Invariant: `n <= keys.len and n <= vals.len and forall i in 1..n: keys[(i - 1) / 2] <= keys[i]`.
+// Under this invariant, `keys[0]` is always the smallest key in `keys[0..n]`.
+
+// Proves that the root key `keys[0]` is less than or equal to every key in `keys[0..n]`.
+fn heap_min_is_smallest(keys: [u64], n: u64) -> (ok: bool)
+  requires 0 < n and n <= keys.len
+  requires forall i in 1..n: keys[(i - 1) / 2] <= keys[i]
+  ensures ok and forall i in 0..n: keys[0] <= keys[i]
+{
+  let mut k: u64 = 1;
+  while k < n
+    invariant 1 <= k and k <= n
+    invariant forall i in 0..k: keys[0] <= keys[i]
+    decreases n - k
+  {
+    let p = (k - 1) / 2;
+    if keys[0] > keys[p] or keys[p] > keys[k] {
+      return false;
+    }
+    k = k + 1;
+  }
+  return true;
+}
+
+// Whether the heap has no elements.
+fn heap_is_empty(n: u64) -> (empty: bool)
+  ensures empty == (n == 0)
+{
+  return n == 0;
+}
+
+// Whether the heap has no room left.
+fn heap_is_full(keys: [u64], vals: [u64], n: u64) -> (full: bool)
+  requires n <= keys.len and n <= vals.len
+  ensures full == (n == keys.len or n == vals.len)
+{
+  return n == keys.len or n == vals.len;
+}
+
+// Returns the smallest key in a non-empty heap.
+fn heap_peek_key(keys: [u64], n: u64) -> (key: u64)
+  requires 0 < n and n <= keys.len
+  requires forall i in 1..n: keys[(i - 1) / 2] <= keys[i]
+  ensures key == keys[0]
+  ensures forall i in 0..n: key <= keys[i]
+{
+  let ok = heap_min_is_smallest(keys, n);
+  return keys[0];
+}
+
+// Returns the value paired with the smallest key in a non-empty heap.
+fn heap_peek_val(keys: [u64], vals: [u64], n: u64) -> (val: u64)
+  requires 0 < n and n <= keys.len and n <= vals.len
+  requires forall i in 1..n: keys[(i - 1) / 2] <= keys[i]
+  ensures val == vals[0]
+{
+  return vals[0];
+}
+
+// Swaps entries `x` and `y` in both `keys` and `vals`.
+fn heap_swap(mut keys: [u64], mut vals: [u64], n: u64, x: u64, y: u64)
+  requires n <= keys.len and n <= vals.len and x < n and y < n
+  ensures keys[x] == old(keys)[y] and keys[y] == old(keys)[x]
+  ensures vals[x] == old(vals)[y] and vals[y] == old(vals)[x]
+  ensures forall i in 0..keys.len: (i != x and i != y) implies keys[i] == old(keys)[i]
+  ensures forall i in 0..vals.len: (i != x and i != y) implies vals[i] == old(vals)[i]
+{
+  let tk = keys[x];
+  keys[x] = keys[y];
+  keys[y] = tk;
+  let tv = vals[x];
+  vals[x] = vals[y];
+  vals[y] = tv;
+}
+
+// Inserts `(key, val)` into the heap and returns the new count, preserving the min-heap invariant.
+fn heap_push(mut keys: [u64], mut vals: [u64], n: u64, key: u64, val: u64) -> (new_n: u64)
+  requires n < keys.len and n < vals.len
+  requires forall i in 1..n: keys[(i - 1) / 2] <= keys[i]
+  ensures new_n == n + 1
+  ensures forall i in 1..new_n: keys[(i - 1) / 2] <= keys[i]
+  ensures forall i in new_n..keys.len: keys[i] == old(keys)[i]
+  ensures forall i in new_n..vals.len: vals[i] == old(vals)[i]
+{
+  keys[n] = key;
+  vals[n] = val;
+  let mut k = n;
+  while k > 0
+    invariant k <= n
+    invariant forall i in 1..n + 1: i != k implies keys[(i - 1) / 2] <= keys[i]
+    invariant forall i in 1..n + 1: (k > 0 and (i - 1) / 2 == k) implies keys[(k - 1) / 2] <= keys[i]
+    invariant forall i in n + 1..keys.len: keys[i] == old(keys)[i]
+    invariant forall i in n + 1..vals.len: vals[i] == old(vals)[i]
+    decreases k
+  {
+    let p = (k - 1) / 2;
+    if keys[k] >= keys[p] {
+      return n + 1;
+    }
+    heap_swap(mut keys, mut vals, n + 1, k, p);
+    k = p;
+  }
+  return n + 1;
+}
+
+// Removes the smallest entry (`keys[0]`, `vals[0]`) and returns the new count.
+// Read it first with `heap_peek_key` and `heap_peek_val`.
+fn heap_pop(mut keys: [u64], mut vals: [u64], n: u64) -> (new_n: u64)
+  requires 0 < n and n <= keys.len and n <= vals.len
+  requires forall i in 1..n: keys[(i - 1) / 2] <= keys[i]
+  ensures new_n == n - 1
+  ensures forall i in 1..new_n: keys[(i - 1) / 2] <= keys[i]
+  ensures forall i in n..keys.len: keys[i] == old(keys)[i]
+  ensures forall i in n..vals.len: vals[i] == old(vals)[i]
+{
+  let end = n - 1;
+  if end == 0 {
+    return 0;
+  }
+  keys[0] = keys[end];
+  vals[0] = vals[end];
+  let mut k: u64 = 0;
+  while k < end and 2 * k + 1 < end
+    invariant k < end
+    invariant forall i in 1..end: (i - 1) / 2 != k implies keys[(i - 1) / 2] <= keys[i]
+    invariant k > 0 implies forall i in 1..end: (i - 1) / 2 == k implies keys[(k - 1) / 2] <= keys[i]
+    invariant forall i in n..keys.len: keys[i] == old(keys)[i]
+    invariant forall i in n..vals.len: vals[i] == old(vals)[i]
+    decreases end - k
+  {
+    let left = 2 * k + 1;
+    let mut best = left;
+    if left + 1 < end and keys[left + 1] < keys[left] {
+      best = left + 1;
+    }
+    if keys[k] <= keys[best] {
+      return end;
+    }
+    heap_swap(mut keys, mut vals, end, k, best);
+    k = best;
+  }
+  return end;
+}

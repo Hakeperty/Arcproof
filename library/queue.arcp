@@ -1,0 +1,85 @@
+// A fixed-capacity ring buffer queue of u64 values.
+// The caller keeps `buf`, `head` (index of the front element), and `count` (number of elements).
+// Invariant: `buf.len > 0 and head < buf.len and count <= buf.len`.
+// Element `i` (0 <= i < count) sits at slot `(head + i) % buf.len`.
+
+// Wraps `head + offset` into `0..buf.len` without overflow.
+fn queue_slot(buf: [u64], head: u64, offset: u64) -> (slot: u64)
+  requires buf.len > 0 and head < buf.len and offset <= buf.len
+  ensures slot < buf.len
+  ensures offset < buf.len - head implies slot == head + offset
+  ensures offset >= buf.len - head implies slot == offset - (buf.len - head)
+{
+  if offset < buf.len - head {
+    return head + offset;
+  }
+  return offset - (buf.len - head);
+}
+
+// Whether the queue has no elements.
+fn queue_is_empty(count: u64) -> (empty: bool)
+  ensures empty == (count == 0)
+{
+  return count == 0;
+}
+
+// Whether the queue has no room left.
+fn queue_is_full(buf: [u64], count: u64) -> (full: bool)
+  requires buf.len > 0 and count <= buf.len
+  ensures full == (count == buf.len)
+{
+  return count == buf.len;
+}
+
+// Returns the element at logical offset `i` from the front (0 is front).
+fn queue_at(buf: [u64], head: u64, count: u64, i: u64) -> (value: u64)
+  requires buf.len > 0 and head < buf.len and i < count and count <= buf.len
+  ensures i < buf.len - head implies value == buf[head + i]
+  ensures i >= buf.len - head implies value == buf[i - (buf.len - head)]
+{
+  let slot = queue_slot(buf, head, i);
+  return buf[slot];
+}
+
+// Returns the front element of a non-empty queue without removing it.
+fn queue_peek(buf: [u64], head: u64, count: u64) -> (value: u64)
+  requires buf.len > 0 and head < buf.len and 0 < count and count <= buf.len
+  ensures value == buf[head]
+{
+  return buf[head];
+}
+
+// Pushes `x` to the back of the queue and returns the new count.
+fn queue_push(mut buf: [u64], head: u64, count: u64, x: u64) -> (new_count: u64)
+  requires buf.len > 0 and head < buf.len and count < buf.len
+  ensures new_count == count + 1
+  ensures count < buf.len - head implies buf[head + count] == x
+  ensures count >= buf.len - head implies buf[count - (buf.len - head)] == x
+  ensures forall i in 0..buf.len: (i != (if count < buf.len - head { head + count } else { count - (buf.len - head) })) implies buf[i] == old(buf)[i]
+{
+  let tail = queue_slot(buf, head, count);
+  buf[tail] = x;
+  return count + 1;
+}
+
+// Advances `head` after removing the front element. Read the value first with `queue_peek`.
+// Pair with `queue_pop_count(buf, head, count)` (or `count - 1`).
+fn queue_pop_head(buf: [u64], head: u64, count: u64) -> (new_head: u64)
+  requires buf.len > 0 and head < buf.len and 0 < count and count <= buf.len
+  ensures new_head < buf.len
+  ensures head + 1 < buf.len implies new_head == head + 1
+  ensures head + 1 == buf.len implies new_head == 0
+{
+  if head + 1 < buf.len {
+    return head + 1;
+  }
+  return 0;
+}
+
+// Returns the decremented count after removing the front element.
+fn queue_pop_count(buf: [u64], head: u64, count: u64) -> (new_count: u64)
+  requires buf.len > 0 and head < buf.len and 0 < count and count <= buf.len
+  ensures new_count == count - 1
+{
+  return count - 1;
+}

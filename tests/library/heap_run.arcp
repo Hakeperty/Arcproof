@@ -1,0 +1,24 @@
+// expect: proven
+use "library/heap.arcp";
+
+fn main() {
+  let mut keys = [0u64; 8];
+  let mut vals = [0u64; 8];
+  let mut n: u64 = 0;
+  n = heap_push(mut keys, mut vals, n, 40, 4);
+  n = heap_push(mut keys, mut vals, n, 15, 1);
+  n = heap_push(mut keys, mut vals, n, 50, 5);
+  n = heap_push(mut keys, mut vals, n, 10, 0);
+  n = heap_push(mut keys, mut vals, n, 25, 2);
+  n = heap_push(mut keys, mut vals, n, 30, 3);
+  while n > 0
+    invariant n <= 8
+    invariant forall i in 1..n: keys[(i - 1) / 2] <= keys[i]
+    decreases n
+  {
+    let k = heap_peek_key(keys, n);
+    let v = heap_peek_val(keys, vals, n);
+    print(k, ":", v);
+    n = heap_pop(mut keys, mut vals, n);
+  }
+}

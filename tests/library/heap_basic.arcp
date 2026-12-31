@@ -1,0 +1,24 @@
+// expect: proven
+use "library/heap.arcp";
+
+fn check_heap() -> (ok: bool)
+  ensures ok
+{
+  let mut keys = [0u64; 4];
+  let mut vals = [0u64; 4];
+  let mut n: u64 = 0;
+  if not heap_is_empty(n) { return false; }
+  n = heap_push(mut keys, mut vals, n, 30, 3);
+  n = heap_push(mut keys, mut vals, n, 10, 1);
+  n = heap_push(mut keys, mut vals, n, 20, 2);
+  let m = heap_peek_key(keys, n);
+  if m > keys[0] or m > keys[1] or m > keys[2] { return false; }
+  n = heap_pop(mut keys, mut vals, n);
+  if n != 2 { return false; }
+  let m2 = heap_peek_key(keys, n);
+  return m2 <= keys[0] and m2 <= keys[1];
+}
+
+fn main() {
+  print(check_heap());
+}

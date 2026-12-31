@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/heap.arcp";
+
+fn main() {
+  let keys = [5u64, 2, 8];
+  let k = heap_peek_key(keys, 3);
+  print(k);
+}
