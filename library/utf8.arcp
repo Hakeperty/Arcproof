@@ -242,6 +242,72 @@ fn utf8_find_invalid(t: [u8], from: u64, to: u64) -> (err: u64)
   return to;
 }
 
+// Validate `t[from..to]` and record every code point boundary in `pos[0..count + 1]`.
+// Proves via a two-variable `forall` that every step `pos[i]..pos[i + 1]` decodes cleanly
+// under RFC 3629, that `pos[count]` is `to` (when valid) or the first invalid byte index,
+// and that `count` is the exact number of valid code points from `from` to `pos[count]`.
+fn utf8_validate_table(t: [u8], from: u64, to: u64, mut pos: [u64]) -> (count: u64)
+  requires from <= to and to <= t.len and pos.len > to - from
+  ensures count <= to - from
+  ensures pos[0] == from
+  ensures pos[count] <= to
+  ensures forall i in 0..count: pos[i] < pos[i + 1] and pos[i + 1] <= to
+  ensures forall i in 0..count, p in from..to: pos[i] == p implies (
+    (pos[i + 1] - p == 1 and t[p] <= 127) or
+    (pos[i + 1] - p == 2 and to - p >= 2 and 194 <= t[p] and t[p] <= 223 and 128 <= t[p + 1] and t[p + 1] <= 191) or
+    (pos[i + 1] - p == 3 and to - p >= 3 and 128 <= t[p + 2] and t[p + 2] <= 191 and (
+      (t[p] == 224 and 160 <= t[p + 1] and t[p + 1] <= 191) or
+      (225 <= t[p] and t[p] <= 236 and 128 <= t[p + 1] and t[p + 1] <= 191) or
+      (t[p] == 237 and 128 <= t[p + 1] and t[p + 1] <= 159) or
+      (238 <= t[p] and t[p] <= 239 and 128 <= t[p + 1] and t[p + 1] <= 191)
+    )) or
+    (pos[i + 1] - p == 4 and to - p >= 4 and 128 <= t[p + 2] and t[p + 2] <= 191 and 128 <= t[p + 3] and t[p + 3] <= 191 and (
+      (t[p] == 240 and 144 <= t[p + 1] and t[p + 1] <= 191) or
+      (241 <= t[p] and t[p] <= 243 and 128 <= t[p + 1] and t[p + 1] <= 191) or
+      (t[p] == 244 and 128 <= t[p + 1] and t[p + 1] <= 143)
+    ))
+  )
+  ensures pos[count] < to implies (
+    not utf8_ok_1(t, pos[count], to) and
+    not utf8_ok_2(t, pos[count], to) and
+    not utf8_ok_3(t, pos[count], to) and
+    not utf8_ok_4(t, pos[count], to)
+  )
+{
+  pos[0] = from;
+  let mut count: u64 = 0;
+  let mut at = from;
+  while at < to
+    invariant from <= at and at <= to
+    invariant count <= at - from
+    invariant pos[0] == from and pos[count] == at
+    invariant forall i in 0..count: pos[i] < pos[i + 1] and pos[i + 1] <= to
+    invariant forall i in 0..count, p in from..to: pos[i] == p implies (
+      (pos[i + 1] - p == 1 and t[p] <= 127) or
+      (pos[i + 1] - p == 2 and to - p >= 2 and 194 <= t[p] and t[p] <= 223 and 128 <= t[p + 1] and t[p + 1] <= 191) or
+      (pos[i + 1] - p == 3 and to - p >= 3 and 128 <= t[p + 2] and t[p + 2] <= 191 and (
+        (t[p] == 224 and 160 <= t[p + 1] and t[p + 1] <= 191) or
+        (225 <= t[p] and t[p] <= 236 and 128 <= t[p + 1] and t[p + 1] <= 191) or
+        (t[p] == 237 and 128 <= t[p + 1] and t[p + 1] <= 159) or
+        (238 <= t[p] and t[p] <= 239 and 128 <= t[p + 1] and t[p + 1] <= 191)
+      )) or
+      (pos[i + 1] - p == 4 and to - p >= 4 and 128 <= t[p + 2] and t[p + 2] <= 191 and 128 <= t[p + 3] and t[p + 3] <= 191 and (
+        (t[p] == 240 and 144 <= t[p + 1] and t[p + 1] <= 191) or
+        (241 <= t[p] and t[p] <= 243 and 128 <= t[p + 1] and t[p + 1] <= 191) or
+        (t[p] == 244 and 128 <= t[p + 1] and t[p + 1] <= 143)
+      ))
+    )
+    decreases to - at
+  {
+    let n = utf8_step_len(t, at, to);
+    if n == 0 { return count; }
+    at = at + n;
+    count = count + 1;
+    pos[count] = at;
+  }
+  return count;
+}
+
 // Validate `t[from..to]` and write into `step[i - from]` the decoded length (1..4) at every code point start
 // (and 0 at continuation positions inside a code point).
 // Returns the byte index `err` of the first invalid sequence, or `to` when all of `t[from..to]` is valid UTF-8.
