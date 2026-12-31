@@ -8,5 +8,4 @@ Each refused test targets one check in `compiler/conditions/` or
 test to `WRONGLY_PROVEN`. Paired positive controls (`proven`) check that
 tightening the same rule does not accidentally reject valid code.
 
-For `arcproof fmt` idempotence and verdict-preservation checks, see
-`tools/check_fmt_roundtrip.sh`.
+A check that `arcproof fmt` changes nothing a second time and keeps every verdict is planned as a step of the checks on GitHub.
