@@ -3,8 +3,8 @@
 // The line is t[from..end], and the next one starts at next.
 struct WrapLine {
   end: u64,
-    next: u64,
-    }
+  next: u64,
+}
 
 // The end without the spaces that stand there.
 fn wrap_trim(t: [u8], from: u64, to: u64) -> (r: u64)
@@ -70,23 +70,17 @@ fn wrap_line(t: [u8], from: u64, to: u64, width: u64) -> (r: WrapLine)
   }
   if k < to and t[k] == 10 {
     let end = wrap_trim(t, from, k);
-    return WrapLine {
-      end: end, next: k + 1 }
-    ;
+    return WrapLine { end: end, next: k + 1 };
   }
   if stop == to {
     let end = wrap_trim(t, from, to);
-    return WrapLine {
-      end: end, next: to }
-    ;
+    return WrapLine { end: end, next: to };
   }
   if t[stop] == 32 {
     let end = wrap_trim(t, from, stop);
     let next = wrap_skip(t, stop, to);
     if next < to and t[next] == 10 { return WrapLine { end: end, next: next + 1 }; }
-    return WrapLine {
-      end: end, next: next }
-    ;
+    return WrapLine { end: end, next: next };
   }
   let mut p = stop;
   while p > from and t[p - 1] != 32
@@ -98,9 +92,7 @@ fn wrap_line(t: [u8], from: u64, to: u64, width: u64) -> (r: WrapLine)
   }
   if p == from { return WrapLine { end: stop, next: stop }; }
   let end = wrap_trim(t, from, p);
-  return WrapLine {
-    end: end, next: p }
-  ;
+  return WrapLine { end: end, next: p };
 }
 
 // How many lines the text has with this width.
