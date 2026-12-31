@@ -349,6 +349,52 @@ fn main() {
 error_text there is no such file or folder
 ```
 
+## prime: prime numbers and smallest factors
+
+| Function | What it does |
+|---|---|
+| `is_prime(n)` | whether n is prime, for every `u64` |
+| `smallest_factor(n)` | the smallest number from 2 on that divides n, as `Factor { value, times }` with `value * times == n`. It is n itself when n is prime. Needs `n >= 2` |
+| `prime_table(mut low, mut times, n)` | the smallest factors of all numbers below n at once: `low[i]`, and `times[i]` is how often it goes into i. i is prime when `low[i] == i` |
+| `prime_look_for(n, a, b)` | as `is_prime`, but says more: a `PrimeLook { prime, proven, value, times }` |
+| `smallest_factor_for(n, a, b)`, `prime_table_for(mut low, mut times, n, a, b, c)` | the same functions with a promise about a, b and c, for proofs |
+
+To get the factors of a number one after the other, take the smallest one, and go on with `times`:
+
+```arcp file=prime.arcp
+use "library/prime.arcp";
+
+fn main() {
+  let mut n: u64 = 5040;
+  while n > 1
+    decreases n
+  {
+    let f = smallest_factor(n);
+    print(f.value);
+    if f.times < n { n = f.times; } else { n = 1; }
+  }
+  print(is_prime(18446744073709551557));
+}
+```
+
+```text
+2
+2
+2
+2
+3
+3
+5
+7
+true
+```
+
+**What a, b and c are for.** "No two numbers above 1 give n" cannot be said with a `forall`, which cannot hold the product of its names. So these functions take a and b as well, and promise something about them: when n is prime, `a * b != n` for a and b above 1. Nothing is calculated with them, and the result does not depend on them. As the promise is proven for every a and b, it is the promise about all of them.
+
+**Proven**: `smallest_factor` and `prime_table` for all their inputs; `is_prime` for every n below 4,294,967,296, and for larger ones that have a factor below 41. `proven` in a `PrimeLook` says which it was. **Tested, not proven:** the answer for the other large numbers. It comes from the test of Miller and Rabin with the first 12 primes. That this is right for all numbers of 64 bits is known from large computer searches.
+
+`smallest_factor` tries the odd numbers up to the root of n, so for n near 2^64 it can take 2 billion steps. `is_prime` takes at most some ten thousand.
+
 ## sort: with the same elements
 
 `sort_i64(mut a, n, mut t)` brings the first n elements into order, the smallest first; equal ones keep their order. Each type has a
