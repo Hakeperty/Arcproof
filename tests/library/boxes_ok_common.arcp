@@ -12,7 +12,5 @@ fn both(a: Box, b: Box, x: i64, y: i64) -> (r: bool)
 }
 
 fn main() {
-  print(both(Box {
-    x: 0, y: 0, width: 10, height: 10 }, Box {
-      x: 5, y: 5, width: 10, height: 10 }, 7, 9));
+  print(both(Box { x: 0, y: 0, width: 10, height: 10 }, Box { x: 5, y: 5, width: 10, height: 10 }, 7, 9));
     }

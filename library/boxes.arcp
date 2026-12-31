@@ -7,22 +7,22 @@ const BOX_MOST: i64 = 1_000_000_000;
 
 struct Box {
   x: i64,
-    y: i64,
-    width: i64,
-    height: i64,
-    }
+  y: i64,
+  width: i64,
+  height: i64,
+}
 
 // The part that two boxes have in common. any is false when there is none, and then the box says nothing.
 struct BoxCommon {
   any: bool,
-    box: Box,
-    }
+  box: Box,
+}
 
 // How far a box went, and the number of the wall that stopped it.
 struct BoxSlide {
   way: i64,
-    wall: u64,
-    }
+  wall: u64,
+}
 
 // Is the box in the limits that all functions here ask for? The place is up to BOX_MOST from 0, and the sizes are 1 to BOX_MOST.
 fn box_fits(b: Box) -> (r: bool) = -BOX_MOST <= b.x and b.x <= BOX_MOST and -BOX_MOST <= b.y and b.y <= BOX_MOST and 1 <= b.width and b.width <= BOX_MOST and 1 <= b.height and b.height <= BOX_MOST;
@@ -63,11 +63,7 @@ fn box_common(a: Box, b: Box) -> (r: BoxCommon)
   if b.x + b.width < right { right = b.x + b.width; }
   let mut bottom = a.y + a.height;
   if b.y + b.height < bottom { bottom = b.y + b.height; }
-  return BoxCommon {
-    any: true, box: Box {
-      x: left, y: top, width: right - left, height: bottom - top }
-  }
-  ;
+  return BoxCommon { any: true, box: Box { x: left, y: top, width: right - left, height: bottom - top } };
 }
 
 // Puts a box back into an area, over the shortest way: a side that is outside goes to the edge, and the rest stays.
@@ -84,9 +80,7 @@ fn box_keep(box: Box, area: Box) -> (r: Box)
   let mut y = box.y;
   if y < area.y { y = area.y; }
   if y + box.height > area.y + area.height { y = area.y + area.height - box.height; }
-  return Box {
-    x: x, y: y, width: box.width, height: box.height }
-  ;
+  return Box { x: x, y: y, width: box.width, height: box.height };
 }
 
 // Moves a box to the right (or to the left, when way is below 0), until it stands at a wall. It starts in no wall, and is in none on the way: that is
@@ -137,9 +131,7 @@ fn box_slide_x(box: Box, way: i64, walls: [Box], count: u64) -> (r: BoxSlide)
     }
     k += 1;
   }
-  return BoxSlide {
-    way: go, wall: wall }
-  ;
+  return BoxSlide { way: go, wall: wall };
 }
 
 // Moves a box down (or up, when way is below 0), until it stands at a wall. It starts in no wall, and is in none on the way: that is
@@ -190,7 +182,5 @@ fn box_slide_y(box: Box, way: i64, walls: [Box], count: u64) -> (r: BoxSlide)
     }
     k += 1;
   }
-  return BoxSlide {
-    way: go, wall: wall }
-  ;
+  return BoxSlide { way: go, wall: wall };
 }
