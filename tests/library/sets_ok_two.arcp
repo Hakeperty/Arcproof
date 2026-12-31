@@ -1,0 +1,16 @@
+// expect: proven
+// What was joined is together, and what was not is not.
+use "library/sets.arcp";
+
+fn two(a: u64, b: u64, c: u64) -> (ok: bool)
+  requires a < 10 and b < 10 and c < 10 and c != a and c != b
+  ensures ok
+{
+  let mut label = [0u64; 10];
+  let mut next = [0u64; 10];
+  let mut place = [0u64; 10];
+  let mut last = [0u64; 10];
+  sets_start(mut label, mut next, mut place, mut last, 10);
+  let r = sets_join(mut label, mut next, mut place, mut last, 10, a, b);
+  return label[a] == label[b] and label[c] != label[a];
+}

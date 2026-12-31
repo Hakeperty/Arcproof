@@ -1,0 +1,15 @@
+// expect: proven
+// The slow way gives the same promise.
+use "library/sets.arcp";
+
+fn collect() -> (ok: bool)
+  ensures ok
+{
+  let mut label = [0u64; 5];
+  let mut next = [0u64; 5];
+  let mut place = [0u64; 5];
+  let mut last = [0u64; 5];
+  sets_start(mut label, mut next, mut place, mut last, 5);
+  let r = sets_collect(mut label, mut next, mut place, mut last, 5, 3, 1);
+  return label[1] == label[3] and label[0] == 0;
+}

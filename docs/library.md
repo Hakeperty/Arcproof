@@ -220,6 +220,42 @@ That the digits are those of x is proven in the helpers `put_digits`, `put_numbe
 `v[i + 1] == 10 * v[i] + digit i`, so v[2] is the number that the first two digits make, and the last one is x (without its `-`). A program whose own proof needs the value calls
 those. The functions above promise only the place, the `-`, the point and that the rest are digits, which keeps the proof of a program that prints numbers short.
 
+## sets: disjoint sets that can be joined
+
+The numbers from 0 to n - 1, in sets. **a and b are in the same set when `label[a] == label[b]`.** The label of a set is one of its members.
+
+| Function | What it does |
+|---|---|
+| `sets_start(mut label, mut next, mut place, mut last, n)` | makes a set of its own of every number |
+| `sets_join(mut label, mut next, mut place, mut last, n, a, b)` | joins the set of a with the set of b. The result is the label of all its members then |
+| `sets_collect(mut label, mut next, mut place, mut last, n, a, b)` | the same for two labels, by looking at all n numbers. `sets_join` uses it when the short way could not be proven to fit |
+
+The four arrays belong to the caller and need n places each. Only `label` is for reading. `sets_join` gives the members of the smaller set the label of the larger one, so n joins take about n * log2(n) steps, and asking takes one.
+
+```arcp file=sets.arcp
+use "library/sets.arcp";
+
+fn main() {
+  let mut label = [0u64; 6];
+  let mut next = [0u64; 6];
+  let mut place = [0u64; 6];
+  let mut last = [0u64; 6];
+  sets_start(mut label, mut next, mut place, mut last, 6);
+  let a = sets_join(mut label, mut next, mut place, mut last, 6, 0, 1);
+  let b = sets_join(mut label, mut next, mut place, mut last, 6, 4, 5);
+  let c = sets_join(mut label, mut next, mut place, mut last, 6, 1, 4);
+  print(label[0] == label[5], " ", label[0] == label[2]);
+}
+```
+
+```text
+true false
+```
+
+**Proven**: after `sets_join` exactly the members of the two sets have the result as their label, and all others keep the label they had. To join in a loop, repeat the six `ensures` about the arrays in `sets_start` as its invariants, as in `tests/library/sets_ok_all.arcp`.
+
+**Tested, not proven:** how many steps it takes.
+
 ## read: numbers out of a text
 
 | Function | What it gives |

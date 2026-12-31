@@ -1,0 +1,32 @@
+// expect: proven
+// A hundred thousand numbers: the even ones together, and the odd ones.
+use "library/sets.arcp";
+
+fn large(n: u64) -> (ok: bool)
+  requires 3 <= n and n <= 100000
+{
+  let mut label = [0u64; 100000];
+  let mut next = [0u64; 100000];
+  let mut place = [0u64; 100000];
+  let mut last = [0u64; 100000];
+  sets_start(mut label, mut next, mut place, mut last, n);
+  let mut i: u64 = 0;
+  while i + 2 < n
+    invariant i <= n
+    invariant forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+    invariant forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+    invariant forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+    invariant forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+    invariant forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+    decreases n - i
+  {
+    let r = sets_join(mut label, mut next, mut place, mut last, n, n - 1 - i, n - 3 - i);
+    i += 1;
+  }
+  return label[0] == label[n - 2] and label[1] == label[n - 1] and label[0] != label[1];
+}
+
+fn main() {
+  print(large(100000));
+}

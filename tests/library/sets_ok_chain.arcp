@@ -1,0 +1,17 @@
+// expect: proven
+// a with b and b with c gives a with c.
+use "library/sets.arcp";
+
+fn chain(a: u64, b: u64, c: u64) -> (ok: bool)
+  requires a < 10 and b < 10 and c < 10
+  ensures ok
+{
+  let mut label = [0u64; 10];
+  let mut next = [0u64; 10];
+  let mut place = [0u64; 10];
+  let mut last = [0u64; 10];
+  sets_start(mut label, mut next, mut place, mut last, 10);
+  let r = sets_join(mut label, mut next, mut place, mut last, 10, a, b);
+  let s = sets_join(mut label, mut next, mut place, mut last, 10, b, c);
+  return label[a] == label[c];
+}

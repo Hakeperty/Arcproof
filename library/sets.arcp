@@ -1,0 +1,179 @@
+// Disjoint sets: the numbers from 0 to n - 1 in sets, which can be joined. "Are a and b in the same set?" is `label[a] == label[b]`.
+//
+// label[v] is the member that gives its set the name. The other arrays make joining fast: the members of a set are a list that starts at
+// that member, next[v] is the one behind v (n behind the last), place[v] is how many stand before v, and last[label] is the last one.
+// Joining gives the members of the smaller set the name of the larger one. So a member changes its name at most log2(n) times.
+
+// Every number is a set of its own.
+fn sets_start(mut label: [u64], mut next: [u64], mut place: [u64], mut last: [u64], n: u64)
+  requires n <= label.len and n <= next.len and n <= place.len and n <= last.len
+  ensures forall v in 0..n: label[v] == v
+  ensures forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+  ensures forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+  ensures forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+  ensures forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+  ensures forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+  ensures forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall v in 0..k: label[v] == v and next[v] == n and place[v] == 0 and last[v] == v
+    decreases n - k
+  {
+    label[k] = k;
+    next[k] = n;
+    place[k] = 0;
+    last[k] = k;
+    k += 1;
+  }
+}
+
+// Puts the set called b behind the set called a.
+fn sets_append(mut label: [u64], mut next: [u64], mut place: [u64], mut last: [u64], n: u64, a: u64, b: u64)
+  requires n <= label.len and n <= next.len and n <= place.len and n <= last.len
+  requires forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+  requires forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+  requires forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+  requires forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+  requires forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+  requires forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+  requires a < n and b < n and label[a] == a and label[b] == b
+  requires place[last[a]] <= 4611686018427387904 and place[last[b]] <= 4611686018427387904
+  ensures forall v in 0..n: old(label)[v] == b implies label[v] == a
+  ensures forall v in 0..n: old(label)[v] != b implies label[v] == old(label)[v]
+  ensures forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+  ensures forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+  ensures forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+  ensures forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+  ensures forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+  ensures forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+{
+  if a != b {
+    let end = last[a];
+    let base = place[end] + 1;
+    let most = last[b];
+    let long = place[most];
+    let mut c = b;
+    let mut k: u64 = 0;
+    while c < n
+      invariant c <= n and k <= long + 1
+      invariant c < n implies old(label)[c] == b and old(place)[c] == k
+      invariant c == n implies forall v in 0..n: old(label)[v] == b implies old(place)[v] < k
+      invariant forall v in 0..n: old(label)[v] != b implies label[v] == old(label)[v] and place[v] == old(place)[v]
+      invariant forall v in 0..n: (old(label)[v] == b and old(place)[v] < k) implies label[v] == a and place[v] == old(place)[v] + base
+      invariant forall v in 0..n: (old(label)[v] == b and old(place)[v] >= k) implies label[v] == b and place[v] == old(place)[v]
+      decreases long + 1 - k
+    {
+      let behind = next[c];
+      label[c] = a;
+      place[c] = place[c] + base;
+      c = behind;
+      k += 1;
+    }
+    next[end] = b;
+    last[a] = most;
+  }
+}
+
+// The same for sets of any size, by looking at all numbers. Its lists have the members in their order, so no place is above n.
+fn sets_collect(mut label: [u64], mut next: [u64], mut place: [u64], mut last: [u64], n: u64, a: u64, b: u64) -> (r: u64)
+  requires n <= label.len and n <= next.len and n <= place.len and n <= last.len
+  requires forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+  requires forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+  requires forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+  requires forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+  requires forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+  requires forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+  requires a < n and b < n and label[a] == a and label[b] == b
+  ensures r < n and (old(label)[r] == a or old(label)[r] == b)
+  ensures forall v in 0..n: (old(label)[v] == a or old(label)[v] == b) implies label[v] == r
+  ensures forall v in 0..n: (old(label)[v] != a and old(label)[v] != b) implies label[v] == old(label)[v]
+  ensures forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+  ensures forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+  ensures forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+  ensures forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+  ensures forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+  ensures forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+{
+  let mut r: u64 = 0;
+  while r < a and label[r] != a and label[r] != b
+    invariant r <= a
+    invariant forall v in 0..r: label[v] != a and label[v] != b
+    decreases a - r
+  {
+    r += 1;
+  }
+  let mut end = r;
+  let mut k = r + 1;
+  let mut count: u64 = 0;
+  let first = label[r];
+  label[r] = r;
+  next[r] = n;
+  place[r] = 0;
+  while k < n
+    invariant r < k and k <= n and r <= end and end < k and count < k and r <= a
+    invariant first == a or first == b
+    invariant first == old(label)[r]
+    invariant label[end] == r and next[end] == n and place[end] == count and label[r] == r and place[r] == 0
+    invariant old(label)[end] == a or old(label)[end] == b
+    invariant forall v in 0..r: old(label)[v] != a and old(label)[v] != b
+    invariant forall v in 0..n: (old(label)[v] != a and old(label)[v] != b) implies label[v] == old(label)[v] and place[v] == old(place)[v] and next[v] == old(next)[v]
+    invariant forall v in 0..k: (old(label)[v] == a or old(label)[v] == b) implies label[v] == r and place[v] <= count
+    invariant forall v in k..n: label[v] == old(label)[v]
+    invariant forall v in 0..k: (label[v] == r and v != end) implies next[v] < k
+    invariant forall v in 0..k, w in 0..k: (label[v] == r and label[w] == r and place[v] == place[w]) implies v == w
+    invariant forall v in 0..k, w in 0..n: (label[v] == r and next[v] == w) implies label[w] == r and place[w] == place[v] + 1
+    decreases n - k
+  {
+    if label[k] == a or label[k] == b {
+      count += 1;
+      label[k] = r;
+      place[k] = count;
+      next[k] = n;
+      next[end] = k;
+      end = k;
+    }
+    k += 1;
+  }
+  last[r] = end;
+  return r;
+}
+
+// Joins the set of a with the set of b. The result is the label of all their members then: it is one of them. All others keep theirs.
+fn sets_join(mut label: [u64], mut next: [u64], mut place: [u64], mut last: [u64], n: u64, a: u64, b: u64) -> (r: u64)
+  requires n <= label.len and n <= next.len and n <= place.len and n <= last.len
+  requires forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+  requires forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+  requires forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+  requires forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+  requires forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+  requires forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+  requires a < n and b < n
+  ensures r < n and label[r] == r and (old(label)[r] == old(label)[a] or old(label)[r] == old(label)[b])
+  ensures label[a] == r and label[b] == r
+  ensures forall v in 0..n: (old(label)[v] == old(label)[a] or old(label)[v] == old(label)[b]) implies label[v] == r
+  ensures forall v in 0..n: (old(label)[v] != old(label)[a] and old(label)[v] != old(label)[b]) implies label[v] == old(label)[v]
+  ensures forall v in 0..n: label[v] < n and next[v] <= n and last[v] < n
+  ensures forall v in 0..n, w in 0..n: label[v] == w implies label[w] == w and place[w] == 0
+  ensures forall v in 0..n, w in 0..n: (label[v] == label[w] and place[v] == place[w]) implies v == w
+  ensures forall v in 0..n, w in 0..n: next[v] == w implies label[w] == label[v] and place[w] == place[v] + 1
+  ensures forall v in 0..n, w in 0..n: (label[v] == label[w] and next[v] == n) implies place[w] <= place[v]
+  ensures forall v in 0..n, w in 0..n: (label[v] == v and last[v] == w) implies label[w] == v and next[w] == n
+{
+  let x = label[a];
+  let y = label[b];
+  if x == y { return x; }
+  let more = place[last[x]];
+  let less = place[last[y]];
+  if more > 4611686018427387904 or less > 4611686018427387904 {
+    let r = sets_collect(mut label, mut next, mut place, mut last, n, x, y);
+    return r;
+  }
+  if more < less {
+    sets_append(mut label, mut next, mut place, mut last, n, y, x);
+    return y;
+  }
+  sets_append(mut label, mut next, mut place, mut last, n, x, y);
+  return x;
+}
