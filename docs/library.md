@@ -722,6 +722,41 @@ fn largest(a: u64, b: u64, d: u64, i: u64, j: u64) -> (value: u64)
 
 **Tested, not proven:** which number `power_mod_u64` gives for an exponent above 1, because a contract cannot say "to the power" for an exponent that is a variable. That the result is below m, and what it is for the exponents 0 and 1, is proven, and so is each multiplication in it.
 
+## fraction: exact fractions
+
+1/10 + 2/10 is 3/10, and nothing is ever rounded. A `Fraction { top, bottom }` has a bottom above 0, and both parts are at most `FRACTION_MOST`, 2,000,000,000, from 0.
+
+| Function | What it does |
+|---|---|
+| `fraction_add(a, b)`, `fraction_subtract(a, b)`, `fraction_multiply(a, b)`, `fraction_divide(a, b)` | the exact result in lowest terms, as a `Lowest { top, bottom, common, fits, .. }`. `fraction_divide` needs `b.top != 0` |
+| `fraction_of(r)` | the `Fraction` of a result, to go on with. Needs `r.fits` |
+| `fraction_make(top, bottom)` | top / bottom in lowest terms, for all `i64` with a bottom above 0 |
+| `fraction_compare(a, b)` | -1 when a is below b, 0 when they are the same number, 1 when a is above b |
+| `fraction_floor(a)` | the largest whole number that is not above a |
+| `fraction_ok(a)` | whether a is in the limits |
+
+A result is always exact, also when its parts are above the limit. Then `fits` is `false`, and the prover does not let the program go on with it unseen.
+
+```arcp file=fraction.arcp
+use "library/fraction.arcp";
+
+fn main() {
+  let r = fraction_add(Fraction { top: 1, bottom: 10 }, Fraction { top: 2, bottom: 10 });
+  print("1/10 + 2/10 = ", r.top, "/", r.bottom);
+  if r.fits {
+    let s = fraction_divide(fraction_of(r), Fraction { top: -9, bottom: 4 });
+    print("divided by -9/4: ", s.top, "/", s.bottom);
+  }
+}
+```
+
+```text
+1/10 + 2/10 = 3/10
+divided by -9/4: -2/15
+```
+
+**Proven**: `common * top` and `common * bottom` are exactly the top and bottom of the calculation as at school, and the result is in lowest terms: it comes with x and y for which `x * top` and `y * bottom` differ by 1, so nothing above 1 divides both. The library uses `number.arcp`, and takes about 14 seconds to prove.
+
 ## env: environment variables
 
 For reading `NAME=value` pairs separated by 0 bytes, such as `/proc/self/environ` loaded with `read_file`.
