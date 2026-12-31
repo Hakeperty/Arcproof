@@ -1,0 +1,63 @@
+// expect: proven
+// 20000 pairs of lines, and all points of the first line of each. The numbers come from a Python version with fractions.
+use "library/segments.arcp";
+
+struct Given {
+  p: SegmentPoint,
+  seed: u64,
+}
+
+fn given(seed: u64) -> (r: Given)
+  requires seed < 1000000
+  ensures r.seed < 1000000 and -4 <= r.p.x and r.p.x <= 4 and -4 <= r.p.y and r.p.y <= 4
+{
+  let a = (seed * 7621 + 1) % 999983;
+  let b = (a * 7621 + 1) % 999983;
+  return Given { p: SegmentPoint { x: (a % 9) as i64 - 4, y: (b % 9) as i64 - 4 }, seed: b };
+}
+
+fn draw(a: SegmentPoint, b: SegmentPoint, before: u64) -> (r: u64)
+  requires before < 1000003
+  requires -4 <= a.x and a.x <= 4 and -4 <= a.y and a.y <= 4 and -4 <= b.x and b.x <= 4 and -4 <= b.y and b.y <= 4
+  ensures r < 1000003
+{
+  let mut xs = [0i64; 9];
+  let mut ys = [0i64; 9];
+  let count = segment_points(a, b, mut xs, mut ys);
+  let mut sum = before;
+  let mut k: u64 = 0;
+  while k < count
+    invariant sum < 1000003 and k <= count
+    decreases count - k
+  {
+    let x = xs[k];
+    let y = ys[k];
+    if -4 <= x and x <= 4 and -4 <= y and y <= 4 {
+      sum = (sum * 31 + (x + 4) as u64) % 1000003;
+      sum = (sum * 31 + (y + 4) as u64) % 1000003;
+    }
+    k += 1;
+  }
+  return sum;
+}
+
+fn main() {
+  let mut s: u64 = 11;
+  let mut meets: u64 = 0;
+  let mut sum: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 20000
+    invariant s < 1000000 and sum < 1000003 and meets <= k and k <= 20000
+    decreases 20000 - k
+  {
+    let a = given(s);
+    let b = given(a.seed);
+    let c = given(b.seed);
+    let d = given(c.seed);
+    s = d.seed;
+    if segments_meet(a.p, b.p, c.p, d.p) { meets += 1; }
+    sum = draw(a.p, b.p, sum);
+    k += 1;
+  }
+  print(meets, " ", sum);
+}

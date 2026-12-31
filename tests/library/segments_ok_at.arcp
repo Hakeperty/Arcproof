@@ -1,0 +1,15 @@
+// expect: proven
+// Every place on the way is between the ends, and the last is the end.
+use "library/segments.arcp";
+
+fn fade(from: i64, to: i64, step: i64) -> (r: i64)
+  requires 0 <= from and from <= to and to <= 255 and 0 <= step and step <= 60
+  ensures from <= r and r <= to
+  ensures step == 60 implies r == to
+{
+  return segment_at(from, to, step, 60);
+}
+
+fn main() {
+  print(fade(10, 250, 30));
+}

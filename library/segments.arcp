@@ -1,0 +1,217 @@
+// Points and lines in whole numbers: on which side of a line is a point, do two lines meet, and which points does a drawn line have.
+//
+// y grows downwards, as on a screen. No place may be more than SEGMENT_MOST from 0, so that no product gets too large.
+
+const SEGMENT_MOST: i64 = 500_000_000;
+
+struct SegmentPoint {
+  x: i64,
+  y: i64,
+}
+
+// How far p is to the side of the line from a to b, times the length of the line: twice the area of the triangle a, b, p.
+fn segment_turn(a: SegmentPoint, b: SegmentPoint, p: SegmentPoint) -> (r: i64)
+  requires -SEGMENT_MOST <= a.x and a.x <= SEGMENT_MOST and -SEGMENT_MOST <= a.y and a.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= b.x and b.x <= SEGMENT_MOST and -SEGMENT_MOST <= b.y and b.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= p.x and p.x <= SEGMENT_MOST and -SEGMENT_MOST <= p.y and p.y <= SEGMENT_MOST
+  = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+
+// On which side of the line from a to b is p? 1 is to the right (on a screen, looking from a to b), -1 is to the left, and 0 is on the
+// line, also before a and behind b.
+fn segment_side(a: SegmentPoint, b: SegmentPoint, p: SegmentPoint) -> (r: i64)
+  requires -SEGMENT_MOST <= a.x and a.x <= SEGMENT_MOST and -SEGMENT_MOST <= a.y and a.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= b.x and b.x <= SEGMENT_MOST and -SEGMENT_MOST <= b.y and b.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= p.x and p.x <= SEGMENT_MOST and -SEGMENT_MOST <= p.y and p.y <= SEGMENT_MOST
+  = if segment_turn(a, b, p) > 0 { 1 } else { if segment_turn(a, b, p) < 0 { -1 } else { 0 } };
+
+// Is p in the smallest box around a and b? For a point on the line this says whether it is between them.
+fn segment_around(a: SegmentPoint, b: SegmentPoint, p: SegmentPoint) -> (r: bool)
+    = ((a.x <= p.x and p.x <= b.x) or (b.x <= p.x and p.x <= a.x)) and ((a.y <= p.y and p.y <= b.y) or (b.y <= p.y and p.y <= a.y));
+
+// Is p a point of the line from a to b, with its ends?
+fn segment_has(a: SegmentPoint, b: SegmentPoint, p: SegmentPoint) -> (r: bool)
+  requires -SEGMENT_MOST <= a.x and a.x <= SEGMENT_MOST and -SEGMENT_MOST <= a.y and a.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= b.x and b.x <= SEGMENT_MOST and -SEGMENT_MOST <= b.y and b.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= p.x and p.x <= SEGMENT_MOST and -SEGMENT_MOST <= p.y and p.y <= SEGMENT_MOST
+  = segment_turn(a, b, p) == 0 and segment_around(a, b, p);
+
+// Do the lines from a to b and from c to d have a point in common, also one that is no whole number? They do when an end of one is on the
+// other, or when each of them has its ends on both sides of the other.
+fn segments_meet(a: SegmentPoint, b: SegmentPoint, c: SegmentPoint, d: SegmentPoint) -> (r: bool)
+  requires -SEGMENT_MOST <= a.x and a.x <= SEGMENT_MOST and -SEGMENT_MOST <= a.y and a.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= b.x and b.x <= SEGMENT_MOST and -SEGMENT_MOST <= b.y and b.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= c.x and c.x <= SEGMENT_MOST and -SEGMENT_MOST <= c.y and c.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= d.x and d.x <= SEGMENT_MOST and -SEGMENT_MOST <= d.y and d.y <= SEGMENT_MOST
+  ensures r == (segment_has(a, b, c) or segment_has(a, b, d) or segment_has(c, d, a) or segment_has(c, d, b) or (segment_side(a, b, c) + segment_side(a, b, d) == 0 and segment_side(a, b, c) != 0 and segment_side(c, d, a) + segment_side(c, d, b) == 0 and segment_side(c, d, a) != 0))
+{
+  if segment_has(a, b, c) or segment_has(a, b, d) or segment_has(c, d, a) or segment_has(c, d, b) { return true; }
+  let first = segment_side(a, b, c);
+  let second = segment_side(c, d, a);
+  return first != 0 and first + segment_side(a, b, d) == 0 and second != 0 and second + segment_side(c, d, b) == 0;
+}
+
+// Is r the nearest whole number to the place after `step` of `count` equal steps from a to b, and the higher one of two?
+fn segment_near(a: i64, b: i64, step: i64, count: i64, r: i64) -> (ok: bool)
+  requires -SEGMENT_MOST <= a and a <= SEGMENT_MOST and -SEGMENT_MOST <= b and b <= SEGMENT_MOST and -SEGMENT_MOST <= r and r <= SEGMENT_MOST and 1 <= count and count <= 1_000_000_000 and 0 <= step and step <= count
+  = 0 <= 2 * (step * (b - a)) + count - 2 * (count * (r - a)) and 2 * (step * (b - a)) + count - 2 * (count * (r - a)) < 2 * count;
+
+// The place after `step` of `count` equal steps from a to b: the nearest whole number, and the higher one when two are as near.
+fn segment_at(a: i64, b: i64, step: i64, count: i64) -> (r: i64)
+  requires -SEGMENT_MOST <= a and a <= SEGMENT_MOST and -SEGMENT_MOST <= b and b <= SEGMENT_MOST
+  requires 1 <= count and count <= 1_000_000_000 and 0 <= step and step <= count
+  ensures -SEGMENT_MOST <= r and r <= SEGMENT_MOST and segment_near(a, b, step, count, r)
+  ensures (a <= r and r <= b) or (b <= r and r <= a)
+  ensures step == 0 implies r == a
+  ensures step == count implies r == b
+{
+  let way = b - a;
+  let part = segment_part(way, step, count);
+  let q = segment_round(part, count);
+  let fine = segment_inside(way, step, count, part, q);
+  return a + q;
+}
+
+fn segment_part(way: i64, step: i64, count: i64) -> (r: i64)
+  requires -1_000_000_000 <= way and way <= 1_000_000_000 and 1 <= count and count <= 1_000_000_000 and 0 <= step and step <= count
+  ensures r == step * way
+  ensures -1_000_000_000_000_000_000 <= r and r <= 1_000_000_000_000_000_000
+{
+  return step * way;
+}
+
+// part / count, to the nearest whole number.
+fn segment_round(part: i64, count: i64) -> (r: i64)
+  requires -1_000_000_000_000_000_000 <= part and part <= 1_000_000_000_000_000_000 and 1 <= count and count <= 1_000_000_000
+  ensures 0 <= 2 * part + count - 2 * (count * r) and 2 * part + count - 2 * (count * r) < 2 * count
+  ensures -2_000_000_000_000_000_000 <= r and r <= 2_000_000_000_000_000_000
+{
+  let up = 2 * part + count;
+  let two = 2 * count;
+  if up >= 0 { return up / two; }
+  return -((two - 1 - up) / two);
+}
+
+// One more on one side of a product is at least count more in all.
+fn segment_more(count: i64, low: i64, high: i64) -> (r: bool)
+  requires 1 <= count and low < high
+  ensures count * low + count <= count * high
+{
+  return true;
+}
+
+// The part of the way is between nothing and the whole way.
+fn segment_share(way: i64, step: i64, count: i64) -> (r: bool)
+  requires 0 <= step and step <= count
+  ensures way >= 0 implies 0 <= step * way and step * way <= count * way
+  ensures way <= 0 implies count * way <= step * way and step * way <= 0
+{
+  return true;
+}
+
+// The rounded place is between the ends, and at the ends it is exact.
+fn segment_inside(way: i64, step: i64, count: i64, part: i64, q: i64) -> (r: bool)
+  requires -1_000_000_000 <= way and way <= 1_000_000_000 and 1 <= count and count <= 1_000_000_000 and 0 <= step and step <= count
+  requires part == step * way
+  requires 0 <= 2 * part + count - 2 * (count * q) and 2 * part + count - 2 * (count * q) < 2 * count
+  ensures (0 <= q and q <= way) or (way <= q and q <= 0)
+  ensures step == 0 implies q == 0
+  ensures step == count implies q == way
+{
+  let share = segment_share(way, step, count);
+  if q < 0 { let m = segment_more(count, q, 0); }
+  if q > 0 { let m = segment_more(count, 0, q); }
+  if q < way { let m = segment_more(count, q, way); }
+  if q > way { let m = segment_more(count, way, q); }
+  return true;
+}
+
+// The next place is at most one farther, when there are at least as many steps as places.
+fn segment_joined(a: i64, b: i64, step: i64, count: i64, here: i64, next: i64) -> (ok: bool)
+  requires -SEGMENT_MOST <= a and a <= SEGMENT_MOST and -SEGMENT_MOST <= b and b <= SEGMENT_MOST and -SEGMENT_MOST <= here and here <= SEGMENT_MOST and -SEGMENT_MOST <= next and next <= SEGMENT_MOST and 1 <= count and count <= 1_000_000_000 and 0 <= step and step < count
+  requires -count <= b - a and b - a <= count
+  requires segment_near(a, b, step, count, here) and segment_near(a, b, step + 1, count, next)
+  ensures -1 <= next - here and next - here <= 1
+{
+  if next > here + 1 { let m = segment_more(count, here - a + 1, next - a); }
+  if next < here - 1 { let m = segment_more(count, next - a, here - a - 1); }
+  return true;
+}
+
+// The place after the next step.
+fn segment_next(a: i64, b: i64, step: i64, count: i64, here: i64) -> (r: i64)
+  requires -SEGMENT_MOST <= a and a <= SEGMENT_MOST and -SEGMENT_MOST <= b and b <= SEGMENT_MOST and -SEGMENT_MOST <= here and here <= SEGMENT_MOST and 1 <= count and count <= 1_000_000_000 and 0 <= step and step < count
+  requires -count <= b - a and b - a <= count
+  requires segment_near(a, b, step, count, here)
+  ensures -SEGMENT_MOST <= r and r <= SEGMENT_MOST and segment_near(a, b, step + 1, count, r)
+  ensures here - 1 <= r and r <= here + 1
+  ensures step + 1 == count implies r == b
+{
+  let r = segment_at(a, b, step + 1, count);
+  let ok = segment_joined(a, b, step, count, here, r);
+  return r;
+}
+
+// How many steps a drawn line has: the larger one of its width and its height.
+fn segment_steps(a: SegmentPoint, b: SegmentPoint) -> (r: u64)
+  requires -SEGMENT_MOST <= a.x and a.x <= SEGMENT_MOST and -SEGMENT_MOST <= a.y and a.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= b.x and b.x <= SEGMENT_MOST and -SEGMENT_MOST <= b.y and b.y <= SEGMENT_MOST
+  ensures r <= 1_000_000_000
+  ensures b.x - a.x <= r and a.x - b.x <= r and b.y - a.y <= r and a.y - b.y <= r
+  ensures r == b.x - a.x or r == a.x - b.x or r == b.y - a.y or r == a.y - b.y
+{
+  let mut r = b.x - a.x;
+  if r < 0 { r = -r; }
+  if b.y - a.y > r { r = b.y - a.y; }
+  if a.y - b.y > r { r = a.y - b.y; }
+  return r as u64;
+}
+
+// Puts one more place behind the k + 1 that are there.
+fn segment_put(mut xs: [i64], k: u64, x: i64) -> (r: u64)
+  requires k < 1_000_000_000 and k + 1 < xs.len and xs[k] - 1 <= x and x <= xs[k] + 1
+  requires forall i in 0..k: -1 <= xs[i + 1] - xs[i] and xs[i + 1] - xs[i] <= 1
+  ensures r == k + 1 and xs[r] == x and xs[0] == old(xs)[0]
+  ensures forall i in 0..r: -1 <= xs[i + 1] - xs[i] and xs[i + 1] - xs[i] <= 1
+{
+  xs[k + 1] = x;
+  return k + 1;
+}
+
+// The points of a drawn line, from a to b with both ends: point i is (xs[i], ys[i]). The result is the number of points. Every point is
+// one of the eight next to the one before, so the line has no holes.
+fn segment_points(a: SegmentPoint, b: SegmentPoint, mut xs: [i64], mut ys: [i64]) -> (r: u64)
+  requires -SEGMENT_MOST <= a.x and a.x <= SEGMENT_MOST and -SEGMENT_MOST <= a.y and a.y <= SEGMENT_MOST
+  requires -SEGMENT_MOST <= b.x and b.x <= SEGMENT_MOST and -SEGMENT_MOST <= b.y and b.y <= SEGMENT_MOST
+  requires b.x - a.x < xs.len and a.x - b.x < xs.len and b.y - a.y < xs.len and a.y - b.y < xs.len
+  requires b.x - a.x < ys.len and a.x - b.x < ys.len and b.y - a.y < ys.len and a.y - b.y < ys.len
+  ensures 1 <= r and r <= xs.len and r <= ys.len
+  ensures r - 1 == b.x - a.x or r - 1 == a.x - b.x or r - 1 == b.y - a.y or r - 1 == a.y - b.y
+  ensures xs[0] == a.x and ys[0] == a.y and xs[r - 1] == b.x and ys[r - 1] == b.y
+  ensures forall i in 0..r - 1: -1 <= xs[i + 1] - xs[i] and xs[i + 1] - xs[i] <= 1
+  ensures forall i in 0..r - 1: -1 <= ys[i + 1] - ys[i] and ys[i + 1] - ys[i] <= 1
+{
+  let count = segment_steps(a, b);
+  xs[0] = a.x;
+  ys[0] = a.y;
+  if count == 0 { return 1; }
+  let n = count as i64;
+  let mut x = segment_at(a.x, b.x, 0, n);
+  let mut y = segment_at(a.y, b.y, 0, n);
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count and -SEGMENT_MOST <= x and x <= SEGMENT_MOST and -SEGMENT_MOST <= y and y <= SEGMENT_MOST
+    invariant segment_near(a.x, b.x, k, n, x)
+    invariant segment_near(a.y, b.y, k, n, y)
+    invariant xs[0] == a.x and ys[0] == a.y and xs[k] == x and ys[k] == y
+    invariant k == count implies x == b.x and y == b.y
+    invariant forall i in 0..k: -1 <= xs[i + 1] - xs[i] and xs[i + 1] - xs[i] <= 1
+    invariant forall i in 0..k: -1 <= ys[i + 1] - ys[i] and ys[i + 1] - ys[i] <= 1
+    decreases count - k
+  {
+    x = segment_next(a.x, b.x, k as i64, n, x);
+    y = segment_next(a.y, b.y, k as i64, n, y);
+    let more = segment_put(mut xs, k, x);
+    k = segment_put(mut ys, k, y);
+  }
+  return count + 1;
+}

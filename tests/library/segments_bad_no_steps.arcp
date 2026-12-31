@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// A way without steps has no places.
+use "library/segments.arcp";
+
+fn main() {
+  print(segment_at(0, 100, 0, 0));
+}

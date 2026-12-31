@@ -1,0 +1,14 @@
+// expect: proven
+// A cross meets, and two lines side by side do not.
+use "library/segments.arcp";
+
+fn claim() -> (r: bool)
+  ensures r
+{
+  let o = SegmentPoint { x: 0, y: 0 };
+  return segments_meet(o, SegmentPoint { x: 4, y: 4 }, SegmentPoint { x: 0, y: 4 }, SegmentPoint { x: 4, y: 0 }) and not segments_meet(o, SegmentPoint { x: 4, y: 0 }, SegmentPoint { x: 0, y: 1 }, SegmentPoint { x: 4, y: 1 });
+    }
+
+    fn main() {
+      print(claim());
+    }

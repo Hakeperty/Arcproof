@@ -1305,6 +1305,57 @@ n=42 s=-123 z=0007 p=___9 q=  -5 ***
 
 **Tested, not proven:** for `bld_add_u64_padded` and `bld_add_i64_padded`, the exact placement of pad bytes vs digit bytes is covered by `tests/library/bld_run.arcp`; the contracts prove the length bounds (`n <= new_n <= n + width + 32/33`, and `new_n >= n + width` when it fits), frame preservation, and allowed byte classes.
 
+## segments: sides, crossings, places on the way, drawn lines
+
+Points and lines in whole numbers, for games and drawings. No place may be more than `SEGMENT_MOST`, 500,000,000, from 0. y grows downwards.
+
+| Function | What it does |
+|---|---|
+| `segments_meet(a, b, c, d)` | whether the lines from a to b and from c to d have a point in common, also one between whole numbers |
+| `segment_side(a, b, p)` | 1 when p is to the right of the line from a to b (on a screen, looking from a to b), -1 to the left, 0 on it |
+| `segment_has(a, b, p)` | whether p is on the line, from a to b |
+| `segment_turn(a, b, p)` | twice the area of the triangle a, b, p, below 0 when p is to the left |
+| `segment_at(a, b, step, count)` | the place after `step` of `count` equal steps from a to b, for one number: the nearest whole number |
+| `segment_points(a, b, mut xs, mut ys)` | the points of a drawn line, with both ends. The result is how many there are |
+| `segment_steps(a, b)` | one less than that |
+
+`segment_at` is for everything that goes from one value to another in some time: a place, a colour, a volume. It never leaves the way from a to b, and after the last step it is exactly b.
+
+```arcp file=segments.arcp
+use "library/segments.arcp";
+
+fn main() {
+  let a = SegmentPoint { x: 0, y: 0 };
+  let b = SegmentPoint { x: 6, y: 2 };
+  print(segments_meet(a, b, SegmentPoint { x: 3, y: -1 }, SegmentPoint { x: 3, y: 5 }));
+  print("half of the way from 10 to 25: ", segment_at(10, 25, 30, 60));
+  let mut xs = [0i64; 8];
+  let mut ys = [0i64; 8];
+  let count = segment_points(a, b, mut xs, mut ys);
+  let mut k: u64 = 0;
+  while k < count
+    decreases count - k
+  {
+    print(xs[k], " ", ys[k]);
+    k += 1;
+  }
+}
+```
+
+```text
+true
+half of the way from 10 to 25: 18
+0 0
+1 0
+2 1
+3 1
+4 1
+5 2
+6 2
+```
+
+**Proven**: `segment_at` is the nearest whole number (the higher one of two), stays between a and b, and is exact at both ends. A drawn line starts at a, ends at b, and goes from each point to one of the eight next to it. `segments_meet` is exactly the rule in its contract: an end of one line is on the other, or each line has its ends on both sides of the other. **Tested, not proven:** that this rule means a common point, and that every point of `segment_points` is the one from `segment_at`; both agree with a version in fractions for 20,000 pairs of lines.
+
 ## queue: ring buffer queue
 
 A fixed-capacity ring buffer queue of `u64` values stored in `buf`, with front index `head` and active count `count` (`buf.len > 0 and head < buf.len and count <= buf.len`). Element `i` (`0 <= i < count`) lives at `(head + i) % buf.len`.

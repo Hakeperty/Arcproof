@@ -1,0 +1,10 @@
+// expect: refused AP0302
+// The line has 6 points, and there is room for 5.
+use "library/segments.arcp";
+
+fn main() {
+  let mut xs = [0i64; 5];
+  let mut ys = [0i64; 5];
+  let count = segment_points(SegmentPoint { x: 0, y: 0 }, SegmentPoint { x: 5, y: 2 }, mut xs, mut ys);
+    print(count);
+  }
