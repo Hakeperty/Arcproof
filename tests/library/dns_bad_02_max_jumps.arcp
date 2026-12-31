@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/dns.arcp";
+
+fn main() {
+  let buf = [0u8; 16];
+  let _r = dns_skip_name(buf, 0, 16, 0, 17);
+}

@@ -1,0 +1,13 @@
+hdr_end=12
+q_err=0
+msg_err=0 q=1 an=5
+a=93.184.216.34
+aaaa_len=16
+cname=example.com
+mx=10 mail.example.com
+txt=v=spf1 -all
+comp_err=0 jumps=1 name=www.example.com
+lim_err=3
+loop_err=2
+bad_aaaa_err=4
+resv_err=2

@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/dns.arcp";
+
+fn main() {
+  let mut buf = [0u8; 512];
+  let txt = [65u8; 300];
+  let _r = dns_put_rr_txt(mut buf, 0, "a.b", 0, 3, 60, txt, 0, 256);
+}

@@ -1,0 +1,14 @@
+// expect: proven
+use "library/dns.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut buf = [0u8; 8];
+  let p1 = dns_put_u16(mut buf, 0, 513);
+  let _c1 = check(p1 == 2);
+  let _c2 = check(dns_get_u16(buf, 0) == 513);
+  let p2 = dns_put_u32(mut buf, 2, 305419896);
+  let _c3 = check(p2 == 6);
+  let _c4 = check(dns_get_u32(buf, 2) == 305419896);
+}

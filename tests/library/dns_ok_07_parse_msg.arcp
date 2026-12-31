@@ -1,0 +1,25 @@
+// expect: proven
+use "library/dns.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let msg = [0u8; 64];
+  let mut q_name = [0u64; 4];
+  let mut q_type = [0u16; 4];
+  let mut q_class = [0u16; 4];
+  let mut rr_name = [0u64; 8];
+  let mut rr_type = [0u16; 8];
+  let mut rr_class = [0u16; 8];
+  let mut rr_ttl = [0u32; 8];
+  let mut rr_from = [0u64; 8];
+  let mut rr_to = [0u64; 8];
+  let r = dns_parse_message(
+    msg, 0, 64, 8,
+    mut q_name, mut q_type, mut q_class,
+    mut rr_name, mut rr_type, mut rr_class, mut rr_ttl, mut rr_from, mut rr_to,
+  );
+  let _c1 = check(r.q_count <= 4);
+  let _c2 = check(r.an_count <= 8);
+  let _c3 = check(r.end_pos <= 64);
+}

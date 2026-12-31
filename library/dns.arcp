@@ -1,0 +1,871 @@
+// DNS message encoding and decoding (RFC 1035 / RFC 3596).
+// Supports the 12-byte header, flags, questions, and A, AAAA, CNAME, MX, TXT resource records,
+// including DNS name compression with a proven bound on pointer jumps.
+// Proven: all big-endian u16/u32 and header round trips; all returned offsets lie inside
+// `msg_from..msg_to`; compression jump count stays <= `max_jumps`; writers never write past `out.len`.
+// Tested, not proven: full RFC 1035 wire acceptance/rejection and multi-record encode/decode round trips.
+
+const DNS_OK: u8 = 0;
+const DNS_TOO_SHORT: u8 = 1;
+const DNS_BAD_NAME: u8 = 2;
+const DNS_TOO_MANY_JUMPS: u8 = 3;
+const DNS_BAD_RDATA: u8 = 4;
+const DNS_BUFFER_FULL: u8 = 5;
+const DNS_TOO_MANY_RECORDS: u8 = 6;
+
+const DNS_TYPE_A: u16 = 1;
+const DNS_TYPE_NS: u16 = 2;
+const DNS_TYPE_CNAME: u16 = 5;
+const DNS_TYPE_MX: u16 = 15;
+const DNS_TYPE_TXT: u16 = 16;
+const DNS_TYPE_AAAA: u16 = 28;
+
+const DNS_CLASS_IN: u16 = 1;
+
+const DNS_HEADER_LEN: u64 = 12;
+const DNS_MAX_LABEL: u64 = 63;
+const DNS_MAX_NAME: u64 = 255;
+const DNS_MAX_JUMPS: u64 = 16;
+
+struct DnsHeader {
+  id: u16,
+  flags: u16,
+  qdcount: u16,
+  ancount: u16,
+  nscount: u16,
+  arcount: u16,
+}
+
+struct DnsNameResult {
+  err: u8,
+  name_len: u64,
+  next_pos: u64,
+  jumps: u64,
+}
+
+struct DnsQuestionResult {
+  err: u8,
+  name_pos: u64,
+  qtype: u16,
+  qclass: u16,
+  next_pos: u64,
+  jumps: u64,
+}
+
+struct DnsRecordResult {
+  err: u8,
+  name_pos: u64,
+  rtype: u16,
+  rclass: u16,
+  ttl: u32,
+  rdata_from: u64,
+  rdata_to: u64,
+  next_pos: u64,
+  jumps: u64,
+}
+
+struct DnsMessage {
+  err: u8,
+  header: DnsHeader,
+  q_count: u64,
+  an_count: u64,
+  end_pos: u64,
+}
+
+// Big-endian unsigned 16-bit and 32-bit helpers.
+
+fn dns_get_u16(buf: [u8], pos: u64) -> (r: u16)
+  requires pos + 2 <= buf.len
+  ensures r == buf[pos] * 256 + buf[pos + 1]
+{
+  let hi = (buf[pos] as u16) * 256;
+  let lo = buf[pos + 1] as u16;
+  return hi + lo;
+}
+
+fn dns_put_u16(mut out: [u8], at: u64, v: u16) -> (end: u64)
+  requires at + 2 <= out.len
+  ensures end == at + 2
+  ensures out[at] == v / 256 and out[at + 1] == v % 256
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = (v / 256) as u8;
+  out[at + 1] = (v % 256) as u8;
+  return at + 2;
+}
+
+fn dns_get_u32(buf: [u8], pos: u64) -> (r: u32)
+  requires pos + 4 <= buf.len
+  ensures r == buf[pos] * 16777216 + buf[pos + 1] * 65536 + buf[pos + 2] * 256 + buf[pos + 3]
+{
+  let b0 = (buf[pos] as u32) * 16777216;
+  let b1 = (buf[pos + 1] as u32) * 65536;
+  let b2 = (buf[pos + 2] as u32) * 256;
+  let b3 = buf[pos + 3] as u32;
+  return b0 + b1 + b2 + b3;
+}
+
+fn dns_put_u32(mut out: [u8], at: u64, v: u32) -> (end: u64)
+  requires at + 4 <= out.len
+  ensures end == at + 4
+  ensures out[at] == v / 16777216
+  ensures out[at + 1] == (v / 65536) % 256
+  ensures out[at + 2] == (v / 256) % 256
+  ensures out[at + 3] == v % 256
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  out[at] = (v / 16777216) as u8;
+  out[at + 1] = ((v / 65536) % 256) as u8;
+  out[at + 2] = ((v / 256) % 256) as u8;
+  out[at + 3] = (v % 256) as u8;
+  return at + 4;
+}
+
+// Header flag packing and unpacking.
+
+fn dns_make_flags(qr: bool, opcode: u8, aa: bool, tc: bool, rd: bool, ra: bool, rcode: u8) -> (f: u16)
+  requires opcode <= 15 and rcode <= 15
+  ensures (f / 32768 == 1) == qr
+  ensures ((f / 2048) % 16) == opcode
+  ensures ((f / 1024) % 2 == 1) == aa
+  ensures ((f / 512) % 2 == 1) == tc
+  ensures ((f / 256) % 2 == 1) == rd
+  ensures ((f / 128) % 2 == 1) == ra
+  ensures (f % 16) == rcode
+{
+  let v_qr: u16 = if qr { 32768 } else { 0 };
+  let v_op: u16 = (opcode as u16) * 2048;
+  let v_aa: u16 = if aa { 1024 } else { 0 };
+  let v_tc: u16 = if tc { 512 } else { 0 };
+  let v_rd: u16 = if rd { 256 } else { 0 };
+  let v_ra: u16 = if ra { 128 } else { 0 };
+  let v_rc: u16 = rcode as u16;
+  return v_qr + v_op + v_aa + v_tc + v_rd + v_ra + v_rc;
+}
+
+fn dns_flag_qr(flags: u16) -> (r: bool) = (flags / 32768) == 1;
+fn dns_flag_opcode(flags: u16) -> (r: u8) = ((flags / 2048) % 16) as u8;
+fn dns_flag_aa(flags: u16) -> (r: bool) = ((flags / 1024) % 2) == 1;
+fn dns_flag_tc(flags: u16) -> (r: bool) = ((flags / 512) % 2) == 1;
+fn dns_flag_rd(flags: u16) -> (r: bool) = ((flags / 256) % 2) == 1;
+fn dns_flag_ra(flags: u16) -> (r: bool) = ((flags / 128) % 2) == 1;
+fn dns_flag_rcode(flags: u16) -> (r: u8) = (flags % 16) as u8;
+
+// Header encoding and decoding.
+
+fn dns_put_header(mut out: [u8], at: u64, h: DnsHeader) -> (end: u64)
+  requires at + DNS_HEADER_LEN <= out.len
+  ensures end == at + DNS_HEADER_LEN
+  ensures out[at] == h.id / 256 and out[at + 1] == h.id % 256
+  ensures out[at + 2] == h.flags / 256 and out[at + 3] == h.flags % 256
+  ensures out[at + 4] == h.qdcount / 256 and out[at + 5] == h.qdcount % 256
+  ensures out[at + 6] == h.ancount / 256 and out[at + 7] == h.ancount % 256
+  ensures out[at + 8] == h.nscount / 256 and out[at + 9] == h.nscount % 256
+  ensures out[at + 10] == h.arcount / 256 and out[at + 11] == h.arcount % 256
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = at;
+  p = dns_put_u16(mut out, p, h.id);
+  p = dns_put_u16(mut out, p, h.flags);
+  p = dns_put_u16(mut out, p, h.qdcount);
+  p = dns_put_u16(mut out, p, h.ancount);
+  p = dns_put_u16(mut out, p, h.nscount);
+  p = dns_put_u16(mut out, p, h.arcount);
+  return p;
+}
+
+fn dns_get_header(msg: [u8], from: u64, to: u64) -> (r: DnsHeader)
+  requires from <= to and to <= msg.len and to - from >= DNS_HEADER_LEN
+  ensures r.id == msg[from] * 256 + msg[from + 1]
+  ensures r.flags == msg[from + 2] * 256 + msg[from + 3]
+  ensures r.qdcount == msg[from + 4] * 256 + msg[from + 5]
+  ensures r.ancount == msg[from + 6] * 256 + msg[from + 7]
+  ensures r.nscount == msg[from + 8] * 256 + msg[from + 9]
+  ensures r.arcount == msg[from + 10] * 256 + msg[from + 11]
+{
+  return DnsHeader {
+    id: dns_get_u16(msg, from),
+    flags: dns_get_u16(msg, from + 2),
+    qdcount: dns_get_u16(msg, from + 4),
+    ancount: dns_get_u16(msg, from + 6),
+    nscount: dns_get_u16(msg, from + 8),
+    arcount: dns_get_u16(msg, from + 10),
+  };
+}
+
+// Encodes a dotted domain name `name[from..to]` into DNS wire format at `out[at..]`.
+// Empty text or "." encodes as the single root byte 0.
+// Labels must be 1..63 bytes and the total wire length at most 255 bytes.
+fn dns_put_name(mut out: [u8], at: u64, name: [u8], from: u64, to: u64) -> (r: DnsNameResult)
+  requires at <= out.len and from <= to and to <= name.len
+  ensures at <= r.next_pos and r.next_pos <= out.len
+  ensures r.err == DNS_OK implies (r.next_pos > at and out[r.next_pos - 1] == 0 and r.name_len == r.next_pos - at and r.name_len <= DNS_MAX_NAME)
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.next_pos..out.len: out[i] == old(out)[i]
+{
+  if at >= out.len {
+    return DnsNameResult { err: DNS_BUFFER_FULL, name_len: 0, next_pos: at, jumps: 0 };
+  }
+  if from == to or (to - from == 1 and name[from] == 46) {
+    out[at] = 0;
+    return DnsNameResult { err: DNS_OK, name_len: 1, next_pos: at + 1, jumps: 0 };
+  }
+  let mut p: u64 = from;
+  let mut w: u64 = at;
+  while p < to
+    invariant from <= p and p <= to
+    invariant at <= w and w <= out.len and w - at <= DNS_MAX_NAME
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in w..out.len: out[i] == old(out)[i]
+    decreases to - p
+  {
+    let mut lab_end: u64 = p;
+    while lab_end < to and name[lab_end] != 46
+      invariant p <= lab_end and lab_end <= to
+      decreases to - lab_end
+    {
+      lab_end = lab_end + 1;
+    }
+    let lab_len = lab_end - p;
+    if lab_len == 0 or lab_len > DNS_MAX_LABEL {
+      return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: w, jumps: 0 };
+    }
+    // Need room for length byte, label bytes, and trailing 0 byte.
+    if w - at > DNS_MAX_NAME - lab_len - 2 {
+      return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: w, jumps: 0 };
+    }
+    if lab_len + 2 > out.len - w {
+      return DnsNameResult { err: DNS_BUFFER_FULL, name_len: 0, next_pos: w, jumps: 0 };
+    }
+    out[w] = lab_len as u8;
+    w = w + 1;
+    let mut k: u64 = 0;
+    while k < lab_len
+      invariant k <= lab_len and w + (lab_len - k) < out.len
+      invariant at <= w and w <= out.len and w - at + (lab_len - k) < DNS_MAX_NAME
+      invariant forall i in 0..at: out[i] == old(out)[i]
+      invariant forall i in w..out.len: out[i] == old(out)[i]
+      decreases lab_len - k
+    {
+      let c = name[p + k];
+      if c == 0 {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: w, jumps: 0 };
+      }
+      out[w] = c;
+      w = w + 1;
+      k = k + 1;
+    }
+    if lab_end < to {
+      p = lab_end + 1;
+    } else {
+      p = to;
+    }
+  }
+  if w >= out.len {
+    return DnsNameResult { err: DNS_BUFFER_FULL, name_len: 0, next_pos: w, jumps: 0 };
+  }
+  if w - at >= DNS_MAX_NAME {
+    return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: w, jumps: 0 };
+  }
+  out[w] = 0;
+  w = w + 1;
+  return DnsNameResult { err: DNS_OK, name_len: w - at, next_pos: w, jumps: 0 };
+}
+
+// Skips over a possibly compressed DNS wire name starting at `start` inside `msg[msg_from..msg_to]`.
+// Only backward pointers (pointing earlier than the current position) are allowed.
+// Proven: `jumps <= max_jumps`, `msg_from <= next_pos <= msg_to`, and termination.
+fn dns_skip_name(msg: [u8], msg_from: u64, msg_to: u64, start: u64, max_jumps: u64) -> (r: DnsNameResult)
+  requires msg_from <= start and start <= msg_to and msg_to <= msg.len
+  requires max_jumps <= DNS_MAX_JUMPS
+  ensures msg_from <= r.next_pos and r.next_pos <= msg_to
+  ensures r.jumps <= max_jumps
+  ensures r.err == DNS_OK implies r.name_len <= DNS_MAX_NAME
+{
+  let mut cur: u64 = start;
+  let mut next_pos: u64 = start;
+  let mut jumped: bool = false;
+  let mut jumps: u64 = 0;
+  let mut wire_len: u64 = 0;
+  let mut steps: u64 = 0;
+  let max_steps: u64 = DNS_MAX_NAME + max_jumps + 2;
+
+  while steps < max_steps
+    invariant msg_from <= cur and cur <= msg_to
+    invariant msg_from <= next_pos and next_pos <= msg_to
+    invariant jumps <= max_jumps
+    invariant wire_len <= DNS_MAX_NAME
+    invariant steps <= max_steps
+    decreases max_steps - steps
+  {
+    if cur >= msg_to {
+      return DnsNameResult { err: DNS_TOO_SHORT, name_len: 0, next_pos: next_pos, jumps: jumps };
+    }
+    let b = msg[cur] as u64;
+    if b == 0 {
+      if not jumped {
+        next_pos = cur + 1;
+      }
+      if wire_len >= DNS_MAX_NAME {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: next_pos, jumps: jumps };
+      }
+      return DnsNameResult { err: DNS_OK, name_len: wire_len + 1, next_pos: next_pos, jumps: jumps };
+    }
+    if b >= 192 {
+      if cur + 2 > msg_to {
+        return DnsNameResult { err: DNS_TOO_SHORT, name_len: 0, next_pos: next_pos, jumps: jumps };
+      }
+      if jumps >= max_jumps {
+        return DnsNameResult { err: DNS_TOO_MANY_JUMPS, name_len: 0, next_pos: next_pos, jumps: jumps };
+      }
+      let rel = (b - 192) * 256 + (msg[cur + 1] as u64);
+      if rel >= msg_to - msg_from {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: next_pos, jumps: jumps };
+      }
+      let target = msg_from + rel;
+      // Only allow backward pointers to prevent loops.
+      if target >= cur {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: next_pos, jumps: jumps };
+      }
+      if not jumped {
+        next_pos = cur + 2;
+        jumped = true;
+      }
+      cur = target;
+      jumps = jumps + 1;
+      steps = steps + 1;
+    } else if b <= DNS_MAX_LABEL {
+      if b + 1 > msg_to - cur {
+        return DnsNameResult { err: DNS_TOO_SHORT, name_len: 0, next_pos: next_pos, jumps: jumps };
+      }
+      if wire_len > DNS_MAX_NAME - b - 2 {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: next_pos, jumps: jumps };
+      }
+      wire_len = wire_len + b + 1;
+      cur = cur + b + 1;
+      steps = steps + 1;
+    } else {
+      // Reserved label length prefixes (01xxxxxx or 10xxxxxx).
+      return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: next_pos, jumps: jumps };
+    }
+  }
+  return DnsNameResult { err: DNS_BAD_NAME, name_len: 0, next_pos: next_pos, jumps: jumps };
+}
+
+// Decodes a possibly compressed DNS wire name starting at `start` into dotted ASCII in `out[out_at..]`.
+// Proven: `jumps <= max_jumps`, `msg_from <= next_pos <= msg_to`, `out_at + name_len <= out.len`,
+// and `out[0..out_at]` is preserved.
+fn dns_decode_name(msg: [u8], msg_from: u64, msg_to: u64, start: u64, max_jumps: u64, mut out: [u8], out_at: u64) -> (r: DnsNameResult)
+  requires msg_from <= start and start <= msg_to and msg_to <= msg.len
+  requires max_jumps <= DNS_MAX_JUMPS
+  requires out_at <= out.len
+  ensures msg_from <= r.next_pos and r.next_pos <= msg_to
+  ensures r.jumps <= max_jumps
+  ensures out_at + r.name_len <= out.len
+  ensures r.err == DNS_OK implies r.name_len <= DNS_MAX_NAME
+  ensures forall i in 0..out_at: out[i] == old(out)[i]
+{
+  let mut cur: u64 = start;
+  let mut next_pos: u64 = start;
+  let mut jumped: bool = false;
+  let mut jumps: u64 = 0;
+  let mut out_len: u64 = 0;
+  let mut wire_len: u64 = 0;
+  let mut steps: u64 = 0;
+  let max_steps: u64 = DNS_MAX_NAME + max_jumps + 2;
+
+  while steps < max_steps
+    invariant msg_from <= cur and cur <= msg_to
+    invariant msg_from <= next_pos and next_pos <= msg_to
+    invariant jumps <= max_jumps
+    invariant wire_len <= DNS_MAX_NAME
+    invariant out_len <= DNS_MAX_NAME
+    invariant out_at + out_len <= out.len
+    invariant steps <= max_steps
+    invariant forall i in 0..out_at: out[i] == old(out)[i]
+    decreases max_steps - steps
+  {
+    if cur >= msg_to {
+      return DnsNameResult { err: DNS_TOO_SHORT, name_len: out_len, next_pos: next_pos, jumps: jumps };
+    }
+    let b = msg[cur] as u64;
+    if b == 0 {
+      if not jumped {
+        next_pos = cur + 1;
+      }
+      if wire_len >= DNS_MAX_NAME {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      return DnsNameResult { err: DNS_OK, name_len: out_len, next_pos: next_pos, jumps: jumps };
+    }
+    if b >= 192 {
+      if cur + 2 > msg_to {
+        return DnsNameResult { err: DNS_TOO_SHORT, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      if jumps >= max_jumps {
+        return DnsNameResult { err: DNS_TOO_MANY_JUMPS, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      let rel = (b - 192) * 256 + (msg[cur + 1] as u64);
+      if rel >= msg_to - msg_from {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      let target = msg_from + rel;
+      if target >= cur {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      if not jumped {
+        next_pos = cur + 2;
+        jumped = true;
+      }
+      cur = target;
+      jumps = jumps + 1;
+      steps = steps + 1;
+    } else if b <= DNS_MAX_LABEL {
+      if b + 1 > msg_to - cur {
+        return DnsNameResult { err: DNS_TOO_SHORT, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      if wire_len > DNS_MAX_NAME - b - 2 {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      let need_dot: u64 = if out_len > 0 { 1 } else { 0 };
+      if out_len > DNS_MAX_NAME - need_dot - b {
+        return DnsNameResult { err: DNS_BAD_NAME, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      if need_dot + b > out.len - (out_at + out_len) {
+        return DnsNameResult { err: DNS_BUFFER_FULL, name_len: out_len, next_pos: next_pos, jumps: jumps };
+      }
+      if need_dot == 1 {
+        out[out_at + out_len] = 46;
+        out_len = out_len + 1;
+      }
+      let mut k: u64 = 0;
+      while k < b
+        invariant k <= b
+        invariant out_len + (b - k) <= DNS_MAX_NAME
+        invariant out_at + out_len + (b - k) <= out.len
+        invariant cur + 1 + b <= msg_to
+        invariant forall i in 0..out_at: out[i] == old(out)[i]
+        decreases b - k
+      {
+        out[out_at + out_len] = msg[cur + 1 + k];
+        out_len = out_len + 1;
+        k = k + 1;
+      }
+      wire_len = wire_len + b + 1;
+      cur = cur + b + 1;
+      steps = steps + 1;
+    } else {
+      return DnsNameResult { err: DNS_BAD_NAME, name_len: out_len, next_pos: next_pos, jumps: jumps };
+    }
+  }
+  return DnsNameResult { err: DNS_BAD_NAME, name_len: out_len, next_pos: next_pos, jumps: jumps };
+}
+
+// Question encoding and decoding.
+
+fn dns_put_question(mut out: [u8], at: u64, name: [u8], name_from: u64, name_to: u64, qtype: u16, qclass: u16) -> (r: DnsNameResult)
+  requires at <= out.len and name_from <= name_to and name_to <= name.len
+  ensures at <= r.next_pos and r.next_pos <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.next_pos..out.len: out[i] == old(out)[i]
+{
+  let nr = dns_put_name(mut out, at, name, name_from, name_to);
+  if nr.err != DNS_OK {
+    return nr;
+  }
+  if out.len - nr.next_pos < 4 {
+    return DnsNameResult { err: DNS_BUFFER_FULL, name_len: nr.name_len, next_pos: nr.next_pos, jumps: 0 };
+  }
+  let mut p = nr.next_pos;
+  p = dns_put_u16(mut out, p, qtype);
+  p = dns_put_u16(mut out, p, qclass);
+  return DnsNameResult { err: DNS_OK, name_len: nr.name_len, next_pos: p, jumps: 0 };
+}
+
+fn dns_parse_question(msg: [u8], msg_from: u64, msg_to: u64, pos: u64, max_jumps: u64) -> (r: DnsQuestionResult)
+  requires msg_from <= pos and pos <= msg_to and msg_to <= msg.len
+  requires max_jumps <= DNS_MAX_JUMPS
+  ensures msg_from <= r.name_pos and r.name_pos <= msg_to
+  ensures msg_from <= r.next_pos and r.next_pos <= msg_to
+  ensures r.jumps <= max_jumps
+{
+  let nr = dns_skip_name(msg, msg_from, msg_to, pos, max_jumps);
+  if nr.err != DNS_OK {
+    return DnsQuestionResult { err: nr.err, name_pos: pos, qtype: 0, qclass: 0, next_pos: nr.next_pos, jumps: nr.jumps };
+  }
+  if msg_to - nr.next_pos < 4 {
+    return DnsQuestionResult { err: DNS_TOO_SHORT, name_pos: pos, qtype: 0, qclass: 0, next_pos: nr.next_pos, jumps: nr.jumps };
+  }
+  let qtype = dns_get_u16(msg, nr.next_pos);
+  let qclass = dns_get_u16(msg, nr.next_pos + 2);
+  return DnsQuestionResult {
+    err: DNS_OK,
+    name_pos: pos,
+    qtype: qtype,
+    qclass: qclass,
+    next_pos: nr.next_pos + 4,
+    jumps: nr.jumps,
+  };
+}
+
+// Resource record validation helpers.
+
+fn dns_check_txt_rdata(msg: [u8], from: u64, to: u64) -> (ok: bool)
+  requires from <= to and to <= msg.len
+{
+  if from == to {
+    return false;
+  }
+  let mut p: u64 = from;
+  while p < to
+    invariant from <= p and p <= to
+    decreases to - p
+  {
+    let len = msg[p] as u64;
+    if len + 1 > to - p {
+      return false;
+    }
+    p = p + len + 1;
+  }
+  return p == to;
+}
+
+// Parses and validates one resource record starting at `pos` inside `msg[msg_from..msg_to]`.
+fn dns_parse_rr(msg: [u8], msg_from: u64, msg_to: u64, pos: u64, max_jumps: u64) -> (r: DnsRecordResult)
+  requires msg_from <= pos and pos <= msg_to and msg_to <= msg.len
+  requires max_jumps <= DNS_MAX_JUMPS
+  ensures msg_from <= r.name_pos and r.name_pos <= msg_to
+  ensures msg_from <= r.rdata_from and r.rdata_from <= r.rdata_to and r.rdata_to <= msg_to
+  ensures msg_from <= r.next_pos and r.next_pos <= msg_to
+  ensures r.jumps <= max_jumps
+{
+  let nr = dns_skip_name(msg, msg_from, msg_to, pos, max_jumps);
+  if nr.err != DNS_OK {
+    return DnsRecordResult {
+      err: nr.err, name_pos: pos, rtype: 0, rclass: 0, ttl: 0,
+      rdata_from: nr.next_pos, rdata_to: nr.next_pos, next_pos: nr.next_pos, jumps: nr.jumps,
+    };
+  }
+  if msg_to - nr.next_pos < 10 {
+    return DnsRecordResult {
+      err: DNS_TOO_SHORT, name_pos: pos, rtype: 0, rclass: 0, ttl: 0,
+      rdata_from: nr.next_pos, rdata_to: nr.next_pos, next_pos: nr.next_pos, jumps: nr.jumps,
+    };
+  }
+  let rtype = dns_get_u16(msg, nr.next_pos);
+  let rclass = dns_get_u16(msg, nr.next_pos + 2);
+  let ttl = dns_get_u32(msg, nr.next_pos + 4);
+  let rdlen = dns_get_u16(msg, nr.next_pos + 8) as u64;
+  let rdata_from = nr.next_pos + 10;
+  if rdlen > msg_to - rdata_from {
+    return DnsRecordResult {
+      err: DNS_TOO_SHORT, name_pos: pos, rtype: rtype, rclass: rclass, ttl: ttl,
+      rdata_from: rdata_from, rdata_to: rdata_from, next_pos: rdata_from, jumps: nr.jumps,
+    };
+  }
+  let rdata_to = rdata_from + rdlen;
+
+  if rtype == DNS_TYPE_A {
+    if rdlen != 4 {
+      return DnsRecordResult {
+        err: DNS_BAD_RDATA, name_pos: pos, rtype: rtype, rclass: rclass, ttl: ttl,
+        rdata_from: rdata_from, rdata_to: rdata_to, next_pos: rdata_to, jumps: nr.jumps,
+      };
+    }
+  } else if rtype == DNS_TYPE_AAAA {
+    if rdlen != 16 {
+      return DnsRecordResult {
+        err: DNS_BAD_RDATA, name_pos: pos, rtype: rtype, rclass: rclass, ttl: ttl,
+        rdata_from: rdata_from, rdata_to: rdata_to, next_pos: rdata_to, jumps: nr.jumps,
+      };
+    }
+  } else if rtype == DNS_TYPE_CNAME or rtype == DNS_TYPE_NS {
+    let tr = dns_skip_name(msg, msg_from, rdata_to, rdata_from, max_jumps);
+    if tr.err != DNS_OK or tr.next_pos != rdata_to {
+      return DnsRecordResult {
+        err: DNS_BAD_RDATA, name_pos: pos, rtype: rtype, rclass: rclass, ttl: ttl,
+        rdata_from: rdata_from, rdata_to: rdata_to, next_pos: rdata_to, jumps: nr.jumps,
+      };
+    }
+  } else if rtype == DNS_TYPE_MX {
+    if rdlen < 3 {
+      return DnsRecordResult {
+        err: DNS_BAD_RDATA, name_pos: pos, rtype: rtype, rclass: rclass, ttl: ttl,
+        rdata_from: rdata_from, rdata_to: rdata_to, next_pos: rdata_to, jumps: nr.jumps,
+      };
+    }
+    let tr = dns_skip_name(msg, msg_from, rdata_to, rdata_from + 2, max_jumps);
+    if tr.err != DNS_OK or tr.next_pos != rdata_to {
+      return DnsRecordResult {
+        err: DNS_BAD_RDATA, name_pos: pos, rtype: rtype, rclass: rclass, ttl: ttl,
+        rdata_from: rdata_from, rdata_to: rdata_to, next_pos: rdata_to, jumps: nr.jumps,
+      };
+    }
+  } else if rtype == DNS_TYPE_TXT {
+    if not dns_check_txt_rdata(msg, rdata_from, rdata_to) {
+      return DnsRecordResult {
+        err: DNS_BAD_RDATA, name_pos: pos, rtype: rtype, rclass: rclass, ttl: ttl,
+        rdata_from: rdata_from, rdata_to: rdata_to, next_pos: rdata_to, jumps: nr.jumps,
+      };
+    }
+  }
+
+  return DnsRecordResult {
+    err: DNS_OK,
+    name_pos: pos,
+    rtype: rtype,
+    rclass: rclass,
+    ttl: ttl,
+    rdata_from: rdata_from,
+    rdata_to: rdata_to,
+    next_pos: rdata_to,
+    jumps: nr.jumps,
+  };
+}
+
+// Helper to read MX preference from a validated MX record's rdata.
+fn dns_rr_mx_pref(msg: [u8], rdata_from: u64, rdata_to: u64) -> (pref: u16)
+  requires rdata_from + 2 <= rdata_to and rdata_to <= msg.len
+  ensures pref == msg[rdata_from] * 256 + msg[rdata_from + 1]
+{
+  return dns_get_u16(msg, rdata_from);
+}
+
+// Resource record writers (IN class).
+
+fn dns_put_rr_a(mut out: [u8], at: u64, name: [u8], name_from: u64, name_to: u64, ttl: u32, a0: u8, a1: u8, a2: u8, a3: u8) -> (r: DnsNameResult)
+  requires at <= out.len and name_from <= name_to and name_to <= name.len
+  ensures at <= r.next_pos and r.next_pos <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.next_pos..out.len: out[i] == old(out)[i]
+{
+  let nr = dns_put_name(mut out, at, name, name_from, name_to);
+  if nr.err != DNS_OK {
+    return nr;
+  }
+  if out.len - nr.next_pos < 14 {
+    return DnsNameResult { err: DNS_BUFFER_FULL, name_len: nr.name_len, next_pos: nr.next_pos, jumps: 0 };
+  }
+  let mut p = nr.next_pos;
+  p = dns_put_u16(mut out, p, DNS_TYPE_A);
+  p = dns_put_u16(mut out, p, DNS_CLASS_IN);
+  p = dns_put_u32(mut out, p, ttl);
+  p = dns_put_u16(mut out, p, 4);
+  out[p] = a0;
+  out[p + 1] = a1;
+  out[p + 2] = a2;
+  out[p + 3] = a3;
+  return DnsNameResult { err: DNS_OK, name_len: nr.name_len, next_pos: p + 4, jumps: 0 };
+}
+
+fn dns_put_rr_aaaa(mut out: [u8], at: u64, name: [u8], name_from: u64, name_to: u64, ttl: u32, addr: [u8]) -> (r: DnsNameResult)
+  requires at <= out.len and name_from <= name_to and name_to <= name.len and addr.len >= 16
+  ensures at <= r.next_pos and r.next_pos <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.next_pos..out.len: out[i] == old(out)[i]
+{
+  let nr = dns_put_name(mut out, at, name, name_from, name_to);
+  if nr.err != DNS_OK {
+    return nr;
+  }
+  if out.len - nr.next_pos < 26 {
+    return DnsNameResult { err: DNS_BUFFER_FULL, name_len: nr.name_len, next_pos: nr.next_pos, jumps: 0 };
+  }
+  let mut p = nr.next_pos;
+  p = dns_put_u16(mut out, p, DNS_TYPE_AAAA);
+  p = dns_put_u16(mut out, p, DNS_CLASS_IN);
+  p = dns_put_u32(mut out, p, ttl);
+  p = dns_put_u16(mut out, p, 16);
+  let mut k: u64 = 0;
+  while k < 16
+    invariant k <= 16 and p + 16 <= out.len
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in p + k..out.len: out[i] == old(out)[i]
+    decreases 16 - k
+  {
+    out[p + k] = addr[k];
+    k = k + 1;
+  }
+  return DnsNameResult { err: DNS_OK, name_len: nr.name_len, next_pos: p + 16, jumps: 0 };
+}
+
+fn dns_put_rr_cname(mut out: [u8], at: u64, name: [u8], name_from: u64, name_to: u64, ttl: u32, target: [u8], target_from: u64, target_to: u64) -> (r: DnsNameResult)
+  requires at <= out.len and name_from <= name_to and name_to <= name.len
+  requires target_from <= target_to and target_to <= target.len
+  ensures at <= r.next_pos and r.next_pos <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.next_pos..out.len: out[i] == old(out)[i]
+{
+  let nr = dns_put_name(mut out, at, name, name_from, name_to);
+  if nr.err != DNS_OK {
+    return nr;
+  }
+  if out.len - nr.next_pos < 11 {
+    return DnsNameResult { err: DNS_BUFFER_FULL, name_len: nr.name_len, next_pos: nr.next_pos, jumps: 0 };
+  }
+  let mut p = nr.next_pos;
+  p = dns_put_u16(mut out, p, DNS_TYPE_CNAME);
+  p = dns_put_u16(mut out, p, DNS_CLASS_IN);
+  p = dns_put_u32(mut out, p, ttl);
+  let rdlen_pos = p;
+  p = p + 2;
+  let tr = dns_put_name(mut out, p, target, target_from, target_to);
+  if tr.err != DNS_OK {
+    return DnsNameResult { err: tr.err, name_len: nr.name_len, next_pos: tr.next_pos, jumps: 0 };
+  }
+  let _end = dns_put_u16(mut out, rdlen_pos, tr.name_len as u16);
+  return DnsNameResult { err: DNS_OK, name_len: nr.name_len, next_pos: tr.next_pos, jumps: 0 };
+}
+
+fn dns_put_rr_mx(mut out: [u8], at: u64, name: [u8], name_from: u64, name_to: u64, ttl: u32, pref: u16, exchange: [u8], ex_from: u64, ex_to: u64) -> (r: DnsNameResult)
+  requires at <= out.len and name_from <= name_to and name_to <= name.len
+  requires ex_from <= ex_to and ex_to <= exchange.len
+  ensures at <= r.next_pos and r.next_pos <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.next_pos..out.len: out[i] == old(out)[i]
+{
+  let nr = dns_put_name(mut out, at, name, name_from, name_to);
+  if nr.err != DNS_OK {
+    return nr;
+  }
+  if out.len - nr.next_pos < 13 {
+    return DnsNameResult { err: DNS_BUFFER_FULL, name_len: nr.name_len, next_pos: nr.next_pos, jumps: 0 };
+  }
+  let mut p = nr.next_pos;
+  p = dns_put_u16(mut out, p, DNS_TYPE_MX);
+  p = dns_put_u16(mut out, p, DNS_CLASS_IN);
+  p = dns_put_u32(mut out, p, ttl);
+  let rdlen_pos = p;
+  p = p + 2;
+  p = dns_put_u16(mut out, p, pref);
+  let tr = dns_put_name(mut out, p, exchange, ex_from, ex_to);
+  if tr.err != DNS_OK {
+    return DnsNameResult { err: tr.err, name_len: nr.name_len, next_pos: tr.next_pos, jumps: 0 };
+  }
+  let _end = dns_put_u16(mut out, rdlen_pos, (tr.name_len + 2) as u16);
+  return DnsNameResult { err: DNS_OK, name_len: nr.name_len, next_pos: tr.next_pos, jumps: 0 };
+}
+
+fn dns_put_rr_txt(mut out: [u8], at: u64, name: [u8], name_from: u64, name_to: u64, ttl: u32, txt: [u8], txt_from: u64, txt_to: u64) -> (r: DnsNameResult)
+  requires at <= out.len and name_from <= name_to and name_to <= name.len
+  requires txt_from <= txt_to and txt_to <= txt.len and txt_to - txt_from <= 255
+  ensures at <= r.next_pos and r.next_pos <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in r.next_pos..out.len: out[i] == old(out)[i]
+{
+  let nr = dns_put_name(mut out, at, name, name_from, name_to);
+  if nr.err != DNS_OK {
+    return nr;
+  }
+  let tlen = txt_to - txt_from;
+  if out.len - nr.next_pos < 11 + tlen {
+    return DnsNameResult { err: DNS_BUFFER_FULL, name_len: nr.name_len, next_pos: nr.next_pos, jumps: 0 };
+  }
+  let mut p = nr.next_pos;
+  p = dns_put_u16(mut out, p, DNS_TYPE_TXT);
+  p = dns_put_u16(mut out, p, DNS_CLASS_IN);
+  p = dns_put_u32(mut out, p, ttl);
+  p = dns_put_u16(mut out, p, (tlen + 1) as u16);
+  out[p] = tlen as u8;
+  p = p + 1;
+  let mut k: u64 = 0;
+  while k < tlen
+    invariant k <= tlen and p + tlen <= out.len
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    invariant forall i in p + k..out.len: out[i] == old(out)[i]
+    decreases tlen - k
+  {
+    out[p + k] = txt[txt_from + k];
+    k = k + 1;
+  }
+  return DnsNameResult { err: DNS_OK, name_len: nr.name_len, next_pos: p + tlen, jumps: 0 };
+}
+
+// Parses a full DNS message header, questions, and answers inside `msg[msg_from..msg_to]`.
+// Proven: all recorded offsets lie in `msg_from..msg_to`, counts fit in caller arrays, and `end_pos <= msg_to`.
+fn dns_parse_message(
+  msg: [u8],
+  msg_from: u64,
+  msg_to: u64,
+  max_jumps: u64,
+  mut q_name_pos: [u64],
+  mut q_type: [u16],
+  mut q_class: [u16],
+  mut rr_name_pos: [u64],
+  mut rr_type: [u16],
+  mut rr_class: [u16],
+  mut rr_ttl: [u32],
+  mut rr_rdata_from: [u64],
+  mut rr_rdata_to: [u64],
+) -> (r: DnsMessage)
+  requires msg_from <= msg_to and msg_to <= msg.len
+  requires max_jumps <= DNS_MAX_JUMPS
+  requires q_name_pos.len == q_type.len and q_type.len == q_class.len
+  requires rr_name_pos.len == rr_type.len and rr_type.len == rr_class.len
+  requires rr_class.len == rr_ttl.len and rr_ttl.len == rr_rdata_from.len
+  requires rr_rdata_from.len == rr_rdata_to.len
+  ensures r.q_count <= q_name_pos.len
+  ensures r.an_count <= rr_name_pos.len
+  ensures msg_from <= r.end_pos and r.end_pos <= msg_to
+  ensures forall i in 0..r.q_count: msg_from <= q_name_pos[i] and q_name_pos[i] <= msg_to
+  ensures forall i in 0..r.an_count: msg_from <= rr_name_pos[i] and rr_name_pos[i] <= msg_to
+  ensures forall i in 0..r.an_count: msg_from <= rr_rdata_from[i] and rr_rdata_from[i] <= rr_rdata_to[i] and rr_rdata_to[i] <= msg_to
+{
+  let empty_hdr = DnsHeader { id: 0, flags: 0, qdcount: 0, ancount: 0, nscount: 0, arcount: 0 };
+  if msg_to - msg_from < DNS_HEADER_LEN {
+    return DnsMessage { err: DNS_TOO_SHORT, header: empty_hdr, q_count: 0, an_count: 0, end_pos: msg_from };
+  }
+  let hdr = dns_get_header(msg, msg_from, msg_to);
+  let q_total = hdr.qdcount as u64;
+  let an_total = hdr.ancount as u64;
+  if q_total > q_name_pos.len or an_total > rr_name_pos.len {
+    return DnsMessage { err: DNS_TOO_MANY_RECORDS, header: hdr, q_count: 0, an_count: 0, end_pos: msg_from + DNS_HEADER_LEN };
+  }
+
+  let mut pos: u64 = msg_from + DNS_HEADER_LEN;
+  let mut qi: u64 = 0;
+  while qi < q_total
+    invariant qi <= q_total and q_total <= q_name_pos.len
+    invariant msg_from <= pos and pos <= msg_to
+    invariant forall i in 0..qi: msg_from <= q_name_pos[i] and q_name_pos[i] <= msg_to
+    decreases q_total - qi
+  {
+    let qr = dns_parse_question(msg, msg_from, msg_to, pos, max_jumps);
+    if qr.err != DNS_OK {
+      return DnsMessage { err: qr.err, header: hdr, q_count: qi, an_count: 0, end_pos: qr.next_pos };
+    }
+    q_name_pos[qi] = qr.name_pos;
+    q_type[qi] = qr.qtype;
+    q_class[qi] = qr.qclass;
+    pos = qr.next_pos;
+    qi = qi + 1;
+  }
+
+  let mut ai: u64 = 0;
+  while ai < an_total
+    invariant ai <= an_total and an_total <= rr_name_pos.len
+    invariant msg_from <= pos and pos <= msg_to
+    invariant forall i in 0..qi: msg_from <= q_name_pos[i] and q_name_pos[i] <= msg_to
+    invariant forall i in 0..ai: msg_from <= rr_name_pos[i] and rr_name_pos[i] <= msg_to
+    invariant forall i in 0..ai: msg_from <= rr_rdata_from[i] and rr_rdata_from[i] <= rr_rdata_to[i] and rr_rdata_to[i] <= msg_to
+    decreases an_total - ai
+  {
+    let rr = dns_parse_rr(msg, msg_from, msg_to, pos, max_jumps);
+    if rr.err != DNS_OK {
+      return DnsMessage { err: rr.err, header: hdr, q_count: qi, an_count: ai, end_pos: rr.next_pos };
+    }
+    rr_name_pos[ai] = rr.name_pos;
+    rr_type[ai] = rr.rtype;
+    rr_class[ai] = rr.rclass;
+    rr_ttl[ai] = rr.ttl;
+    rr_rdata_from[ai] = rr.rdata_from;
+    rr_rdata_to[ai] = rr.rdata_to;
+    pos = rr.next_pos;
+    ai = ai + 1;
+  }
+
+  return DnsMessage { err: DNS_OK, header: hdr, q_count: qi, an_count: ai, end_pos: pos };
+}

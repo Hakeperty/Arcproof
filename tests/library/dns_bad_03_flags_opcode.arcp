@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/dns.arcp";
+
+fn main() {
+  let _f = dns_make_flags(false, 16, false, false, false, false, 0);
+}

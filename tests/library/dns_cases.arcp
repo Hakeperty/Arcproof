@@ -1,0 +1,111 @@
+// expect: proven
+use "library/dns.arcp";
+
+fn main() {
+  // 1. Header & flags round trip
+  let mut buf = [0u8; 512];
+  let flags = dns_make_flags(true, 0, true, false, true, true, 0);
+  let hdr = DnsHeader { id: 4660, flags: flags, qdcount: 1, ancount: 5, nscount: 0, arcount: 0 };
+  let mut p = dns_put_header(mut buf, 0, hdr);
+  print("hdr_end=", p);
+
+  // 2. Question
+  let q_res = dns_put_question(mut buf, p, "example.com", 0, 11, DNS_TYPE_A, DNS_CLASS_IN);
+  print("q_err=", q_res.err);
+  p = q_res.next_pos;
+
+  // 3. A, AAAA, CNAME, MX, TXT answers
+  let r1 = dns_put_rr_a(mut buf, p, "example.com", 0, 11, 300, 93, 184, 216, 34);
+  p = r1.next_pos;
+  let addr6 = [38u8, 6, 40, 0, 2, 32, 0, 1, 2, 72, 24, 147, 37, 200, 25, 70];
+  let r2 = dns_put_rr_aaaa(mut buf, p, "example.com", 0, 11, 300, addr6);
+  p = r2.next_pos;
+  let r3 = dns_put_rr_cname(mut buf, p, "www.example.com", 0, 15, 120, "example.com", 0, 11);
+  p = r3.next_pos;
+  let r4 = dns_put_rr_mx(mut buf, p, "example.com", 0, 11, 600, 10, "mail.example.com", 0, 16);
+  p = r4.next_pos;
+  let r5 = dns_put_rr_txt(mut buf, p, "example.com", 0, 11, 60, "v=spf1 -all", 0, 11);
+  p = r5.next_pos;
+
+  let mut q_name = [0u64; 4];
+  let mut q_type = [0u16; 4];
+  let mut q_class = [0u16; 4];
+  let mut rr_name = [0u64; 8];
+  let mut rr_type = [0u16; 8];
+  let mut rr_class = [0u16; 8];
+  let mut rr_ttl = [0u32; 8];
+  let mut rr_from = [0u64; 8];
+  let mut rr_to = [0u64; 8];
+  let m = dns_parse_message(
+    buf, 0, p, 8,
+    mut q_name, mut q_type, mut q_class,
+    mut rr_name, mut rr_type, mut rr_class, mut rr_ttl, mut rr_from, mut rr_to,
+  );
+  print("msg_err=", m.err, " q=", m.q_count, " an=", m.an_count);
+  let mut name_out = [0u8; 256];
+  if m.err == DNS_OK and m.an_count == 5 {
+    if rr_to[0] - rr_from[0] == 4 and rr_to[0] <= buf.len {
+      print("a=", buf[rr_from[0]], ".", buf[rr_from[0] + 1], ".", buf[rr_from[0] + 2], ".", buf[rr_from[0] + 3]);
+    }
+    print("aaaa_len=", rr_to[1] - rr_from[1]);
+    if rr_to[2] <= buf.len {
+      let d_cname = dns_decode_name(buf, 0, rr_to[2], rr_from[2], 8, mut name_out, 0);
+      print("cname=", name_out[0..d_cname.name_len]);
+    }
+    if rr_to[3] - rr_from[3] >= 2 and rr_to[3] <= buf.len {
+      let pref = dns_rr_mx_pref(buf, rr_from[3], rr_to[3]);
+      let d_mx = dns_decode_name(buf, 0, rr_to[3], rr_from[3] + 2, 8, mut name_out, 0);
+      print("mx=", pref, " ", name_out[0..d_mx.name_len]);
+    }
+    if rr_from[4] < rr_to[4] and rr_to[4] <= buf.len {
+      let txt_len = buf[rr_from[4]] as u64;
+      if txt_len + 1 <= rr_to[4] - rr_from[4] {
+        print("txt=", buf[rr_from[4] + 1..rr_from[4] + 1 + txt_len]);
+      }
+    }
+  }
+
+  // 4. Compression pointer test: "example.com" at offset 12, then "www" pointing to offset 12
+  let mut comp = [0u8; 64];
+  let mut cp = dns_put_header(mut comp, 0, DnsHeader { id: 1, flags: 0, qdcount: 1, ancount: 1, nscount: 0, arcount: 0 });
+  let cq = dns_put_question(mut comp, cp, "example.com", 0, 11, DNS_TYPE_A, DNS_CLASS_IN);
+  cp = cq.next_pos;
+  if cp + 6 <= comp.len {
+    // Compressed name: 3 'w' 'w' 'w' 0xC0 0x0C
+    comp[cp] = 3;
+    comp[cp + 1] = 119;
+    comp[cp + 2] = 119;
+    comp[cp + 3] = 119;
+    comp[cp + 4] = 192;
+    comp[cp + 5] = 12;
+    let d_comp = dns_decode_name(comp, 0, cp + 6, cp, 4, mut name_out, 0);
+    print("comp_err=", d_comp.err, " jumps=", d_comp.jumps, " name=", name_out[0..d_comp.name_len]);
+
+    // 5. Jump limit exceeded (max_jumps = 0 on compressed name)
+    let d_lim = dns_decode_name(comp, 0, cp + 6, cp, 0, mut name_out, 0);
+    print("lim_err=", d_lim.err);
+  }
+
+  // 6. Self-pointer loop rejected (backward-only check)
+  let mut lp = [0u8; 16];
+  lp[12] = 192;
+  lp[13] = 12;
+  let d_loop = dns_skip_name(lp, 0, 16, 12, 8);
+  print("loop_err=", d_loop.err);
+
+  // 7. Bad AAAA rdata length
+  let mut bad = [0u8; 32];
+  bad[0] = 0; // root name
+  bad[1] = 0; bad[2] = 28; // AAAA
+  bad[3] = 0; bad[4] = 1;  // IN
+  bad[5] = 0; bad[6] = 0; bad[7] = 0; bad[8] = 60; // TTL
+  bad[9] = 0; bad[10] = 4; // wrong rdlength (4 instead of 16)
+  let r_bad = dns_parse_rr(bad, 0, 15, 0, 4);
+  print("bad_aaaa_err=", r_bad.err);
+
+  // 8. Reserved label prefix (0x40) rejected
+  let mut resv = [0u8; 8];
+  resv[0] = 64;
+  let d_resv = dns_skip_name(resv, 0, 8, 0, 4);
+  print("resv_err=", d_resv.err);
+}

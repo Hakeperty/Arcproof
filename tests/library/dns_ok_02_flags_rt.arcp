@@ -1,0 +1,15 @@
+// expect: proven
+use "library/dns.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let f = dns_make_flags(true, 2, false, true, true, false, 3);
+  let _c1 = check(dns_flag_qr(f) == true);
+  let _c2 = check(dns_flag_opcode(f) == 2);
+  let _c3 = check(dns_flag_aa(f) == false);
+  let _c4 = check(dns_flag_tc(f) == true);
+  let _c5 = check(dns_flag_rd(f) == true);
+  let _c6 = check(dns_flag_ra(f) == false);
+  let _c7 = check(dns_flag_rcode(f) == 3);
+}

@@ -1322,3 +1322,54 @@ fn main() {
 **Proven:** all compiled state indices, edge targets (`RE_NONE` or `< nfa_len`), node kinds (`kind <= RE_MATCH`), unique accepting state (`kind[i] == RE_MATCH` iff `i == match_state`, `out1[match_state] == RE_NONE`, `out2[i] == RE_NONE` for non-`RE_SPLIT` nodes), class ranges (`lo <= hi`, `cls_start <= cls_end <= rng_len`), and stack bounds; termination of compile and match; `seen` monotonicity and reachability soundness for `eps_stk`, `out_list` (via two-variable `forall`), and `hit_match` (`seen[match_state] == gen`); exact single-character class/step semantics; returned match spans satisfy `from <= start <= end <= to`.
 
 **Tested, not proven:** full equivalence between the regex grammar, the compiled Thompson NFA, and reported matches including leftmost-longest semantics (covered by `tests/library/regex_run.arcp`).
+
+## dns: DNS messages
+
+`library/dns.arcp` encodes and decodes DNS messages (RFC 1035 / RFC 3596): the 12-byte header and flag fields, questions, and `A`, `AAAA`, `CNAME`, `MX`, and `TXT` resource records. Compressed names are decoded with backward-only pointers and a proven bound on pointer jumps (`max_jumps <= DNS_MAX_JUMPS`).
+
+| Constant | Meaning |
+|---|---|
+| `DNS_OK`, `DNS_TOO_SHORT`, `DNS_BAD_NAME`, `DNS_TOO_MANY_JUMPS`, `DNS_BAD_RDATA`, `DNS_BUFFER_FULL`, `DNS_TOO_MANY_RECORDS` | result codes (`u8`: 0 to 6) |
+| `DNS_TYPE_A`, `DNS_TYPE_NS`, `DNS_TYPE_CNAME`, `DNS_TYPE_MX`, `DNS_TYPE_TXT`, `DNS_TYPE_AAAA` | record types (`u16`) |
+| `DNS_CLASS_IN` | Internet class (`1`) |
+| `DNS_HEADER_LEN`, `DNS_MAX_LABEL`, `DNS_MAX_NAME`, `DNS_MAX_JUMPS` | RFC limits (`12`, `63`, `255`, `16`) |
+
+| Function | What it does |
+|---|---|
+| `dns_get_u16(buf, pos)`, `dns_put_u16(mut out, at, v)` | big-endian `u16` decode and encode |
+| `dns_get_u32(buf, pos)`, `dns_put_u32(mut out, at, v)` | big-endian `u32` decode and encode |
+| `dns_make_flags(qr, opcode, aa, tc, rd, ra, rcode)` | packs DNS header flags (`opcode <= 15`, `rcode <= 15`) |
+| `dns_flag_qr(f)`, `dns_flag_opcode(f)`, `dns_flag_aa(f)`, `dns_flag_tc(f)`, `dns_flag_rd(f)`, `dns_flag_ra(f)`, `dns_flag_rcode(f)` | extracts header flag fields |
+| `dns_put_header(mut out, at, h)`, `dns_get_header(msg, from, to)` | writes/reads the 12-byte DNS header |
+| `dns_put_name(mut out, at, name, from, to)` | encodes a dotted ASCII domain name into wire labels |
+| `dns_skip_name(msg, msg_from, msg_to, start, max_jumps)` | skips and validates a possibly compressed wire name |
+| `dns_decode_name(msg, msg_from, msg_to, start, max_jumps, mut out, out_at)` | decodes a possibly compressed wire name to dotted ASCII |
+| `dns_put_question(...)`, `dns_parse_question(...)` | writes/reads a DNS question section entry |
+| `dns_parse_rr(msg, msg_from, msg_to, pos, max_jumps)` | parses and validates a resource record (`A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`) |
+| `dns_rr_mx_pref(msg, rdata_from, rdata_to)` | reads the 16-bit preference from a validated `MX` record |
+| `dns_put_rr_a(...)`, `dns_put_rr_aaaa(...)`, `dns_put_rr_cname(...)`, `dns_put_rr_mx(...)`, `dns_put_rr_txt(...)` | writes `IN`-class answer records |
+| `dns_parse_message(msg, msg_from, msg_to, max_jumps, ...)` | parses header, questions, and answers into caller arrays |
+
+```arcp file=dns.arcp
+use "library/dns.arcp";
+
+fn main() {
+  let mut buf = [0u8; 128];
+  let flags = dns_make_flags(false, 0, false, false, true, false, 0);
+  let h = DnsHeader { id: 1, flags: flags, qdcount: 1, ancount: 0, nscount: 0, arcount: 0 };
+  let p = dns_put_header(mut buf, 0, h);
+  let q = dns_put_question(mut buf, p, "example.com", 0, 11, DNS_TYPE_A, DNS_CLASS_IN);
+  if q.err == DNS_OK {
+    let h2 = dns_get_header(buf, 0, q.next_pos);
+    print(h2.id, " ", h2.qdcount);
+  }
+}
+```
+
+```text
+1 1
+```
+
+**Proven:** big-endian `u16`/`u32`, flag packing, and header encode/decode round trips; all returned offsets lie inside `msg_from..msg_to`; compression pointer jump count stays `<= max_jumps` with backward-only pointers; writers never write past `out.len`.
+
+**Tested, not proven:** full RFC 1035 wire acceptance/rejection and multi-record encode/decode round trips (covered by `tests/library/dns_cases.arcp`).

@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/dns.arcp";
+
+fn main() {
+  let mut buf = [0u8; 10];
+  let h = DnsHeader { id: 1, flags: 0, qdcount: 0, ancount: 0, nscount: 0, arcount: 0 };
+  let _end = dns_put_header(mut buf, 0, h);
+}
