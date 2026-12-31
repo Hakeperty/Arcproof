@@ -1,0 +1,299 @@
+// Prime numbers: is a number prime, what is its smallest factor, and all primes below some number.
+//
+// "No two numbers from 2 on give n when multiplied" cannot be said with a `forall`: products of its names are not allowed. So some
+// functions here take two more numbers, a and b, that they never calculate with. Their promise is about a and b, and the prover shows it for
+// every a and b there is. So it says exactly the same. A program that needs no proof uses the functions without them.
+use "number.arcp";
+
+// n == value * times.
+struct Factor {
+  value: u64,
+  times: u64,
+}
+
+// ---- facts about products ----
+
+fn prime_rest(n: u64, d: u64, b: u64, q: u64, r: u64) -> (ok: bool)
+  requires d > 0 and n == q * d + r and r < d
+  ensures d * b == n implies b == q and r == 0
+{
+  if b < q { let k = num_grows(d, b + 1, q); }
+  if b > q { let k = num_grows(d, q + 1, b); }
+  return true;
+}
+
+// When d * d is above n, then one of two factors is below d.
+fn prime_both(n: u64, d: u64, a: u64, b: u64) -> (ok: bool)
+  requires d * d > n
+  ensures a * b == n implies a < d or b < d
+{
+  return true;
+}
+
+// A factor of an odd number is odd.
+fn prime_odd(n: u64, a: u64, b: u64) -> (ok: bool)
+  requires n % 2 == 1
+  ensures a * b == n implies a % 2 == 1
+{
+  if a % 2 == 0 { return prime_even(n / 2, a / 2, b, n, a); }
+  return true;
+}
+
+fn prime_even(m: u64, h: u64, b: u64, n: u64, a: u64) -> (ok: bool)
+  requires n == m + m + 1 and a == h + h
+  ensures a * b != n
+{
+  let k = prime_even_half(m, h, b);
+  return true;
+}
+
+fn prime_even_half(m: u64, h: u64, b: u64) -> (ok: bool)
+  ensures (h + h) * b != m + m + 1
+{
+  let k = num_left_twice(h, b);
+  return true;
+}
+
+// ---- one number ----
+
+// n / d and what is left. When something is left, d is no factor: neither a nor b is d.
+fn prime_try(n: u64, d: u64, a: u64, b: u64) -> (r: Divided)
+  requires d > 0
+  ensures r.turns * d + r.rest == n and r.rest < d
+  ensures (r.rest > 0 and a * b == n) implies a != d and b != d
+{
+  let q = n / d;
+  let rest = n % d;
+  if a == d { let k = prime_rest(n, d, b, q, rest); }
+  if b == d { let k = prime_rest(n, d, a, q, rest); }
+  return Divided { turns: q, rest: rest };
+}
+
+fn prime_end(n: u64, d: u64, a: u64, b: u64) -> (ok: bool)
+  requires n >= 2 and d * d > n
+  requires (a >= 2 and a * b == n) implies d <= a
+  requires (b >= 2 and a * b == n) implies d <= b
+  ensures (a >= 2 and a * b == n) implies n <= a
+{
+  let k = prime_both(n, d, a, b);
+  return true;
+}
+
+// The smallest number from 2 on that divides n, and how many times it goes into n. n is prime exactly when that is n itself.
+// For every a and b: when a * b == n and a is at least 2, then the result is at most a. See the start of this file for a and b.
+fn smallest_factor_for(n: u64, a: u64, b: u64) -> (r: Factor)
+  requires n >= 2
+  ensures 2 <= r.value and r.value <= n and r.value * r.times == n
+  ensures (a >= 2 and a * b == n) implies r.value <= a
+{
+  let two = prime_try(n, 2, a, b);
+  if two.rest == 0 { return Factor { value: 2, times: two.turns }; }
+  let o1 = prime_odd(n, a, b);
+  let o2 = prime_odd(n, b, a);
+  let mut d: u64 = 3;
+  while d <= 4294967295 and d * d <= n
+    invariant 3 <= d and d <= 4294967297 and d % 2 == 1
+    invariant (a >= 2 and a * b == n) implies d <= a and a % 2 == 1
+    invariant (b >= 2 and a * b == n) implies d <= b and b % 2 == 1
+    decreases 4294967297 - d
+  {
+    let t = prime_try(n, d, a, b);
+    if t.rest == 0 { return Factor { value: d, times: t.turns }; }
+    d += 2;
+  }
+  let k = prime_end(n, d, a, b);
+  return Factor { value: n, times: 1 };
+}
+
+// The same for programs that need no proof about a and b.
+fn smallest_factor(n: u64) -> (r: Factor)
+  requires n >= 2
+  ensures 2 <= r.value and r.value <= n and r.value * r.times == n
+{
+  return smallest_factor_for(n, 1, 1);
+}
+
+// Is n prime? When `proven` is true, the answer comes with its proof: either value * times == n with both above 1, or no such numbers exist.
+// When it is false, the answer comes from the test of Miller and Rabin with the first 12 primes, which is known to be right for all
+// numbers of 64 bits. That is a result of large computer searches, and nothing that a contract can prove.
+struct PrimeLook {
+  prime: bool,
+  proven: bool,
+  value: u64,
+  times: u64,
+}
+
+fn prime_small(n: u64, a: u64, b: u64) -> (r: PrimeLook)
+  requires n >= 2
+  ensures r.proven
+  ensures not r.prime implies 2 <= r.value and r.value < n and r.value * r.times == n
+  ensures (r.prime and a >= 2 and b >= 2) implies a * b != n
+{
+  let f = smallest_factor_for(n, a, b);
+  let k = prime_whole(n, a, b);
+  return PrimeLook { prime: f.value == n, proven: true, value: f.value, times: f.times };
+}
+
+fn prime_whole(n: u64, a: u64, b: u64) -> (ok: bool)
+  requires n >= 2
+  ensures (a >= n and b >= 2) implies a * b != n
+{
+  return true;
+}
+
+// One round of the test: true when base does not show that n has factors. n - 1 is odd * 2^twos.
+fn prime_round(n: u64, base: u64, odd: u64, twos: u64) -> (r: bool)
+  requires n >= 2
+{
+  let mut x = power_mod_u64(base, odd, n);
+  if x == 1 or x == n - 1 { return true; }
+  let mut k: u64 = 1;
+  while k < twos
+    invariant x < n
+    decreases twos - k
+  {
+    let s = multiply_mod_u64(x, x, n);
+    x = s.rest;
+    if x == n - 1 { return true; }
+    k += 1;
+  }
+  return false;
+}
+
+fn prime_rounds(n: u64) -> (r: bool)
+  requires n > 40
+{
+  let bases = [2u64, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+  let mut odd = n - 1;
+  let mut twos: u64 = 0;
+  while odd % 2 == 0
+    invariant odd > 0 and twos + odd <= n
+    decreases odd
+  {
+    odd = odd / 2;
+    twos += 1;
+  }
+  let mut k: u64 = 0;
+  while k < 12
+    decreases 12 - k
+  {
+    if not prime_round(n, bases[k], odd, twos) { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+// Is n prime? For every n below 4294967296 the answer is proven, and for all others when it finds a factor below 41. a and b are only for
+// the proof: see the start of this file.
+fn prime_look_for(n: u64, a: u64, b: u64) -> (r: PrimeLook)
+  ensures n < 4294967296 implies r.proven
+  ensures n < 2 implies not r.prime
+  ensures (r.proven and n >= 2 and not r.prime) implies 2 <= r.value and r.value < n and r.value * r.times == n
+  ensures (r.proven and r.prime and a >= 2 and b >= 2) implies a * b != n
+{
+  if n < 2 { return PrimeLook { prime: false, proven: true, value: 0, times: 0 }; }
+  if n < 4294967296 { return prime_small(n, a, b); }
+  let two = prime_try(n, 2, a, b);
+  if two.rest == 0 { return PrimeLook { prime: false, proven: true, value: 2, times: two.turns }; }
+  let mut d: u64 = 3;
+  while d < 41
+    invariant 3 <= d and d <= 42
+    decreases 42 - d
+  {
+    let t = prime_try(n, d, a, b);
+    if t.rest == 0 { return PrimeLook { prime: false, proven: true, value: d, times: t.turns }; }
+    d += 2;
+  }
+  return PrimeLook { prime: prime_rounds(n), proven: false, value: 0, times: 0 };
+}
+
+// Is n prime? The same for programs that need no proof.
+fn is_prime(n: u64) -> (r: bool)
+  ensures n < 2 implies not r
+{
+  let p = prime_look_for(n, 1, 1);
+  return p.prime;
+}
+
+// ---- all primes below n ----
+
+// The smallest factor of every number from 2 to n - 1: low[i] is that of i, and times[i] says how often it goes into i. i is prime exactly
+// when low[i] == i. a, b and c are only for the proof: c is any number, and a and b are any two that give c. See the start of this file.
+fn prime_table_for(mut low: [u64], mut times: [u64], n: u64, a: u64, b: u64, c: u64)
+  requires n <= low.len and n <= times.len and n <= 4294967296
+  ensures (2 <= c and c < n) implies 2 <= low[c] and low[c] <= c and low[c] * times[c] == c
+  ensures (2 <= c and c < n and a >= 2 and a * b == c) implies low[c] <= a
+{
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall i in 0..k: low[i] == 0
+    decreases n - k
+  {
+    low[k] = 0;
+    times[k] = 0;
+    k += 1;
+  }
+  let mut d: u64 = 2;
+  while d < n
+    invariant 2 <= d and (d <= n or n < 2)
+    invariant (2 <= c and c < n and c < d) implies low[c] > 0
+    invariant (2 <= c and c < n and low[c] > 0) implies 2 <= low[c] and low[c] <= c and low[c] * times[c] == c
+    invariant (2 <= c and c < n and low[c] > 0 and a >= 2 and a * b == c) implies low[c] <= a
+    invariant (2 <= c and c < n and low[c] == 0 and a >= 2 and a * b == c) implies d <= a
+    decreases n - d
+  {
+    prime_mark(mut low, mut times, n, d, a, b, c);
+    d += 1;
+  }
+}
+
+// Gives d to all its multiples that have no factor yet.
+fn prime_mark(mut low: [u64], mut times: [u64], n: u64, d: u64, a: u64, b: u64, c: u64)
+  requires n <= low.len and n <= times.len and n <= 4294967296 and 2 <= d and d < n
+  requires (2 <= c and c < n and c < d) implies low[c] > 0
+  requires (2 <= c and c < n and low[c] > 0) implies 2 <= low[c] and low[c] <= c and low[c] * times[c] == c
+  requires (2 <= c and c < n and low[c] > 0 and a >= 2 and a * b == c) implies low[c] <= a
+  requires (2 <= c and c < n and low[c] == 0 and a >= 2 and a * b == c) implies d <= a
+  ensures (2 <= c and c < n and c <= d) implies low[c] > 0
+  ensures (2 <= c and c < n and low[c] > 0) implies 2 <= low[c] and low[c] <= c and low[c] * times[c] == c
+  ensures (2 <= c and c < n and low[c] > 0 and a >= 2 and a * b == c) implies low[c] <= a
+  ensures (2 <= c and c < n and low[c] == 0 and a >= 2 and a * b == c) implies d + 1 <= a
+{
+  let mut m = d;
+  let mut k: u64 = 1;
+  while m < n
+    invariant 1 <= k and m == k * d and d <= m and m < n + d and k <= m
+    invariant (2 <= c and c < n and c < d) implies low[c] > 0
+    invariant (c == d and m > d) implies low[c] > 0
+    invariant (2 <= c and c < n and low[c] > 0) implies 2 <= low[c] and low[c] <= c and low[c] * times[c] == c
+    invariant (2 <= c and c < n and low[c] > 0 and a >= 2 and a * b == c) implies low[c] <= a
+    invariant (2 <= c and c < n and low[c] == 0 and a >= 2 and a * b == c) implies d <= a
+    invariant (2 <= c and c < n and low[c] == 0 and a == d and a * b == c) implies k <= b
+    decreases n + d - m
+  {
+    if low[m] == 0 {
+      low[m] = d;
+      times[m] = k;
+    }
+    let ok = num_one_more(k, d);
+    m += d;
+    k += 1;
+  }
+  let over = prime_over(n, d, k, b);
+}
+
+fn prime_over(n: u64, d: u64, k: u64, b: u64) -> (ok: bool)
+  requires k * d >= n
+  ensures k <= b implies d * b >= n
+{
+  if k <= b { let g = num_grows(d, k, b); }
+  return true;
+}
+
+// The same table for programs that need no proof about it.
+fn prime_table(mut low: [u64], mut times: [u64], n: u64)
+  requires n <= low.len and n <= times.len and n <= 4294967296
+{
+  prime_table_for(mut low, mut times, n, 1, 1, 0);
+}

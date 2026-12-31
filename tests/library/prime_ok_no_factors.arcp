@@ -1,0 +1,15 @@
+// expect: proven
+// When the answer is prime, no two numbers above 1 give n: for every a and b.
+use "library/prime.arcp";
+
+fn no_way(n: u64, a: u64, b: u64) -> (r: bool)
+  requires n < 1000000 and 2 <= a and a < 1000 and 2 <= b and b < 1000
+  ensures r
+{
+  let p = prime_look_for(n, a, b);
+  return not p.prime or a * b != n;
+}
+
+fn main() {
+  print(no_way(97, 7, 14));
+}
