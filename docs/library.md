@@ -2509,3 +2509,24 @@ Checks a parsed netlist from `library/netlist.arcp` and writes findings into par
 | `erc_net_hard_drivers(...)` / `erc_net_sig_drivers(...)` | counts hard or signal drivers on a net |
 
 **Tested, not proven:** full equivalence between every emitted finding and the exact rule condition across all pin/net/connection combinations (indirect `p_type[k_pin[i]]` indexing inside `forall` is not supported in contracts today). Proven: valid rule codes `1..8`, exact rule-to-severity mapping (`ERC_FLOATING_IN` ↔ `ERC_WARN`), valid pin/net indices or `ERC_NONE`, `errors + warnings == count`, `truncated implies count == f_rule.len`, `erc_has_rail` absence, `erc_pin_first_conn` exactness, and formatting bounds.
+
+## dc: exact rational DC operating-point solver
+
+Solves DC operating points of resistive circuits (resistors, independent voltage sources, independent current sources)
+using Modified Nodal Analysis (MNA) over exact `i64`/`i64` rationals (`Rat`, invariant `den > 0`).
+Node `0` is ground (`0 V`); unknown node voltages are `1..n_nodes`. Dimension is `dim = (n_nodes - 1) + n_vsources` (`<= DC_MAX_DIM = 32`).
+
+| Function | What it gives |
+|---|---|
+| `rat_zero()`, `rat_one()`, `rat_norm(num, den)` | rational constructors; `rat_norm` reduces by `gcd` with `den > 0` |
+| `rat_neg`, `rat_abs`, `rat_add`, `rat_sub`, `rat_mul`, `rat_div`, `rat_cmp` | exact rational arithmetic returning `RatRes` / `CmpRes` with proven overflow checks |
+| `dc_build_mna(...)` | stamps `DC_RESISTOR` (`0`), `DC_VSOURCE` (`1`), `DC_ISOURCE` (`2`) into flat MNA arrays; returns `DC_OK`, `DC_INVALID`, or `DC_OVERFLOW` |
+| `dc_solve_linear(dim, mut a_num, mut a_den, mut rhs_num, mut rhs_den, mut x_num, mut x_den)` | exact Gaussian elimination with non-zero pivot search; returns `DC_OK`, `DC_SINGULAR`, or `DC_OVERFLOW` |
+| `dc_node_voltage(node, n_nodes, dim, x_num, x_den)` | voltage at `node` (`0/1` for ground) |
+| `dc_resistor_current(v1, v2, r)` | `(v1 - v2) / r` |
+| `dc_branch_power(v1, v2, current)` | `(v1 - v2) * current` |
+| `dc_check_power_rating(power, max_power)` | `0` within rating, `1` over rating, `2` overflow |
+| `dc_kcl_residual(...)` | exact sum of currents leaving a node (equals `0/1` for an exact solution) |
+
+**Tested, not proven:** that `dc_solve_linear`'s output vector satisfies `A * x == rhs` (Kirchhoff's current law at every node) for arbitrary `dim`, because expressing nested sums over matrix products is not supported in contracts yet. Proven: termination, array bounds, zero-denominator safety, overflow checks on every `i64` operation (`i64_mul_chk` uses the proven bound `[-3037000499, 3037000499]`), and `den > 0` on every rational. `dc_kcl_residual` checks KCL exactly at run time.
+

@@ -1,0 +1,70 @@
+// expect: proven
+use "library/dc.arcp";
+
+fn main() {
+  // 1. Voltage divider: 10V (node 1 to gnd), R1=100 (1-2), R2=300 (2-gnd)
+  // dim = (3 - 1) + 1 = 3 (unknowns: V1, V2, I_vs)
+  let kinds1 = [DC_VSOURCE, DC_RESISTOR, DC_RESISTOR];
+  let n1_1 = [1u64, 1u64, 2u64];
+  let n2_1 = [0u64, 2u64, 0u64];
+  let vnum1 = [10i64, 100i64, 300i64];
+  let vden1 = [1i64, 1i64, 1i64];
+  let mut a_num = [0i64; 16];
+  let mut a_den = [1i64; 16];
+  let mut rhs_num = [0i64; 4];
+  let mut rhs_den = [1i64; 4];
+  let mut x_num = [0i64; 4];
+  let mut x_den = [1i64; 4];
+
+  let b1 = dc_build_mna(kinds1, n1_1, n2_1, vnum1, vden1, 3, 3, 1, 3, mut a_num, mut a_den, mut rhs_num, mut rhs_den);
+  let s1 = dc_solve_linear(3, mut a_num, mut a_den, mut rhs_num, mut rhs_den, mut x_num, mut x_den);
+  print("DIV status ", b1, " ", s1);
+  print("V1 ", x_num[0], "/", x_den[0]);
+  print("V2 ", x_num[1], "/", x_den[1]);
+  print("Ivs ", x_num[2], "/", x_den[2]);
+  let kcl1_1 = dc_kcl_residual(1, kinds1, n1_1, n2_1, vnum1, vden1, 3, 3, 1, 3, x_num, x_den);
+  let kcl1_2 = dc_kcl_residual(2, kinds1, n1_1, n2_1, vnum1, vden1, 3, 3, 1, 3, x_num, x_den);
+  print("KCL ", kcl1_1.ok, " ", kcl1_1.val.num, "/", kcl1_1.val.den, " ", kcl1_2.ok, " ", kcl1_2.val.num, "/", kcl1_2.val.den);
+
+  let v2 = dc_node_voltage(2, 3, 3, x_num, x_den);
+  let i_r2 = dc_resistor_current(v2, rat_zero(), Rat { num: 300, den: 1 });
+  let p_r2 = dc_branch_power(v2, rat_zero(), i_r2.val);
+  let over_ok = dc_check_power_rating(p_r2.val, Rat { num: 1, den: 4 });
+  let over_bad = dc_check_power_rating(p_r2.val, Rat { num: 1, den: 8 });
+  print("R2 I=", i_r2.val.num, "/", i_r2.val.den, " P=", p_r2.val.num, "/", p_r2.val.den, " rate=", over_ok, "/", over_bad);
+
+  // 2. Current source 3A from gnd (0) to node 1, parallel R1=2 and R2=4
+  let kinds2 = [DC_ISOURCE, DC_RESISTOR, DC_RESISTOR];
+  let n1_2 = [0u64, 1u64, 1u64];
+  let n2_2 = [1u64, 0u64, 0u64];
+  let vnum2 = [3i64, 2i64, 4i64];
+  let vden2 = [1i64, 1i64, 1i64];
+  let b2 = dc_build_mna(kinds2, n1_2, n2_2, vnum2, vden2, 3, 2, 0, 1, mut a_num, mut a_den, mut rhs_num, mut rhs_den);
+  let s2 = dc_solve_linear(1, mut a_num, mut a_den, mut rhs_num, mut rhs_den, mut x_num, mut x_den);
+  let kcl2 = dc_kcl_residual(1, kinds2, n1_2, n2_2, vnum2, vden2, 3, 2, 0, 1, x_num, x_den);
+  print("PAR status ", b2, " ", s2, " V1=", x_num[0], "/", x_den[0], " KCL=", kcl2.val.num, "/", kcl2.val.den);
+
+  // 3. Unbalanced Wheatstone bridge: V=12V (node 1-gnd), R1=1 (1-2), R2=2 (2-gnd), R3=3 (1-3), R4=1 (3-gnd), R5=2 (2-3)
+  let kinds3 = [DC_VSOURCE, DC_RESISTOR, DC_RESISTOR, DC_RESISTOR, DC_RESISTOR, DC_RESISTOR];
+  let n1_3 = [1u64, 1u64, 2u64, 1u64, 3u64, 2u64];
+  let n2_3 = [0u64, 2u64, 0u64, 3u64, 0u64, 3u64];
+  let vnum3 = [12i64, 1i64, 2i64, 3i64, 1i64, 2i64];
+  let vden3 = [1i64, 1i64, 1i64, 1i64, 1i64, 1i64];
+  let b3 = dc_build_mna(kinds3, n1_3, n2_3, vnum3, vden3, 6, 4, 1, 4, mut a_num, mut a_den, mut rhs_num, mut rhs_den);
+  let s3 = dc_solve_linear(4, mut a_num, mut a_den, mut rhs_num, mut rhs_den, mut x_num, mut x_den);
+  let k1 = dc_kcl_residual(1, kinds3, n1_3, n2_3, vnum3, vden3, 6, 4, 1, 4, x_num, x_den);
+  let k2 = dc_kcl_residual(2, kinds3, n1_3, n2_3, vnum3, vden3, 6, 4, 1, 4, x_num, x_den);
+  let k3 = dc_kcl_residual(3, kinds3, n1_3, n2_3, vnum3, vden3, 6, 4, 1, 4, x_num, x_den);
+  print("BRIDGE ", b3, " ", s3, " V2=", x_num[1], "/", x_den[1], " V3=", x_num[2], "/", x_den[2]);
+  print("BRIDGE KCL ", k1.val.num, "/", k1.val.den, " ", k2.val.num, "/", k2.val.den, " ", k3.val.num, "/", k3.val.den);
+
+  // 4. Singular circuit (floating node 1 with no parts)
+  let kinds4 = [DC_RESISTOR];
+  let n1_4 = [0u64];
+  let n2_4 = [0u64];
+  let vnum4 = [10i64];
+  let vden4 = [1i64];
+  let b4 = dc_build_mna(kinds4, n1_4, n2_4, vnum4, vden4, 1, 2, 0, 1, mut a_num, mut a_den, mut rhs_num, mut rhs_den);
+  let s4 = dc_solve_linear(1, mut a_num, mut a_den, mut rhs_num, mut rhs_den, mut x_num, mut x_den);
+  print("SING ", b4, " ", s4);
+}
