@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/excellon.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  // Wrong: Excellon tool numbers start at 1.
+  let _end = put_excellon_tool_def(mut buf, 0, 0, 800000);
+}

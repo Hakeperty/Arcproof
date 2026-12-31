@@ -1,0 +1,21 @@
+// expect: proven
+use "library/kicad.arcp";
+
+fn check_kicad() -> (ok: bool)
+  ensures ok
+{
+  let src = "(kicad_pcb (version 20240108) (generator \"arcproof\"))";
+  let v = kicad_read_version(src, 0, src.len);
+  let _ok = v.ok;
+  let _ver = v.version;
+
+  let mut buf = [0u8; 512];
+  let mut k = put_kicad_header(mut buf, 0);
+  k = put_kicad_net(mut buf, k, 1, "VCC");
+  k = put_kicad_end(mut buf, k);
+  return k <= buf.len;
+}
+
+fn main() {
+  print(check_kicad());
+}

@@ -1,0 +1,303 @@
+// KiCad .kicad_pcb S-expression writer and reader helpers (public KiCad format docs).
+// Coordinates are converted from integer nanometres (i64) to decimal millimetres (6 places).
+use "text.arcp";
+use "write.arcp";
+use "board.arcp";
+
+// S-expression token kinds.
+const KICAD_TOK_EOF: u8 = 0;
+const KICAD_TOK_LPAREN: u8 = 1;
+const KICAD_TOK_RPAREN: u8 = 2;
+const KICAD_TOK_STRING: u8 = 3;
+const KICAD_TOK_ATOM: u8 = 4;
+
+struct KicadToken {
+  kind: u8,
+  start: u64,
+  end: u64,
+}
+  invariant kind <= 4
+  invariant start <= end
+
+struct KicadVersion {
+  ok: bool,
+  version: u64,
+}
+
+// Write the KiCad layer name for a board layer id.
+fn put_kicad_layer_name(mut out: [u8], at: u64, layer: u8) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if layer == LAYER_F_CU { return put_text(mut out, at, "F.Cu"); }
+  if layer == LAYER_B_CU { return put_text(mut out, at, "B.Cu"); }
+  if layer == LAYER_IN1_CU { return put_text(mut out, at, "In1.Cu"); }
+  if layer == LAYER_IN2_CU { return put_text(mut out, at, "In2.Cu"); }
+  if layer == LAYER_F_SILK { return put_text(mut out, at, "F.SilkS"); }
+  if layer == LAYER_B_SILK { return put_text(mut out, at, "B.SilkS"); }
+  if layer == LAYER_F_MASK { return put_text(mut out, at, "F.Mask"); }
+  if layer == LAYER_B_MASK { return put_text(mut out, at, "B.Mask"); }
+  return put_text(mut out, at, "Edge.Cuts");
+}
+
+// Write the KiCad pad shape name for a pad shape code.
+fn put_kicad_pad_shape_name(mut out: [u8], at: u64, shape: u8) -> (end: u64)
+  requires at <= out.len and shape <= 3
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if shape == PAD_CIRCLE { return put_text(mut out, at, "circle"); }
+  if shape == PAD_RECT { return put_text(mut out, at, "rect"); }
+  if shape == PAD_OVAL { return put_text(mut out, at, "oval"); }
+  return put_text(mut out, at, "roundrect");
+}
+
+// Write the opening of a KiCad board file.
+fn put_kicad_header(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, "(kicad_pcb (version 20240108) (generator \"arcproof\")\n  (layers\n    (0 \"F.Cu\" signal)\n    (31 \"B.Cu\" signal)\n    (44 \"Edge.Cuts\" user)\n  )\n");
+}
+
+// Write a net declaration:   (net <id> "<name>")\n
+fn put_kicad_net(mut out: [u8], at: u64, net_id: u64, name: [u8]) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, "  (net ");
+  k = put_least(mut out, k, net_id, 1);
+  k = put_text(mut out, k, " \"");
+  k = put_text(mut out, k, name);
+  return put_text(mut out, k, "\")\n");
+}
+
+// Write a board outline polygon as closed Edge.Cuts gr_line segments.
+fn put_kicad_outline(mut out: [u8], at: u64, pts: [PointNm], count: u64) -> (end: u64)
+  requires at <= out.len and count <= pts.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if count < 2 { return at; }
+  let mut k = at;
+  let mut i: u64 = 0;
+  while i < count
+    invariant i <= count
+    invariant at <= k and k <= out.len
+    invariant forall p in 0..at: out[p] == old(out)[p]
+    invariant forall p in k..out.len: out[p] == old(out)[p]
+    decreases count - i
+  {
+    let j: u64 = if i + 1 < count { i + 1 } else { 0 };
+    k = put_text(mut out, k, "  (gr_line (start ");
+    k = put_decimal(mut out, k, pts[i].x, 6);
+    k = put_byte(mut out, k, 32);
+    k = put_decimal(mut out, k, pts[i].y, 6);
+    k = put_text(mut out, k, ") (end ");
+    k = put_decimal(mut out, k, pts[j].x, 6);
+    k = put_byte(mut out, k, 32);
+    k = put_decimal(mut out, k, pts[j].y, 6);
+    k = put_text(mut out, k, ") (layer \"Edge.Cuts\"))\n");
+    i = i + 1;
+  }
+  return k;
+}
+
+// Write a copper trace segment.
+fn put_kicad_trace(mut out: [u8], at: u64, t: Trace) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, "  (segment (start ");
+  k = put_decimal(mut out, k, t.x1, 6);
+  k = put_byte(mut out, k, 32);
+  k = put_decimal(mut out, k, t.y1, 6);
+  k = put_text(mut out, k, ") (end ");
+  k = put_decimal(mut out, k, t.x2, 6);
+  k = put_byte(mut out, k, 32);
+  k = put_decimal(mut out, k, t.y2, 6);
+  k = put_text(mut out, k, ") (width ");
+  k = put_decimal(mut out, k, t.width, 6);
+  k = put_text(mut out, k, ") (layer \"");
+  k = put_kicad_layer_name(mut out, k, t.layer);
+  k = put_text(mut out, k, "\") (net ");
+  k = put_least(mut out, k, t.net, 1);
+  return put_text(mut out, k, "))\n");
+}
+
+// Write a via.
+fn put_kicad_via(mut out: [u8], at: u64, v: Via) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, "  (via (at ");
+  k = put_decimal(mut out, k, v.x, 6);
+  k = put_byte(mut out, k, 32);
+  k = put_decimal(mut out, k, v.y, 6);
+  k = put_text(mut out, k, ") (size ");
+  k = put_decimal(mut out, k, v.diameter, 6);
+  k = put_text(mut out, k, ") (drill ");
+  k = put_decimal(mut out, k, v.drill, 6);
+  k = put_text(mut out, k, ") (layers \"F.Cu\" \"B.Cu\") (net ");
+  k = put_least(mut out, k, v.net, 1);
+  return put_text(mut out, k, "))\n");
+}
+
+// Helper: write the first half of a KiCad pad (name, mount type, shape, position).
+fn put_kicad_pad_head(mut out: [u8], at: u64, p: Pad, pad_num: [u8]) -> (end: u64)
+  requires at <= out.len and p.shape <= 3
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, "    (pad \"");
+  k = put_text(mut out, k, pad_num);
+  k = put_text(mut out, k, "\" ");
+  if p.drill > 0 {
+    k = put_text(mut out, k, "thru_hole ");
+  } else {
+    k = put_text(mut out, k, "smd ");
+  }
+  k = put_kicad_pad_shape_name(mut out, k, p.shape);
+  k = put_text(mut out, k, " (at ");
+  k = put_decimal(mut out, k, p.x, 6);
+  k = put_byte(mut out, k, 32);
+  k = put_decimal(mut out, k, p.y, 6);
+  return put_byte(mut out, k, 41);
+}
+
+// Helper: write the second half of a KiCad pad (size, optional drill, net).
+fn put_kicad_pad_tail(mut out: [u8], at: u64, p: Pad) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, " (size ");
+  k = put_decimal(mut out, k, p.width, 6);
+  k = put_byte(mut out, k, 32);
+  k = put_decimal(mut out, k, p.height, 6);
+  k = put_byte(mut out, k, 41);
+  if p.drill > 0 {
+    k = put_text(mut out, k, " (drill ");
+    k = put_decimal(mut out, k, p.drill, 6);
+    k = put_byte(mut out, k, 41);
+  }
+  k = put_text(mut out, k, " (net ");
+  k = put_least(mut out, k, p.net, 1);
+  return put_text(mut out, k, "))\n");
+}
+
+// Write a pad inside a footprint.
+fn put_kicad_pad(mut out: [u8], at: u64, p: Pad, pad_num: [u8]) -> (end: u64)
+  requires at <= out.len and p.shape <= 3
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let k = put_kicad_pad_head(mut out, at, p, pad_num);
+  return put_kicad_pad_tail(mut out, k, p);
+}
+
+// Write the closing parenthesis of a KiCad board file.
+fn put_kicad_end(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at + 2 <= out.len implies end == at + 2
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, ")\n");
+}
+
+// Whether byte `c` ends an unquoted S-expression atom.
+fn kicad_is_delim(c: u8) -> (r: bool)
+  = is_space(c) or c == 40 or c == 41 or c == 34;
+
+// Scan the next S-expression token inside `src[from..to]`.
+fn kicad_next_token(src: [u8], from: u64, to: u64) -> (tok: KicadToken)
+  requires from <= to and to <= src.len
+  ensures from <= tok.start and tok.start <= tok.end and tok.end <= to
+{
+  let s = skip_spaces(src, from, to);
+  if s >= to {
+    return KicadToken { kind: KICAD_TOK_EOF, start: to, end: to };
+  }
+  let c = src[s];
+  if c == 40 {
+    return KicadToken { kind: KICAD_TOK_LPAREN, start: s, end: s + 1 };
+  }
+  if c == 41 {
+    return KicadToken { kind: KICAD_TOK_RPAREN, start: s, end: s + 1 };
+  }
+  if c == 34 {
+    let mut k = s + 1;
+    while k < to and src[k] != 34
+      invariant s + 1 <= k and k <= to
+      decreases to - k
+    {
+      if src[k] == 92 and k + 1 < to {
+        k = k + 2;
+      } else {
+        k = k + 1;
+      }
+    }
+    let e: u64 = if k < to { k + 1 } else { to };
+    return KicadToken { kind: KICAD_TOK_STRING, start: s, end: e };
+  }
+  let mut k = s;
+  while k < to and not kicad_is_delim(src[k])
+    invariant s <= k and k <= to
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return KicadToken { kind: KICAD_TOK_ATOM, start: s, end: k };
+}
+
+// Parse `(kicad_pcb (version <digits>) ...)` from `src[from..to]`.
+fn kicad_read_version(src: [u8], from: u64, to: u64) -> (res: KicadVersion)
+  requires from <= to and to <= src.len
+{
+  let t0 = kicad_next_token(src, from, to);
+  if t0.kind != KICAD_TOK_LPAREN { return KicadVersion { ok: false, version: 0 }; }
+  let t1 = kicad_next_token(src, t0.end, to);
+  if t1.kind != KICAD_TOK_ATOM or not is_word(src, t1.start, t1.end, "kicad_pcb") {
+    return KicadVersion { ok: false, version: 0 };
+  }
+  let t2 = kicad_next_token(src, t1.end, to);
+  if t2.kind != KICAD_TOK_LPAREN { return KicadVersion { ok: false, version: 0 }; }
+  let t3 = kicad_next_token(src, t2.end, to);
+  if t3.kind != KICAD_TOK_ATOM or not is_word(src, t3.start, t3.end, "version") {
+    return KicadVersion { ok: false, version: 0 };
+  }
+  let t4 = kicad_next_token(src, t3.end, to);
+  if t4.kind != KICAD_TOK_ATOM or t4.start == t4.end {
+    return KicadVersion { ok: false, version: 0 };
+  }
+  let mut val: u64 = 0;
+  let mut i = t4.start;
+  while i < t4.end
+    invariant t4.start <= i and i <= t4.end
+    decreases t4.end - i
+  {
+    let c = src[i];
+    if not is_digit(c) { return KicadVersion { ok: false, version: 0 }; }
+    if val > 1000000000000 { return KicadVersion { ok: false, version: 0 }; }
+    val = val * 10 + (c - 48) as u64;
+    i = i + 1;
+  }
+  return KicadVersion { ok: true, version: val };
+}

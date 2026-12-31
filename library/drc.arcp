@@ -1,0 +1,622 @@
+// Design rule checker (DRC) for PCBs modeled by library/board.arcp.
+// Every finding names the rule code, the involved item indices, the place (x, y in nm),
+// the actual measurement, and the rule limit.
+// All checks prove array bounds, termination, and no integer overflow.
+// Geometric clearance checks currently use conservative axis-aligned bounding boxes;
+// exact Euclidean segment/arc clearance will plug into library/geom2d.arcp (AP25) when merged.
+use "board.arcp";
+use "write.arcp";
+
+// DRC rule codes.
+const DRC_RULE_TRACE_WIDTH: u8 = 1;
+const DRC_RULE_DRILL_MIN: u8 = 2;
+const DRC_RULE_DRILL_MAX: u8 = 3;
+const DRC_RULE_ANNULAR_RING: u8 = 4;
+const DRC_RULE_PAD_OUTSIDE: u8 = 5;
+const DRC_RULE_PAD_PAD_CLR: u8 = 6;
+const DRC_RULE_VIA_VIA_CLR: u8 = 7;
+const DRC_RULE_PAD_VIA_CLR: u8 = 8;
+const DRC_RULE_TRACE_PAD_CLR: u8 = 9;
+const DRC_RULE_TRACE_VIA_CLR: u8 = 10;
+const DRC_RULE_TRACE_TRACE_CLR: u8 = 11;
+const DRC_RULE_UNROUTED_NET: u8 = 12;
+
+struct DrcRules {
+  min_trace_width: i64,
+  min_clearance: i64,
+  min_drill: i64,
+  max_drill: i64,
+  min_annular_ring: i64,
+  min_edge_clearance: i64,
+}
+  invariant min_trace_width >= 0 and min_trace_width <= 1000000000
+  invariant min_clearance >= 0 and min_clearance <= 1000000000
+  invariant min_drill >= 0 and min_drill <= max_drill and max_drill <= 1000000000
+  invariant min_annular_ring >= 0 and min_annular_ring <= 1000000000
+  invariant min_edge_clearance >= 0 and min_edge_clearance <= 1000000000
+
+struct DrcFinding {
+  rule: u8,
+  item_a: u64,
+  item_b: u64,
+  x: i64,
+  y: i64,
+  actual: i64,
+  limit: i64,
+}
+
+// Append a finding if room remains in `findings`. Returns updated count.
+fn drc_push(mut findings: [DrcFinding], count: u64, f: DrcFinding) -> (new_count: u64)
+  requires count <= findings.len
+  ensures count < findings.len implies new_count == count + 1 and findings[count].rule == f.rule
+  ensures count == findings.len implies new_count == count
+  ensures count <= new_count and new_count <= findings.len
+{
+  if count >= findings.len { return count; }
+  findings[count] = f;
+  return count + 1;
+}
+
+// Write the human-readable name of a DRC rule code.
+fn put_drc_rule_name(mut out: [u8], at: u64, rule: u8) -> (end: u64)
+  requires at <= out.len and 1 <= rule and rule <= 12
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if rule == DRC_RULE_TRACE_WIDTH { return put_text(mut out, at, "trace_width"); }
+  if rule == DRC_RULE_DRILL_MIN { return put_text(mut out, at, "drill_min"); }
+  if rule == DRC_RULE_DRILL_MAX { return put_text(mut out, at, "drill_max"); }
+  if rule == DRC_RULE_ANNULAR_RING { return put_text(mut out, at, "annular_ring"); }
+  if rule == DRC_RULE_PAD_OUTSIDE { return put_text(mut out, at, "pad_outside"); }
+  if rule == DRC_RULE_PAD_PAD_CLR { return put_text(mut out, at, "pad_pad_clearance"); }
+  if rule == DRC_RULE_VIA_VIA_CLR { return put_text(mut out, at, "via_via_clearance"); }
+  if rule == DRC_RULE_PAD_VIA_CLR { return put_text(mut out, at, "pad_via_clearance"); }
+  if rule == DRC_RULE_TRACE_PAD_CLR { return put_text(mut out, at, "trace_pad_clearance"); }
+  if rule == DRC_RULE_TRACE_VIA_CLR { return put_text(mut out, at, "trace_via_clearance"); }
+  if rule == DRC_RULE_TRACE_TRACE_CLR { return put_text(mut out, at, "trace_trace_clearance"); }
+  return put_text(mut out, at, "unrouted_net");
+}
+
+// Format a single DRC finding as a line:
+//   <rule> a=<item_a> b=<item_b> at=(<x>,<y>) actual=<actual> limit=<limit>\n
+fn put_drc_finding(mut out: [u8], at: u64, f: DrcFinding) -> (end: u64)
+  requires at <= out.len and 1 <= f.rule and f.rule <= 12
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_drc_rule_name(mut out, at, f.rule);
+  k = put_text(mut out, k, " a=");
+  k = put_least(mut out, k, f.item_a, 1);
+  k = put_text(mut out, k, " b=");
+  k = put_least(mut out, k, f.item_b, 1);
+  k = put_text(mut out, k, " at=(");
+  k = put_number(mut out, k, f.x);
+  k = put_byte(mut out, k, 44);
+  k = put_number(mut out, k, f.y);
+  k = put_text(mut out, k, ") actual=");
+  k = put_number(mut out, k, f.actual);
+  k = put_text(mut out, k, " limit=");
+  k = put_number(mut out, k, f.limit);
+  return put_byte(mut out, k, 10);
+}
+
+// Check minimum trace width on all traces.
+fn drc_check_trace_widths(
+  traces: [Trace],
+  trace_count: u64,
+  rules: DrcRules,
+  mut findings: [DrcFinding],
+  found: u64
+) -> (new_found: u64)
+  requires trace_count <= traces.len and found <= findings.len
+  ensures found <= new_found and new_found <= findings.len
+{
+  let mut n = found;
+  let mut i: u64 = 0;
+  while i < trace_count
+    invariant i <= trace_count
+    invariant found <= n and n <= findings.len
+    decreases trace_count - i
+  {
+    let t = traces[i];
+    if t.width < rules.min_trace_width {
+      let f = DrcFinding {
+        rule: DRC_RULE_TRACE_WIDTH,
+        item_a: i,
+        item_b: 0,
+        x: t.x1,
+        y: t.y1,
+        actual: t.width,
+        limit: rules.min_trace_width,
+      };
+      n = drc_push(mut findings, n, f);
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Check drill sizes on pads and vias, plus annular ring on vias.
+fn drc_check_drills(
+  pads: [Pad],
+  pad_count: u64,
+  vias: [Via],
+  via_count: u64,
+  rules: DrcRules,
+  mut findings: [DrcFinding],
+  found: u64
+) -> (new_found: u64)
+  requires pad_count <= pads.len and via_count <= vias.len and found <= findings.len
+  requires forall i in 0..via_count: -1000000000 <= vias[i].diameter and vias[i].diameter <= 1000000000 and -1000000000 <= vias[i].drill and vias[i].drill <= 1000000000
+  ensures found <= new_found and new_found <= findings.len
+{
+  let mut n = found;
+  let mut i: u64 = 0;
+  while i < pad_count
+    invariant i <= pad_count
+    invariant found <= n and n <= findings.len
+    decreases pad_count - i
+  {
+    let p = pads[i];
+    if p.drill > 0 {
+      if p.drill < rules.min_drill {
+        let f = DrcFinding {
+          rule: DRC_RULE_DRILL_MIN,
+          item_a: i,
+          item_b: 0,
+          x: p.x,
+          y: p.y,
+          actual: p.drill,
+          limit: rules.min_drill,
+        };
+        n = drc_push(mut findings, n, f);
+      } else if p.drill > rules.max_drill {
+        let f = DrcFinding {
+          rule: DRC_RULE_DRILL_MAX,
+          item_a: i,
+          item_b: 0,
+          x: p.x,
+          y: p.y,
+          actual: p.drill,
+          limit: rules.max_drill,
+        };
+        n = drc_push(mut findings, n, f);
+      }
+    }
+    i = i + 1;
+  }
+  let mut j: u64 = 0;
+  while j < via_count
+    invariant j <= via_count
+    invariant found <= n and n <= findings.len
+    decreases via_count - j
+  {
+    let v = vias[j];
+    if v.drill < rules.min_drill {
+      let f = DrcFinding {
+        rule: DRC_RULE_DRILL_MIN,
+        item_a: j,
+        item_b: 1,
+        x: v.x,
+        y: v.y,
+        actual: v.drill,
+        limit: rules.min_drill,
+      };
+      n = drc_push(mut findings, n, f);
+    } else if v.drill > rules.max_drill {
+      let f = DrcFinding {
+        rule: DRC_RULE_DRILL_MAX,
+        item_a: j,
+        item_b: 1,
+        x: v.x,
+        y: v.y,
+        actual: v.drill,
+        limit: rules.max_drill,
+      };
+      n = drc_push(mut findings, n, f);
+    }
+    let ring = (v.diameter - v.drill) / 2;
+    if ring < rules.min_annular_ring {
+      let f = DrcFinding {
+        rule: DRC_RULE_ANNULAR_RING,
+        item_a: j,
+        item_b: 1,
+        x: v.x,
+        y: v.y,
+        actual: ring,
+        limit: rules.min_annular_ring,
+      };
+      n = drc_push(mut findings, n, f);
+    }
+    j = j + 1;
+  }
+  return n;
+}
+
+// Check that every pad lies inside the board outline bounding box with `min_edge_clearance`.
+fn drc_check_pads_inside(
+  outline: [PointNm],
+  outline_count: u64,
+  pads: [Pad],
+  pad_count: u64,
+  rules: DrcRules,
+  mut findings: [DrcFinding],
+  found: u64
+) -> (new_found: u64)
+  requires 1 <= outline_count and outline_count <= outline.len
+  requires forall i in 0..outline_count: -1000000000 <= outline[i].x and outline[i].x <= 1000000000 and -1000000000 <= outline[i].y and outline[i].y <= 1000000000
+  requires pad_count <= pads.len and found <= findings.len
+  requires forall i in 0..pad_count: pads[i].num_start <= pads[i].num_end and pads[i].shape <= 3 and -1000000000 <= pads[i].x and pads[i].x <= 1000000000 and -1000000000 <= pads[i].y and pads[i].y <= 1000000000 and 0 < pads[i].width and pads[i].width <= 1000000000 and 0 < pads[i].height and pads[i].height <= 1000000000 and 0 <= pads[i].drill and pads[i].drill <= 1000000000
+  ensures found <= new_found and new_found <= findings.len
+{
+  let box = outline_bbox(outline, outline_count);
+  let mut n = found;
+  let mut i: u64 = 0;
+  while i < pad_count
+    invariant i <= pad_count
+    invariant found <= n and n <= findings.len
+    decreases pad_count - i
+  {
+    let p = pads[i];
+    if not point_on_bbox_pad(p, box, rules.min_edge_clearance) {
+      let f = DrcFinding {
+        rule: DRC_RULE_PAD_OUTSIDE,
+        item_a: i,
+        item_b: 0,
+        x: p.x,
+        y: p.y,
+        actual: 0,
+        limit: rules.min_edge_clearance,
+      };
+      n = drc_push(mut findings, n, f);
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Check pad-to-pad clearance for pairs sharing a copper layer and belonging to different nets.
+fn drc_check_pad_pad_clearance(
+  pads: [Pad],
+  pad_count: u64,
+  rules: DrcRules,
+  mut findings: [DrcFinding],
+  found: u64
+) -> (new_found: u64)
+  requires pad_count <= pads.len and found <= findings.len
+  requires forall i in 0..pad_count: -1000000000 <= pads[i].x and pads[i].x <= 1000000000 and -1000000000 <= pads[i].y and pads[i].y <= 1000000000 and 0 < pads[i].width and pads[i].width <= 1000000000 and 0 < pads[i].height and pads[i].height <= 1000000000
+  ensures found <= new_found and new_found <= findings.len
+{
+  let mut n = found;
+  let mut i: u64 = 0;
+  while i < pad_count
+    invariant i <= pad_count
+    invariant found <= n and n <= findings.len
+    decreases pad_count - i
+  {
+    let a = pads[i];
+    let mut j = i + 1;
+    while j < pad_count
+      invariant i + 1 <= j and j <= pad_count
+      invariant found <= n and n <= findings.len
+      decreases pad_count - j
+    {
+      let b = pads[j];
+      let same_net = a.net != NET_NONE and a.net == b.net;
+      if not same_net and masks_share_layer(a.layer_mask, b.layer_mask) {
+        let gap = aabb_gap(a.x, a.y, half_ceil(a.width), half_ceil(a.height), b.x, b.y, half_ceil(b.width), half_ceil(b.height));
+        if gap < rules.min_clearance {
+          let f = DrcFinding {
+            rule: DRC_RULE_PAD_PAD_CLR,
+            item_a: i,
+            item_b: j,
+            x: a.x,
+            y: a.y,
+            actual: gap,
+            limit: rules.min_clearance,
+          };
+          n = drc_push(mut findings, n, f);
+        }
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Check via-to-via clearance for pairs with overlapping layer spans and different nets.
+fn drc_check_via_via_clearance(
+  vias: [Via],
+  via_count: u64,
+  rules: DrcRules,
+  mut findings: [DrcFinding],
+  found: u64
+) -> (new_found: u64)
+  requires via_count <= vias.len and found <= findings.len
+  requires forall i in 0..via_count: -1000000000 <= vias[i].x and vias[i].x <= 1000000000 and -1000000000 <= vias[i].y and vias[i].y <= 1000000000 and 0 < vias[i].diameter and vias[i].diameter <= 1000000000
+  ensures found <= new_found and new_found <= findings.len
+{
+  let mut n = found;
+  let mut i: u64 = 0;
+  while i < via_count
+    invariant i <= via_count
+    invariant found <= n and n <= findings.len
+    decreases via_count - i
+  {
+    let a = vias[i];
+    let mut j = i + 1;
+    while j < via_count
+      invariant i + 1 <= j and j <= via_count
+      invariant found <= n and n <= findings.len
+      decreases via_count - j
+    {
+      let b = vias[j];
+      let same_net = a.net != NET_NONE and a.net == b.net;
+      let layers_overlap = a.layer_start <= b.layer_end and b.layer_start <= a.layer_end;
+      if not same_net and layers_overlap {
+        let ra = half_ceil(a.diameter);
+        let rb = half_ceil(b.diameter);
+        let gap = aabb_gap(a.x, a.y, ra, ra, b.x, b.y, rb, rb);
+        if gap < rules.min_clearance {
+          let f = DrcFinding {
+            rule: DRC_RULE_VIA_VIA_CLR,
+            item_a: i,
+            item_b: j,
+            x: a.x,
+            y: a.y,
+            actual: gap,
+            limit: rules.min_clearance,
+          };
+          n = drc_push(mut findings, n, f);
+        }
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Check pad-to-via clearance on shared layers for different nets.
+fn drc_check_pad_via_clearance(
+  pads: [Pad],
+  pad_count: u64,
+  vias: [Via],
+  via_count: u64,
+  rules: DrcRules,
+  mut findings: [DrcFinding],
+  found: u64
+) -> (new_found: u64)
+  requires pad_count <= pads.len and via_count <= vias.len and found <= findings.len
+  requires forall i in 0..pad_count: -1000000000 <= pads[i].x and pads[i].x <= 1000000000 and -1000000000 <= pads[i].y and pads[i].y <= 1000000000 and 0 < pads[i].width and pads[i].width <= 1000000000 and 0 < pads[i].height and pads[i].height <= 1000000000
+  requires forall i in 0..via_count: -1000000000 <= vias[i].x and vias[i].x <= 1000000000 and -1000000000 <= vias[i].y and vias[i].y <= 1000000000 and 0 < vias[i].diameter and vias[i].diameter <= 1000000000
+  ensures found <= new_found and new_found <= findings.len
+{
+  let mut n = found;
+  let mut i: u64 = 0;
+  while i < pad_count
+    invariant i <= pad_count
+    invariant found <= n and n <= findings.len
+    decreases pad_count - i
+  {
+    let p = pads[i];
+    let mut j: u64 = 0;
+    while j < via_count
+      invariant j <= via_count
+      invariant found <= n and n <= findings.len
+      decreases via_count - j
+    {
+      let v = vias[j];
+      let same_net = p.net != NET_NONE and p.net == v.net;
+      let share = (v.layer_start <= 0 and 0 <= v.layer_end and pad_on_layer(p.layer_mask, 0))
+               or (v.layer_start <= 1 and 1 <= v.layer_end and pad_on_layer(p.layer_mask, 1));
+      if not same_net and share {
+        let rv = half_ceil(v.diameter);
+        let gap = aabb_gap(p.x, p.y, half_ceil(p.width), half_ceil(p.height), v.x, v.y, rv, rv);
+        if gap < rules.min_clearance {
+          let f = DrcFinding {
+            rule: DRC_RULE_PAD_VIA_CLR,
+            item_a: i,
+            item_b: j,
+            x: v.x,
+            y: v.y,
+            actual: gap,
+            limit: rules.min_clearance,
+          };
+          n = drc_push(mut findings, n, f);
+        }
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Conservative bounding-box gap between a trace segment and a box centered at (cx, cy).
+fn trace_box_gap(t: Trace, cx: i64, cy: i64, hx: i64, hy: i64) -> (gap: i64)
+  requires -1000000000 <= t.x1 and t.x1 <= 1000000000 and -1000000000 <= t.y1 and t.y1 <= 1000000000
+  requires -1000000000 <= t.x2 and t.x2 <= 1000000000 and -1000000000 <= t.y2 and t.y2 <= 1000000000
+  requires 0 < t.width and t.width <= 1000000000
+  requires -1000000000 <= cx and cx <= 1000000000 and -1000000000 <= cy and cy <= 1000000000
+  requires 0 <= hx and hx <= 500000000 and 0 <= hy and hy <= 500000000
+{
+  let hw = half_ceil(t.width);
+  let tmin_x = coord_min(t.x1, t.x2) - hw;
+  let tmax_x = coord_max(t.x1, t.x2) + hw;
+  let tmin_y = coord_min(t.y1, t.y2) - hw;
+  let tmax_y = coord_max(t.y1, t.y2) + hw;
+  let bmin_x = cx - hx;
+  let bmax_x = cx + hx;
+  let bmin_y = cy - hy;
+  let bmax_y = cy + hy;
+  let gx1 = bmin_x - tmax_x;
+  let gx2 = tmin_x - bmax_x;
+  let gy1 = bmin_y - tmax_y;
+  let gy2 = tmin_y - bmax_y;
+  return coord_max(coord_max(gx1, gx2), coord_max(gy1, gy2));
+}
+
+// Check trace-to-pad clearance on the same copper layer for different nets.
+fn drc_check_trace_pad_clearance(
+  traces: [Trace],
+  trace_count: u64,
+  pads: [Pad],
+  pad_count: u64,
+  rules: DrcRules,
+  mut findings: [DrcFinding],
+  found: u64
+) -> (new_found: u64)
+  requires trace_count <= traces.len and pad_count <= pads.len and found <= findings.len
+  requires forall i in 0..trace_count: -1000000000 <= traces[i].x1 and traces[i].x1 <= 1000000000 and -1000000000 <= traces[i].y1 and traces[i].y1 <= 1000000000 and -1000000000 <= traces[i].x2 and traces[i].x2 <= 1000000000 and -1000000000 <= traces[i].y2 and traces[i].y2 <= 1000000000 and 0 < traces[i].width and traces[i].width <= 1000000000
+  requires forall i in 0..pad_count: -1000000000 <= pads[i].x and pads[i].x <= 1000000000 and -1000000000 <= pads[i].y and pads[i].y <= 1000000000 and 0 < pads[i].width and pads[i].width <= 1000000000 and 0 < pads[i].height and pads[i].height <= 1000000000
+  ensures found <= new_found and new_found <= findings.len
+{
+  let mut n = found;
+  let mut i: u64 = 0;
+  while i < trace_count
+    invariant i <= trace_count
+    invariant found <= n and n <= findings.len
+    decreases trace_count - i
+  {
+    let t = traces[i];
+    if t.layer < 8 {
+      let mut j: u64 = 0;
+      while j < pad_count
+        invariant j <= pad_count
+        invariant found <= n and n <= findings.len
+        decreases pad_count - j
+      {
+        let p = pads[j];
+        let same_net = t.net != NET_NONE and t.net == p.net;
+        if not same_net and pad_on_layer(p.layer_mask, t.layer) {
+          let gap = trace_box_gap(t, p.x, p.y, half_ceil(p.width), half_ceil(p.height));
+          if gap < rules.min_clearance {
+            let f = DrcFinding {
+              rule: DRC_RULE_TRACE_PAD_CLR,
+              item_a: i,
+              item_b: j,
+              x: p.x,
+              y: p.y,
+              actual: gap,
+              limit: rules.min_clearance,
+            };
+            n = drc_push(mut findings, n, f);
+          }
+        }
+        j = j + 1;
+      }
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Check that every net present on 2+ pads has at least one copper trace on that net.
+// This is a lightweight check; full graph connectivity composes with library/netlist.arcp (AP26).
+fn drc_check_unrouted_nets(
+  pads: [Pad],
+  pad_count: u64,
+  traces: [Trace],
+  trace_count: u64,
+  mut findings: [DrcFinding],
+  found: u64
+) -> (new_found: u64)
+  requires pad_count <= pads.len and trace_count <= traces.len and found <= findings.len
+  ensures found <= new_found and new_found <= findings.len
+{
+  let mut n = found;
+  let mut i: u64 = 0;
+  while i < pad_count
+    invariant i <= pad_count
+    invariant found <= n and n <= findings.len
+    decreases pad_count - i
+  {
+    let net = pads[i].net;
+    if net != NET_NONE {
+      // Only report once per net: check if an earlier pad already has this net.
+      let mut seen = false;
+      let mut prev: u64 = 0;
+      while prev < i
+        invariant prev <= i
+        decreases i - prev
+      {
+        if pads[prev].net == net { seen = true; }
+        prev = prev + 1;
+      }
+      if not seen {
+        let mut matches: u64 = 1;
+        let mut j = i + 1;
+        while j < pad_count
+          invariant i + 1 <= j and j <= pad_count
+          invariant 1 <= matches and matches <= j - i
+          decreases pad_count - j
+        {
+          if pads[j].net == net { matches = matches + 1; }
+          j = j + 1;
+        }
+        if matches >= 2 {
+          let mut routed = false;
+          let mut k: u64 = 0;
+          while k < trace_count
+            invariant k <= trace_count
+            decreases trace_count - k
+          {
+            if traces[k].net == net { routed = true; }
+            k = k + 1;
+          }
+          if not routed {
+            let f = DrcFinding {
+              rule: DRC_RULE_UNROUTED_NET,
+              item_a: net,
+              item_b: matches,
+              x: pads[i].x,
+              y: pads[i].y,
+              actual: 0,
+              limit: 1,
+            };
+            n = drc_push(mut findings, n, f);
+          }
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return n;
+}
+
+// Run all DRC checks and return the total number of findings written.
+fn drc_run_all(
+  outline: [PointNm],
+  outline_count: u64,
+  pads: [Pad],
+  pad_count: u64,
+  traces: [Trace],
+  trace_count: u64,
+  vias: [Via],
+  via_count: u64,
+  rules: DrcRules,
+  mut findings: [DrcFinding]
+) -> (total: u64)
+  requires 1 <= outline_count and outline_count <= outline.len
+  requires forall i in 0..outline_count: -1000000000 <= outline[i].x and outline[i].x <= 1000000000 and -1000000000 <= outline[i].y and outline[i].y <= 1000000000
+  requires pad_count <= pads.len and trace_count <= traces.len and via_count <= vias.len
+  requires forall i in 0..pad_count: pads[i].num_start <= pads[i].num_end and pads[i].shape <= 3 and -1000000000 <= pads[i].x and pads[i].x <= 1000000000 and -1000000000 <= pads[i].y and pads[i].y <= 1000000000 and 0 < pads[i].width and pads[i].width <= 1000000000 and 0 < pads[i].height and pads[i].height <= 1000000000 and 0 <= pads[i].drill and pads[i].drill <= 1000000000
+  requires forall i in 0..trace_count: -1000000000 <= traces[i].x1 and traces[i].x1 <= 1000000000 and -1000000000 <= traces[i].y1 and traces[i].y1 <= 1000000000 and -1000000000 <= traces[i].x2 and traces[i].x2 <= 1000000000 and -1000000000 <= traces[i].y2 and traces[i].y2 <= 1000000000 and 0 < traces[i].width and traces[i].width <= 1000000000
+  requires forall i in 0..via_count: -1000000000 <= vias[i].x and vias[i].x <= 1000000000 and -1000000000 <= vias[i].y and vias[i].y <= 1000000000 and 0 < vias[i].diameter and vias[i].diameter <= 1000000000 and 0 < vias[i].drill and vias[i].drill <= 1000000000
+  ensures total <= findings.len
+{
+  let mut n: u64 = 0;
+  n = drc_check_trace_widths(traces, trace_count, rules, mut findings, n);
+  n = drc_check_drills(pads, pad_count, vias, via_count, rules, mut findings, n);
+  n = drc_check_pads_inside(outline, outline_count, pads, pad_count, rules, mut findings, n);
+  n = drc_check_pad_pad_clearance(pads, pad_count, rules, mut findings, n);
+  n = drc_check_via_via_clearance(vias, via_count, rules, mut findings, n);
+  n = drc_check_pad_via_clearance(pads, pad_count, vias, via_count, rules, mut findings, n);
+  n = drc_check_trace_pad_clearance(traces, trace_count, pads, pad_count, rules, mut findings, n);
+  n = drc_check_unrouted_nets(pads, pad_count, traces, trace_count, mut findings, n);
+  return n;
+}

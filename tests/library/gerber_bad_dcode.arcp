@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/gerber.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  // Wrong: Gerber D-code aperture numbers start at 10.
+  let _end = put_gerber_aperture_circle(mut buf, 0, 5, 1000000);
+}

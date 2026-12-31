@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/drc.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let f = DrcFinding { rule: 0, item_a: 0, item_b: 0, x: 0, y: 0, actual: 0, limit: 0 };
+  // Wrong: rule code must be in 1..12.
+  let _end = put_drc_finding(mut buf, 0, f);
+}

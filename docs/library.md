@@ -2531,3 +2531,36 @@ Node `0` is ground (`0 V`); unknown node voltages are `1..n_nodes`. Dimension is
 
 **Tested, not proven:** that `dc_solve_linear`'s output vector satisfies `A * x == rhs` (Kirchhoff's current law at every node) for arbitrary `dim`, because expressing nested sums over matrix products is not supported in contracts yet. Proven: termination, array bounds, zero-denominator safety, overflow checks on every `i64` operation (`i64_mul_chk` uses the proven bound `[-3037000499, 3037000499]`), and `den > 0` on every rational. `dc_kcl_residual` checks KCL exactly at run time.
 
+## board, drc, gerber, excellon, kicad: printed circuit boards for manufacturing
+
+Integer-unit PCB model and manufacturing writers. All lengths and coordinates use `i64` nanometres (`1 mm = 1_000_000 nm`, `1 mil = 25_400 nm`) bounded to `[-1_000_000_000, 1_000_000_000]` (±1 m) so differences never overflow `i64`.
+
+### `library/board.arcp`
+
+Structs: `PointNm`, `Footprint`, `Pad`, `Trace`, `Via`, `Zone`, `BoardBox`. Structs placed in arrays carry no struct `invariant` (AP0112); use the one-line predicates `valid_coord`, `valid_size`, `valid_point`, `valid_pad`, `valid_trace`, `valid_via` in contracts.
+
+Constants: layers (`LAYER_F_CU`, `LAYER_B_CU`, `LAYER_IN1_CU`, `LAYER_IN2_CU`, `LAYER_F_SILK`, `LAYER_B_SILK`, `LAYER_F_MASK`, `LAYER_B_MASK`, `LAYER_EDGE_CUTS`), pad shapes (`PAD_CIRCLE`, `PAD_RECT`, `PAD_OVAL`, `PAD_ROUNDRECT`), layer masks (`MASK_F_CU`, `MASK_B_CU`, `MASK_ALL_CU`), `NET_NONE`.
+
+Functions: `is_copper_layer`, `pad_on_layer`, `masks_share_layer`, `via_on_layer`, `coord_diff`, `coord_min`, `coord_max`, `half_ceil`, `outline_bbox`, `point_in_bbox`, `point_on_bbox_pad`, `aabb_gap`, `board_add_trace`, `board_add_pad`, `board_add_via`.
+
+### `library/drc.arcp`
+
+Design rule checker emitting `DrcFinding { rule, item_a, item_b, x, y, actual, limit }` against `DrcRules`. Every finding names the rule code (`DRC_RULE_*`), item indices, coordinates in nm, actual measurement, and rule limit. Format findings with `put_drc_finding`.
+
+Checks: `drc_check_trace_widths`, `drc_check_drills` (min/max drill + via annular ring), `drc_check_pads_inside`, `drc_check_pad_pad_clearance`, `drc_check_via_via_clearance`, `drc_check_pad_via_clearance`, `drc_check_trace_pad_clearance`, `drc_check_unrouted_nets`, and `drc_run_all`.
+
+**Tested, not proven / future integration:** Clearance checks currently use conservative axis-aligned bounding boxes; exact Euclidean segment/arc clearance will plug into `library/geom2d.arcp` (AP25) when merged. `drc_check_unrouted_nets` checks that every net on 2+ pads has at least one trace; full graph connectivity will plug into `library/netlist.arcp` (AP26). Proven: array bounds, termination, no overflow, and finding buffer bounds.
+
+### `library/gerber.arcp`
+
+Gerber RS-274X / X2 writer using `%FSLAX46Y46*%` and `%MOMM*%`, so 1 coordinate unit equals 1 nanometre (1e-6 mm). Functions: `put_gerber_header`, `put_gerber_aperture_circle`, `put_gerber_aperture_rect`, `put_gerber_aperture_oval`, `put_gerber_select_aperture`, `put_gerber_flash`, `put_gerber_move`, `put_gerber_draw`, `put_gerber_region_start`, `put_gerber_region_end`, `put_gerber_region`, `put_gerber_end`.
+
+### `library/excellon.arcp`
+
+Excellon metric drill file writer (`M48`, `METRIC,TZ`, decimal mm from nm). Functions: `put_excellon_header`, `put_excellon_tool_def`, `put_excellon_body_start`, `put_excellon_tool_select`, `put_excellon_hit`, `put_excellon_end`.
+
+### `library/kicad.arcp`
+
+KiCad `.kicad_pcb` S-expression writer and reader helpers: `put_kicad_layer_name`, `put_kicad_pad_shape_name`, `put_kicad_header`, `put_kicad_net`, `put_kicad_outline`, `put_kicad_trace`, `put_kicad_via`, `put_kicad_pad`, `put_kicad_end`, `kicad_next_token`, `kicad_read_version`.
+
+**Independent verification:** No independent Gerber/KiCad parser (`gerbv`, `kicad-cli`, `pcbnew`, `gerbonara`, `pcb_tools`) was installed when these libraries were authored, so generated Gerber/Excellon output was not verified by an external parser.

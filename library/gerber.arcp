@@ -1,0 +1,179 @@
+// Gerber RS-274X / X2 writer (public Ucamco specification).
+// Uses format %FSLAX46Y46*% with %MOMM*%, so 1 coordinate unit equals 1 nanometre (1e-6 mm).
+// All functions write into a caller-supplied byte array and prove bounds safety.
+use "write.arcp";
+use "board.arcp";
+
+// Write the standard Gerber X2 header for a layer with the given FileFunction text
+// (for example "Copper,L1,Top", "Copper,L2,Bot", "Profile,NP").
+fn put_gerber_header(mut out: [u8], at: u64, file_function: [u8]) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, "%TF.FileFunction,");
+  k = put_text(mut out, k, file_function);
+  k = put_text(mut out, k, "*%\n%TF.GenerationSoftware,ArcProof,board,1*%\n%FSLAX46Y46*%\n%MOMM*%\n%LPD*%\n");
+  return k;
+}
+
+// Write a circular aperture definition: %ADD<d>C,<diameter_mm>*%
+fn put_gerber_aperture_circle(mut out: [u8], at: u64, dcode: u64, diameter_nm: i64) -> (end: u64)
+  requires at <= out.len and dcode >= 10 and diameter_nm > 0
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, "%ADD");
+  k = put_least(mut out, k, dcode, 1);
+  k = put_text(mut out, k, "C,");
+  k = put_decimal(mut out, k, diameter_nm, 6);
+  return put_text(mut out, k, "*%\n");
+}
+
+// Write a rectangular aperture definition: %ADD<d>R,<w_mm>X<h_mm>*%
+fn put_gerber_aperture_rect(mut out: [u8], at: u64, dcode: u64, width_nm: i64, height_nm: i64) -> (end: u64)
+  requires at <= out.len and dcode >= 10 and width_nm > 0 and height_nm > 0
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, "%ADD");
+  k = put_least(mut out, k, dcode, 1);
+  k = put_text(mut out, k, "R,");
+  k = put_decimal(mut out, k, width_nm, 6);
+  k = put_byte(mut out, k, 88);
+  k = put_decimal(mut out, k, height_nm, 6);
+  return put_text(mut out, k, "*%\n");
+}
+
+// Write an obround/oval aperture definition: %ADD<d>O,<w_mm>X<h_mm>*%
+fn put_gerber_aperture_oval(mut out: [u8], at: u64, dcode: u64, width_nm: i64, height_nm: i64) -> (end: u64)
+  requires at <= out.len and dcode >= 10 and width_nm > 0 and height_nm > 0
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_text(mut out, at, "%ADD");
+  k = put_least(mut out, k, dcode, 1);
+  k = put_text(mut out, k, "O,");
+  k = put_decimal(mut out, k, width_nm, 6);
+  k = put_byte(mut out, k, 88);
+  k = put_decimal(mut out, k, height_nm, 6);
+  return put_text(mut out, k, "*%\n");
+}
+
+// Select an aperture: D<d>*
+fn put_gerber_select_aperture(mut out: [u8], at: u64, dcode: u64) -> (end: u64)
+  requires at <= out.len and dcode >= 10
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_byte(mut out, at, 68);
+  k = put_least(mut out, k, dcode, 1);
+  return put_text(mut out, k, "*\n");
+}
+
+// Write an X/Y coordinate pair in FSLAX46Y46 integer nm format followed by a D-code operation.
+fn put_gerber_xy_op(mut out: [u8], at: u64, x_nm: i64, y_nm: i64, op: [u8]) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_byte(mut out, at, 88);
+  k = put_number(mut out, k, x_nm);
+  k = put_byte(mut out, k, 89);
+  k = put_number(mut out, k, y_nm);
+  return put_text(mut out, k, op);
+}
+
+// Flash the currently selected aperture at (x_nm, y_nm): X...Y...D03*
+fn put_gerber_flash(mut out: [u8], at: u64, x_nm: i64, y_nm: i64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_gerber_xy_op(mut out, at, x_nm, y_nm, "D03*\n");
+}
+
+// Move without drawing (dark off): X...Y...D02*
+fn put_gerber_move(mut out: [u8], at: u64, x_nm: i64, y_nm: i64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_gerber_xy_op(mut out, at, x_nm, y_nm, "D02*\n");
+}
+
+// Draw with the currently selected aperture: X...Y...D01*
+fn put_gerber_draw(mut out: [u8], at: u64, x_nm: i64, y_nm: i64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_gerber_xy_op(mut out, at, x_nm, y_nm, "D01*\n");
+}
+
+// Start a filled region: G36*
+fn put_gerber_region_start(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at + 5 <= out.len implies end == at + 5
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, "G36*\n");
+}
+
+// End a filled region: G37*
+fn put_gerber_region_end(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at + 5 <= out.len implies end == at + 5
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, "G37*\n");
+}
+
+// Write a closed polygon as a filled region.
+fn put_gerber_region(mut out: [u8], at: u64, pts: [PointNm], count: u64) -> (end: u64)
+  requires at <= out.len and count <= pts.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if count == 0 { return at; }
+  let mut k = put_gerber_region_start(mut out, at);
+  k = put_gerber_move(mut out, k, pts[0].x, pts[0].y);
+  let mut i: u64 = 1;
+  while i < count
+    invariant 1 <= i and i <= count
+    invariant at <= k and k <= out.len
+    invariant forall p in 0..at: out[p] == old(out)[p]
+    invariant forall p in k..out.len: out[p] == old(out)[p]
+    decreases count - i
+  {
+    k = put_gerber_draw(mut out, k, pts[i].x, pts[i].y);
+    i = i + 1;
+  }
+  k = put_gerber_draw(mut out, k, pts[0].x, pts[0].y);
+  return put_gerber_region_end(mut out, k);
+}
+
+// End of Gerber file: M02*
+fn put_gerber_end(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at + 5 <= out.len implies end == at + 5
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, "M02*\n");
+}
