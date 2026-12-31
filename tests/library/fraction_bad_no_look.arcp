@@ -1,0 +1,9 @@
+// expect: refused AP0302
+// This result does not fit, so the program cannot go on with it.
+use "library/fraction.arcp";
+
+fn main() {
+  let r = Lowest { top: 3000000000, bottom: 1, common: 1, fits: false, x: 0, y: 1, less: true };
+  let a = fraction_of(r);
+  print(a.top);
+}
