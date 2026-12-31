@@ -1,0 +1,23 @@
+// expect: proven
+use "library/lines.arcp";
+
+fn main() {
+  let mut doc = "first\nsecond|\nthird";
+  doc[12] = 13;
+  let mut starts = [0u64; 8];
+  let mut ends = [0u64; 8];
+  let n = line_split_into(doc, 0, doc.len, mut starts, mut ends);
+  let c = line_count(doc, 0, doc.len);
+  print("count=", c, " split=", n);
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n and n <= starts.len and n <= ends.len
+    invariant forall i in 0..n: starts[i] <= ends[i] and ends[i] <= doc.len
+    decreases n - k
+  {
+    print(k, ":[", doc[starts[k]..ends[k]], "]");
+    k = k + 1;
+  }
+  print("empty=", line_count("x", 0, 0));
+  print("trailing=", line_count("a\nb\n", 0, 4));
+}

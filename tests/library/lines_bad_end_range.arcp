@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/lines.arcp";
+
+fn main() {
+  let _ = line_end("abc", 2, 1);
+}

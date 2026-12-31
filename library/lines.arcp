@@ -1,0 +1,89 @@
+// Splitting byte slices into lines (handling '\n' and "\r\n", and a last line without terminator).
+use "text.arcp";
+
+// End index of the content of the line starting at `from` in t[from..to].
+// Excludes the terminating '\n' (10) or "\r\n" (13, 10).
+// If there is no line terminator before `to`, returns `to`.
+fn line_end(t: [u8], from: u64, to: u64) -> (end: u64)
+  requires from <= to and to <= t.len
+  ensures from <= end and end <= to
+  ensures forall i in from..end: t[i] != 10
+  ensures end < to implies (t[end] == 10 or (end + 1 < to and t[end] == 13 and t[end + 1] == 10))
+{
+  let nl = find_byte(t, from, to, 10);
+  if nl < to and nl > from and t[nl - 1] == 13 {
+    return nl - 1;
+  }
+  return nl;
+}
+
+// Start index of the next line after a line ending at `end` in t[end..to].
+// Skips "\r\n" (+2) or "\n" (+1); otherwise returns `end`.
+fn line_next(t: [u8], end: u64, to: u64) -> (next: u64)
+  requires end <= to and to <= t.len
+  ensures end <= next and next <= to
+  ensures (end + 1 < to and t[end] == 13 and t[end + 1] == 10) implies next == end + 2
+  ensures (end < to and t[end] == 10) implies next == end + 1
+  ensures (end < to and t[end] != 10 and not (end + 1 < to and t[end] == 13 and t[end + 1] == 10)) implies next == end
+  ensures end == to implies next == to
+{
+  if end + 1 < to and t[end] == 13 and t[end + 1] == 10 {
+    return end + 2;
+  }
+  if end < to and t[end] == 10 {
+    return end + 1;
+  }
+  return end;
+}
+
+// Count the number of lines in t[from..to].
+// Empty slice has 0 lines. A trailing '\n' or "\r\n" ends the last line without adding an empty one.
+fn line_count(t: [u8], from: u64, to: u64) -> (n: u64)
+  requires from <= to and to <= t.len
+  ensures n <= to - from
+  ensures from == to implies n == 0
+{
+  let mut pos = from;
+  let mut n: u64 = 0;
+  while pos < to
+    invariant from <= pos and pos <= to and n <= pos - from
+    decreases to - pos
+  {
+    let end = line_end(t, pos, to);
+    n = n + 1;
+    let next = line_next(t, end, to);
+    if next <= pos {
+      return n;
+    }
+    pos = next;
+  }
+  return n;
+}
+
+// Split t[from..to] into line bounds (starts[i], ends[i]) without terminators.
+// Stores at most min(starts.len, ends.len) lines and returns the count stored.
+fn line_split_into(t: [u8], from: u64, to: u64, mut starts: [u64], mut ends: [u64]) -> (count: u64)
+  requires from <= to and to <= t.len
+  ensures count <= starts.len and count <= ends.len
+  ensures forall i in 0..count: from <= starts[i] and starts[i] <= ends[i] and ends[i] <= to
+{
+  let cap = if starts.len < ends.len { starts.len } else { ends.len };
+  let mut pos = from;
+  let mut count: u64 = 0;
+  while pos < to and count < cap
+    invariant from <= pos and pos <= to and count <= cap
+    invariant forall i in 0..count: from <= starts[i] and starts[i] <= ends[i] and ends[i] <= to
+    decreases to - pos
+  {
+    let end = line_end(t, pos, to);
+    starts[count] = pos;
+    ends[count] = end;
+    count = count + 1;
+    let next = line_next(t, end, to);
+    if next <= pos {
+      return count;
+    }
+    pos = next;
+  }
+  return count;
+}

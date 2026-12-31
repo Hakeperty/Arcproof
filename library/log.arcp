@@ -1,0 +1,139 @@
+// Structured log lines written into a byte buffer (for printing to stderr/stdout),
+// plus small test-runner helpers (compare expected and got, count failures, print summary).
+use "text.arcp";
+use "write.arcp";
+
+const LOG_DEBUG: u8 = 0;
+const LOG_INFO: u8 = 1;
+const LOG_WARN: u8 = 2;
+const LOG_ERROR: u8 = 3;
+
+// Write the level name ("DEBUG", "INFO", "WARN", or "ERROR") into out[at..].
+// Saturates at `out.len`.
+fn log_level_name(mut out: [u8], at: u64, level: u8) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+  ensures (level == 0 and out.len - at >= 5) implies (end == at + 5 and out[at] == 68 and out[at + 1] == 69 and out[at + 2] == 66 and out[at + 3] == 85 and out[at + 4] == 71)
+  ensures (level == 1 and out.len - at >= 4) implies (end == at + 4 and out[at] == 73 and out[at + 1] == 78 and out[at + 2] == 70 and out[at + 3] == 79)
+  ensures (level == 2 and out.len - at >= 4) implies (end == at + 4 and out[at] == 87 and out[at + 1] == 65 and out[at + 2] == 82 and out[at + 3] == 78)
+  ensures (level >= 3 and out.len - at >= 5) implies (end == at + 5 and out[at] == 69 and out[at + 1] == 82 and out[at + 2] == 82 and out[at + 3] == 79 and out[at + 4] == 82)
+{
+  if level == 0 {
+    return put_text(mut out, at, "DEBUG");
+  }
+  if level == 1 {
+    return put_text(mut out, at, "INFO");
+  }
+  if level == 2 {
+    return put_text(mut out, at, "WARN");
+  }
+  return put_text(mut out, at, "ERROR");
+}
+
+// Append "[LEVEL] <msg[from..to]>\n" to out[at..] when `level >= min_level`.
+// If `level < min_level`, leaves `out` unchanged and returns `at`.
+fn log_line(mut out: [u8], at: u64, min_level: u8, level: u8, msg: [u8], from: u64, to: u64) -> (end: u64)
+  requires at <= out.len and from <= to and to <= msg.len
+  ensures at <= end and end <= out.len
+  ensures level < min_level implies end == at
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if level < min_level {
+    return at;
+  }
+  let mut k = put_byte(mut out, at, 91);
+  k = log_level_name(mut out, k, level);
+  k = put_text(mut out, k, "] ");
+  k = put_part(mut out, k, msg, from, to);
+  k = put_byte(mut out, k, 10);
+  return k;
+}
+
+// Append "[LEVEL] <msg> <key>=<val>\n" to out[at..] when `level >= min_level`.
+// If `level < min_level`, leaves `out` unchanged and returns `at`.
+fn log_kv(mut out: [u8], at: u64, min_level: u8, level: u8, msg: [u8], key: [u8], val: i64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures level < min_level implies end == at
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if level < min_level {
+    return at;
+  }
+  let mut k = put_byte(mut out, at, 91);
+  k = log_level_name(mut out, k, level);
+  k = put_text(mut out, k, "] ");
+  k = put_text(mut out, k, msg);
+  k = put_byte(mut out, k, 32);
+  k = put_text(mut out, k, key);
+  k = put_byte(mut out, k, 61);
+  k = put_number(mut out, k, val);
+  k = put_byte(mut out, k, 10);
+  return k;
+}
+
+// Small test-runner helper: compare expected[exp_from..exp_to] with got[got_from..got_to].
+// If equal, returns `at` unchanged. On mismatch, appends a FAIL line to out[at..].
+fn check_equal_bytes(mut out: [u8], at: u64, name: [u8], expected: [u8], exp_from: u64, exp_to: u64, got: [u8], got_from: u64, got_to: u64) -> (end: u64)
+  requires at <= out.len
+  requires exp_from <= exp_to and exp_to <= expected.len
+  requires got_from <= got_to and got_to <= got.len
+  ensures at <= end and end <= out.len
+  ensures (exp_to - exp_from == got_to - got_from and forall i in 0..exp_to - exp_from: expected[exp_from + i] == got[got_from + i]) implies end == at
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if exp_to - exp_from == got_to - got_from and same_part(expected, exp_from, got, got_from, exp_to - exp_from) {
+    return at;
+  }
+  let mut k = put_text(mut out, at, "FAIL ");
+  k = put_text(mut out, k, name);
+  k = put_text(mut out, k, ": expected [");
+  k = put_part(mut out, k, expected, exp_from, exp_to);
+  k = put_text(mut out, k, "] got [");
+  k = put_part(mut out, k, got, got_from, got_to);
+  k = put_text(mut out, k, "]\n");
+  return k;
+}
+
+// Small test-runner helper: compare two i64 values.
+// If equal, returns `at` unchanged. On mismatch, appends a FAIL line to out[at..].
+fn check_equal_i64(mut out: [u8], at: u64, name: [u8], expected: i64, got: i64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures expected == got implies end == at
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if expected == got {
+    return at;
+  }
+  let mut k = put_text(mut out, at, "FAIL ");
+  k = put_text(mut out, k, name);
+  k = put_text(mut out, k, ": expected ");
+  k = put_number(mut out, k, expected);
+  k = put_text(mut out, k, " got ");
+  k = put_number(mut out, k, got);
+  k = put_byte(mut out, k, 10);
+  return k;
+}
+
+// Small test-runner helper: write "<passed>/<total> passed, <failed> failed\n" into out[at..].
+fn put_check_summary(mut out: [u8], at: u64, total: u64, failed: u64) -> (end: u64)
+  requires at <= out.len and failed <= total
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_least(mut out, at, total - failed, 1);
+  k = put_byte(mut out, k, 47);
+  k = put_least(mut out, k, total, 1);
+  k = put_text(mut out, k, " passed, ");
+  k = put_least(mut out, k, failed, 1);
+  k = put_text(mut out, k, " failed\n");
+  return k;
+}

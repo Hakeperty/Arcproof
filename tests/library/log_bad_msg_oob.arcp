@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/log.arcp";
+
+fn main() {
+  let mut buf = [0u8; 16];
+  let _ = log_line(mut buf, 0, LOG_INFO, LOG_INFO, "hi", 0, 5);
+}

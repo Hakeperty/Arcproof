@@ -1,0 +1,7 @@
+[INFO] started
+[WARN] retry count=3
+[ERROR] failed
+FAIL diff: expected [abc] got [axc]
+FAIL neq: expected 42 got 7
+2/4 passed, 2 failed
+

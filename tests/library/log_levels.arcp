@@ -1,0 +1,29 @@
+// expect: proven
+use "library/log.arcp";
+
+fn main() {
+  let mut buf = [0u8; 256];
+  let mut k: u64 = 0;
+  k = log_line(mut buf, k, LOG_INFO, LOG_DEBUG, "hidden", 0, 6);
+  k = log_line(mut buf, k, LOG_INFO, LOG_INFO, "started", 0, 7);
+  k = log_kv(mut buf, k, LOG_INFO, LOG_WARN, "retry", "count", 3);
+  k = log_line(mut buf, k, LOG_INFO, LOG_ERROR, "failed", 0, 6);
+
+  let mut out = [0u8; 256];
+  let mut w: u64 = 0;
+  let mut bad: u64 = 0;
+  let w1 = check_equal_bytes(mut out, w, "match", "abc", 0, 3, "abc", 0, 3);
+  if w1 > w { bad = bad + 1; }
+  w = w1;
+  let w2 = check_equal_bytes(mut out, w, "diff", "abc", 0, 3, "axc", 0, 3);
+  if w2 > w { bad = bad + 1; }
+  w = w2;
+  let w3 = check_equal_i64(mut out, w, "eq", 42, 42);
+  if w3 > w { bad = bad + 1; }
+  w = w3;
+  let w4 = check_equal_i64(mut out, w, "neq", 42, 7);
+  if w4 > w { bad = bad + 1; }
+  w = w4;
+  w = put_check_summary(mut out, w, 4, bad);
+  print(buf[0..k], out[0..w]);
+}

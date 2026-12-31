@@ -589,6 +589,84 @@ fn main() {
 
 Proven: exact output bytes and lengths for `put_left_pad`, `put_right_pad`, `put_center`, and `put_sign` when `out` has room; exact output length for `put_grouped_digits` when `out` has room; width and buffer bounds for `put_signed_padded`, `put_number_grouped`, and `put_decimal_fixed`.
 
+## lines: splitting text into lines
+
+Splits byte slices `(t, from, to)` on `\n` (10) and `\r\n` (13, 10), keeping a final line without a terminator.
+
+| Function | What it gives |
+|---|---|
+| `line_end(t, from, to)` | end index of the line content starting at `from` (excludes `\n` or `\r\n`) |
+| `line_next(t, end, to)` | advances past `\r\n` (+2) or `\n` (+1), else returns `end` |
+| `line_count(t, from, to)` | number of lines in `t[from..to]` (0 for empty; trailing newline does not add an empty line) |
+| `line_split_into(t, from, to, mut starts, mut ends)` | fills `(starts[i], ends[i])` for each line up to `min(starts.len, ends.len)` |
+
+```arcp file=lines.arcp
+use "library/lines.arcp";
+
+fn main() {
+  let mut doc = "one\ntwo|\nthree";
+  doc[7] = 13;
+  let mut s = [0u64; 4];
+  let mut e = [0u64; 4];
+  let n = line_split_into(doc, 0, doc.len, mut s, mut e);
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n and n <= s.len and n <= e.len
+    invariant forall i in 0..n: s[i] <= e[i] and e[i] <= doc.len
+    decreases n - k
+  {
+    print(doc[s[k]..e[k]]);
+    k = k + 1;
+  }
+}
+```
+
+```text
+one
+two
+three
+```
+
+Proven: all slice and array bounds, termination, no `\n` inside any returned line content, and exact terminator stepping in `line_next`.
+
+## log: leveled logging and test-runner helpers
+
+Writes leveled log lines into a byte buffer (for printing to error or standard output) and provides small test-runner helpers.
+
+Levels: `LOG_DEBUG` (0), `LOG_INFO` (1), `LOG_WARN` (2), `LOG_ERROR` (3).
+
+| Function | What it gives |
+|---|---|
+| `log_level_name(mut out, at, level)` | writes `DEBUG`, `INFO`, `WARN`, or `ERROR` |
+| `log_line(mut out, at, min_level, level, msg, from, to)` | writes `[LEVEL] <msg>\n` if `level >= min_level`, else leaves `out` unchanged |
+| `log_kv(mut out, at, min_level, level, msg, key, val)` | writes `[LEVEL] <msg> <key>=<val>\n` if `level >= min_level` |
+| `check_equal_bytes(mut out, at, name, expected, exp_from, exp_to, got, got_from, got_to)` | appends `FAIL` line to `out` on mismatch, else returns `at` unchanged |
+| `check_equal_i64(mut out, at, name, expected, got)` | appends `FAIL` line to `out` on mismatch, else returns `at` unchanged |
+| `put_check_summary(mut out, at, total, failed)` | writes `<passed>/<total> passed, <failed> failed\n` into `out` |
+
+```arcp file=log.arcp
+use "library/log.arcp";
+
+fn main() {
+  let mut buf = [0u8; 128];
+  let mut k: u64 = 0;
+  k = log_line(mut buf, k, LOG_INFO, LOG_DEBUG, "skip", 0, 4);
+  k = log_kv(mut buf, k, LOG_INFO, LOG_WARN, "retry", "n", 2);
+  let k2 = check_equal_i64(mut buf, k, "sum", 5, 2 + 3);
+  let bad: u64 = if k2 > k { 1 } else { 0 };
+  k = put_check_summary(mut buf, k2, 1, bad);
+  print(buf[0..k]);
+}
+```
+
+```text
+[WARN] retry n=2
+1/1 passed, 0 failed
+
+```
+
+Proven: all buffer bounds, exact level names when room fits, filtering (`level < min_level` leaves `out` unchanged and returns `at`), exact byte equality semantics for `check_equal_bytes` and `check_equal_i64` (equal inputs leave `out` unchanged and return `at`), and `failed <= total` in `put_check_summary`.
+
 ## json: reading and writing JSON
 
 `library/json.arcp` parses JSON (RFC 8259: objects, arrays, strings with escapes including `\uXXXX` and surrogate pairs, numbers, `true`, `false`, `null`, white space) into flat parallel arrays using an explicit stack instead of recursion.

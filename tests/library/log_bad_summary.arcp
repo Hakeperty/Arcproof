@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/log.arcp";
+
+fn main() {
+  let mut out = [0u8; 64];
+  let _ = put_check_summary(mut out, 0, 2, 5);
+}
