@@ -1,0 +1,16 @@
+// expect: refused AP0303
+// Something thrown upwards goes up first, so it is not always lower after a step.
+use "library/motion.arcp";
+
+fn lower(speed: i64) -> (r: i64)
+  requires -50 <= speed and speed <= 50
+  ensures r >= 0
+{
+  let m = motion_step(Motion {
+    place: 0, speed: speed }, 3, 100);
+    return m.place;
+  }
+
+  fn main() {
+    print(lower(1));
+  }

@@ -1,0 +1,117 @@
+// Moving things in games, in whole numbers: speeding up and slowing down, falling, and bouncing between two walls. The same start gives the
+// same way on every computer, because nothing is rounded in secret.
+//
+// A place is counted in parts of a pixel, MOTION_UNIT of them for one, so that slow things can move less than a pixel in a step. A speed is
+// how many parts it goes in one step, and a pull is how much the speed changes in one step. Each function is for one direction: call it once
+// for x and once for y.
+
+// So many parts are one pixel.
+const MOTION_UNIT: i64 = 256;
+
+// No place, speed or pull may be more than this from 0. It is about 4 billion pixels.
+const MOTION_MOST: i64 = 1_000_000_000_000;
+
+struct Motion {
+  place: i64,
+    speed: i64,
+    }
+
+// The pixel of a place. Also below 0 it is the one to the left, so nothing jumps at 0.
+fn motion_pixel(place: i64) -> (r: i64)
+  ensures MOTION_UNIT * r <= place and place < MOTION_UNIT * r + MOTION_UNIT
+{
+  let q = place / MOTION_UNIT;
+  if place % MOTION_UNIT < 0 { return q - 1; }
+  return q;
+}
+
+// A speed, but not faster than most in both directions.
+fn motion_limit(speed: i64, most: i64) -> (r: i64)
+  requires 0 <= most and most <= MOTION_MOST
+  ensures r == (if speed > most { most } else { if speed < -most { -most } else { speed } })
+{
+  if speed > most { return most; }
+  if speed < -most { return -most; }
+  return speed;
+}
+
+// Brings a value nearer to its goal by at most `change`, and never past it: for speeding up, for braking (goal 0), and for a camera.
+fn motion_toward(value: i64, goal: i64, change: i64) -> (r: i64)
+  requires -MOTION_MOST <= value and value <= MOTION_MOST and -MOTION_MOST <= goal and goal <= MOTION_MOST
+  requires 0 <= change and change <= MOTION_MOST
+  ensures value <= goal implies r == (if goal - value <= change { goal } else { value + change })
+  ensures value >= goal implies r == (if value - goal <= change { goal } else { value - change })
+{
+  if value < goal {
+    if goal - value <= change { return goal; }
+    return value + change;
+  }
+  if value - goal <= change { return goal; }
+  return value - change;
+}
+
+// One step of something that is pulled, such as a thing that falls: first the speed changes, up to most, and then it moves.
+fn motion_step(m: Motion, pull: i64, most: i64) -> (r: Motion)
+  requires -4_000_000_000_000_000_000 <= m.place and m.place <= 4_000_000_000_000_000_000 and -MOTION_MOST <= m.speed and m.speed <= MOTION_MOST
+  requires -MOTION_MOST <= pull and pull <= MOTION_MOST and 0 <= most and most <= MOTION_MOST
+  ensures r.speed == (if m.speed + pull > most { most } else { if m.speed + pull < -most { -most } else { m.speed + pull } })
+  ensures r.place == m.place + r.speed
+{
+  let speed = motion_limit(m.speed + pull, most);
+  return Motion {
+    place: m.place + speed, speed: speed }
+  ;
+}
+
+// The farthest that something gets in all these steps.
+fn motion_farther(steps: i64, most: i64) -> (r: bool)
+  requires 0 <= steps and steps < 1_000_000 and 0 <= most and most <= MOTION_MOST
+  ensures (steps + 1) * most == steps * most + most
+  ensures 0 <= steps * most and steps * most <= 1_000_000_000_000_000_000
+  ensures 0 <= (steps + 1) * most and (steps + 1) * most <= 1_000_000_000_000_000_000
+{
+  return true;
+}
+
+// Many steps of the same pull. However strong it is, the thing is never faster than most, and never farther than steps * most from its start.
+fn motion_steps(m: Motion, pull: i64, most: i64, steps: i64) -> (r: Motion)
+  requires -MOTION_MOST <= m.place and m.place <= MOTION_MOST and -most <= m.speed and m.speed <= most
+  requires -MOTION_MOST <= pull and pull <= MOTION_MOST and 0 <= most and most <= MOTION_MOST
+  requires 0 <= steps and steps <= 1_000_000
+  ensures -most <= r.speed and r.speed <= most
+  ensures m.place - steps * most <= r.place and r.place <= m.place + steps * most
+  ensures (pull >= 0 implies r.speed >= m.speed) and (pull <= 0 implies r.speed <= m.speed)
+{
+  let mut now = m;
+  let mut k: i64 = 0;
+  while k < steps
+    invariant 0 <= k and k <= steps
+    invariant -most <= now.speed and now.speed <= most
+    invariant (pull >= 0 implies now.speed >= m.speed) and (pull <= 0 implies now.speed <= m.speed)
+    invariant m.place - k * most <= now.place and now.place <= m.place + k * most
+    invariant 0 <= k * most and k * most <= 1_000_000_000_000_000_000
+    decreases steps - k
+  {
+    let ok = motion_farther(k, most);
+    now = motion_step(now, pull, most);
+    k += 1;
+  }
+  return now;
+}
+
+// One step between two walls at low and high. What would go past a wall comes back from it by the same amount, and flies the other way.
+fn motion_bounce(m: Motion, low: i64, high: i64) -> (r: Motion)
+  requires -MOTION_MOST <= low and low <= m.place and m.place <= high and high <= MOTION_MOST
+  requires low - high <= m.speed and m.speed <= high - low
+  ensures low <= r.place and r.place <= high
+  ensures (low <= m.place + m.speed and m.place + m.speed <= high) implies r.place == m.place + m.speed and r.speed == m.speed
+  ensures m.place + m.speed > high implies r.place - high == high - (m.place + m.speed) and r.speed == -m.speed
+  ensures m.place + m.speed < low implies r.place - low == low - (m.place + m.speed) and r.speed == -m.speed
+{
+  let next = m.place + m.speed;
+  if next > high { return Motion { place: high - (next - high), speed: -m.speed }; }
+  if next < low { return Motion { place: low + (low - next), speed: -m.speed }; }
+  return Motion {
+    place: next, speed: m.speed }
+  ;
+}

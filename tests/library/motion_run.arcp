@@ -1,0 +1,54 @@
+// expect: proven
+// Pixels, falling and bouncing. The numbers come from closed formulas in Python.
+use "library/motion.arcp";
+
+fn bounces(start: i64, speed: i64, high: i64, steps: u64) -> (r: i64)
+  requires 0 <= start and start <= high and high <= 10000 and -high <= speed and speed <= high
+{
+  let mut m = Motion {
+    place: start, speed: speed }
+  ;
+  let mut k: u64 = 0;
+  while k < steps
+    invariant 0 <= m.place and m.place <= high and -high <= m.speed and m.speed <= high
+    decreases steps - k
+  {
+    m = motion_bounce(m, 0, high);
+    k += 1;
+  }
+  return m.place;
+}
+
+fn fall(steps: i64) -> (r: Motion)
+  requires 0 <= steps and steps <= 100
+{
+  return motion_steps(Motion {
+    place: 0, speed: 0 }, 3, 100, steps);
+  }
+
+  fn main() {
+    print(motion_pixel(-513));
+    print(motion_pixel(-512));
+    print(motion_pixel(-257));
+    print(motion_pixel(-256));
+    print(motion_pixel(-1));
+    print(motion_pixel(0));
+    print(motion_pixel(255));
+    print(motion_pixel(256));
+    let f0 = fall(0);
+    print(f0.place, " ", f0.speed);
+    let f1 = fall(1);
+    print(f1.place, " ", f1.speed);
+    let f10 = fall(10);
+    print(f10.place, " ", f10.speed);
+    let f33 = fall(33);
+    print(f33.place, " ", f33.speed);
+    let f34 = fall(34);
+    print(f34.place, " ", f34.speed);
+    let f60 = fall(60);
+    print(f60.place, " ", f60.speed);
+    print(bounces(100, 777, 5000, 1), " ", bounces(100, 777, 5000, 2), " ", bounces(100, 777, 5000, 7), " ", bounces(100, 777, 5000, 1000), " ", bounces(100, 777, 5000, 100000));
+    print(bounces(0, 1, 3, 1), " ", bounces(0, 1, 3, 2), " ", bounces(0, 1, 3, 7), " ", bounces(0, 1, 3, 1000), " ", bounces(0, 1, 3, 100000));
+    print(bounces(10, 64, 64, 1), " ", bounces(10, 64, 64, 2), " ", bounces(10, 64, 64, 7), " ", bounces(10, 64, 64, 1000), " ", bounces(10, 64, 64, 100000));
+    print(bounces(17, -999, 1234, 1), " ", bounces(17, -999, 1234, 2), " ", bounces(17, -999, 1234, 7), " ", bounces(17, -999, 1234, 1000), " ", bounces(17, -999, 1234, 100000));
+  }

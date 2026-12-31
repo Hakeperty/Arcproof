@@ -328,6 +328,46 @@ A number has at most 60 bytes. That it is the right one is proven in the helpers
 
 **Tested, not proven:** that every right number is accepted. Proven is that what is accepted is a number, and `read_digits` stops only where the number gets too large.
 
+## motion: speeding up, falling, bouncing
+
+Small steps for moving things in games, in whole numbers. The same start gives the same way on every computer, which a replay or a game over a network needs. Places are counted in parts of a pixel, 256 (`MOTION_UNIT`) for one, and a speed is how many parts it goes in one step. Call each function once for x and once for y.
+
+| Function | What it does |
+|---|---|
+| `motion_step(m, pull, most)` | one step: the speed changes by `pull`, to at most `most` in both directions, and then the place changes by the speed. `m` is a `Motion { place, speed }` |
+| `motion_steps(m, pull, most, steps)` | many such steps |
+| `motion_toward(value, goal, change)` | nearer to the goal by at most `change`, never past it: for speeding up, for braking (goal 0), for a camera that follows |
+| `motion_limit(speed, most)` | the speed, but not faster than `most` in both directions |
+| `motion_bounce(m, low, high)` | one step between two walls: what would go past a wall comes back by the same amount |
+| `motion_pixel(place)` | the pixel of a place, rounded down, also below 0 |
+
+```arcp file=motion.arcp
+use "library/motion.arcp";
+
+fn main() {
+  let mut ball = Motion { place: 0, speed: 0 };
+  let mut k: u64 = 0;
+  while k < 4
+    invariant -5120 <= ball.speed and ball.speed <= 5120
+    invariant -5120 * k <= ball.place and ball.place <= 5120 * k
+    decreases 4 - k
+  {
+    ball = motion_step(ball, 200, 5120);
+    print("pixel ", motion_pixel(ball.place), ", speed ", ball.speed);
+    k += 1;
+  }
+}
+```
+
+```text
+pixel 0, speed 200
+pixel 2, speed 400
+pixel 4, speed 600
+pixel 7, speed 800
+```
+
+**Proven**: exactly what each single step does, that a bouncing thing is always between its walls and keeps its speed, and that `steps` steps never go farther than `steps * most`. **Tested, not proven:** the exact place after `motion_steps`. To move among walls instead of only between two, give the way of a step to `box_slide_x` and `box_slide_y` of `library/boxes.arcp`.
+
 ## files: why it failed
 
 `error_text(code)` gives the reason in words, with zeros behind it, for a number below 0 from `read_file`, `write_file`, `replace_file` or `write_program`.

@@ -1,0 +1,9 @@
+// expect: refused AP0302
+// The ball starts behind the wall.
+use "library/motion.arcp";
+
+fn main() {
+  let m = motion_bounce(Motion {
+    place: 11, speed: 1 }, 0, 10);
+    print(m.place);
+  }

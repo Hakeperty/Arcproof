@@ -1,0 +1,9 @@
+// expect: refused AP0302
+// Faster than the room is wide: it could hit both walls in one step.
+use "library/motion.arcp";
+
+fn main() {
+  let m = motion_bounce(Motion {
+    place: 5, speed: 11 }, 0, 10);
+    print(m.place);
+  }
