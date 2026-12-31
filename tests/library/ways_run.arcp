@@ -1,0 +1,101 @@
+// expect: proven
+// 400 graphs with 12 points. The sums were worked out by another program. The search with a heap has to be right by itself each time,
+// and the slow search has to agree with it.
+use "library/ways.arcp";
+use "library/graph.arcp";
+
+fn next_random(x: u64) -> (r: u64)
+  requires x < 2147483648
+  ensures r < 2147483648
+{
+  return (x * 1103515245 + 12345) % 2147483648;
+}
+
+fn make(seed: u64, most: u64, mut from: [u64; 40], mut to: [u64; 40], mut weight: [u64; 40]) -> (m: u64)
+  requires seed < 2147483648 and 0 < most and most <= 1000
+  ensures m <= 40
+  ensures forall e in 0..m: from[e] < 12 and to[e] < 12
+  ensures forall e in 0..m: 1 <= weight[e] and weight[e] <= WAYS_MOST
+  ensures forall i in 0..m, j in 0..m: i <= j implies from[i] <= from[j]
+{
+  let mut m: u64 = 0;
+  let mut k: u64 = 0;
+  let mut x = seed;
+  while k < 144
+    invariant k <= 144 and m <= 40 and x < 2147483648
+    invariant forall e in 0..m: from[e] < 12 and to[e] < 12
+    invariant forall e in 0..m: 1 <= weight[e] and weight[e] <= WAYS_MOST
+    invariant forall e in 0..m: from[e] <= k / 12
+    invariant forall i in 0..m, j in 0..m: i <= j implies from[i] <= from[j]
+    decreases 144 - k
+  {
+    x = next_random(x);
+    let r = x / 65536;
+    if r % 5 == 0 and m < 40 {
+      from[m] = k / 12;
+      to[m] = k % 12;
+      weight[m] = 1 + (r / 5) % most;
+      m += 1;
+    }
+    k += 1;
+  }
+  return m;
+}
+
+fn main() {
+  let mut from = [0u64; 40];
+  let mut to = [0u64; 40];
+  let mut weight = [0u64; 40];
+  let mut start = [0u64; 13];
+  let mut dist = [0u64; 12];
+  let mut via = [0u64; 12];
+  let mut edge = [0u64; 40];
+  let mut keys = [0u64; 41];
+  let mut vals = [0u64; 41];
+  let mut slow = [0u64; 12];
+  let mut path = [0u64; 12];
+  let mut points = [0u64; 12];
+  let mut at = [0u64; 12];
+  let mut g: u64 = 0;
+  let mut wrong: u64 = 0;
+  let mut reached: u64 = 0;
+  let mut sum: u64 = 0;
+  while g < 400
+    invariant g <= 400 and wrong <= g * 100 and reached <= g * 12 and sum < 1000003
+    decreases 400 - g
+  {
+    let m = make(g * 7919 + 1, if g % 2 == 0 { 6 } else { 1000 }, mut from, mut to, mut weight);
+    graph_starts(from, m, 12, mut start);
+    let source = g % 12;
+    let steps = ways_try(from, to, weight, m, start, 12, source, mut dist, mut via, mut keys, mut vals);
+    let right = ways_right(from, to, weight, m, 12, source, dist, via, mut edge);
+    if not right { wrong += 1; }
+    ways_slow(from, to, weight, m, start, 12, source, mut slow, mut via, mut edge, mut keys, mut vals);
+    ways_distances(from, to, weight, m, start, 12, source, mut dist, mut via, mut edge, mut keys, mut vals);
+    let mut v: u64 = 0;
+    while v < 12
+      invariant v <= 12 and wrong <= g * 100 + 1 + v * 2 and reached <= g * 12 + v and sum < 1000003
+      decreases 12 - v
+    {
+      if slow[v] != dist[v] { wrong += 1; }
+      if dist[v] != GRAPH_FAR {
+        reached += 1;
+        sum = (sum * 31 + dist[v] % 1000003) % 1000003;
+        let r = ways_path(from, to, weight, m, 12, source, dist, via, edge, v, mut path, mut points, mut at);
+        let mut long: u64 = 0;
+        let mut i: u64 = 0;
+        while i < r
+          invariant i <= r and long <= i * WAYS_MOST
+          decreases r - i
+        {
+          long += weight[path[i]];
+          i += 1;
+        }
+        if long != dist[v] { wrong += 1; }
+      }
+      v += 1;
+    }
+    g += 1;
+  }
+  print("wrong ", wrong, ", reached ", reached, ", sum ", sum);
+}

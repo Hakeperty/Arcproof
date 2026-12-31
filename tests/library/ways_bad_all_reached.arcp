@@ -1,0 +1,22 @@
+// expect: refused AP0303
+// Not every point can be reached.
+use "library/ways.arcp";
+use "library/graph.arcp";
+
+fn all(from: [u64; 40], to: [u64; 40], weight: [u64; 40], m: u64, start: [u64; 11], n: u64, v: u64) -> (d: u64)
+  requires m <= 40 and 0 < n and n <= 10
+  requires forall k in 0..m: from[k] < n and to[k] < n
+  requires forall k in 0..m: 1 <= weight[k] and weight[k] <= 100
+  requires forall x in 0..n + 1: start[x] <= m
+  requires forall x in 0..n + 1, k in 0..m: (k < start[x]) == (from[k] < x)
+  requires v < n
+  ensures d != GRAPH_FAR
+{
+  let mut dist = [0u64; 10];
+  let mut via = [0u64; 10];
+  let mut edge = [0u64; 40];
+  let mut keys = [0u64; 41];
+  let mut vals = [0u64; 41];
+  ways_distances(from, to, weight, m, start, n, 0, mut dist, mut via, mut edge, mut keys, mut vals);
+  return dist[v];
+}

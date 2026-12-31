@@ -1,0 +1,480 @@
+// Shortest ways in a graph whose edges have a length (Dijkstra). The graph is made as for `graph.arcp`: see `graph_starts` there.
+//
+// The search with a heap is fast, and nothing is proven about it. When it is done, one look at every edge and every point tells whether its
+// answer is right, and only that is believed. If the answer were wrong, a slower search would run that is proven from start to end. So the
+// result is always right, and only the speed rests on the heap.
+use "graph.arcp";
+use "heap.arcp";
+
+// The longest edge, and the largest number of points, so that no way gets too long for a u64.
+const WAYS_MOST: u64 = 1_000_000_000_000;
+const WAYS_POINTS: u64 = 10_000_000;
+
+// ---- the fast search ----
+
+// Dijkstra with a heap. Promises nothing.
+fn ways_try(from: [u64], to: [u64], weight: [u64], m: u64, start: [u64], n: u64, source: u64, mut dist: [u64], mut via: [u64], mut keys: [u64], mut vals: [u64]) -> (steps: u64)
+  requires m <= from.len and m <= to.len and m <= weight.len and n < start.len and n <= dist.len and n <= via.len
+  requires source < n and m < keys.len and m < vals.len
+{
+  graph_fill(mut dist, n, GRAPH_FAR);
+  dist[source] = 0;
+  let mut size = heap_push(mut keys, mut vals, 0, 0, source);
+  let mut left = m;
+  let mut more = true;
+  while more
+    invariant left <= m
+    invariant size <= keys.len and size <= vals.len
+    invariant forall i in 1..size: keys[(i - 1) / 2] <= keys[i]
+    invariant more implies size > 0
+    decreases left + size + (if more { 1 } else { 0 })
+  {
+    let d = keys[0];
+    let v = vals[0];
+    size = heap_pop(mut keys, mut vals, size);
+    if v < n {
+      if dist[v] == d {
+        let all = left + size;
+        let mut e = start[v];
+        while e < start[v + 1] and e < m and left > 0
+          invariant left <= m and left + size <= all
+          invariant size <= keys.len and size <= vals.len
+          invariant forall i in 1..size: keys[(i - 1) / 2] <= keys[i]
+          decreases m - e
+        {
+          let w = to[e];
+          if w < n and d <= WAYS_POINTS * WAYS_MOST and weight[e] <= WAYS_MOST and size < keys.len and size < vals.len {
+            let new = d + weight[e];
+            if new < dist[w] {
+              dist[w] = new;
+              via[w] = e;
+              size = heap_push(mut keys, mut vals, size, new, w);
+              left -= 1;
+            }
+          }
+          e += 1;
+        }
+      }
+    }
+    more = size > 0;
+  }
+  return m - left;
+}
+
+// ---- is the answer right? ----
+
+// Looks at every edge and every point. When the result is true, dist and via are exact, and edge has the distance of where each edge starts.
+fn ways_right(from: [u64], to: [u64], weight: [u64], m: u64, n: u64, source: u64, dist: [u64], via: [u64], mut edge: [u64]) -> (r: bool)
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n <= WAYS_POINTS
+  requires n <= dist.len and n <= via.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall e in 0..m: 1 <= weight[e] and weight[e] <= WAYS_MOST
+  requires source < n
+  ensures r implies dist[source] == 0
+  ensures r implies forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= WAYS_POINTS * WAYS_MOST
+  ensures r implies forall e in 0..m, v in 0..n: from[e] == v implies edge[e] == dist[v]
+  ensures r implies forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  ensures r implies forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  ensures r implies forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+{
+  if dist[source] != 0 { return false; }
+  let mut k: u64 = 0;
+  while k < n
+    invariant k <= n
+    invariant forall v in 0..k: dist[v] == GRAPH_FAR or dist[v] <= WAYS_POINTS * WAYS_MOST
+    decreases n - k
+  {
+    if dist[k] != GRAPH_FAR and dist[k] > WAYS_POINTS * WAYS_MOST { return false; }
+    k += 1;
+  }
+  k = 0;
+  while k < m
+    invariant k <= m
+    invariant forall e in 0..k, v in 0..n: from[e] == v implies edge[e] == dist[v]
+    invariant forall e in 0..k, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+    decreases m - k
+  {
+    let d = dist[from[k]];
+    edge[k] = d;
+    if d != GRAPH_FAR {
+      if d > WAYS_POINTS * WAYS_MOST { return false; }
+      if dist[to[k]] > d + weight[k] { return false; }
+    }
+    k += 1;
+  }
+  k = 0;
+  while k < n
+    invariant k <= n
+    invariant forall v in 0..k: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+    invariant forall v in 0..k, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+    decreases n - k
+  {
+    if k != source and dist[k] != GRAPH_FAR {
+      let e = via[k];
+      if e >= m { return false; }
+      if to[e] != k or edge[e] == GRAPH_FAR { return false; }
+      if edge[e] > 18000000000000000000 { return false; }
+      if edge[e] + weight[e] != dist[k] { return false; }
+    }
+    k += 1;
+  }
+  return true;
+}
+
+// ---- the slow search, proven from start to end ----
+
+// The place in q of the nearest point that is not done: the points at q[c..n] are not.
+fn ways_nearest(dist: [u64], q: [u64], at: [u64], n: u64, c: u64) -> (r: u64)
+  requires n <= dist.len and n <= q.len and n <= at.len and c < n
+  requires forall v in 0..n: at[v] < n
+  requires forall i in 0..n: q[i] < n
+  requires forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures r < n and c <= at[r]
+  ensures forall v in 0..n: at[v] >= c implies dist[r] <= dist[v]
+{
+  let mut k = c + 1;
+  let mut r = q[c];
+  while k < n
+    invariant c < k and k <= n and r < n and c <= at[r] and at[r] < k
+    invariant forall v in 0..n: (at[v] >= c and at[v] < k) implies dist[r] <= dist[v]
+    decreases n - k
+  {
+    let v = q[k];
+    if dist[v] < dist[r] { r = v; }
+    k += 1;
+  }
+  return r;
+}
+
+// One edge of x, the point that gets done now.
+fn ways_edge(from: [u64], to: [u64], weight: [u64], m: u64, start: [u64], n: u64, source: u64, mut dist: [u64], mut via: [u64], mut edge: [u64], at: [u64], c: u64, x: u64, level: u64, k: u64)
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n <= WAYS_POINTS and n <= dist.len and n <= via.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall e in 0..m: 1 <= weight[e] and weight[e] <= WAYS_MOST
+  requires n <= at.len and source < n and c < n and x < n and at[x] == c and k < m and from[k] == x
+  requires dist[x] == level and level <= c * WAYS_MOST
+  requires dist[source] == 0
+  requires forall v in 0..n: at[v] < c implies dist[v] <= level
+  requires forall v in 0..n: at[v] >= c implies dist[v] >= level
+  requires forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= (c + 1) * WAYS_MOST
+  requires forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  requires forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  requires forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+  requires forall e in 0..m, v in 0..n: (from[e] == v and at[v] < c) implies edge[e] == dist[v]
+  requires forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] <= c
+  requires forall e in 0..m: (from[e] == x and e < k) implies edge[e] == level
+  requires forall e in 0..m: (from[e] == x and e >= k) implies edge[e] == GRAPH_FAR
+  ensures dist[x] == level
+  ensures dist[source] == 0
+  ensures forall v in 0..n: at[v] < c implies dist[v] <= level
+  ensures forall v in 0..n: at[v] >= c implies dist[v] >= level
+  ensures forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= (c + 1) * WAYS_MOST
+  ensures forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  ensures forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  ensures forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+  ensures forall e in 0..m, v in 0..n: (from[e] == v and at[v] < c) implies edge[e] == dist[v]
+  ensures forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] <= c
+  ensures forall e in 0..m: (from[e] == x and e < k + 1) implies edge[e] == level
+  ensures forall e in 0..m: (from[e] == x and e >= k + 1) implies edge[e] == GRAPH_FAR
+{
+  let w = to[k];
+  edge[k] = level;
+  let new = level + weight[k];
+  if new < dist[w] {
+    dist[w] = new;
+    via[w] = k;
+  }
+}
+
+// All edges of x, which makes x done.
+fn ways_point(from: [u64], to: [u64], weight: [u64], m: u64, start: [u64], n: u64, source: u64, mut dist: [u64], mut via: [u64], mut edge: [u64], at: [u64], c: u64, x: u64, level: u64)
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n < start.len and n <= WAYS_POINTS
+  requires n <= dist.len and n <= via.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall e in 0..m: 1 <= weight[e] and weight[e] <= WAYS_MOST
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  requires n <= at.len and source < n and c < n and x < n and at[x] == c
+  requires forall v in 0..n: at[v] == c implies v == x
+  requires dist[x] == level and level <= c * WAYS_MOST
+  requires dist[source] == 0
+  requires forall v in 0..n: at[v] < c implies dist[v] <= level
+  requires forall v in 0..n: at[v] >= c implies dist[v] >= level
+  requires forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= (c + 1) * WAYS_MOST
+  requires forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  requires forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  requires forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+  requires forall e in 0..m, v in 0..n: (from[e] == v and at[v] < c) implies edge[e] == dist[v]
+  requires forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] < c
+  ensures dist[x] == level
+  ensures dist[source] == 0
+  ensures forall v in 0..n: at[v] < c implies dist[v] <= level
+  ensures forall v in 0..n: at[v] >= c implies dist[v] >= level
+  ensures forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= (c + 1) * WAYS_MOST
+  ensures forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  ensures forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  ensures forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+  ensures forall e in 0..m, v in 0..n: (from[e] == v and at[v] <= c) implies edge[e] == dist[v]
+  ensures forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] <= c
+{
+  let mut k = start[x];
+  while k < start[x + 1]
+    invariant start[x] <= k and (k <= start[x + 1] or k == start[x])
+    invariant dist[x] == level
+    invariant dist[source] == 0
+    invariant forall v in 0..n: at[v] < c implies dist[v] <= level
+    invariant forall v in 0..n: at[v] >= c implies dist[v] >= level
+    invariant forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= (c + 1) * WAYS_MOST
+    invariant forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+    invariant forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+    invariant forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+    invariant forall e in 0..m, v in 0..n: (from[e] == v and at[v] < c) implies edge[e] == dist[v]
+    invariant forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] <= c
+    invariant forall e in 0..m: (from[e] == x and e < k) implies edge[e] == level
+    invariant forall e in 0..m: (from[e] == x and e >= k) implies edge[e] == GRAPH_FAR
+    decreases m - k
+  {
+    ways_edge(from, to, weight, m, start, n, source, mut dist, mut via, mut edge, at, c, x, level, k);
+    k += 1;
+  }
+}
+
+// Puts x at place c of the order.
+fn ways_take(from: [u64], edge: [u64], m: u64, mut q: [u64], mut at: [u64], n: u64, c: u64, x: u64)
+  requires m <= from.len and m <= edge.len and n <= q.len and n <= at.len and c < n and x < n and c <= at[x]
+  requires forall v in 0..n: at[v] < n
+  requires forall i in 0..n: q[i] < n
+  requires forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  requires forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] < c
+  ensures forall v in 0..n: at[v] < n
+  ensures forall i in 0..n: q[i] < n
+  ensures forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] < c
+  ensures at[x] == c
+  ensures forall v in 0..n: at[v] == c implies v == x
+  ensures forall i in 0..c: q[i] == old(q)[i]
+  ensures forall v in 0..n: (at[v] < c) == (old(at)[v] < c)
+{
+  let p = at[x];
+  let y = q[c];
+  q[p] = y;
+  at[y] = p;
+  q[c] = x;
+  at[x] = c;
+}
+
+// Makes the next point done: a nearest one that is not done. A point that cannot be reached has nothing to offer.
+fn ways_step(from: [u64], to: [u64], weight: [u64], m: u64, start: [u64], n: u64, source: u64, mut dist: [u64], mut via: [u64], mut edge: [u64], mut q: [u64], mut at: [u64], c: u64, before: u64) -> (level: u64)
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n < start.len and n <= WAYS_POINTS
+  requires n <= dist.len and n <= via.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall e in 0..m: 1 <= weight[e] and weight[e] <= WAYS_MOST
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  requires n <= q.len and n <= at.len and source < n and c < n
+  requires forall v in 0..n: at[v] < n
+  requires forall i in 0..n: q[i] < n
+  requires forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  requires dist[source] == 0
+  requires forall v in 0..n: at[v] < c implies dist[v] <= before
+  requires forall v in 0..n: at[v] >= c implies dist[v] >= before
+  requires forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= c * WAYS_MOST
+  requires forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  requires forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  requires forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+  requires forall e in 0..m, v in 0..n: (from[e] == v and at[v] < c) implies edge[e] == dist[v]
+  requires forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] < c
+  ensures forall v in 0..n: at[v] < n
+  ensures forall i in 0..n: q[i] < n
+  ensures forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+  ensures dist[source] == 0
+  ensures forall v in 0..n: at[v] < c + 1 implies dist[v] <= level
+  ensures forall v in 0..n: at[v] >= c + 1 implies dist[v] >= level
+  ensures forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= (c + 1) * WAYS_MOST
+  ensures forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  ensures forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  ensures forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+  ensures forall e in 0..m, v in 0..n: (from[e] == v and at[v] < c + 1) implies edge[e] == dist[v]
+  ensures forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] < c + 1
+{
+  let x = ways_nearest(dist, q, at, n, c);
+  let level = dist[x];
+  ways_take(from, edge, m, mut q, mut at, n, c, x);
+  if level != GRAPH_FAR {
+    ways_point(from, to, weight, m, start, n, source, mut dist, mut via, mut edge, at, c, x, level);
+  }
+  return level;
+}
+
+// The same answer, by looking at all points that are not done for each one that gets done.
+fn ways_slow(from: [u64], to: [u64], weight: [u64], m: u64, start: [u64], n: u64, source: u64, mut dist: [u64], mut via: [u64], mut edge: [u64], mut q: [u64], mut at: [u64])
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n < start.len and n <= WAYS_POINTS
+  requires n <= dist.len and n <= via.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall e in 0..m: 1 <= weight[e] and weight[e] <= WAYS_MOST
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  requires n <= q.len and n <= at.len and source < n
+  ensures dist[source] == 0
+  ensures forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= WAYS_POINTS * WAYS_MOST
+  ensures forall e in 0..m, v in 0..n: from[e] == v implies edge[e] == dist[v]
+  ensures forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  ensures forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  ensures forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+{
+  graph_fill(mut dist, n, GRAPH_FAR);
+  graph_fill(mut edge, m, GRAPH_FAR);
+  graph_identity(mut q, mut at, n);
+  dist[source] = 0;
+  let mut level: u64 = 0;
+  let mut c: u64 = 0;
+  while c < n
+    invariant c <= n
+    invariant forall v in 0..n: at[v] < n
+    invariant forall i in 0..n: q[i] < n
+    invariant forall i in 0..n, v in 0..n: (q[i] == v) == (at[v] == i)
+    invariant dist[source] == 0
+    invariant forall v in 0..n: at[v] < c implies dist[v] <= level
+    invariant forall v in 0..n: at[v] >= c implies dist[v] >= level
+    invariant forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= c * WAYS_MOST
+    invariant forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+    invariant forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+    invariant forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+    invariant forall e in 0..m, v in 0..n: (from[e] == v and at[v] < c) implies edge[e] == dist[v]
+    invariant forall e in 0..m, v in 0..n: (from[e] == v and edge[e] != GRAPH_FAR) implies at[v] < c
+    decreases n - c
+  {
+    level = ways_step(from, to, weight, m, start, n, source, mut dist, mut via, mut edge, mut q, mut at, c, level);
+    c += 1;
+  }
+}
+
+// ---- for programs ----
+
+// The length of a shortest way from source to each point, or GRAPH_FAR when there is none. `via` is the last edge of such a way.
+// The edges are in order of `from`, and `start` is what graph_starts gave. `edge`, `keys` and `vals` are room to work in; at the end
+// `edge` has the distance of the point where each edge starts.
+//
+// What is promised makes the distances exact. No edge offers a shorter way, so no way is shorter than dist. And each point that is
+// reached has an edge that gives exactly its distance; edges are at least 1 long, so going back over them ends at source.
+fn ways_distances(from: [u64], to: [u64], weight: [u64], m: u64, start: [u64], n: u64, source: u64, mut dist: [u64], mut via: [u64], mut edge: [u64], mut keys: [u64], mut vals: [u64])
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n < start.len and n <= WAYS_POINTS
+  requires n <= dist.len and n <= via.len
+  requires forall e in 0..m: from[e] < n and to[e] < n
+  requires forall e in 0..m: 1 <= weight[e] and weight[e] <= WAYS_MOST
+  requires forall v in 0..n + 1: start[v] <= m
+  requires forall v in 0..n + 1, e in 0..m: (e < start[v]) == (from[e] < v)
+  requires source < n and m < keys.len and m < vals.len and n <= keys.len and n <= vals.len
+  ensures dist[source] == 0
+  ensures forall v in 0..n: dist[v] == GRAPH_FAR or dist[v] <= WAYS_POINTS * WAYS_MOST
+  ensures forall e in 0..m, v in 0..n: from[e] == v implies edge[e] == dist[v]
+  ensures forall e in 0..m, v in 0..n: (to[e] == v and edge[e] != GRAPH_FAR) implies dist[v] <= edge[e] + weight[e]
+  ensures forall v in 0..n: (v != source and dist[v] != GRAPH_FAR) implies via[v] < m
+  ensures forall v in 0..n, e in 0..m: (v != source and dist[v] != GRAPH_FAR and via[v] == e) implies to[e] == v and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[v]
+{
+  let steps = ways_try(from, to, weight, m, start, n, source, mut dist, mut via, mut keys, mut vals);
+  let right = ways_right(from, to, weight, m, n, source, dist, via, mut edge);
+  if not right {
+    ways_slow(from, to, weight, m, start, n, source, mut dist, mut via, mut edge, mut keys, mut vals);
+  }
+}
+
+// The point before x on a shortest way, where the edge via[x] starts; for source it is source.
+fn ways_before(from: [u64], to: [u64], weight: [u64], m: u64, n: u64, source: u64, dist: [u64], via: [u64], edge: [u64], x: u64) -> (y: u64)
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n <= dist.len and n <= via.len and source < n
+  requires forall e in 0..m: from[e] < n
+  requires forall e in 0..m: 1 <= weight[e]
+  requires forall e in 0..m, w in 0..n: from[e] == w implies edge[e] == dist[w]
+  requires forall w in 0..n: (w != source and dist[w] != GRAPH_FAR) implies via[w] < m
+  requires forall w in 0..n, e in 0..m: (w != source and dist[w] != GRAPH_FAR and via[w] == e) implies to[e] == w and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[w]
+  requires x < n and dist[x] != GRAPH_FAR
+  ensures y < n
+  ensures x == source implies y == source
+  ensures x != source implies via[x] < m and from[via[x]] == y and to[via[x]] == x
+  ensures x != source implies dist[y] != GRAPH_FAR and dist[y] < dist[x]
+{
+  if x == source { return x; }
+  let e = via[x];
+  let y = from[e];
+  return y;
+}
+
+// Turns a[0..n] around.
+fn ways_reverse(mut a: [u64], n: u64)
+  requires n <= a.len
+  ensures forall i in 0..n: a[i] == old(a)[n - 1 - i]
+{
+  let mut k: u64 = 0;
+  while k < n / 2
+    invariant k <= n / 2
+    invariant forall i in 0..n: (i < k or i >= n - k) implies a[i] == old(a)[n - 1 - i]
+    invariant forall i in 0..n: (k <= i and i < n - k) implies a[i] == old(a)[i]
+    decreases n / 2 - k
+  {
+    let x = a[k];
+    let y = a[n - 1 - k];
+    a[k] = y;
+    a[n - 1 - k] = x;
+    k += 1;
+  }
+}
+
+// A shortest way backwards: its points from v to source in q[0..r + 1], and its edges in path[0..r].
+fn ways_back(from: [u64], to: [u64], weight: [u64], m: u64, n: u64, source: u64, dist: [u64], via: [u64], edge: [u64], v: u64, mut path: [u64], mut q: [u64], mut at: [u64]) -> (r: u64)
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n <= dist.len and n <= via.len and source < n
+  requires forall e in 0..m: from[e] < n
+  requires forall e in 0..m: 1 <= weight[e]
+  requires forall e in 0..m, w in 0..n: from[e] == w implies edge[e] == dist[w]
+  requires forall w in 0..n: (w != source and dist[w] != GRAPH_FAR) implies via[w] < m
+  requires forall w in 0..n, e in 0..m: (w != source and dist[w] != GRAPH_FAR and via[w] == e) implies to[e] == w and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[w]
+  requires n <= path.len and n <= q.len and n <= at.len and v < n and dist[v] != GRAPH_FAR
+  ensures r < n and q[0] == v and q[r] == source
+  ensures forall i in 0..r: path[i] < m
+  ensures forall i in 0..r, e in 0..m: path[i] == e implies from[e] == q[i + 1] and to[e] == q[i]
+  ensures forall i in 0..r, u in 0..n: q[i] == u implies path[i] == via[u]
+{
+  graph_identity(mut q, mut at, n);
+  ways_take(from, edge, 0, mut q, mut at, n, 0, v);
+  let mut r: u64 = 0;
+  let mut x = v;
+  // Every point so far is at least as far from source as x, so the next one is new, and there are never more than n.
+  while x != source
+    invariant r < n and x < n and dist[x] != GRAPH_FAR and q[0] == v and q[r] == x
+    invariant forall u in 0..n: at[u] < n
+    invariant forall i in 0..n: q[i] < n
+    invariant forall i in 0..n, u in 0..n: (q[i] == u) == (at[u] == i)
+    invariant forall u in 0..n: at[u] <= r implies dist[u] >= dist[x]
+    invariant forall i in 0..r: path[i] < m
+    invariant forall i in 0..r, e in 0..m: path[i] == e implies from[e] == q[i + 1] and to[e] == q[i]
+    invariant forall i in 0..r, u in 0..n: q[i] == u implies path[i] == via[u]
+    decreases n - r
+  {
+    let y = ways_before(from, to, weight, m, n, source, dist, via, edge, x);
+    path[r] = via[x];
+    ways_take(from, edge, 0, mut q, mut at, n, r + 1, y);
+    r += 1;
+    x = y;
+  }
+  return r;
+}
+
+// A shortest way from source to v: its edges in order in path[0..r], and the points on it in points[0..r + 1]. It never has n edges.
+// dist, via and edge are what ways_distances gave; `at` is room to work in. The length of the way is dist[v].
+fn ways_path(from: [u64], to: [u64], weight: [u64], m: u64, n: u64, source: u64, dist: [u64], via: [u64], edge: [u64], v: u64, mut path: [u64], mut points: [u64], mut at: [u64]) -> (r: u64)
+  requires m <= from.len and m <= to.len and m <= weight.len and m <= edge.len and n <= dist.len and n <= via.len and source < n
+  requires forall e in 0..m: from[e] < n
+  requires forall e in 0..m: 1 <= weight[e]
+  requires forall e in 0..m, w in 0..n: from[e] == w implies edge[e] == dist[w]
+  requires forall w in 0..n: (w != source and dist[w] != GRAPH_FAR) implies via[w] < m
+  requires forall w in 0..n, e in 0..m: (w != source and dist[w] != GRAPH_FAR and via[w] == e) implies to[e] == w and edge[e] != GRAPH_FAR and edge[e] + weight[e] == dist[w]
+  requires n <= path.len and n <= points.len and n <= at.len and v < n and dist[v] != GRAPH_FAR
+  ensures r < n and points[0] == source and points[r] == v
+  ensures forall i in 0..r: path[i] < m
+  ensures forall i in 0..r, e in 0..m: path[i] == e implies from[e] == points[i] and to[e] == points[i + 1]
+  ensures forall i in 0..r, u in 0..n: points[i + 1] == u implies path[i] == via[u]
+{
+  let r = ways_back(from, to, weight, m, n, source, dist, via, edge, v, mut path, mut points, mut at);
+  ways_reverse(mut path, r);
+  ways_reverse(mut points, r + 1);
+  return r;
+}
