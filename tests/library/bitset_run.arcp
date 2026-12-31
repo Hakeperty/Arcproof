@@ -1,0 +1,19 @@
+// expect: proven
+use "library/bitset.arcp";
+
+fn main() {
+  let mut a = [false; 5];
+  let mut b = [false; 5];
+  let mut out = [false; 5];
+  bitset_add(mut a, 0);
+  bitset_add(mut a, 2);
+  bitset_add(mut a, 4);
+  bitset_add(mut b, 1);
+  bitset_add(mut b, 2);
+  bitset_union(mut out, a, b);
+  print(bitset_count(a), " ", bitset_count(b), " ", bitset_count(out));
+  bitset_intersect(mut out, a, b);
+  print(bitset_count(out), " ", bitset_has(out, 2), " ", bitset_has(out, 0));
+  bitset_diff(mut out, a, b);
+  print(bitset_count(out), " ", bitset_is_subset(out, a), " ", bitset_equal(out, a));
+}

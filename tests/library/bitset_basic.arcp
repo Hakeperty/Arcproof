@@ -1,0 +1,40 @@
+// expect: proven
+use "library/bitset.arcp";
+
+fn check_ops() -> (ok: bool)
+  ensures ok
+{
+  let mut s = [false; 6];
+  if not bitset_is_empty(s) { return false; }
+  bitset_add(mut s, 1);
+  bitset_add(mut s, 4);
+  if not bitset_has(s, 1) or not bitset_has(s, 4) or bitset_has(s, 2) { return false; }
+  bitset_remove(mut s, 1);
+  if bitset_has(s, 1) or not bitset_has(s, 4) { return false; }
+  bitset_clear(mut s);
+  return bitset_is_empty(s) and bitset_count(s) == 0;
+}
+
+fn check_algebra() -> (ok: bool)
+  ensures ok
+{
+  let mut a = [false; 4];
+  let mut b = [false; 4];
+  let mut u = [false; 4];
+  let mut n = [false; 4];
+  let mut d = [false; 4];
+  bitset_add(mut a, 0);
+  bitset_add(mut a, 2);
+  bitset_add(mut b, 2);
+  bitset_add(mut b, 3);
+  bitset_union(mut u, a, b);
+  bitset_intersect(mut n, a, b);
+  bitset_diff(mut d, a, b);
+  if not bitset_is_subset(n, a) or not bitset_is_subset(a, u) { return false; }
+  if not bitset_equal(u, u) { return false; }
+  return u[0] and not u[1] and u[2] and u[3] and not n[0] and n[2] and d[0] and not d[2];
+}
+
+fn main() {
+  print(check_ops(), " ", check_algebra());
+}

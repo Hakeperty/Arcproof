@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/bitset.arcp";
+
+fn main() {
+  let s = [false; 4];
+  let b = bitset_has(s, 4);
+  print(b);
+}

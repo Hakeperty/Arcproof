@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/bitset.arcp";
+
+fn main() {
+  let mut s = [false; 4];
+  bitset_add(mut s, 4);
+}

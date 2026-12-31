@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/bitset.arcp";
+
+fn main() {
+  let a = [false; 4];
+  let b = [false; 5];
+  let eq = bitset_equal(a, b);
+  print(eq);
+}

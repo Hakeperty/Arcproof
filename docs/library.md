@@ -838,3 +838,47 @@ fn main() {
 ```
 
 Every function carries its full correctness contract and is proven.
+
+## bitset: sets of small numbers
+
+A set of numbers in `0..s.len` backed by a `[bool]` array: element `x` is in the set exactly when `s[x]` is `true`.
+
+| Function | What it gives |
+|---|---|
+| `bitset_clear(mut s)` | removes every element |
+| `bitset_add(mut s, x)` | adds `x`; all other elements stay unchanged |
+| `bitset_remove(mut s, x)` | removes `x`; all other elements stay unchanged |
+| `bitset_has(s, x)` | whether `x` is in `s` |
+| `bitset_is_empty(s)` | whether no element is in `s` |
+| `bitset_count(s)` | number of elements in `s` (`0..=s.len`, with exact empty/full proofs) |
+| `bitset_union(mut out, a, b)` | writes `a[i] or b[i]` into `out[i]` |
+| `bitset_intersect(mut out, a, b)` | writes `a[i] and b[i]` into `out[i]` |
+| `bitset_diff(mut out, a, b)` | writes `a[i] and not b[i]` into `out[i]` |
+| `bitset_is_subset(a, b)` | whether every element of `a` is in `b` |
+| `bitset_equal(a, b)` | whether `a` and `b` hold the exact same elements |
+
+```arcp file=bitset.arcp
+use "library/bitset.arcp";
+
+fn main() {
+  let mut a = [false; 5];
+  let mut b = [false; 5];
+  let mut out = [false; 5];
+  bitset_add(mut a, 0);
+  bitset_add(mut a, 2);
+  bitset_add(mut a, 4);
+  bitset_add(mut b, 1);
+  bitset_add(mut b, 2);
+  bitset_union(mut out, a, b);
+  print(bitset_count(a), " ", bitset_count(b), " ", bitset_count(out));
+  bitset_intersect(mut out, a, b);
+  print(bitset_count(out), " ", bitset_has(out, 2));
+}
+```
+
+```text
+3 2 4
+1 true
+```
+
+**Tested, not proven:** the exact middle value of `bitset_count` (between `1` and `s.len - 1`) is tested by `tests/library/bitset_run.arcp`; bounds and the `0` / `s.len` cases are proven. All other functions carry their full exact contracts and are proven.

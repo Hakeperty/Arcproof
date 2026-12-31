@@ -1,0 +1,169 @@
+// A set of small numbers (0..s.len) backed by a [bool] array.
+// Element x is in the set exactly when s[x] is true.
+
+// Removes every element from the set.
+fn bitset_clear(mut s: [bool])
+  ensures forall i in 0..s.len: not s[i]
+{
+  let mut k: u64 = 0;
+  while k < s.len
+    invariant k <= s.len
+    invariant forall i in 0..k: not s[i]
+    decreases s.len - k
+  {
+    s[k] = false;
+    k = k + 1;
+  }
+}
+
+// Adds x to the set. All other elements stay unchanged.
+fn bitset_add(mut s: [bool], x: u64)
+  requires x < s.len
+  ensures s[x]
+  ensures forall i in 0..s.len: i != x implies s[i] == old(s)[i]
+{
+  s[x] = true;
+}
+
+// Removes x from the set. All other elements stay unchanged.
+fn bitset_remove(mut s: [bool], x: u64)
+  requires x < s.len
+  ensures not s[x]
+  ensures forall i in 0..s.len: i != x implies s[i] == old(s)[i]
+{
+  s[x] = false;
+}
+
+// Whether x is in the set.
+fn bitset_has(s: [bool], x: u64) -> (present: bool)
+  requires x < s.len
+  ensures present == s[x]
+{
+  return s[x];
+}
+
+// Whether the set has no elements.
+fn bitset_is_empty(s: [bool]) -> (empty: bool)
+  ensures empty == forall i in 0..s.len: not s[i]
+{
+  let mut k: u64 = 0;
+  while k < s.len
+    invariant k <= s.len
+    invariant forall i in 0..k: not s[i]
+    decreases s.len - k
+  {
+    if s[k] {
+      return false;
+    }
+    k = k + 1;
+  }
+  return true;
+}
+
+// Counts how many elements are in the set.
+fn bitset_count(s: [bool]) -> (n: u64)
+  ensures n <= s.len
+  ensures (n == 0) == forall i in 0..s.len: not s[i]
+  ensures (n == s.len) == forall i in 0..s.len: s[i]
+{
+  let mut k: u64 = 0;
+  let mut n: u64 = 0;
+  while k < s.len
+    invariant k <= s.len and n <= k
+    invariant (n == 0) == forall i in 0..k: not s[i]
+    invariant (n == k) == forall i in 0..k: s[i]
+    decreases s.len - k
+  {
+    if s[k] {
+      n = n + 1;
+    }
+    k = k + 1;
+  }
+  return n;
+}
+
+// Writes the union of a and b into out.
+fn bitset_union(mut out: [bool], a: [bool], b: [bool])
+  requires out.len == a.len and out.len == b.len
+  ensures forall i in 0..out.len: out[i] == (a[i] or b[i])
+{
+  let mut k: u64 = 0;
+  while k < out.len
+    invariant k <= out.len
+    invariant forall i in 0..k: out[i] == (a[i] or b[i])
+    decreases out.len - k
+  {
+    out[k] = a[k] or b[k];
+    k = k + 1;
+  }
+}
+
+// Writes the intersection of a and b into out.
+fn bitset_intersect(mut out: [bool], a: [bool], b: [bool])
+  requires out.len == a.len and out.len == b.len
+  ensures forall i in 0..out.len: out[i] == (a[i] and b[i])
+{
+  let mut k: u64 = 0;
+  while k < out.len
+    invariant k <= out.len
+    invariant forall i in 0..k: out[i] == (a[i] and b[i])
+    decreases out.len - k
+  {
+    out[k] = a[k] and b[k];
+    k = k + 1;
+  }
+}
+
+// Writes the difference a \ b into out.
+fn bitset_diff(mut out: [bool], a: [bool], b: [bool])
+  requires out.len == a.len and out.len == b.len
+  ensures forall i in 0..out.len: out[i] == (a[i] and not b[i])
+{
+  let mut k: u64 = 0;
+  while k < out.len
+    invariant k <= out.len
+    invariant forall i in 0..k: out[i] == (a[i] and not b[i])
+    decreases out.len - k
+  {
+    out[k] = a[k] and not b[k];
+    k = k + 1;
+  }
+}
+
+// Whether every element of a is also in b.
+fn bitset_is_subset(a: [bool], b: [bool]) -> (sub: bool)
+  requires a.len == b.len
+  ensures sub == forall i in 0..a.len: a[i] implies b[i]
+{
+  let mut k: u64 = 0;
+  while k < a.len
+    invariant k <= a.len
+    invariant forall i in 0..k: a[i] implies b[i]
+    decreases a.len - k
+  {
+    if a[k] and not b[k] {
+      return false;
+    }
+    k = k + 1;
+  }
+  return true;
+}
+
+// Whether a and b contain exactly the same elements.
+fn bitset_equal(a: [bool], b: [bool]) -> (eq: bool)
+  requires a.len == b.len
+  ensures eq == forall i in 0..a.len: a[i] == b[i]
+{
+  let mut k: u64 = 0;
+  while k < a.len
+    invariant k <= a.len
+    invariant forall i in 0..k: a[i] == b[i]
+    decreases a.len - k
+  {
+    if a[k] != b[k] {
+      return false;
+    }
+    k = k + 1;
+  }
+  return true;
+}
