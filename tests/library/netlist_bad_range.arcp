@@ -1,0 +1,33 @@
+// expect: refused AP0302
+use "library/netlist.arcp";
+
+fn main() {
+  let mut b_from = [0u64; 2];
+  let mut b_to = [0u64; 2];
+  let mut b_parent = [0u64; 2];
+  let mut c_ref_from = [0u64; 2];
+  let mut c_ref_to = [0u64; 2];
+  let mut c_val_from = [0u64; 2];
+  let mut c_val_to = [0u64; 2];
+  let mut c_block = [0u64; 2];
+  let mut p_comp = [0u64; 2];
+  let mut p_num = [0u64; 2];
+  let mut p_name_from = [0u64; 2];
+  let mut p_name_to = [0u64; 2];
+  let mut p_type = [0u8; 2];
+  let mut n_from = [0u64; 2];
+  let mut n_to = [0u64; 2];
+  let mut n_rail = [0u8; 2];
+  let mut k_net = [0u64; 2];
+  let mut k_pin = [0u64; 2];
+
+  let r = netlist_parse(
+    "abc", 2, 1,
+    mut b_from, mut b_to, mut b_parent,
+    mut c_ref_from, mut c_ref_to, mut c_val_from, mut c_val_to, mut c_block,
+    mut p_comp, mut p_num, mut p_name_from, mut p_name_to, mut p_type,
+    mut n_from, mut n_to, mut n_rail,
+    mut k_net, mut k_pin,
+  );
+  print(r.err);
+}

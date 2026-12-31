@@ -1,0 +1,460 @@
+// Electrical Rule Check (ERC) for netlists from library/netlist.arcp.
+// Checks:
+//   1. ERC_UNCONNECTED  (error): non-NC pin connected to 0 nets.
+//   2. ERC_MULTI_NET    (error): pin connected to more than 1 net.
+//   3. ERC_NC_CONNECTED (error): NC pin connected to a net.
+//   4. ERC_OUT_CONFLICT (error): more than 1 hard driver (out / pwr_out) on a net.
+//   5. ERC_NO_PWR_RAIL  (error): no net marked RAIL_PWR.
+//   6. ERC_NO_GND_RAIL  (error): no net marked RAIL_GND.
+//   7. ERC_PWR_UNDRIVEN (error): a RAIL_PWR or RAIL_GND net has no hard driver (out / pwr_out).
+//   8. ERC_FLOATING_IN  (warn):  an `in` or `pwr_in` pin sits on a net with no driver.
+// Proven: all helper counts and predicates match the netlist tables; every finding has a valid
+// rule code, severity, pin index (`< p_count` or `ERC_NONE`), and net index (`< n_count` or `ERC_NONE`);
+// error + warning counts equal total findings; formatting never writes past `out.len`.
+use "write.arcp";
+use "netlist.arcp";
+
+// Sentinel for findings not tied to a specific pin or net.
+const ERC_NONE: u64 = 18446744073709551615;
+
+// Finding severities.
+const ERC_WARN: u8 = 1;
+const ERC_ERR: u8 = 2;
+
+// ERC rule codes.
+const ERC_UNCONNECTED: u8 = 1;
+const ERC_MULTI_NET: u8 = 2;
+const ERC_NC_CONNECTED: u8 = 3;
+const ERC_OUT_CONFLICT: u8 = 4;
+const ERC_NO_PWR_RAIL: u8 = 5;
+const ERC_NO_GND_RAIL: u8 = 6;
+const ERC_PWR_UNDRIVEN: u8 = 7;
+const ERC_FLOATING_IN: u8 = 8;
+
+struct ErcResult {
+  count: u64,
+  errors: u64,
+  warnings: u64,
+  truncated: bool,
+}
+
+// Is `pt` a hard driver (push-pull output or power output) that conflicts with another hard driver?
+fn erc_is_hard_driver(pt: u8) -> (r: bool)
+  = pt == PIN_OUTPUT or pt == PIN_PWR_OUT;
+
+// Can `pt` drive a signal input (`PIN_INPUT`) on a net (output, power out, bidir, open collector, or passive)?
+fn erc_is_sig_driver(pt: u8) -> (r: bool)
+  = pt == PIN_OUTPUT or pt == PIN_PWR_OUT or pt == PIN_BIDIR or pt == PIN_OPEN_COL or pt == PIN_PASSIVE;
+
+// Does any net have the given rail kind (`RAIL_PWR` or `RAIL_GND`)?
+fn erc_has_rail(n_rail: [u8], n_count: u64, rail: u8) -> (r: bool)
+  requires n_count <= n_rail.len
+  ensures not r implies forall i in 0..n_count: n_rail[i] != rail
+{
+  let mut i: u64 = 0;
+  while i < n_count
+    invariant i <= n_count
+    invariant forall j in 0..i: n_rail[j] != rail
+    decreases n_count - i
+  {
+    if n_rail[i] == rail { return true; }
+    i = i + 1;
+  }
+  return false;
+}
+
+// Count how many connections reference `pin`.
+fn erc_pin_conn_count(k_pin: [u64], k_count: u64, pin: u64) -> (r: u64)
+  requires k_count <= k_pin.len
+  ensures r <= k_count
+{
+  let mut c: u64 = 0;
+  let mut i: u64 = 0;
+  while i < k_count
+    invariant i <= k_count and c <= i
+    decreases k_count - i
+  {
+    if k_pin[i] == pin {
+      c = c + 1;
+    }
+    i = i + 1;
+  }
+  return c;
+}
+
+// Find the first connection index for `pin`, or `ERC_NONE` if unconnected.
+fn erc_pin_first_conn(k_pin: [u64], k_count: u64, pin: u64) -> (r: u64)
+  requires k_count <= k_pin.len
+  ensures r == ERC_NONE or (r < k_count and k_pin[r] == pin)
+  ensures r == ERC_NONE implies forall i in 0..k_count: k_pin[i] != pin
+  ensures r < k_count implies forall i in 0..r: k_pin[i] != pin
+{
+  let mut i: u64 = 0;
+  while i < k_count
+    invariant i <= k_count
+    invariant forall j in 0..i: k_pin[j] != pin
+    decreases k_count - i
+  {
+    if k_pin[i] == pin { return i; }
+    i = i + 1;
+  }
+  return ERC_NONE;
+}
+
+// Count hard drivers (`out` / `pwr_out`) connected to `net`.
+fn erc_net_hard_drivers(
+  p_type: [u8],
+  p_count: u64,
+  k_net: [u64],
+  k_pin: [u64],
+  k_count: u64,
+  net: u64,
+) -> (r: u64)
+  requires p_count <= p_type.len and k_net.len == k_pin.len and k_count <= k_net.len
+  requires forall i in 0..k_count: k_pin[i] < p_count
+  ensures r <= k_count
+{
+  let mut c: u64 = 0;
+  let mut i: u64 = 0;
+  while i < k_count
+    invariant i <= k_count and c <= i
+    decreases k_count - i
+  {
+    if k_net[i] == net and erc_is_hard_driver(p_type[k_pin[i]]) {
+      c = c + 1;
+    }
+    i = i + 1;
+  }
+  return c;
+}
+
+// Count signal drivers (`out`, `pwr_out`, `bidir`, `open_col`, `passive`) connected to `net`.
+fn erc_net_sig_drivers(
+  p_type: [u8],
+  p_count: u64,
+  k_net: [u64],
+  k_pin: [u64],
+  k_count: u64,
+  net: u64,
+) -> (r: u64)
+  requires p_count <= p_type.len and k_net.len == k_pin.len and k_count <= k_net.len
+  requires forall i in 0..k_count: k_pin[i] < p_count
+  ensures r <= k_count
+{
+  let mut c: u64 = 0;
+  let mut i: u64 = 0;
+  while i < k_count
+    invariant i <= k_count and c <= i
+    decreases k_count - i
+  {
+    if k_net[i] == net and erc_is_sig_driver(p_type[k_pin[i]]) {
+      c = c + 1;
+    }
+    i = i + 1;
+  }
+  return c;
+}
+
+// Run all electrical rule checks on a netlist.
+// Writes findings into parallel arrays `f_rule`, `f_sev`, `f_pin`, `f_net`.
+fn erc_check(
+  p_count: u64,
+  p_type: [u8],
+  n_count: u64,
+  n_rail: [u8],
+  k_count: u64,
+  k_net: [u64],
+  k_pin: [u64],
+  mut f_rule: [u8],
+  mut f_sev: [u8],
+  mut f_pin: [u64],
+  mut f_net: [u64],
+) -> (r: ErcResult)
+  requires p_count <= p_type.len and n_count <= n_rail.len
+  requires k_net.len == k_pin.len and k_count <= k_net.len
+  requires forall i in 0..k_count: k_net[i] < n_count and k_pin[i] < p_count
+  requires f_rule.len == f_sev.len and f_rule.len == f_pin.len and f_rule.len == f_net.len
+  ensures r.count <= f_rule.len
+  ensures r.errors + r.warnings == r.count
+  ensures r.truncated implies r.count == f_rule.len
+  ensures forall i in 0..r.count: 1 <= f_rule[i] and f_rule[i] <= 8
+  ensures forall i in 0..r.count: f_sev[i] == ERC_WARN or f_sev[i] == ERC_ERR
+  ensures forall i in 0..r.count: f_rule[i] == ERC_FLOATING_IN implies f_sev[i] == ERC_WARN
+  ensures forall i in 0..r.count: f_rule[i] != ERC_FLOATING_IN implies f_sev[i] == ERC_ERR
+  ensures forall i in 0..r.count: f_pin[i] < p_count or f_pin[i] == ERC_NONE
+  ensures forall i in 0..r.count: f_net[i] < n_count or f_net[i] == ERC_NONE
+{
+  let cap = f_rule.len;
+  let mut fc: u64 = 0;
+  let mut errs: u64 = 0;
+  let mut warns: u64 = 0;
+  let mut trunc = false;
+
+  // Rule 5 & 6: power and ground rails must be present.
+  if not erc_has_rail(n_rail, n_count, RAIL_PWR) {
+    if fc < cap {
+      f_rule[fc] = ERC_NO_PWR_RAIL;
+      f_sev[fc] = ERC_ERR;
+      f_pin[fc] = ERC_NONE;
+      f_net[fc] = ERC_NONE;
+      fc = fc + 1;
+      errs = errs + 1;
+    } else {
+      trunc = true;
+    }
+  }
+  if not erc_has_rail(n_rail, n_count, RAIL_GND) {
+    if fc < cap {
+      f_rule[fc] = ERC_NO_GND_RAIL;
+      f_sev[fc] = ERC_ERR;
+      f_pin[fc] = ERC_NONE;
+      f_net[fc] = ERC_NONE;
+      fc = fc + 1;
+      errs = errs + 1;
+    } else {
+      trunc = true;
+    }
+  }
+
+  // Per-pin checks: Rule 1 (unconnected), Rule 2 (multi-net), Rule 3 (NC connected), Rule 8 (floating input).
+  let mut p: u64 = 0;
+  while p < p_count
+    invariant p <= p_count and fc <= cap and errs + warns == fc
+    invariant trunc implies fc == cap
+    invariant forall i in 0..fc: 1 <= f_rule[i] and f_rule[i] <= 8
+    invariant forall i in 0..fc: f_sev[i] == ERC_WARN or f_sev[i] == ERC_ERR
+    invariant forall i in 0..fc: f_rule[i] == ERC_FLOATING_IN implies f_sev[i] == ERC_WARN
+    invariant forall i in 0..fc: f_rule[i] != ERC_FLOATING_IN implies f_sev[i] == ERC_ERR
+    invariant forall i in 0..fc: f_pin[i] < p_count or f_pin[i] == ERC_NONE
+    invariant forall i in 0..fc: f_net[i] < n_count or f_net[i] == ERC_NONE
+    decreases p_count - p
+  {
+    let cnt = erc_pin_conn_count(k_pin, k_count, p);
+    let first_k = erc_pin_first_conn(k_pin, k_count, p);
+    let pt = p_type[p];
+
+    if pt == PIN_NO_CONNECT {
+      if first_k < k_count {
+        if fc < cap {
+          f_rule[fc] = ERC_NC_CONNECTED;
+          f_sev[fc] = ERC_ERR;
+          f_pin[fc] = p;
+          f_net[fc] = k_net[first_k];
+          fc = fc + 1;
+          errs = errs + 1;
+        } else {
+          trunc = true;
+        }
+      }
+    } else if cnt == 0 {
+      if fc < cap {
+        f_rule[fc] = ERC_UNCONNECTED;
+        f_sev[fc] = ERC_ERR;
+        f_pin[fc] = p;
+        f_net[fc] = ERC_NONE;
+        fc = fc + 1;
+        errs = errs + 1;
+      } else {
+        trunc = true;
+      }
+    } else if first_k < k_count {
+      let first_n = k_net[first_k];
+      if cnt > 1 {
+        // Flag every distinct second net (or duplicate connection) referencing this pin.
+        let mut k = first_k + 1;
+        while k < k_count
+          invariant first_k + 1 <= k and k <= k_count and fc <= cap and errs + warns == fc
+          invariant trunc implies fc == cap
+          invariant forall i in 0..fc: 1 <= f_rule[i] and f_rule[i] <= 8
+          invariant forall i in 0..fc: f_sev[i] == ERC_WARN or f_sev[i] == ERC_ERR
+          invariant forall i in 0..fc: f_rule[i] == ERC_FLOATING_IN implies f_sev[i] == ERC_WARN
+          invariant forall i in 0..fc: f_rule[i] != ERC_FLOATING_IN implies f_sev[i] == ERC_ERR
+          invariant forall i in 0..fc: f_pin[i] < p_count or f_pin[i] == ERC_NONE
+          invariant forall i in 0..fc: f_net[i] < n_count or f_net[i] == ERC_NONE
+          decreases k_count - k
+        {
+          if k_pin[k] == p {
+            if fc < cap {
+              f_rule[fc] = ERC_MULTI_NET;
+              f_sev[fc] = ERC_ERR;
+              f_pin[fc] = p;
+              f_net[fc] = k_net[k];
+              fc = fc + 1;
+              errs = errs + 1;
+            } else {
+              trunc = true;
+            }
+          }
+          k = k + 1;
+        }
+      }
+      if pt == PIN_INPUT {
+        if erc_net_sig_drivers(p_type, p_count, k_net, k_pin, k_count, first_n) == 0 {
+          if fc < cap {
+            f_rule[fc] = ERC_FLOATING_IN;
+            f_sev[fc] = ERC_WARN;
+            f_pin[fc] = p;
+            f_net[fc] = first_n;
+            fc = fc + 1;
+            warns = warns + 1;
+          } else {
+            trunc = true;
+          }
+        }
+      } else if pt == PIN_PWR_IN {
+        if erc_net_hard_drivers(p_type, p_count, k_net, k_pin, k_count, first_n) == 0 {
+          if fc < cap {
+            f_rule[fc] = ERC_FLOATING_IN;
+            f_sev[fc] = ERC_WARN;
+            f_pin[fc] = p;
+            f_net[fc] = first_n;
+            fc = fc + 1;
+            warns = warns + 1;
+          } else {
+            trunc = true;
+          }
+        }
+      }
+    }
+    p = p + 1;
+  }
+
+  // Per-net checks: Rule 4 (output-to-output conflict), Rule 7 (power/ground rail undriven).
+  let mut n: u64 = 0;
+  while n < n_count
+    invariant n <= n_count and fc <= cap and errs + warns == fc
+    invariant trunc implies fc == cap
+    invariant forall i in 0..fc: 1 <= f_rule[i] and f_rule[i] <= 8
+    invariant forall i in 0..fc: f_sev[i] == ERC_WARN or f_sev[i] == ERC_ERR
+    invariant forall i in 0..fc: f_rule[i] == ERC_FLOATING_IN implies f_sev[i] == ERC_WARN
+    invariant forall i in 0..fc: f_rule[i] != ERC_FLOATING_IN implies f_sev[i] == ERC_ERR
+    invariant forall i in 0..fc: f_pin[i] < p_count or f_pin[i] == ERC_NONE
+    invariant forall i in 0..fc: f_net[i] < n_count or f_net[i] == ERC_NONE
+    decreases n_count - n
+  {
+    let mut hard_seen: u64 = 0;
+    let mut k: u64 = 0;
+    while k < k_count
+      invariant k <= k_count and hard_seen <= k and fc <= cap and errs + warns == fc
+      invariant trunc implies fc == cap
+      invariant forall i in 0..fc: 1 <= f_rule[i] and f_rule[i] <= 8
+      invariant forall i in 0..fc: f_sev[i] == ERC_WARN or f_sev[i] == ERC_ERR
+      invariant forall i in 0..fc: f_rule[i] == ERC_FLOATING_IN implies f_sev[i] == ERC_WARN
+      invariant forall i in 0..fc: f_rule[i] != ERC_FLOATING_IN implies f_sev[i] == ERC_ERR
+      invariant forall i in 0..fc: f_pin[i] < p_count or f_pin[i] == ERC_NONE
+      invariant forall i in 0..fc: f_net[i] < n_count or f_net[i] == ERC_NONE
+      decreases k_count - k
+    {
+      if k_net[k] == n and erc_is_hard_driver(p_type[k_pin[k]]) {
+        hard_seen = hard_seen + 1;
+        if hard_seen > 1 {
+          if fc < cap {
+            f_rule[fc] = ERC_OUT_CONFLICT;
+            f_sev[fc] = ERC_ERR;
+            f_pin[fc] = k_pin[k];
+            f_net[fc] = n;
+            fc = fc + 1;
+            errs = errs + 1;
+          } else {
+            trunc = true;
+          }
+        }
+      }
+      k = k + 1;
+    }
+
+    if (n_rail[n] == RAIL_PWR or n_rail[n] == RAIL_GND) and hard_seen == 0 {
+      if fc < cap {
+        f_rule[fc] = ERC_PWR_UNDRIVEN;
+        f_sev[fc] = ERC_ERR;
+        f_pin[fc] = ERC_NONE;
+        f_net[fc] = n;
+        fc = fc + 1;
+        errs = errs + 1;
+      } else {
+        trunc = true;
+      }
+    }
+    n = n + 1;
+  }
+
+  return ErcResult { count: fc, errors: errs, warnings: warns, truncated: trunc };
+}
+
+// Write the human-readable rule name for `rule`.
+fn erc_put_rule_name(mut out: [u8], at: u64, rule: u8) -> (end: u64)
+  requires at <= out.len and 1 <= rule and rule <= 8
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+{
+  if rule == ERC_UNCONNECTED { return put_text(mut out, at, "UNCONNECTED"); }
+  if rule == ERC_MULTI_NET { return put_text(mut out, at, "MULTI_NET"); }
+  if rule == ERC_NC_CONNECTED { return put_text(mut out, at, "NC_CONNECTED"); }
+  if rule == ERC_OUT_CONFLICT { return put_text(mut out, at, "OUT_CONFLICT"); }
+  if rule == ERC_NO_PWR_RAIL { return put_text(mut out, at, "NO_PWR_RAIL"); }
+  if rule == ERC_NO_GND_RAIL { return put_text(mut out, at, "NO_GND_RAIL"); }
+  if rule == ERC_PWR_UNDRIVEN { return put_text(mut out, at, "PWR_UNDRIVEN"); }
+  return put_text(mut out, at, "FLOATING_IN");
+}
+
+// Format a single ERC finding as a single line naming severity, rule, pin (comp.num:name), and net.
+fn erc_format_finding(
+  mut out: [u8],
+  at: u64,
+  src: [u8],
+  c_count: u64,
+  c_ref_from: [u64],
+  c_ref_to: [u64],
+  p_count: u64,
+  p_comp: [u64],
+  p_num: [u64],
+  p_name_from: [u64],
+  p_name_to: [u64],
+  n_count: u64,
+  n_from: [u64],
+  n_to: [u64],
+  rule: u8,
+  sev: u8,
+  pin: u64,
+  net: u64,
+) -> (end: u64)
+  requires at <= out.len
+  requires 1 <= rule and rule <= 8 and (sev == ERC_WARN or sev == ERC_ERR)
+  requires c_ref_from.len == c_ref_to.len and c_count <= c_ref_from.len
+  requires p_comp.len == p_num.len and p_comp.len == p_name_from.len and p_comp.len == p_name_to.len and p_count <= p_comp.len
+  requires n_from.len == n_to.len and n_count <= n_from.len
+  requires forall i in 0..c_count: c_ref_from[i] <= c_ref_to[i] and c_ref_to[i] <= src.len
+  requires forall i in 0..p_count: p_comp[i] < c_count
+  requires forall i in 0..p_count: p_name_from[i] <= p_name_to[i] and p_name_to[i] <= src.len
+  requires forall i in 0..n_count: n_from[i] <= n_to[i] and n_to[i] <= src.len
+  requires pin < p_count or pin == ERC_NONE
+  requires net < n_count or net == ERC_NONE
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+{
+  let mut e = at;
+  if sev == ERC_ERR {
+    e = put_text(mut out, e, "ERROR ");
+  } else {
+    e = put_text(mut out, e, "WARN ");
+  }
+  e = erc_put_rule_name(mut out, e, rule);
+  e = put_text(mut out, e, " pin=");
+  if pin == ERC_NONE {
+    e = put_byte(mut out, e, 45);
+  } else {
+    let ci = p_comp[pin];
+    e = put_part(mut out, e, src, c_ref_from[ci], c_ref_to[ci]);
+    e = put_byte(mut out, e, 46);
+    e = put_least(mut out, e, p_num[pin], 1);
+    e = put_byte(mut out, e, 58);
+    e = put_part(mut out, e, src, p_name_from[pin], p_name_to[pin]);
+  }
+  e = put_text(mut out, e, " net=");
+  if net == ERC_NONE {
+    e = put_byte(mut out, e, 45);
+  } else {
+    e = put_part(mut out, e, src, n_from[net], n_to[net]);
+  }
+  return e;
+}

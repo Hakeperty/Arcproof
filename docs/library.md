@@ -2454,3 +2454,58 @@ sagitta: 200
 **Proven:** all bounds and overflow freedom, `geom_isqrt_u64` exact floor root, `geom_dist_sq_pp`, `geom_orient` sign equivalence, `geom_bbox_seg` and `geom_bbox_points` containment, `geom_bbox_expand`, `geom_clear_point_point` exact squared-distance equivalence, `geom_polygon_area2` sum bounds, and `geom_arc_sagitta_upper` exact conservative sagitta bound (`(r - err)^2 <= r^2 - h^2 < (r - err + 1)^2`, tight to within 1 nm).
 
 **Tested, not proven:** exact 128-bit reconstruction of `geom_mul_u64` (`hi * 2^64 + lo == a * b`), the interior `cross^2 >= gap^2 * len_sq` equivalence in `geom_clear_point_seg`, full Euclidean equivalence of `geom_clear_seg_seg`, Jordan curve semantics of `geom_point_in_polygon`, and the exact shoelace sum formula of `geom_polygon_area2`. Covered by `tests/library/geom2d_run.arcp`.
+
+## netlist: plain line-based circuit netlists
+
+Models circuits with sub-blocks, components, pins with electrical types, nets, power rails, and connections in caller-supplied parallel arrays. All names are stored as byte ranges `[from..to]` inside the input text `src`.
+
+Line format (blank lines and lines starting with `#` are ignored):
+
+```text
+block <name> <parent|->
+comp <ref> <value> <block|->
+pin <comp> <num> <name> <in|out|bidir|passive|pwr_in|pwr_out|open_col|nc>
+net <name> <none|pwr|gnd>
+conn <net> <comp> <pin_num>
+```
+
+| Function | What it gives |
+|---|---|
+| `netlist_parse(src, from, to, mut b_..., mut c_..., mut p_..., mut n_..., mut k_...)` | parses lines into parallel arrays; returns `NetlistResult` (`err`, `line`, `col`, `pos`, and counts) |
+| `netlist_write(mut out, at, src, b_count, ..., k_count, ...)` | writes the netlist in the same line-based format into `out[at..out.len]` |
+| `nl_find_name(src, q_from, q_to, name_from, name_to, count)` | index of matching name, or `NL_NONE` |
+| `nl_find_pin(p_comp, p_num, p_count, comp_idx, pin_num)` | index of matching `(comp, pin_num)`, or `NL_NONE` |
+| `nl_parse_pin_type(t, from, to)` / `nl_put_pin_type(mut out, at, kind)` | parses / writes electrical pin type words |
+| `nl_parse_rail(t, from, to)` / `nl_put_rail(mut out, at, kind)` | parses / writes power rail words |
+
+Error codes (`NL_*`): `NL_OK` (0), `NL_BAD_SYNTAX` (1), `NL_BAD_PIN_TYPE` (2), `NL_BAD_RAIL` (3), `NL_DUP_BLOCK` (4), `NL_DUP_COMP` (5), `NL_DUP_NET` (6), `NL_DUP_PIN` (7), `NL_UNKNOWN_BLOCK` (8), `NL_UNKNOWN_COMP` (9), `NL_UNKNOWN_NET` (10), `NL_UNKNOWN_PIN` (11), `NL_TOO_MANY_BLOCKS` (12), `NL_TOO_MANY_COMPS` (13), `NL_TOO_MANY_NETS` (14), `NL_TOO_MANY_PINS` (15), `NL_TOO_MANY_CONNS` (16), `NL_OUT_OF_RANGE` (17).
+
+Examples are in `tests/library/netlist_led_run.arcp` (LED with current-limiting resistor) and `tests/library/netlist_555_run.arcp` (NE555 astable blinker with sub-blocks).
+
+**Tested, not proven:** full line-grammar acceptance equivalence and write-then-parse round trip equality across all entries. Proven: all spans stay inside `from..to`, all indices refer to declared entries, counts stay within caller arrays, `r.err == NL_OK` implies `r.pos == to`, `r.line >= 1`, `nl_find_pin` exact match/absence, and `netlist_write` never writes past `out.len`.
+
+## erc: electrical rule checks for netlists
+
+Checks a parsed netlist from `library/netlist.arcp` and writes findings into parallel arrays `f_rule`, `f_sev`, `f_pin`, `f_net`.
+
+| Rule | Severity | Meaning |
+|---|---|---|
+| `ERC_UNCONNECTED` (1) | `ERC_ERR` | non-NC pin connected to 0 nets |
+| `ERC_MULTI_NET` (2) | `ERC_ERR` | pin connected to more than 1 net |
+| `ERC_NC_CONNECTED` (3) | `ERC_ERR` | `nc` pin connected to a net |
+| `ERC_OUT_CONFLICT` (4) | `ERC_ERR` | more than 1 hard driver (`out` or `pwr_out`) on a net |
+| `ERC_NO_PWR_RAIL` (5) | `ERC_ERR` | no net marked `pwr` |
+| `ERC_NO_GND_RAIL` (6) | `ERC_ERR` | no net marked `gnd` |
+| `ERC_PWR_UNDRIVEN` (7) | `ERC_ERR` | a `pwr` or `gnd` rail net has no hard driver (`out` or `pwr_out`) |
+| `ERC_FLOATING_IN` (8) | `ERC_WARN` | an `in` pin has no signal driver (`out`/`pwr_out`/`bidir`/`open_col`/`passive`), or a `pwr_in` pin has no hard driver |
+
+| Function | What it gives |
+|---|---|
+| `erc_check(p_count, p_type, n_count, n_rail, k_count, k_net, k_pin, mut f_rule, mut f_sev, mut f_pin, mut f_net)` | runs rules 1–8; returns `ErcResult` (`count`, `errors`, `warnings`, `truncated`) |
+| `erc_format_finding(...)` | formats `ERROR|WARN <RULE> pin=<comp>.<num>:<name> net=<name>` into `out[at..out.len]` |
+| `erc_has_rail(n_rail, n_count, rail)` | whether any net has the given rail kind |
+| `erc_pin_conn_count(k_pin, k_count, pin)` | number of connections for `pin` |
+| `erc_pin_first_conn(k_pin, k_count, pin)` | first connection index for `pin`, or `ERC_NONE` |
+| `erc_net_hard_drivers(...)` / `erc_net_sig_drivers(...)` | counts hard or signal drivers on a net |
+
+**Tested, not proven:** full equivalence between every emitted finding and the exact rule condition across all pin/net/connection combinations (indirect `p_type[k_pin[i]]` indexing inside `forall` is not supported in contracts today). Proven: valid rule codes `1..8`, exact rule-to-severity mapping (`ERC_FLOATING_IN` ↔ `ERC_WARN`), valid pin/net indices or `ERC_NONE`, `errors + warnings == count`, `truncated implies count == f_rule.len`, `erc_has_rail` absence, `erc_pin_first_conn` exactness, and formatting bounds.

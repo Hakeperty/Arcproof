@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/erc.arcp";
+
+fn main() {
+  let mut out = [0u8; 32];
+  let end = erc_put_rule_name(mut out, 0, 0);
+  print(end);
+}
