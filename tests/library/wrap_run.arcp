@@ -4,9 +4,9 @@ use "library/wrap.arcp";
 
 struct Done {
   seed: u64,
-    sum: u64,
-    lines: u64,
-    }
+  sum: u64,
+  lines: u64,
+}
 
 fn round(seed: u64, before: u64) -> (r: Done)
   requires seed < 1000000 and before < 1000003
@@ -37,9 +37,7 @@ fn round(seed: u64, before: u64) -> (r: Done)
     sum = (sum * 31 + line.end) % 1000003;
     sum = (sum * 31 + at) % 1000003;
   }
-  return Done {
-    seed: s, sum: sum, lines: wrap_count(t, 0, 24, width) }
-  ;
+  return Done { seed: s, sum: sum, lines: wrap_count(t, 0, 24, width) };
 }
 
 fn main() {
