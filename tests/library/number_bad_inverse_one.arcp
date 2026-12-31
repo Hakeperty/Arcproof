@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// m has to be 2 or more
+use "library/number.arcp";
+
+fn f(a: u64) -> (r: Inverse) {
+  return inverse_mod_u64(a, 1);
+}

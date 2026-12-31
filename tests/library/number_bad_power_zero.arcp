@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// modulo 0 has no meaning
+use "library/number.arcp";
+
+fn f(a: u64, m: u64) -> (r: u64) {
+  return power_mod_u64(a, 5, m);
+}

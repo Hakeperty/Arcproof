@@ -1,0 +1,13 @@
+// expect: proven
+// The result divides both, for every a and b.
+use "library/number.arcp";
+
+fn shares(a: u64, b: u64) -> (r: Divisor)
+  requires a > 0
+  ensures r.value * r.a_part == a
+  ensures r.value * r.b_part == b
+  ensures 1 <= r.value and r.value <= a
+{
+  let d = common_divisor_u64(a, b);
+  return d;
+}

@@ -1,0 +1,8 @@
+// expect: refused AP0302
+// 6 does not divide 15
+use "library/number.arcp";
+
+fn f() -> (k: u64) {
+  let r = common_divisor_u64(12, 15);
+  return divides_common(12, 15, r, 6, 2, 2);
+}

@@ -1,0 +1,21 @@
+// expect: proven
+// Nothing that divides both is larger than the result.
+use "library/number.arcp";
+
+fn not_above(d: u64, k: u64, value: u64) -> (ok: bool)
+  requires d * k == value and value > 0
+  ensures d <= value
+{
+  return true;
+}
+
+fn largest(a: u64, b: u64, d: u64, i: u64, j: u64) -> (value: u64)
+  requires a > 0 and d > 0
+  requires a == d * i and b == d * j
+  ensures d <= value
+{
+  let r = common_divisor_u64(a, b);
+  let k = divides_common(a, b, r, d, i, j);
+  let step = not_above(d, k, r.value);
+  return r.value;
+}

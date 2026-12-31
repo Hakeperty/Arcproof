@@ -1,0 +1,16 @@
+// expect: proven
+use "library/number.arcp";
+
+fn clock(hours: u64, turns: u64) -> (r: u64)
+  ensures r < 24
+{
+  let d = multiply_mod_u64(turns, hours % 24, 24);
+  return d.rest;
+}
+
+fn exact(a: u64, b: u64, m: u64) -> (d: Divided)
+  requires b < m
+  ensures a * b == m * d.turns + d.rest and d.rest < m
+{
+  return multiply_mod_u64(a, b, m);
+}

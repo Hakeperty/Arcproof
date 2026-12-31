@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// there is not always an inverse
+use "library/number.arcp";
+
+fn f(a: u64, m: u64) -> (r: Inverse)
+  requires m >= 2
+  ensures r.exists
+{
+  return inverse_mod_u64(a, m);
+}
