@@ -1,0 +1,11 @@
+// expect: refused AP0302
+// The way of 5 letters has 6 nodes.
+use "library/trie.arcp";
+
+fn main() {
+  let mut next = [0u64; 2048];
+  let mut way = [0u64; 5];
+  let one = trie_start(mut next);
+  let known = trie_walk(next, one, "hello", 0, 5, mut way);
+  print(known);
+}

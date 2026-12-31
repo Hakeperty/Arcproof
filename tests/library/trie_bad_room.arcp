@@ -1,0 +1,11 @@
+// expect: refused AP0302
+// The word has 5 letters, and there is room for 3 more nodes.
+use "library/trie.arcp";
+
+fn main() {
+  let mut next = [0u64; 1024];
+  let mut way = [0u64; 6];
+  let one = trie_start(mut next);
+  let count = trie_add(mut next, one, "hello", 0, 5, mut way);
+  print(count);
+}

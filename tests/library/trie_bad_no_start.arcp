@@ -1,0 +1,10 @@
+// expect: refused AP0302
+// A tree without a start.
+use "library/trie.arcp";
+
+fn main() {
+  let mut next = [0u64; 2048];
+  let mut way = [0u64; 6];
+  let known = trie_walk(next, 0, "hello", 0, 5, mut way);
+  print(known);
+}

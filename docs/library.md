@@ -628,6 +628,45 @@ A contract cannot look up a place of an array in another array, as in `dist[to[e
 forall e in 0..m, w in 0..n: to[e] == w implies far[e] < dist[w]
 ```
 
+## trie: many words in one tree
+
+Words with the same start share it. Looking for a word takes as many steps as it has letters, however many words there are, and it also tells how much of the word is known: good for commands, key words, and completing what somebody types.
+
+| Function | What it does |
+|---|---|
+| `trie_start(mut next)` | an empty tree. The result is how many nodes it has: 1 |
+| `trie_add(mut next, count, w, from, to, mut way)` | puts the word `w[from..to]` in. The result is the new number of nodes, and `way[to - from]` is the node of the word |
+| `trie_walk(next, count, w, from, to, mut way)` | how many letters of the word are known. `way[r]` is the node there |
+| `trie_same`, `trie_step`, `trie_goes_on` | for programs that have to prove more: two walks for a word meet the same nodes, and a walk never stops inside a word that is there |
+
+`next` needs 256 places for each node, and a word of n letters makes at most n new nodes. `way` needs one place more than the longest word has letters. A node stands for one start of words, so **what belongs to a word goes into an array of your own, at the number of its node**: also whether it is a word, or only the start of longer ones.
+
+```arcp file=trie.arcp
+use "library/trie.arcp";
+
+fn main() {
+  let mut next = [0u64; 4096];
+  let mut way = [0u64; 9];
+  let mut meaning = [0u64; 16];
+  let a = trie_start(mut next);
+  let b = trie_add(mut next, a, "stop", 0, 4, mut way);
+  if way[4] < 16 { meaning[way[4]] = 1; }
+  let c = trie_add(mut next, b, "start", 0, 5, mut way);
+  if way[5] < 16 { meaning[way[5]] = 2; }
+  let known = trie_walk(next, c, "stare", 0, 5, mut way);
+  print(c, " nodes, ", known, " letters of stare are known");
+  let all = trie_walk(next, c, "start", 0, 5, mut way);
+  if all == 5 and way[5] < 16 { print("start means ", meaning[way[5]]); }
+}
+```
+
+```text
+8 nodes, 4 letters of stare are known
+start means 2
+```
+
+**Proven**: a walk follows the tree exactly, and stops only where there is no way on. After `trie_add` the tree has the whole word, and no way that was there before has changed. Different ways never lead to the same node. With `trie_goes_on` a program can prove that a word it put in is found: `tests/library/trie_ok_found.arcp` does it. Proving a program with this library takes about half a minute.
+
 ## time: dates and HTTP dates
 
 Pure arithmetic for the proleptic Gregorian calendar, years 1 to 9999 (`MIN_DAYS` = -719162 to `MAX_DAYS` = 2932896, `MIN_SECONDS` = -62135596800 to `MAX_SECONDS` = 253402300799).

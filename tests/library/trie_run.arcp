@@ -1,0 +1,69 @@
+// expect: proven
+// 150 words of up to 6 letters go in, and 1000 are looked for. The numbers come from a Python version with dictionaries.
+use "library/trie.arcp";
+
+fn make_word(mut w: [u8; 6], seed: u64) -> (r: u64)
+  requires seed < 1000000
+  ensures r < 1000000
+{
+  let mut s = seed;
+  let mut k: u64 = 0;
+  while k < 6
+    invariant s < 1000000
+    decreases 6 - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    w[k] = (97 + s % 3) as u8;
+    k += 1;
+  }
+  return s;
+}
+
+// The node of the word; the tree has to have room.
+fn put(mut next: [u64; 240640], count: u64, w: [u8; 6], n: u64, mut way: [u64; 7]) -> (r: u64)
+  requires 1 <= count and count <= 933 and n <= 6
+  requires forall k in 0..count * TRIE_ROW: next[k] < count
+  requires forall k in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures count <= r and r <= count + 6 and way[n] < r
+  ensures forall k in 0..r * TRIE_ROW: next[k] < r
+  ensures forall k in 0..r * TRIE_ROW, l in 0..r * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+{
+  let r = trie_add(mut next, count, w, 0, n, mut way);
+  return r;
+}
+
+fn main() {
+  let mut next = [0u64; 240640];
+  let mut way = [0u64; 7];
+  let mut w = [97u8; 6];
+  let mut count = trie_start(mut next);
+  let mut s: u64 = 17;
+  let mut sum: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 150
+    invariant k <= 150 and s < 1000000 and sum < 1000003 and 1 <= count and count <= 1 + 6 * k
+    invariant forall i in 0..count * TRIE_ROW: next[i] < count
+    invariant forall i in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[i] == next[l] and next[i] != 0) implies i == l
+    decreases 150 - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    let n = s % 7;
+    s = make_word(mut w, s);
+    count = put(mut next, count, w, n, mut way);
+    sum = (sum * 31 + way[n]) % 1000003;
+    k += 1;
+  }
+  k = 0;
+  while k < 1000
+    invariant s < 1000000 and sum < 1000003 and 1 <= count and count <= 901
+    decreases 1000 - k
+  {
+    s = (s * 7621 + 1) % 999983;
+    let n = s % 7;
+    s = make_word(mut w, s);
+    let known = trie_walk(next, count, w, 0, n, mut way);
+    sum = (sum * 31 + known * 1000 + way[known]) % 1000003;
+    k += 1;
+  }
+  print(count, " ", sum);
+}

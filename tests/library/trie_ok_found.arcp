@@ -1,0 +1,25 @@
+// expect: proven
+// A word that was put in is known to its end, and leads to the same node.
+use "library/trie.arcp";
+
+fn found(word: [u8; 5]) -> (r: bool)
+  ensures r
+{
+  let mut next = [0u64; 2048];
+  let mut way = [0u64; 6];
+  let mut other = [0u64; 6];
+  let one = trie_start(mut next);
+  let count = trie_add(mut next, one, word, 0, 5, mut way);
+  let known = trie_walk(next, count, word, 0, 5, mut other);
+  if known < 5 {
+    let on = trie_goes_on(next, count, word, 0, 5, known, way, other);
+    let v = other[known];
+    return next[v * TRIE_ROW + word[known] as u64] == 0;
+  }
+  let same = trie_same(next, count, word, 0, 5, way, other);
+  return way[5] == other[5];
+}
+
+fn main() {
+  print(found("hello"));
+}

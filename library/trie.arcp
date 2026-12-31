@@ -1,0 +1,208 @@
+// Many words in one tree, letter by letter (a trie): words with the same start share it. Looking for a word takes as many steps as it has
+// letters, however many words there are, and it also tells the longest start that the tree knows, for completing what somebody types.
+//
+// Node 0 is the start of all words. next[v * 256 + c] is the node behind node v for the byte c, or 0 when no word goes on that way. Every
+// other node has exactly one way to it, so a node stands for one start of words. What belongs to a word (a number, or that it is a
+// word and not only the start of one) goes into an array of the program, at the number of its node.
+
+// So many places of `next` belong to one node: one for each byte.
+const TRIE_ROW: u64 = 256;
+
+// No node may have a number from here on, so that no place in `next` gets too large.
+const TRIE_MOST: u64 = 1_000_000_000;
+
+// Makes the row of a node empty.
+fn trie_clear(mut next: [u64], v: u64)
+  requires v < TRIE_MOST and v * TRIE_ROW + TRIE_ROW <= next.len
+  ensures forall k in 0..next.len: k / TRIE_ROW == v implies next[k] == 0
+  ensures forall k in 0..next.len: k / TRIE_ROW != v implies next[k] == old(next)[k]
+{
+  let start = v * TRIE_ROW;
+  let mut c: u64 = 0;
+  while c < TRIE_ROW
+    invariant c <= TRIE_ROW
+    invariant forall k in start..start + c: next[k] == 0
+    invariant forall k in 0..next.len: (k < start or k >= start + c) implies next[k] == old(next)[k]
+    decreases TRIE_ROW - c
+  {
+    next[start + c] = 0;
+    c += 1;
+  }
+}
+
+// An empty tree. The result is how many nodes it has: 1.
+fn trie_start(mut next: [u64]) -> (count: u64)
+  requires TRIE_ROW <= next.len
+  ensures count == 1
+  ensures forall k in 0..count * TRIE_ROW: next[k] < count
+  ensures forall k in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures forall k in 0..TRIE_ROW: next[k] == 0
+{
+  trie_clear(mut next, 0);
+  return 1;
+}
+
+// Follows the word w[from..to] as far as the tree knows it. The result is how many letters that are, and way[r] is the node there. The word
+// is known to its end when r == to - from. way[i] is the node behind the first i letters.
+fn trie_walk(next: [u64], count: u64, w: [u8], from: u64, to: u64, mut way: [u64]) -> (r: u64)
+  requires 1 <= count and count < TRIE_MOST and count * TRIE_ROW <= next.len
+  requires from <= to and to <= w.len and to - from < way.len
+  requires forall k in 0..count * TRIE_ROW: next[k] < count
+  requires forall k in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures r <= to - from and way[0] == 0
+  ensures forall i in 0..r + 1: way[i] < count
+  ensures forall i in 1..r + 1: way[i] != 0
+  ensures forall i in 0..r, k in 0..count * TRIE_ROW: (k / TRIE_ROW == way[i] and k % TRIE_ROW == w[from + i]) implies next[k] == way[i + 1]
+  ensures r < to - from implies forall k in 0..count * TRIE_ROW: (k / TRIE_ROW == way[r] and k % TRIE_ROW == w[from + r]) implies next[k] == 0
+{
+  way[0] = 0;
+  let mut v: u64 = 0;
+  let mut r: u64 = 0;
+  while r < to - from
+    invariant r <= to - from and v < count and way[0] == 0 and way[r] == v
+    invariant forall i in 0..r + 1: way[i] < count
+    invariant forall i in 1..r + 1: way[i] != 0
+    invariant forall i in 0..r, k in 0..count * TRIE_ROW: (k / TRIE_ROW == way[i] and k % TRIE_ROW == w[from + i]) implies next[k] == way[i + 1]
+    decreases to - from - r
+  {
+    let c = w[from + r] as u64;
+    let u = next[v * TRIE_ROW + c];
+    if u == 0 { return r; }
+    v = u;
+    r += 1;
+    way[r] = v;
+  }
+  return r;
+}
+
+// Makes a new node behind node v for the byte c, which had none.
+fn trie_grow(mut next: [u64], count: u64, v: u64, c: u64)
+  requires v < count and count + 1 < TRIE_MOST and (count + 1) * TRIE_ROW <= next.len and c < TRIE_ROW
+  requires next[v * TRIE_ROW + c] == 0
+  requires forall k in 0..count * TRIE_ROW: next[k] < count
+  requires forall k in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures forall k in 0..(count + 1) * TRIE_ROW: next[k] < (count + 1)
+  ensures forall k in 0..(count + 1) * TRIE_ROW, l in 0..(count + 1) * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures next[v * TRIE_ROW + c] == count
+  ensures forall k in 0..count * TRIE_ROW: k != v * TRIE_ROW + c implies next[k] == old(next)[k]
+  ensures forall k in count * TRIE_ROW..(count + 1) * TRIE_ROW: next[k] == 0
+{
+  trie_clear(mut next, count);
+  next[v * TRIE_ROW + c] = count;
+}
+
+// Puts letter number i of a word behind its first i letters, which the tree knows. way gets the new node.
+fn trie_letter(mut next: [u64], count: u64, w: [u8], from: u64, n: u64, i: u64, mut way: [u64])
+  requires 1 <= count and count + 1 < TRIE_MOST and (count + 1) * TRIE_ROW <= next.len
+  requires i < n and n < way.len and from + n <= w.len
+  requires forall k in 0..count * TRIE_ROW: next[k] < count
+  requires forall k in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  requires way[0] == 0
+  requires forall j in 0..i + 1: way[j] < count
+  requires forall j in 1..i + 1: way[j] != 0
+  requires forall j in 0..i, k in 0..count * TRIE_ROW: (k / TRIE_ROW == way[j] and k % TRIE_ROW == w[from + j]) implies next[k] == way[j + 1]
+  requires forall k in 0..count * TRIE_ROW: (k / TRIE_ROW == way[i] and k % TRIE_ROW == w[from + i]) implies next[k] == 0
+  ensures forall k in 0..(count + 1) * TRIE_ROW: next[k] < (count + 1)
+  ensures forall k in 0..(count + 1) * TRIE_ROW, l in 0..(count + 1) * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures way[0] == 0
+  ensures forall j in 0..i + 2: way[j] < count + 1
+  ensures forall j in 1..i + 2: way[j] != 0
+  ensures forall j in 0..i + 1, k in 0..(count + 1) * TRIE_ROW: (k / TRIE_ROW == way[j] and k % TRIE_ROW == w[from + j]) implies next[k] == way[j + 1]
+  ensures i + 1 < n implies forall k in 0..(count + 1) * TRIE_ROW: (k / TRIE_ROW == way[i + 1] and k % TRIE_ROW == w[from + i + 1]) implies next[k] == 0
+  ensures forall k in 0..count * TRIE_ROW: old(next)[k] != 0 implies next[k] == old(next)[k]
+  ensures forall k in 0..count * TRIE_ROW: old(next)[k] == 0 implies next[k] == 0 or next[k] == count
+{
+  trie_grow(mut next, count, way[i], w[from + i] as u64);
+  way[i + 1] = count;
+}
+
+// Puts the word w[from..to] into the tree. The result is the new number of nodes, and way[to - from] is the node of the word. There has to be
+// room for one more node for each letter. No way that was there changes, so all other words keep their nodes.
+fn trie_add(mut next: [u64], count: u64, w: [u8], from: u64, to: u64, mut way: [u64]) -> (r: u64)
+  requires 1 <= count and from <= to and to <= w.len and to - from < way.len
+  requires count + (to - from) < TRIE_MOST and (count + (to - from)) * TRIE_ROW <= next.len
+  requires forall k in 0..count * TRIE_ROW: next[k] < count
+  requires forall k in 0..count * TRIE_ROW, l in 0..count * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures count <= r and r <= count + (to - from)
+  ensures forall k in 0..r * TRIE_ROW: next[k] < r
+  ensures forall k in 0..r * TRIE_ROW, l in 0..r * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+  ensures way[0] == 0
+  ensures forall i in 0..to - from + 1: way[i] < r
+  ensures forall i in 1..to - from + 1: way[i] != 0
+  ensures forall i in 0..to - from, k in 0..r * TRIE_ROW: (k / TRIE_ROW == way[i] and k % TRIE_ROW == w[from + i]) implies next[k] == way[i + 1]
+  ensures forall k in 0..count * TRIE_ROW: old(next)[k] != 0 implies next[k] == old(next)[k]
+  ensures forall k in 0..count * TRIE_ROW: old(next)[k] == 0 implies next[k] == 0 or next[k] >= count
+{
+  let known = trie_walk(next, count, w, from, to, mut way);
+  let mut r = count;
+  let mut m = known;
+  while m < to - from
+    invariant known <= m and m <= to - from and r == count + (m - known)
+    invariant forall k in 0..r * TRIE_ROW: next[k] < r
+    invariant forall k in 0..r * TRIE_ROW, l in 0..r * TRIE_ROW: (next[k] == next[l] and next[k] != 0) implies k == l
+    invariant way[0] == 0
+    invariant forall i in 0..m + 1: way[i] < r
+    invariant forall i in 1..m + 1: way[i] != 0
+    invariant forall i in 0..m, k in 0..r * TRIE_ROW: (k / TRIE_ROW == way[i] and k % TRIE_ROW == w[from + i]) implies next[k] == way[i + 1]
+    invariant m < to - from implies forall k in 0..r * TRIE_ROW: (k / TRIE_ROW == way[m] and k % TRIE_ROW == w[from + m]) implies next[k] == 0
+    invariant forall k in 0..count * TRIE_ROW: old(next)[k] != 0 implies next[k] == old(next)[k]
+    invariant forall k in 0..count * TRIE_ROW: old(next)[k] == 0 implies next[k] == 0 or next[k] >= count
+    decreases to - from - m
+  {
+    trie_letter(mut next, r, w, from, to - from, m, mut way);
+    r += 1;
+    m += 1;
+  }
+  return r;
+}
+
+// One step of a way: the node behind it is the one that `next` says.
+fn trie_step(next: [u64], count: u64, w: [u8], from: u64, n: u64, m: u64, way: [u64]) -> (r: u64)
+  requires count < TRIE_MOST and count * TRIE_ROW <= next.len and m < n and n < way.len and from + n <= w.len
+  requires forall i in 0..n + 1: way[i] < count
+  requires forall i in 0..n, k in 0..count * TRIE_ROW: (k / TRIE_ROW == way[i] and k % TRIE_ROW == w[from + i]) implies next[k] == way[i + 1]
+  ensures r == next[way[m] * TRIE_ROW + w[from + m]] and r == way[m + 1]
+{
+  let v = way[m];
+  let c = w[from + m] as u64;
+  return next[v * TRIE_ROW + c];
+}
+
+// There is only one way for a word: two walks over the same tree meet the same nodes. For programs that have to prove it.
+fn trie_same(next: [u64], count: u64, w: [u8], from: u64, n: u64, way: [u64], other: [u64]) -> (r: bool)
+  requires count < TRIE_MOST and count * TRIE_ROW <= next.len
+  requires n < way.len and n < other.len and from + n <= w.len
+  requires way[0] == other[0]
+  requires forall i in 0..n + 1: way[i] < count and other[i] < count
+  requires forall i in 0..n, k in 0..count * TRIE_ROW: (k / TRIE_ROW == way[i] and k % TRIE_ROW == w[from + i]) implies next[k] == way[i + 1]
+  requires forall i in 0..n, k in 0..count * TRIE_ROW: (k / TRIE_ROW == other[i] and k % TRIE_ROW == w[from + i]) implies next[k] == other[i + 1]
+  ensures forall i in 0..n + 1: way[i] == other[i]
+{
+  let mut m: u64 = 0;
+  while m < n
+    invariant m <= n
+    invariant forall i in 0..m + 1: way[i] == other[i]
+    decreases n - m
+  {
+    let a = trie_step(next, count, w, from, n, m, way);
+    let b = trie_step(next, count, w, from, n, m, other);
+    m += 1;
+  }
+  return true;
+}
+
+// A walk cannot stop inside a word that the tree has: way is the way of the whole word, other is a walk of m letters, and behind it the tree
+// goes on to the next node of the word. With way[m + 1] != 0 from trie_add, this proves that trie_walk finds all that trie_add put in.
+fn trie_goes_on(next: [u64], count: u64, w: [u8], from: u64, n: u64, m: u64, way: [u64], other: [u64]) -> (r: u64)
+  requires count < TRIE_MOST and count * TRIE_ROW <= next.len and m < n
+  requires n < way.len and m < other.len and from + n <= w.len
+  requires way[0] == other[0]
+  requires forall i in 0..n + 1: way[i] < count
+  requires forall i in 0..m + 1: other[i] < count
+  requires forall i in 0..n, k in 0..count * TRIE_ROW: (k / TRIE_ROW == way[i] and k % TRIE_ROW == w[from + i]) implies next[k] == way[i + 1]
+  requires forall i in 0..m, k in 0..count * TRIE_ROW: (k / TRIE_ROW == other[i] and k % TRIE_ROW == w[from + i]) implies next[k] == other[i + 1]
+  ensures r == next[other[m] * TRIE_ROW + w[from + m]] and r == way[m + 1]
+{
+  let same = trie_same(next, count, w, from, m, way, other);
+  return trie_step(next, count, w, from, n, m, way);
+}
