@@ -1,0 +1,9 @@
+// expect: refused AP0302
+// The table needs a row more than a has letters.
+use "library/compare.arcp";
+
+fn main() {
+  let mut t = [0u64; 2048];
+  let r = edit_distance("ab", 2, "ab", 2, mut t);
+  print(r);
+}

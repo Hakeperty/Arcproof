@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// Two texts are not always the same.
+use "library/compare.arcp";
+
+fn f(a: [u8; 2], b: [u8; 2]) -> (r: u64)
+  ensures r == 0
+{
+  let mut t = [0u64; 4096];
+  return edit_distance(a, 2, b, 2, mut t);
+}

@@ -1,0 +1,18 @@
+// expect: proven
+// What is common is in both, in the same order.
+use "library/compare.arcp";
+
+fn first_common(a: [u8; 9], b: [u8; 9]) -> (ok: bool)
+  ensures ok
+{
+  let mut t = [0u64; 10240];
+  let mut both = [0u8; 9];
+  let mut in_a = [0u64; 9];
+  let mut in_b = [0u64; 9];
+  let n = common_length(a, 9, b, 9, mut t);
+  let r = common_places(a, 9, b, 9, t, mut both, mut in_a, mut in_b);
+  if r < 2 { return true; }
+  let x = in_a[0];
+  let y = in_b[0];
+  return a[x] == b[y] and a[x] == both[0] and in_a[0] < in_a[1] and in_b[0] < in_b[1];
+}

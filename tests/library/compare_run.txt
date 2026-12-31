@@ -1,0 +1,9 @@
+3 4 ittn
+3 5 suday
+2 3 law
+5 5 etion
+4 4 GTAB
+5 4 BDAB
+0 4 same
+3 0 
+2922 1848

@@ -1,0 +1,11 @@
+// expect: proven
+// The contract alone says that one letter against another one is 1, and against itself 0.
+use "library/compare.arcp";
+
+fn letters(a: [u8; 1], b: [u8; 1]) -> (r: u64)
+  ensures a[0] == b[0] implies r == 0
+  ensures a[0] != b[0] implies r == 1
+{
+  let mut t = [0u64; 2048];
+  return edit_distance(a, 1, b, 1, mut t);
+}

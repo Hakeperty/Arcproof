@@ -1,0 +1,9 @@
+// expect: proven
+use "library/compare.arcp";
+
+fn most(a: [u8; 9], b: [u8; 9]) -> (r: u64)
+  ensures r <= 18
+{
+  let mut t = [0u64; 10240];
+  return edit_distance(a, 9, b, 9, mut t);
+}

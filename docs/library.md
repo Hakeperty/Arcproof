@@ -162,6 +162,44 @@ small_letter 97, large_letter 65
 place is proven, but in its helper `find_text_and`, which says it about any one place that the caller chooses; `find_text` itself
 promises it only for `from`.
 
+## compare: how much two texts differ
+
+| Function | What it gives |
+|---|---|
+| `edit_distance(a, n, b, m, mut t)` | how many letters have to be put in, taken out or changed, at least, to make `b[0..m]` from `a[0..n]` (Levenshtein) |
+| `common_length(a, n, b, m, mut t)` | how long the longest common part is: letters that are in both in the same order, but not always right behind each other |
+| `common_places(a, n, b, m, t, mut both, mut in_a, mut in_b)` | that part, `both[0..r]`, and the place of each letter in a and in b. `t` has to come from `common_length` with the same a, n, b and m |
+| `common_length_u64`, `common_places_u64` | the same for arrays of `u64`, for example with one number for each line of a text, the same one for equal lines. What is not in the common part was taken out or put in |
+
+`t` is a table for the work, of `u64`: `(n + 1) * COMPARE_ROW` places, which is 1024 for each letter of a and one more. **b can have at most 1023 letters**, so give the longer text first. The time is n times m steps.
+
+```arcp file=compare.arcp
+use "library/compare.arcp";
+
+fn apart(a: [u8; 9], b: [u8; 9]) -> (r: u64) {
+  let mut t = [0u64; 10240];
+  return edit_distance(a, 9, b, 9, mut t);
+}
+
+fn main() {
+  let mut t = [0u64; 10240];
+  let mut both = [0u8; 9];
+  let mut in_a = [0u64; 9];
+  let mut in_b = [0u64; 9];
+  print(apart("intention", "execution"));
+  let n = common_length("intention", 9, "execution", 9, mut t);
+  let r = common_places("intention", 9, "execution", 9, t, mut both, mut in_a, mut in_b);
+  print(n, ": ", both[0..r]);
+}
+```
+
+```text
+5
+5: etion
+```
+
+**Proven**: each number in the table is what the definition says. The distance to nothing is the length; when the last letters are the same it is that of the two texts without them; else it is one more than the least of the three with one letter less. For the common part in the same way. `common_places` gives as many places as `common_length` said, they go up in both texts, and `both` has the letter that stands there in a and in b.
+
 ## write: putting a line together
 
 Each function writes from the place `at` on and gives the place behind what it wrote. When the array is full, the rest is left out and that place is

@@ -1,0 +1,10 @@
+// expect: proven
+use "library/compare.arcp";
+
+fn same(a: [u64; 1], b: [u64; 1]) -> (r: u64)
+  ensures a[0] == b[0] implies r == 1
+  ensures a[0] != b[0] implies r == 0
+{
+  let mut t = [0u64; 2048];
+  return common_length_u64(a, 1, b, 1, mut t);
+}
