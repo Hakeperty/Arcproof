@@ -1,0 +1,15 @@
+// expect: refused AP0303
+// The same line can stand at different places.
+use "library/changes.arcp";
+
+fn numbers(a: [u8; 50], a_start: [u64; 5], a_end: [u64; 5], b: [u8; 50], b_start: [u64; 5], b_end: [u64; 5], p: u64, q: u64) -> (r: bool)
+  requires p < 5 and q < 5
+  requires forall i in 0..5: a_start[i] <= a_end[i] and a_end[i] <= 50
+  requires forall i in 0..5: b_start[i] <= b_end[i] and b_end[i] <= 50
+  ensures r implies a_start[p] == b_start[q]
+{
+  let mut a_id = [0u64; 5];
+  let mut b_id = [0u64; 5];
+  let same = changes_number(a, a_start, a_end, 5, b, b_start, b_end, 5, p, q, mut a_id, mut b_id);
+  return a_id[p] == b_id[q];
+}

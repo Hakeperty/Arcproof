@@ -200,6 +200,74 @@ fn main() {
 
 **Proven**: each number in the table is what the definition says. The distance to nothing is the length; when the last letters are the same it is that of the two texts without them; else it is one more than the least of the three with one letter less. For the common part in the same way. `common_places` gives as many places as `common_length` said, they go up in both texts, and `both` has the letter that stands there in a and in b.
 
+## changes: what changed between two texts
+
+Which lines stay, which were taken out and which were put in, with as few changes as possible, as `diff` shows it.
+
+| Function | What it gives |
+|---|---|
+| `changes_number(a, a_start, a_end, n, b, b_start, b_end, m, p, q, mut a_id, mut b_id)` | a number for each line: `a_id[i]` for line i of a, `b_id[j]` for line j of b. A line of a and a line of b have the same number exactly when they are the same. The lines are given by where they start and end, as `line_split_into` of [lines](#lines-splitting-text-into-lines) does. Both texts need a line at least |
+| `changes_find(a, n, b, m, mut t, mut both, mut in_a, mut in_b, mut kind, mut at_a, mut at_b, mut what)` | the steps that make `b[0..m]` from `a[0..n]`, arrays of `u64` such as those numbers; its result is how many |
+
+Step s is `CHANGES_KEEP`, `CHANGES_OUT` or `CHANGES_IN`, in `kind[s]`. It is about element `at_a[s]` of a (stays or goes) and element `at_b[s]` of b (stays or comes), and `what[s]` is the element. `kind` and `what` need n + m places, `at_a` and `at_b` one more. `t`, `both`, `in_a` and `in_b` are room to work in: `(n + 1) * COMPARE_ROW` places for t and m for the others, as for [compare](#compare-how-much-two-texts-differ). **b can have at most 1023 lines.**
+
+`p` and `q` are only for the promise, which is about line p of a and line q of b, whichever they are. The result says if those two are the same. When you don't need that, give 0 and 0.
+
+```arcp file=changes.arcp
+use "library/changes.arcp";
+use "library/lines.arcp";
+
+fn main() {
+  let a = "milk\nbread\neggs\ntea\n";
+  let b = "milk\neggs\nrice\ntea\n";
+  let mut a_start = [0u64; 8];
+  let mut a_end = [0u64; 8];
+  let mut b_start = [0u64; 8];
+  let mut b_end = [0u64; 8];
+  let mut a_id = [0u64; 8];
+  let mut b_id = [0u64; 8];
+  let mut t = [0u64; 9216];
+  let mut both = [0u64; 8];
+  let mut in_a = [0u64; 8];
+  let mut in_b = [0u64; 8];
+  let mut kind = [0u64; 16];
+  let mut at_a = [0u64; 17];
+  let mut at_b = [0u64; 17];
+  let mut what = [0u64; 16];
+  let n = line_split_into(a, 0, a.len, mut a_start, mut a_end);
+  let m = line_split_into(b, 0, b.len, mut b_start, mut b_end);
+  if n > 0 and m > 0 {
+    let same = changes_number(a, a_start, a_end, n, b, b_start, b_end, m, 0, 0, mut a_id, mut b_id);
+    let steps = changes_find(a_id, n, b_id, m, mut t, mut both, mut in_a, mut in_b, mut kind, mut at_a, mut at_b, mut what);
+    let mut s: u64 = 0;
+    while s < steps
+      invariant s <= steps
+      decreases steps - s
+    {
+      let i = at_a[s];
+      let j = at_b[s];
+      if kind[s] == CHANGES_KEEP { print("  ", a[a_start[i]..a_end[i]]); }
+      if kind[s] == CHANGES_OUT { print("- ", a[a_start[i]..a_end[i]]); }
+      if kind[s] == CHANGES_IN { print("+ ", b[b_start[j]..b_end[j]]); }
+      s += 1;
+    }
+  }
+}
+```
+
+```text
+  milk
+- bread
+  eggs
++ rice
+  tea
+```
+
+**Proven**:
+
+- `changes_number`: `a_id[p] == b_id[q]` says exactly whether lines p and q have the same bytes, for every p and q.
+- `changes_find`: the steps begin at the start of both, each goes on from where the one before stopped, and they end at the end of both. What stays is the same in a and in b. So they make b from a. There are `n + m - t[n * COMPARE_ROW + m]` steps, and t is the table of the longest common part, so no list of steps has more elements that stay.
+
 ## write: putting a line together
 
 Each function writes from the place `at` on and gives the place behind what it wrote. When the array is full, the rest is left out and that place is

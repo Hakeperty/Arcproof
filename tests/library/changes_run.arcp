@@ -1,0 +1,87 @@
+// expect: proven
+// 500 pairs of short texts with letters a and b. The steps have to make the second text from the first one, and how many there are was
+// worked out by another program.
+use "library/changes.arcp";
+use "library/lines.arcp";
+
+fn next_random(x: u64) -> (r: u64)
+  requires x < 2147483648
+  ensures r < 2147483648
+{
+  return (x * 1103515245 + 12345) % 2147483648;
+}
+
+fn make(mut t: [u8; 20], seed: u64) -> (x: u64)
+  requires seed < 2147483648
+  ensures x < 2147483648
+{
+  let mut x = seed;
+  let mut k: u64 = 0;
+  while k < 20
+    invariant k <= 20 and x < 2147483648
+    decreases 20 - k
+  {
+    x = next_random(x);
+    let r = x / 65536 % 5;
+    t[k] = if r < 2 { 97u8 } else if r == 2 { 98u8 } else { 10u8 };
+    k += 1;
+  }
+  return x;
+}
+
+fn main() {
+  let mut a = [0u8; 20];
+  let mut b = [0u8; 20];
+  let mut a_start = [0u64; 20];
+  let mut a_end = [0u64; 20];
+  let mut b_start = [0u64; 20];
+  let mut b_end = [0u64; 20];
+  let mut a_id = [0u64; 20];
+  let mut b_id = [0u64; 20];
+  let mut t = [0u64; 21504];
+  let mut both = [0u64; 20];
+  let mut in_a = [0u64; 20];
+  let mut in_b = [0u64; 20];
+  let mut kind = [0u64; 40];
+  let mut at_a = [0u64; 41];
+  let mut at_b = [0u64; 41];
+  let mut what = [0u64; 40];
+  let mut x: u64 = 1;
+  let mut round: u64 = 0;
+  let mut wrong: u64 = 0;
+  let mut sum: u64 = 0;
+  while round < 500
+    invariant round <= 500 and x < 2147483648 and wrong <= round * 100 and sum <= round * 40
+    decreases 500 - round
+  {
+    x = make(mut a, x);
+    x = make(mut b, x);
+    let n = line_split_into(a, 0, 20, mut a_start, mut a_end);
+    let m = line_split_into(b, 0, 20, mut b_start, mut b_end);
+    if n > 0 and m > 0 {
+      let same = changes_number(a, a_start, a_end, n, b, b_start, b_end, m, 0, 0, mut a_id, mut b_id);
+      let steps = changes_find(a_id, n, b_id, m, mut t, mut both, mut in_a, mut in_b, mut kind, mut at_a, mut at_b, mut what);
+      sum += steps;
+      // Lines that stay have to be the same bytes; the others are counted off.
+      let mut s: u64 = 0;
+      let mut i: u64 = 0;
+      let mut j: u64 = 0;
+      while s < steps
+        invariant s <= steps and steps <= 40 and i <= s and j <= s and wrong <= round * 100 + s
+        decreases steps - s
+      {
+        if at_a[s] != i or at_b[s] != j {
+          wrong += 1;
+        } else if kind[s] == CHANGES_KEEP {
+          if not changes_same(a, a_start[at_a[s]], a_end[at_a[s]], b, b_start[at_b[s]], b_end[at_b[s]]) { wrong += 1; }
+        }
+        if kind[s] != CHANGES_IN { i += 1; }
+        if kind[s] != CHANGES_OUT { j += 1; }
+        s += 1;
+      }
+      if i != n or j != m { wrong += 1; }
+    }
+    round += 1;
+  }
+  print("wrong ", wrong, ", steps ", sum);
+}
