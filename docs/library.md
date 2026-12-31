@@ -437,6 +437,7 @@ Pure arithmetic for the proleptic Gregorian calendar, years 1 to 9999 (`MIN_DAYS
 | `seconds_in_day(seconds)` | seconds inside the UTC day (0 to 86399) |
 | `hour_of(seconds)`, `minute_of(seconds)`, `second_of(seconds)` | UTC hour (0..23), minute (0..59), second (0..59) |
 | `put_http_date(mut out, at, seconds)` | writes e.g. `Thu, 01 Jan 2026 00:00:00 GMT` (29 bytes) at `at`; requires `out.len - at >= 29` |
+| `put_http_date_parts(mut out, at, wday, d, hh, mm, ss)` | writes the same 29 bytes from split parts; proves every byte exactly via `weekday_byte` and `month_byte` |
 
 ```arcp file=time.arcp
 use "library/time.arcp";
@@ -456,7 +457,7 @@ fn main() {
 1:2:3 Thu, 01 Jan 2026 00:00:00 GMT
 ```
 
-**Tested, not proven:** the round trip `days_from_date(date_from_days(days)) == days` is not proven in the contract of `date_from_days`, because the prover times out on the nested integer divisions. It is tested for every single day from year 1 to year 9999 in `tests/library/time_roundtrip.arcp` (0 mismatches). The exact weekday and month name bytes written by `put_http_date` are also tested rather than proven; the length (29), separators, `GMT`, and digit ranges are proven.
+Proven: `date_from_days` returns a valid date in years 1 to 9999 with `1 <= d.day <= days_in_month(d.year, d.month)` and satisfies the exact round trip `days_from_date(date_from_days(days)) == days` (via step-by-step helpers `yoe_from_doe`, `doy_from_doe_yoe`, `mp_from_doy`, `day_from_doy_mp`, and `era_yoe_to_y`). `put_weekday_name`, `put_month_name`, `put_two_digits`, `put_four_digits`, and `put_http_date_parts` prove every output byte exactly; `put_http_date` delegates directly to `put_http_date_parts`.
 
 ## json: reading and writing JSON
 

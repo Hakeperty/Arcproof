@@ -1,0 +1,38 @@
+// expect: proven
+use "library/time.arcp";
+
+fn roundtrip_proven(days: i64) -> (back: i64)
+  requires MIN_DAYS <= days and days <= MAX_DAYS
+  ensures back == days
+{
+  let d = date_from_days(days);
+  return days_from_date(d);
+}
+
+fn check_thu_jan_2026(mut out: [u8]) -> (end: u64)
+  requires out.len >= 29
+  ensures end == 29
+  ensures out[0] == 84 and out[1] == 104 and out[2] == 117
+  ensures out[3] == 44 and out[4] == 32
+  ensures out[5] == 48 and out[6] == 49
+  ensures out[7] == 32
+  ensures out[8] == 74 and out[9] == 97 and out[10] == 110
+  ensures out[11] == 32
+  ensures out[12] == 50 and out[13] == 48 and out[14] == 50 and out[15] == 54
+  ensures out[16] == 32
+  ensures out[17] == 48 and out[18] == 48
+  ensures out[19] == 58
+  ensures out[20] == 48 and out[21] == 48
+  ensures out[22] == 58
+  ensures out[23] == 48 and out[24] == 48
+  ensures out[25] == 32
+  ensures out[26] == 71 and out[27] == 77 and out[28] == 84
+{
+  return put_http_date_parts(mut out, 0, 4, Date { year: 2026, month: 1, day: 1 }, 0, 0, 0);
+}
+
+fn main() {
+  let mut buf = [0u8; 29];
+  let end = check_thu_jan_2026(mut buf);
+  print(roundtrip_proven(0), " ", buf[0..end]);
+}

@@ -42,21 +42,76 @@ fn days_from_date(d: Date) -> (days: i64)
   requires d.day <= days_in_month(d.year, d.month)
   = days_of_y_mp_d(shifted_year(d.year, d.month), shifted_month(d.month), d.day as i64);
 
+// Step 1: year of era [0, 399] from day of era [0, 146096].
+fn yoe_from_doe(doe: i64) -> (yoe: i64)
+  requires 0 <= doe and doe <= 146096
+  ensures 0 <= yoe and yoe <= 399
+  ensures yoe * 365 + yoe / 4 - yoe / 100 <= doe
+  ensures yoe < 399 implies doe < (yoe + 1) * 365 + (yoe + 1) / 4 - (yoe + 1) / 100
+{
+  return (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+}
+
+// Step 2: day of year [0, 365] from day of era and year of era.
+fn doy_from_doe_yoe(doe: i64, yoe: i64) -> (doy: i64)
+  requires 0 <= doe and doe <= 146096 and 0 <= yoe and yoe <= 399
+  requires yoe * 365 + yoe / 4 - yoe / 100 <= doe
+  requires yoe < 399 implies doe < (yoe + 1) * 365 + (yoe + 1) / 4 - (yoe + 1) / 100
+  ensures 0 <= doy and doy <= 365
+  ensures yoe * 365 + yoe / 4 - yoe / 100 + doy == doe
+  ensures (yoe < 399 and ((yoe + 1) % 4 != 0 or (yoe + 1) % 100 == 0)) implies doy <= 364
+{
+  return doe - (365 * yoe + yoe / 4 - yoe / 100);
+}
+
+// Step 3: shifted month [0, 11] (March = 0, ..., February = 11) from day of year [0, 365].
+fn mp_from_doy(doy: i64) -> (mp: i64)
+  requires 0 <= doy and doy <= 365
+  ensures 0 <= mp and mp <= 11
+  ensures (153 * mp + 2) / 5 <= doy
+  ensures mp < 11 implies doy < (153 * (mp + 1) + 2) / 5
+  ensures doy <= (153 * mp + 2) / 5 + 30
+{
+  return (5 * doy + 2) / 153;
+}
+
+// Step 4: day of month [1, 31] from day of year and shifted month.
+fn day_from_doy_mp(doy: i64, mp: i64) -> (day: u8)
+  requires 0 <= doy and doy <= 365 and 0 <= mp and mp <= 11
+  requires (153 * mp + 2) / 5 <= doy and doy <= (153 * mp + 2) / 5 + 30
+  ensures 1 <= day and day <= 31
+  ensures (153 * mp + 2) / 5 + day - 1 == doy
+{
+  return (doy - (153 * mp + 2) / 5 + 1) as u8;
+}
+
+// Helper: combine era and year-of-era into the shifted year `y`, proving `y / 400 == era` and `y % 400 == yoe`.
+fn era_yoe_to_y(era: i64, yoe: i64) -> (y: i64)
+  requires 0 <= era and era <= 24 and 0 <= yoe and yoe <= 399
+  ensures y == era * 400 + yoe
+  ensures 0 <= y and y <= 9999
+  ensures y / 400 == era
+  ensures y - (y / 400) * 400 == yoe
+{
+  return yoe + era * 400;
+}
+
 // The calendar date for `days` since 1970-01-01, for years 1 to 9999.
 fn date_from_days(days: i64) -> (d: Date)
   requires MIN_DAYS <= days and days <= MAX_DAYS
   ensures 1 <= d.year and d.year <= 9999
   ensures 1 <= d.month and d.month <= 12
   ensures 1 <= d.day and d.day <= days_in_month(d.year, d.month)
+  ensures days_from_date(d) == days
 {
   let z = days + 719468;
   let era = z / 146097;
   let doe = z - era * 146097;
-  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-  let y = yoe + era * 400;
-  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-  let mp = (5 * doy + 2) / 153;
-  let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
+  let yoe = yoe_from_doe(doe);
+  let y = era_yoe_to_y(era, yoe);
+  let doy = doy_from_doe_yoe(doe, yoe);
+  let mp = mp_from_doy(doy);
+  let day = day_from_doy_mp(doy, mp);
   let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
   let year = if month <= 2 { y + 1 } else { y };
   return Date { year: year, month: month, day: day };
@@ -113,36 +168,71 @@ fn second_of(seconds: i64) -> (r: u8)
   return (seconds_in_day(seconds) % 60) as u8;
 }
 
+// Byte `i` (0..2) of the 3-letter weekday name for `wday` (0 = Sun, ..., 6 = Sat).
+fn weekday_byte(wday: u8, i: u64) -> (c: u8)
+  requires wday <= 6 and i < 3
+  = if wday == 0 { if i == 0 { 83 } else if i == 1 { 117 } else { 110 } }
+    else if wday == 1 { if i == 0 { 77 } else if i == 1 { 111 } else { 110 } }
+    else if wday == 2 { if i == 0 { 84 } else if i == 1 { 117 } else { 101 } }
+    else if wday == 3 { if i == 0 { 87 } else if i == 1 { 101 } else { 100 } }
+    else if wday == 4 { if i == 0 { 84 } else if i == 1 { 104 } else { 117 } }
+    else if wday == 5 { if i == 0 { 70 } else if i == 1 { 114 } else { 105 } }
+    else { if i == 0 { 83 } else if i == 1 { 97 } else { 116 } };
+
+// Byte `i` (0..2) of the 3-letter month name for `month` (1 = Jan, ..., 12 = Dec).
+fn month_byte(month: u8, i: u64) -> (c: u8)
+  requires 1 <= month and month <= 12 and i < 3
+  = if month == 1 { if i == 0 { 74 } else if i == 1 { 97 } else { 110 } }
+    else if month == 2 { if i == 0 { 70 } else if i == 1 { 101 } else { 98 } }
+    else if month == 3 { if i == 0 { 77 } else if i == 1 { 97 } else { 114 } }
+    else if month == 4 { if i == 0 { 65 } else if i == 1 { 112 } else { 114 } }
+    else if month == 5 { if i == 0 { 77 } else if i == 1 { 97 } else { 121 } }
+    else if month == 6 { if i == 0 { 74 } else if i == 1 { 117 } else { 110 } }
+    else if month == 7 { if i == 0 { 74 } else if i == 1 { 117 } else { 108 } }
+    else if month == 8 { if i == 0 { 65 } else if i == 1 { 117 } else { 103 } }
+    else if month == 9 { if i == 0 { 83 } else if i == 1 { 101 } else { 112 } }
+    else if month == 10 { if i == 0 { 79 } else if i == 1 { 99 } else { 116 } }
+    else if month == 11 { if i == 0 { 78 } else if i == 1 { 111 } else { 118 } }
+    else { if i == 0 { 68 } else if i == 1 { 101 } else { 99 } };
+
 // Writes the 3-letter weekday name for `wday` (0 = Sun, ..., 6 = Sat).
 fn put_weekday_name(mut out: [u8], at: u64, wday: u8) -> (end: u64)
   requires at <= out.len and out.len - at >= 3 and wday <= 6
   ensures end == at + 3
+  ensures out[at] == weekday_byte(wday, 0)
+  ensures out[at + 1] == weekday_byte(wday, 1)
+  ensures out[at + 2] == weekday_byte(wday, 2)
   ensures forall i in 0..at: out[i] == old(out)[i]
   ensures forall i in end..out.len: out[i] == old(out)[i]
 {
-  let names = "SunMonTueWedThuFriSat";
-  let pos = (wday as u64) * 3;
-  return put_part(mut out, at, names, pos, pos + 3);
+  out[at] = weekday_byte(wday, 0);
+  out[at + 1] = weekday_byte(wday, 1);
+  out[at + 2] = weekday_byte(wday, 2);
+  return at + 3;
 }
 
 // Writes the 3-letter month name for `month` (1 = Jan, ..., 12 = Dec).
 fn put_month_name(mut out: [u8], at: u64, month: u8) -> (end: u64)
   requires at <= out.len and out.len - at >= 3 and 1 <= month and month <= 12
   ensures end == at + 3
+  ensures out[at] == month_byte(month, 0)
+  ensures out[at + 1] == month_byte(month, 1)
+  ensures out[at + 2] == month_byte(month, 2)
   ensures forall i in 0..at: out[i] == old(out)[i]
   ensures forall i in end..out.len: out[i] == old(out)[i]
 {
-  let names = "JanFebMarAprMayJunJulAugSepOctNovDec";
-  let pos = ((month - 1) as u64) * 3;
-  return put_part(mut out, at, names, pos, pos + 3);
+  out[at] = month_byte(month, 0);
+  out[at + 1] = month_byte(month, 1);
+  out[at + 2] = month_byte(month, 2);
+  return at + 3;
 }
 
 // Writes a 2-digit non-negative number (0 to 99) with a leading zero when below 10.
 fn put_two_digits(mut out: [u8], at: u64, x: u64) -> (end: u64)
   requires at <= out.len and out.len - at >= 2 and x < 100
   ensures end == at + 2
-  ensures 48 <= out[at] and out[at] <= 57
-  ensures 48 <= out[at + 1] and out[at + 1] <= 57
+  ensures out[at] == 48 + x / 10
+  ensures out[at + 1] == 48 + x % 10
   ensures forall i in 0..at: out[i] == old(out)[i]
   ensures forall i in end..out.len: out[i] == old(out)[i]
 {
@@ -155,7 +245,10 @@ fn put_two_digits(mut out: [u8], at: u64, x: u64) -> (end: u64)
 fn put_four_digits(mut out: [u8], at: u64, x: u64) -> (end: u64)
   requires at <= out.len and out.len - at >= 4 and x < 10000
   ensures end == at + 4
-  ensures forall i in at..at + 4: 48 <= out[i] and out[i] <= 57
+  ensures out[at] == 48 + x / 1000
+  ensures out[at + 1] == 48 + (x / 100) % 10
+  ensures out[at + 2] == 48 + (x / 10) % 10
+  ensures out[at + 3] == 48 + x % 10
   ensures forall i in 0..at: out[i] == old(out)[i]
   ensures forall i in end..out.len: out[i] == old(out)[i]
 {
@@ -164,6 +257,47 @@ fn put_four_digits(mut out: [u8], at: u64, x: u64) -> (end: u64)
   out[at + 2] = (48 + (x / 10) % 10) as u8;
   out[at + 3] = (48 + x % 10) as u8;
   return at + 4;
+}
+
+// Writes an HTTP date (IMF-fixdate) from already-split parts, proving all 29 exact bytes.
+fn put_http_date_parts(mut out: [u8], at: u64, wday: u8, d: Date, hh: u8, mm: u8, ss: u8) -> (end: u64)
+  requires at <= out.len and out.len - at >= 29
+  requires wday <= 6 and 1 <= d.year and d.year <= 9999
+  requires hh <= 23 and mm <= 59 and ss <= 59
+  ensures end == at + 29
+  ensures out[at] == weekday_byte(wday, 0) and out[at + 1] == weekday_byte(wday, 1) and out[at + 2] == weekday_byte(wday, 2)
+  ensures out[at + 3] == 44 and out[at + 4] == 32
+  ensures out[at + 5] == 48 + d.day / 10 and out[at + 6] == 48 + d.day % 10
+  ensures out[at + 7] == 32
+  ensures out[at + 8] == month_byte(d.month, 0) and out[at + 9] == month_byte(d.month, 1) and out[at + 10] == month_byte(d.month, 2)
+  ensures out[at + 11] == 32
+  ensures out[at + 12] == 48 + d.year / 1000 and out[at + 13] == 48 + (d.year / 100) % 10 and out[at + 14] == 48 + (d.year / 10) % 10 and out[at + 15] == 48 + d.year % 10
+  ensures out[at + 16] == 32
+  ensures out[at + 17] == 48 + hh / 10 and out[at + 18] == 48 + hh % 10
+  ensures out[at + 19] == 58
+  ensures out[at + 20] == 48 + mm / 10 and out[at + 21] == 48 + mm % 10
+  ensures out[at + 22] == 58
+  ensures out[at + 23] == 48 + ss / 10 and out[at + 24] == 48 + ss % 10
+  ensures out[at + 25] == 32
+  ensures out[at + 26] == 71 and out[at + 27] == 77 and out[at + 28] == 84
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = put_weekday_name(mut out, at, wday);
+  p = put_text(mut out, p, ", ");
+  p = put_two_digits(mut out, p, d.day as u64);
+  p = put_byte(mut out, p, 32);
+  p = put_month_name(mut out, p, d.month);
+  p = put_byte(mut out, p, 32);
+  p = put_four_digits(mut out, p, d.year as u64);
+  p = put_byte(mut out, p, 32);
+  p = put_two_digits(mut out, p, hh as u64);
+  p = put_byte(mut out, p, 58);
+  p = put_two_digits(mut out, p, mm as u64);
+  p = put_byte(mut out, p, 58);
+  p = put_two_digits(mut out, p, ss as u64);
+  p = put_text(mut out, p, " GMT");
+  return p;
 }
 
 // Writes an HTTP date (IMF-fixdate), e.g. `Thu, 01 Jan 2026 00:00:00 GMT` (29 bytes), at `at`.
@@ -184,19 +318,5 @@ fn put_http_date(mut out: [u8], at: u64, seconds: i64) -> (end: u64)
   let hh = hour_of(seconds);
   let mm = minute_of(seconds);
   let ss = second_of(seconds);
-  let mut p = put_weekday_name(mut out, at, wday);
-  p = put_text(mut out, p, ", ");
-  p = put_two_digits(mut out, p, d.day as u64);
-  p = put_byte(mut out, p, 32);
-  p = put_month_name(mut out, p, d.month);
-  p = put_byte(mut out, p, 32);
-  p = put_four_digits(mut out, p, d.year as u64);
-  p = put_byte(mut out, p, 32);
-  p = put_two_digits(mut out, p, hh as u64);
-  p = put_byte(mut out, p, 58);
-  p = put_two_digits(mut out, p, mm as u64);
-  p = put_byte(mut out, p, 58);
-  p = put_two_digits(mut out, p, ss as u64);
-  p = put_text(mut out, p, " GMT");
-  return p;
+  return put_http_date_parts(mut out, at, wday, d, hh, mm, ss);
 }
