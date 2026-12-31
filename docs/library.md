@@ -1027,7 +1027,9 @@ fn main() {
   let mut joined = [0u8; 64];
   let j = path_join(mut joined, out, 0, n, "file.txt", 0, 8);
   let es = path_ext_start(joined, 0, j);
-  print(out[0..n], " dir=", out[0..d], " base=", out[bs..be], " join=", joined[0..j], " ext=", joined[es..j]);
+  if bs <= be and be <= n and es <= j {
+    print(out[0..n], " dir=", out[0..d], " base=", out[bs..be], " join=", joined[0..j], " ext=", joined[es..j]);
+  }
 }
 ```
 
