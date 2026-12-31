@@ -1,0 +1,12 @@
+// Helper file A for private fn tests.
+private fn helper() -> (r: u32)
+  ensures r == 1
+{
+  return 1;
+}
+
+fn call_a() -> (r: u32)
+  ensures r == 1
+{
+  return helper();
+}

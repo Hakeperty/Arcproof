@@ -1,0 +1,3 @@
+// expect: refused AP0001
+private fn main() {
+}

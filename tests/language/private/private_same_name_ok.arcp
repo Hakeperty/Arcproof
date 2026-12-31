@@ -1,0 +1,13 @@
+// expect: proven
+use "priv_a.arcp";
+use "priv_b.arcp";
+
+fn check_both() -> (r: u32)
+  ensures r == 3
+{
+  return call_a() + call_b();
+}
+
+fn main() {
+  print(check_both());
+}

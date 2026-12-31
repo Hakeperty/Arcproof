@@ -1,0 +1,6 @@
+// expect: refused AP0101
+use "priv_a.arcp";
+
+fn main() {
+  print(helper());
+}
