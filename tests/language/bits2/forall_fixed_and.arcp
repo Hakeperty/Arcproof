@@ -1,0 +1,4 @@
+// expect: proven
+fn f(a: [u32]) -> (r: u32) requires a.len > 0 ensures forall i in 0..a.len: bit_and(a[i], 255) == a[i] % 256 {
+  return 0;
+}

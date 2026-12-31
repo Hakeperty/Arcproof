@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u8, b: u8) -> (r: u8) ensures a <= r and b <= r and r <= a + b { return bit_or(a, b); }

@@ -1,0 +1,4 @@
+// expect: proven
+fn f(a: [u8]) -> (r: u8) requires a.len > 0 ensures forall i in 0..a.len: shift_right(a[i], 4) <= 15 {
+  return 0;
+}

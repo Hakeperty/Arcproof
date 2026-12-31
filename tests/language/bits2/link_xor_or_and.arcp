@@ -1,0 +1,6 @@
+// expect: proven
+fn f(a: u32, b: u32) -> (r: u32) ensures r == bit_or(a, b) - bit_and(a, b) {
+  let _x = bit_and(a, b);
+  let _y = bit_or(a, b);
+  return bit_xor(a, b);
+}

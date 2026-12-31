@@ -1,0 +1,2 @@
+// expect: refused AP0206
+fn f(a: [u8]) -> (r: u8) requires a.len > 0 ensures forall i in 0..a.len: bit_not(a[i]) == 255 - a[i] { return 0; }

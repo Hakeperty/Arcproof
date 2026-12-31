@@ -1,0 +1,25 @@
+Fact -> Test mapping for compiler/conditions/bits.arcp (mutation safety check):
+- bit_and: r <= a, r <= b            -> and_bounds.arcp
+- bit_and: a == b implies r == a     -> and_self.arcp
+- bit_and: a == 0 / b == 0 -> r == 0 -> and_zero.arcp
+- bit_and: a == M / b == M -> r == b -> and_max_u8.arcp
+- bit_and: canonicalization (comm)   -> and_comm.arcp
+- bit_or:  a <= r, b <= r, r <= a+b  -> or_bounds.arcp
+- bit_or:  a == b implies r == a     -> or_self.arcp
+- bit_or:  a == 0 / b == 0 -> r == b -> or_zero.arcp
+- bit_or:  a == M / b == M -> r == M -> or_max_u8.arcp
+- bit_or:  canonicalization (comm)   -> or_comm.arcp
+- bit_xor: r <= a + b                -> xor_sum_bound.arcp
+- bit_xor: a == b implies r == 0     -> xor_self.arcp
+- bit_xor: a == 0 / b == 0 -> r == b -> xor_zero.arcp
+- bit_xor: a == M / b == M -> M - b  -> xor_max_u8.arcp
+- bit_xor: canonicalization (comm)   -> xor_comm.arcp
+- link:    and + or == a + b         -> link_and_or.arcp
+- link:    xor == or - and           -> link_xor_or_and.arcp
+- link:    xor + 2*and == a + b      -> link_xor_and.arcp
+- shr:     k < bits obligation       -> bad_shr_var_oob.arcp
+- shr:     r <= a                    -> shr_var_bound.arcp
+- shr:     k == 0 implies r == a     -> shr_var_zero.arcp
+- shr:     k >= 1 implies 2*r <= a   -> shr_var_pos.arcp
+- shr:     a == 0 implies r == 0     -> shr_var_zero_val.arcp
+- contract arg in [0, M] obligation  -> bad_contract_arg_oob.arcp

@@ -1,2 +1,2 @@
-// expect: refused AP0113
-fn f(x: u32) -> (r: u32) { return bit_and(x, 6); }
+// expect: proven
+fn f(x: u32) -> (r: u32) ensures r <= 6 { return bit_and(x, 6); }

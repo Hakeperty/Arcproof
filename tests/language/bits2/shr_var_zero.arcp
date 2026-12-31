@@ -1,0 +1,5 @@
+// expect: proven
+fn f(a: u32) -> (r: u32) ensures r == a {
+  let k: u32 = 0;
+  return shift_right(a, k);
+}

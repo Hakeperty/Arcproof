@@ -1,0 +1,8 @@
+fn shr8(x: u8, k: u8) -> (r: u8) requires k < 8 { return shift_right(x, k); }
+fn shr64(x: u64, k: u64) -> (r: u64) requires k < 64 { return shift_right(x, k); }
+
+fn main() {
+  print(shr8(255, 0), " ", shr8(255, 4), " ", shr8(255, 7));
+  let m64: u64 = 18446744073709551615;
+  print(shr64(m64, 0), " ", shr64(m64, 32), " ", shr64(m64, 63));
+}

@@ -1,2 +1,2 @@
-// expect: refused AP0103
+// expect: proven
 fn f(x: u32, y: u32) -> (r: u32) { return bit_xor(x, y); }

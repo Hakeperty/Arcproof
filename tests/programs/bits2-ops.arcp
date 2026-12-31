@@ -1,0 +1,14 @@
+fn main() {
+  let a8: u8 = 170;
+  let b8: u8 = 204;
+  print(bit_and(a8, b8), " ", bit_or(a8, b8), " ", bit_xor(a8, b8), " ", bit_not(a8));
+  let a16: u16 = 65535;
+  let b16: u16 = 43690;
+  print(bit_and(a16, b16), " ", bit_or(a16, b16), " ", bit_xor(a16, b16), " ", bit_not(b16));
+  let a32: u32 = 305419896;
+  let b32: u32 = 255;
+  print(bit_and(a32, b32), " ", bit_or(a32, b32), " ", bit_xor(a32, b32), " ", bit_not(b32));
+  let a64: u64 = 18446744073709551615;
+  let b64: u64 = 9223372036854775808;
+  print(bit_and(a64, b64), " ", bit_or(a64, b64), " ", bit_xor(a64, b64), " ", bit_not(b64));
+}

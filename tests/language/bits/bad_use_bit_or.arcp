@@ -1,2 +1,2 @@
-// expect: refused AP0103
-fn f(x: u32, y: u32) -> (r: u32) { return bit_or(x, y); }
+// expect: proven
+fn f(x: u32, y: u32) -> (r: u32) ensures r >= x and r >= y { return bit_or(x, y); }

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u8, b: u8) -> (r: u8) ensures r <= a + b { return bit_xor(a, b); }

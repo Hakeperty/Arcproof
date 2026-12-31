@@ -3,7 +3,7 @@
 A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page defines the language and what
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
-Not in the language yet: structs with arrays in them, functions that give back an array of structs or enums, recursion, general operations on bits (`bit_and` of two variables, `bit_or`, `bit_xor`, `bit_not`, shifts by a variable), 128-bit numbers, numbers with a fraction.
+Not in the language yet: structs with arrays in them, functions that give back an array of structs or enums, recursion, `shift_left` by a name, 128-bit numbers, numbers with a fraction.
 Not in this compiler yet: the remarks AP0401 to AP0404.
 
 ```arcp
@@ -508,20 +508,31 @@ environment are the file `/proc/self/environ`.
 
 ## Operations on bits
 
-For unsigned numbers (`u8`, `u16`, `u32`, `u64`), ArcProof has three built-in operations with a fixed second input:
+For unsigned numbers (`u8`, `u16`, `u32`, `u64`), ArcProof has six built-in operations:
 
 | | Meaning | Requires |
 |---|---|---|
 | `shift_left(a, k)` | `a * 2^k`, same type as `a` | `k` fixed, `0 <= k < bits` of the type; the result has to fit (AP0301 when it may not) |
-| `shift_right(a, k)` | `a / 2^k`, same type as `a` | `k` fixed, `0 <= k < bits` of the type |
-| `bit_and(a, m)` | `a % 2^j` when `m = 2^j - 1`, same type as `a` | `m` fixed and `2^j - 1` with `1 <= j <= bits` of the type; for `j = bits` it is `a` |
+| `shift_right(a, k)` | `a / 2^k`, same type as `a` | `k` fixed (`0 <= k < bits`), or any unsigned `k` with `k < bits` proven |
+| `bit_and(a, b)` | bitwise AND, same type | `a` and `b` have the same unsigned type |
+| `bit_or(a, b)` | bitwise OR, same type | `a` and `b` have the same unsigned type |
+| `bit_xor(a, b)` | bitwise XOR, same type | `a` and `b` have the same unsigned type |
+| `bit_not(a)` | bitwise complement (`2^bits - 1 - a`) | `a` is unsigned |
 
-They work in code and in contracts. In a contract, numbers have no size, so `shift_left(a, k)` there is the exact `a * 2^k`.
-The compiler rewrites them to `*`, `/` and `%` by powers of 2 before conditions and machine code are made.
+They work in code and in contracts. In a contract, numbers have no size, so arguments to `bit_and`, `bit_or`, `bit_xor` and
+`shift_right` must be proven to lie in `[0, 2^bits - 1]` of their type (and `k < bits` for `shift_right`).
 
-Signed inputs, `bool`, a shift or mask that is not fixed, a shift outside `0..bits - 1`, or a mask that is not `2^j - 1` are refused.
-The names `shift_left`, `shift_right`, `bit_and`, `bit_or`, `bit_xor` and `bit_not` are reserved (AP0102). Calling `bit_or`, `bit_xor`
-or `bit_not` is refused because general bit operations come later.
+- Fixed `shift_left`, fixed `shift_right`, and `bit_and(a, 2^j - 1)` are rewritten to `*`, `/` and `%` by powers of 2 before
+  conditions and machine code are made, and may stand in a `forall`.
+- `bit_not(a)` is rewritten to `M - a` where `M = 2^bits - 1`.
+- General `bit_and`, `bit_or`, `bit_xor` and variable `shift_right` become fresh variables with sound linear facts emitted by
+  `compiler/conditions/bits.arcp` (bounds, identity/zero/max cases, linking identities `a&b + a|b == a + b`,
+  `a^b == a|b - a&b`, `a^b + 2*(a&b) == a + b`, and `r <= a`, `k > 0 implies 2*r <= a` for `shift_right`). They may not stand
+  in a `forall` (AP0206).
+- Without `--fast`, variable `shift_right` checks `k < bits` before `shr`.
+
+Signed inputs, `bool`, mismatched types for `bit_and`/`bit_or`/`bit_xor`, and variable `shift_left` are refused.
+The names `shift_left`, `shift_right`, `bit_and`, `bit_or`, `bit_xor` and `bit_not` are reserved (AP0102).
 
 ## More than one file
 

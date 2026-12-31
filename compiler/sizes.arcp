@@ -9,6 +9,7 @@ use "conditions/tree.arcp";
 use "types/shapes.arcp";
 use "conditions/memory.arcp";
 use "conditions/divide.arcp";
+use "conditions/bits.arcp";
 use "conditions/walk.arcp";
 use "conditions/calls.arcp";
 use "conditions/arrays.arcp";
