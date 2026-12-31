@@ -1,0 +1,23 @@
+// expect: proven
+// Putting in a second word does not change the node of the first one.
+use "library/trie.arcp";
+
+fn stays(a: [u8; 3], b: [u8; 4]) -> (r: bool)
+  ensures r
+{
+  let mut parent = [0u64; 8];
+  let mut letter = [0u8; 8];
+  let mut first = [0u64; 8];
+  let mut link = [0u64; 8];
+  let mut way = [0u64; 6];
+  let one = trie_start(mut first);
+  let two = trie_add(mut parent, mut letter, mut first, mut link, one, a, 0, 3, mut way);
+  let node = way[3];
+  let before = parent[node];
+  let three = trie_add(mut parent, mut letter, mut first, mut link, two, b, 0, 4, mut way);
+  return parent[node] == before and letter[node] == a[2];
+}
+
+fn main() {
+  print(stays("abc", "abde"));
+}

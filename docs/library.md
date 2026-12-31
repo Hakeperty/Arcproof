@@ -747,6 +747,49 @@ A contract cannot look up a place of an array in another array, as in `dist[to[e
 forall e in 0..m, w in 0..n: to[e] == w implies far[e] < dist[w]
 ```
 
+## trie: many words in one tree
+
+Words with the same start share it. Looking for a word goes letter by letter, and at each letter through the nodes that stand there side by side (at most 256), however many words there are. It also tells how much of the word is known: good for commands, key words, and completing what somebody types.
+
+| Function | What it does |
+|---|---|
+| `trie_start(mut first)` | an empty tree. The result is how many nodes it has: 1 |
+| `trie_add(mut parent, mut letter, mut first, mut link, count, w, from, to, mut way)` | puts the word `w[from..to]` in. The result is the new number of nodes, and `way[to - from]` is the node of the word |
+| `trie_walk(parent, letter, first, link, count, w, from, to, mut way)` | how many letters of the word are known. `way[r]` is the node there |
+| `trie_next(parent, letter, first, link, count, v, c)` | the node behind node v for the byte c, or 0 |
+| `trie_same(parent, letter, count, w, from, n, way, other)` | for programs that have to prove more: two walks for a word meet the same nodes |
+
+The four arrays need a place for each node, and a word of n letters makes at most n new nodes. `parent[v]` and `letter[v]` say behind which node v stands, and with which byte, so going from parent to parent reads a word backwards. `way` needs one place more than the longest word has letters. A node stands for one start of words, so **what belongs to a word goes into an array of your own, at the number of its node**: also whether it is a word, or only the start of longer ones.
+
+```arcp file=trie.arcp
+use "library/trie.arcp";
+
+fn main() {
+  let mut parent = [0u64; 16];
+  let mut letter = [0u8; 16];
+  let mut first = [0u64; 16];
+  let mut link = [0u64; 16];
+  let mut way = [0u64; 9];
+  let mut meaning = [0u64; 16];
+  let a = trie_start(mut first);
+  let b = trie_add(mut parent, mut letter, mut first, mut link, a, "stop", 0, 4, mut way);
+  if way[4] < 16 { meaning[way[4]] = 1; }
+  let c = trie_add(mut parent, mut letter, mut first, mut link, b, "start", 0, 5, mut way);
+  if way[5] < 16 { meaning[way[5]] = 2; }
+  let known = trie_walk(parent, letter, first, link, c, "stare", 0, 5, mut way);
+  print(c, " nodes, ", known, " letters of stare are known");
+  let all = trie_walk(parent, letter, first, link, c, "start", 0, 5, mut way);
+  if all == 5 and way[5] < 16 { print("start means ", meaning[way[5]]); }
+}
+```
+
+```text
+8 nodes, 4 letters of stare are known
+start means 2
+```
+
+**Proven**: a walk follows the tree exactly, and stops only where there is no way on. After `trie_add` the tree has the whole word, and the nodes that were there stay as they are. No two nodes behind the same one have the same letter, so a word has only one way. `tests/library/trie_ok_found.arcp` proves with it that a word that was put in is found.
+
 ## time: dates and HTTP dates
 
 Pure arithmetic for the proleptic Gregorian calendar, years 1 to 9999 (`MIN_DAYS` = -719162 to `MAX_DAYS` = 2932896, `MIN_SECONDS` = -62135596800 to `MAX_SECONDS` = 253402300799).
