@@ -1,0 +1,17 @@
+// expect: proven
+// In the table, a number that is its own smallest factor has no smaller one.
+use "library/prime.arcp";
+
+fn own(c: u64, a: u64, b: u64) -> (r: bool)
+  requires 2 <= c and c < 50 and 2 <= a and a < 50 and b < 50 and a * b == c
+  ensures r
+{
+  let mut low = [0u64; 50];
+  let mut times = [0u64; 50];
+  prime_table_for(mut low, mut times, 50, a, b, c);
+  return low[c] <= a and low[c] >= 2;
+}
+
+fn main() {
+  print(own(35, 7, 5));
+}
