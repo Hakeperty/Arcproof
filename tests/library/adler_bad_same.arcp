@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// A byte can change the checksum.
+use "library/adler.arcp";
+
+fn next(x: u64, c: u8) -> (r: u64)
+  requires adler_fits(x)
+  ensures r == x
+{
+  return adler_step(x, c);
+}

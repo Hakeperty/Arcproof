@@ -1547,6 +1547,37 @@ fn main() {
 
 **Tested, not proven:** the exact middle value of `bitset_count` (between `1` and `s.len - 1`) is tested by `tests/library/bitset_run.arcp`; bounds and the `0` / `s.len` cases are proven. All other functions carry their full exact contracts and are proven.
 
+## adler: the Adler-32 checksum
+
+The checksum at the end of zlib data (RFC 1950). **It finds damage by accident. It does not protect against anybody who changes the data on purpose.**
+
+| Function | What it gives |
+|---|---|
+| `adler_add(x, t, from, to)` | the checksum x with the bytes `t[from..to]` added. Begin with `ADLER_START`. A long text can be given in pieces |
+| `adler_step(x, c)` | the same for one byte |
+| `adler_add_all(x, t, from, to, mut a, mut b)` | the same as `adler_add`, and in `a` and `b` the two sums before each byte and at the end. Both need `to - from + 1` places |
+| `adler_fits(x)` | whether x can be a checksum. The others require it, so test a number from outside first |
+
+```arcp file=adler.arcp
+use "library/adler.arcp";
+
+fn main() {
+  let t = "Wikipedia";
+  print(adler_add(ADLER_START, t, 0, t.len));
+  let first = adler_add(ADLER_START, t, 0, 4);
+  print(adler_add(first, t, 4, t.len));
+}
+```
+
+```text
+300286872
+300286872
+```
+
+**Proven**: `adler_step` and `adler_add_all` follow the definition for every byte: a is the sum of the bytes modulo 65521, b the sum of the values of a. The result always fits in 32 bits.
+
+**Tested, not proven:** that `adler_add` gives the same as `adler_add_all` for two bytes and more (for none and one it is proven).
+
 ## hex: hexadecimal (RFC 4648)
 
 Lowercase and uppercase hexadecimal encoding and decoding (RFC 4648 §8). A part of a text or byte array is `t, from, to` with `from <= to <= t.len`.
