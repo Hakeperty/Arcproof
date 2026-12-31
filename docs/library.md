@@ -1733,6 +1733,31 @@ fn main() {
   let h = wav_read_header(buf, 0, 48);
   if h.err == WAV_OK {
     print(h.channels, "ch ", h.sample_rate, "Hz ", wav_get_sample_i16(buf, h.data_offset));
+
+## cookie: Cookie and Set-Cookie headers
+
+`library/cookie.arcp` parses HTTP `Cookie` and `Set-Cookie` header values (RFC 6265) as byte ranges inside the input buffer and formats `Set-Cookie` header values into a byte array.
+
+| Constant | Meaning |
+|---|---|
+| `COOKIE_OK`, `COOKIE_BAD`, `COOKIE_TOO_MANY` | parse result codes (`u8`: 0 to 2) |
+| `SAMESITE_UNSPECIFIED`, `SAMESITE_LAX`, `SAMESITE_STRICT`, `SAMESITE_NONE` | `SameSite` attribute values (`u8`: 0 to 3) |
+
+| Function | What it does |
+|---|---|
+| `cookie_parse_header(t, from, to, mut name_from, mut name_to, mut val_from, mut val_to)` | parses `;`-separated `name=value` pairs from a `Cookie` header value |
+| `cookie_find(t, name_from, name_to, count, name)` | finds the first cookie with exact (case-sensitive) `name`, or returns `count` |
+| `cookie_parse_set_cookie(t, from, to)` | parses a `Set-Cookie` header value (`Domain`, `Path`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`, `SameSite`) |
+| `cookie_put_set_cookie(mut out, at, name, val, path, domain, has_max_age, max_age, secure, http_only, same_site)` | formats a `Set-Cookie` header value into `out[at..]` without writing past `out.len` |
+
+```arcp file=cookie.arcp
+use "library/cookie.arcp";
+
+fn main() {
+  let sc = "sid=42; Path=/; HttpOnly; SameSite=Lax";
+  let r = cookie_parse_set_cookie(sc, 0, sc.len);
+  if r.err == COOKIE_OK {
+    print(sc[r.name_from..r.name_to], "=", sc[r.val_from..r.val_to], " path=", sc[r.path_from..r.path_to]);
   }
 }
 ```
@@ -2520,3 +2545,10 @@ user=alice smith
 **Proven:** `inc` is always odd and preserved; `rng_threshold` returns `< bound`; `rng_below` returns `< bound`; `rng_range_u32` returns in `low..=high`; `shuffle_u64` and `shuffle_u32` keep the exact same elements via the bijection table `t` and leave elements from `n` onward untouched; `add64_wrap` matches exact sum modulo 2^64; `xor_u32(x, x) == 0`; `rotr_u32(x, 0) == x`.
 
 **Tested, not proven:** that `mul64_wrap`, `xor_u32`, `rotr_u32`, `rng_seed`, and `rng_next_u32` match the exact bit-level PCG32 specification (verified against the published `pcg32_srandom_r(42, 54)` test vectors in `tests/library/random_vectors.arcp`); that `(2^32 - rng_threshold(bound)) % bound == 0` (`AP0202` forbids `%` by a variable in a contract; tested in `tests/library/random_range_run.arcp`); statistical uniformity of `rng_below`.
+
+sid=42 path=/
+```
+
+**Proven:** all returned byte ranges lie inside `from..to`; counts never exceed caller array lengths; `name_from <= name_to <= val_from <= val_to <= to`; writer never writes past `out.len`.
+
+**Tested, not proven:** full RFC 6265 acceptance/rejection and `Set-Cookie` round trips (covered by `tests/library/cookie_cases.arcp`).

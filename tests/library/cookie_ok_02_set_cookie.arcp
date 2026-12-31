@@ -1,0 +1,11 @@
+// expect: proven
+use "library/cookie.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let sc = "sid=xyz; Path=/; HttpOnly; Secure; SameSite=Lax";
+  let r = cookie_parse_set_cookie(sc, 0, sc.len);
+  let _c1 = check(r.name_from <= r.name_to and r.name_to <= r.val_from and r.val_from <= r.val_to and r.val_to <= sc.len);
+  let _c2 = check(r.path_from <= r.path_to and r.path_to <= sc.len);
+}

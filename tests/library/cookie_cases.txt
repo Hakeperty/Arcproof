@@ -1,0 +1,10 @@
+hdr_err=0 count=3
+c0=sid=>abc123
+c1=theme=>dark
+c2=empty len=0
+find_theme=1
+bad_err=1
+sc_err=0 session=tok
+dom=example.com path=/app max_age=3600
+flags=true true ss=2
+out=sid=42; Path=/; Domain=example.com; Max-Age=600; Secure; HttpOnly; SameSite=Lax
