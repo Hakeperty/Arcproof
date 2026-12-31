@@ -1,0 +1,7 @@
+fn f(k: i64) -> (m: i64)
+  ensures m == 0
+{
+  let m = -1;
+  return k;
+}
+fn main() { print(f(1)); }

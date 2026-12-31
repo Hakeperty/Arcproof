@@ -1656,6 +1656,26 @@ fn x_token(k: [i64; C_SIZE], toks: [u64], t: [u8], word: u64) -> (r: [i64; C_SIZ
   return r;
 }
 
+// Is the name at `at` one of the `many` results that start at `from`?
+fn x_is_result(n: [u64], toks: [u64], t: [u8], g: [i64; C_SIZE], at: i64, from: i64, many: i64) -> (r: bool)
+  requires 0 <= from and from < C_BASE and 0 <= many and many <= 100
+{
+  let word = x_name_word(n, c_rd(g, at));
+  let mut j: i64 = 0;
+  while j < many
+    invariant 0 <= j and j <= many
+    decreases many - j
+  {
+    let q = from + 4 * j;
+    if q > 0 and q < C_BASE {
+      let other = x_name_word(n, c_rd(g, q));
+      if other == word or x_same_word(toks, t, other, word) { return true; }
+    }
+    j += 1;
+  }
+  return false;
+}
+
 // The names from `p` on that are one value of the program, `many` of them.
 fn x_shown_all(k: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], p: i64, many: i64, arrays: bool) -> (r: [i64; C_SIZE])
   requires 0 <= p and p < C_BASE and 0 <= many and many <= 100
@@ -1744,7 +1764,12 @@ fn x_example(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u6
     let mut many_here: i64 = 1;
     if 0 < p and p < C_BASE {
       many_here = x_together(g, n, p, to);
-      if many_here > 0 { r = x_shown_all(r, g, n, y, toks, t, p, many_here, arrays); } else { many_here = 1; }
+      if many_here > 0 {
+        // A local can have the name of the result; the result is shown with its value.
+        if code != 303 or last <= 0 or last >= C_BASE or not x_is_result(n, toks, t, g, p, last, results) {
+          r = x_shown_all(r, g, n, y, toks, t, p, many_here, arrays);
+        }
+      } else { many_here = 1; }
     }
     p += 4 * many_here;
   }

@@ -1,0 +1,5 @@
+tests/programs/bad-nested-parts.arcp:1:128: AP0002 more than 100 levels inside each other
+     1 | ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+       |                                                             ^
+    give parts a name with `let`, or move them to a function
+not proven. `arcproof explain AP0002` says more

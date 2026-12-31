@@ -1,0 +1,5 @@
+tests/programs/bad-ensures-local-result.arcp:5:3: AP0303 this return may break: ensures m == 0
+     5 |   return k;
+       |   ^^^^^^
+    for example when k = 1, m = 1
+not proven. `arcproof explain AP0303` says more
