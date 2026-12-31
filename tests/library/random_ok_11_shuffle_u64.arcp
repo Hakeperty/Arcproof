@@ -1,0 +1,15 @@
+// expect: proven
+use "library/random.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut a: [u64; 5] = [1, 2, 3, 4, 99];
+  let orig = a;
+  let mut t = [0u64; 10];
+  let rng = rng_seed(11, 13);
+  let next = shuffle_u64(mut a, 4, mut t, rng);
+  let _c1 = check(a[4] == 99);
+  let _c2 = check(t[0] < 4 and a[0] == orig[t[0]]);
+  let _c3 = check(next.inc == rng.inc);
+}

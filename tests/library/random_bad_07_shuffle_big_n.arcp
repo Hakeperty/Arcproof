@@ -1,0 +1,9 @@
+// expect: refused AP0302
+use "library/random.arcp";
+
+fn main() {
+  let mut a: [u64; 3] = [1, 2, 3];
+  let mut t = [0u64; 8];
+  let rng = rng_seed(1, 2);
+  let _ = shuffle_u64(mut a, 4, mut t, rng);
+}

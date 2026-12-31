@@ -1,0 +1,10 @@
+// expect: proven
+use "library/random.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let _c1 = check(add64_wrap(10, 20) == 30);
+  let _c2 = check(add64_wrap(18446744073709551615, 1) == 0);
+  let _c3 = check(add64_wrap(18446744073709551615, 5) == 4);
+}

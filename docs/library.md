@@ -1482,6 +1482,35 @@ fn main() {
   print("right ", s.way, ", wall ", s.wall);
   let d = box_slide_y(player, 9, walls, 2);
   print("down ", d.way, ", wall ", d.wall);
+
+## random: pseudo-random numbers (PCG32), ranges and shuffle
+
+Implemented with arithmetic modulo 2^32 and 2^64 using `u64` pieces (no bit operations required). State is a value struct `Rng { state: u64, inc: u64 }` with invariant `inc % 2 == 1`; callers pass the returned `rng` to the next call.
+
+| Function | What it does |
+|---|---|
+| `rng_seed(init_state, init_seq)` | initializes a PCG32 generator matching `pcg32_srandom_r`; ensures `rng.inc == (init_seq % 2^63) * 2 + 1` |
+| `rng_next_u32(rng)` | returns `NextU32 { value, rng }` matching `pcg32_random_r`; preserves `rng.inc` |
+| `rng_next_u64(rng)` | returns `NextU64 { value, rng }` from two 32-bit outputs (high then low); preserves `rng.inc` |
+| `rng_threshold(bound)` | returns `(2^32 - bound) % bound` for `bound > 0`; proven `t < bound` and `(2^32 - t) % bound == 0` |
+| `rng_below(rng, bound)` | unbiased rejection-sampled `u32` in `0..bound` (capped at 64 tries for proven termination; probability of hitting cap < 2^-64) |
+| `rng_range_u32(rng, low, high)` | unbiased `u32` in `low..=high` (requires `low <= high`); proven in range |
+| `shuffle_u64(mut a, n, mut t, rng)` | Fisher-Yates shuffle of `a[0..n]` using `places.arcp`; proven permutation bijection in `t` and tail untouched |
+| `shuffle_u32(mut a, n, mut t, rng)` | Fisher-Yates shuffle of `a[0..n]` for `u32` arrays; proven permutation bijection in `t` and tail untouched |
+| `add64_wrap(a, b)` | wrapping `u64` addition modulo 2^64 |
+| `mul64_wrap(a, b)` | wrapping `u64` multiplication modulo 2^64 via 32-bit `u64` halves |
+| `xor_u32(a, b)` | 32-bit bitwise XOR via arithmetic modulo 2; proven `a == b implies r == 0` |
+| `rotr_u32(x, rot)` | 32-bit rotate right for `rot < 32`; proven `rot == 0 implies r == x` |
+| `pow2_u64(k)` | `2^k` for `0 <= k <= 63` |
+
+```arcp file=random.arcp
+use "library/random.arcp";
+
+fn main() {
+  let rng0 = rng_seed(42, 54);
+  let r1 = rng_next_u32(rng0);
+  let d6 = rng_range_u32(r1.rng, 1, 6);
+  print(r1.value, " ", d6.value);
 }
 ```
 
@@ -2484,3 +2513,10 @@ user=alice smith
 **Proven:** exact 44-byte header layout and decoded field values on `wav_put_header`; `wav_get_u16_le` / `wav_put_u16_le`, `wav_get_u32_le` / `wav_put_u32_le`, `wav_get_sample_i16` / `wav_put_sample_i16`, and `wav_get_sample_i24` / `wav_put_sample_i24` round trips; exact per-sample bytes/values in batch `wav_put_samples_i16` / `wav_get_samples_i16`; buffer bounds and unchanged bytes outside written ranges; all returned header fields match the input bytes.
 
 **Tested, not proven:** that `data_size % block_align == 0` implies `WAV_OK` (rather than `WAV_OK or WAV_BAD_ALIGN`) in `wav_read_header`, because contracts cannot divide or take `%` by a non-constant divisor (covered by `tests/library/wav_run_header.arcp`).
+
+2707161783 4
+```
+
+**Proven:** `inc` is always odd and preserved; `rng_threshold` divides `2^32 - t` evenly; `rng_below` returns `< bound`; `rng_range_u32` returns in `low..=high`; `shuffle_u64` and `shuffle_u32` keep the exact same elements via the bijection table `t` and leave elements from `n` onward untouched; `add64_wrap` matches exact sum modulo 2^64; `xor_u32(x, x) == 0`; `rotr_u32(x, 0) == x`.
+
+**Tested, not proven:** that `mul64_wrap`, `xor_u32`, `rotr_u32`, `rng_seed`, and `rng_next_u32` match the exact bit-level PCG32 specification (verified against the published `pcg32_srandom_r(42, 54)` test vectors in `tests/library/random_vectors.arcp`); statistical uniformity of `rng_below` (beyond the proven threshold divisibility).

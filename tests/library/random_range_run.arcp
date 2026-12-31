@@ -1,0 +1,27 @@
+// expect: proven
+use "library/random.arcp";
+
+fn main() {
+  let mut rng = rng_seed(42, 54);
+  let mut bad: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 200
+    invariant k <= 200
+    invariant bad <= k
+    decreases 200 - k
+  {
+    let b = rng_below(rng, 10);
+    rng = b.rng;
+    if b.value >= 10 {
+      bad = bad + 1;
+    }
+    let r = rng_range_u32(rng, 5, 12);
+    rng = r.rng;
+    if r.value < 5 or r.value > 12 {
+      bad = bad + 1;
+    }
+    k = k + 1;
+  }
+  let g = rng_next_u64(rng);
+  print(bad, " ", g.rng.inc == 109);
+}

@@ -1,0 +1,8 @@
+// expect: proven
+use "library/random.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let _c1 = check(rotr_u32(98765, 0) == 98765);
+}

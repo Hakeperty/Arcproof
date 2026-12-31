@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/random.arcp";
+
+fn main() {
+  let rng = rng_seed(1, 2);
+  let _ = rng_below(rng, 0);
+}

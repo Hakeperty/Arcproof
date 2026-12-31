@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/random.arcp";
+
+fn main() {
+  let _ = rotr_u32(123, 32);
+}
