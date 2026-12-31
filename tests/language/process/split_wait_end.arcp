@@ -1,0 +1,16 @@
+// expect: proven
+fn main() -> (code: u8) {
+  let p = split_process();
+  if p < 0 {
+    return 1;
+  }
+  if p == 0 {
+    end_program(42);
+  }
+  let c = wait_process(p);
+  if c < -4095 or c > 383 {
+    return 2;
+  }
+  print(c);
+  return 0;
+}

@@ -407,7 +407,7 @@ fn j_given(m: [u32], f: u64) -> (r: u64)
 }
 
 fn j_given_inputs(g: u64) -> (r: u64) =
-  if g == 6 or g == 9 { 1 } else if g == 8 or (g >= 11 and g <= 13) { 2 } else if g == 7 { 4 } else { 3 };
+  if g == 17 { 0 } else if g == 6 or g == 9 or g == 18 or g == 19 { 1 } else if g == 8 or (g >= 11 and g <= 13) { 2 } else if g == 7 { 4 } else { 3 };
 
 fn j_given_head(o: [u8], m: [u32], f: u64) -> (r: [u8; o.len])
 {
@@ -424,6 +424,9 @@ fn j_given_head(o: [u8], m: [u32], f: u64) -> (r: [u8; o.len])
   if g == 11 { r = e_add_text(r, "shift_left(a: u8/u16/u32/u64, k: fixed 0..bits-1)"); }
   if g == 12 { r = e_add_text(r, "shift_right(a: u8/u16/u32/u64, k: fixed 0..bits-1)"); }
   if g == 13 { r = e_add_text(r, "bit_and(a: u8/u16/u32/u64, m: fixed 2^j - 1)"); }
+  if g == 17 { r = e_add_text(r, "split_process()"); }
+  if g == 18 { r = e_add_text(r, "wait_process(p: i64)"); }
+  if g == 19 { r = e_add_text(r, "end_program(code: u8)"); }
   return r;
 }
 

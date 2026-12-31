@@ -1,0 +1,6 @@
+// expect: proven
+fn f() -> (p: i64) ensures -4095 <= p {
+  let p = split_process();
+  return p;
+}
+fn main() { let x = f(); }

@@ -301,6 +301,29 @@ fn p_put_in(a: [u64; 3 * P_MOST + 3], place: u64, code: u64, token: u64) -> (r: 
   return r;
 }
 
+// Is this parser slip the "result is not used" note on a standalone `end_program(...)` call?
+fn p_is_end_program_call(t: [u8], toks: [u64], count: u64, n: [u64], code: u64) -> (r: bool)
+  requires 3 * count <= toks.len
+{
+  let from = code / 65536;
+  let ft = from / 128 % 128;
+  if code % 65536 != 1 or ft != 47 { return false; }
+  let val = from / 16384 % 1073741824;
+  if val == 0 or val >= n.len / 4 or n[4 * val] % 128 != 29 { return false; }
+  let tok = n[4 * val + 1];
+  if tok >= count { return false; }
+  let a = toks[3 * tok + 1];
+  let b = toks[3 * tok + 2];
+  if a > b or b > t.len or b - a != 11 { return false; }
+  let w = "end_program";
+  let mut i: u64 = 0;
+  while i < 11 decreases 11 - i {
+    if t[a + i] != w[i] { return false; }
+    i += 1;
+  }
+  return true;
+}
+
 // All slips of a text in the order of their places, and of each line only the first, as a slip makes others behind it look wrong.
 // n: what `p_parse` gave; its list stands at the end. end: where the text ends, and what is behind it is said to be there.
 fn p_all_slips(t: [u8], toks: [u64], count: u64, n: [u64], end: u64) -> (r: [u64; 3 * P_MOST + 3])
@@ -313,9 +336,10 @@ fn p_all_slips(t: [u8], toks: [u64], count: u64, n: [u64], end: u64) -> (r: [u64
     decreases P_MOST - i
   {
     let x = n[n.len - 2 * P_MOST - 2 + 2 * i];
-    if x / 2 < count {
+    let code = n[n.len - 2 * P_MOST - 2 + 2 * i + 1];
+    if x / 2 < count and not p_is_end_program_call(t, toks, count, n, code) {
       let y = toks[3 * (x / 2) + 1 + x % 2];
-      a = p_put_in(a, if y < end { y } else { end }, n[n.len - 2 * P_MOST - 2 + 2 * i + 1], x % 1073741824 + 1);
+      a = p_put_in(a, if y < end { y } else { end }, code, x % 1073741824 + 1);
     }
     i = i + 1;
   }

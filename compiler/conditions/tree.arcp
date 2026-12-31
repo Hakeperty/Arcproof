@@ -15,8 +15,9 @@ fn set_node(n: [u64], x: u64, kind: u64, a: u64, b: u64) -> (r: [u64; n.len])
   return r;
 }
 
-// The nodes of `conditions_tree`: 37 that the type checker has too, 56 for the contracts, and then 9 and 14 for start_program.
-const GIVEN_NODES = 116;
+// The nodes of `conditions_tree`: 37 that the type checker has too, 56 for the contracts, 9 and 14 for start_program,
+// 3 and 5 for split_process, 5 and 9 for wait_process, and 3 for end_program.
+const GIVEN_NODES = 141;
 
 // As `add_one` of the type checker, with `contract` as the rest of the list.
 fn conditions_one(n: [u64], x: u64, many: u64, changed: u64, contract: u64) -> (r: [u64; n.len])
@@ -44,6 +45,9 @@ fn conditions_one(n: [u64], x: u64, many: u64, changed: u64, contract: u64) -> (
 //   receive_bytes: fn (c: i32, mut data: [u8]) -> (got: i64) ensures -4095 <= got and got <= data.len
 //   wait_until: fn (time: i64) -> (now: i64) ensures 0 <= now
 //   start_program: fn (data: [u8], n: u64, from: u64) -> (failed: i64) requires n <= data.len ensures -4095 <= failed and failed < 0
+//   split_process: fn () -> (p: i64) ensures -4095 <= p
+//   wait_process: fn (p: i64) -> (code: i64) ensures -4095 <= code and code <= 383
+//   end_program: fn (code: u8)
 // Without room the tree stays as it is; then a call of one has no function, and that is an error in the conditions.
 fn conditions_tree(n: [u64]) -> (r: [u64; n.len])
   requires n.len >= 4 and n.len <= 1000000000
@@ -133,6 +137,28 @@ fn conditions_tree(n: [u64]) -> (r: [u64; n.len])
   r = set_node(r, x + 113, 53, 0, x + 112);
   r = set_node(r, x + 114, 37, x + 106, x + 115);
   r = set_node(r, x + 115, 37, x + 113, 0);
+  // split_process
+  r = conditions_one(r, x + 116, 0, 5, x + 123);
+  r = set_node(r, x + 119, 9, 0, 0);
+  r = set_node(r, x + 120, 4, 0, 0);
+  r = set_node(r, x + 121, 20, x + 119, x + 120);
+  r = set_node(r, x + 122, 53, 0, x + 121);
+  r = set_node(r, x + 123, 37, x + 122, 0);
+  // wait_process
+  r = conditions_one(r, x + 124, 1, 5, x + 137);
+  r = set_node(r, x + 129, 9, 0, 0);
+  r = set_node(r, x + 130, 4, 0, 0);
+  r = set_node(r, x + 131, 20, x + 129, x + 130);
+  r = set_node(r, x + 132, 4, 0, 0);
+  r = set_node(r, x + 133, 1, 0, 0);
+  r = set_node(r, x + 134, 20, x + 132, x + 133);
+  r = set_node(r, x + 135, 23, x + 131, x + 134);
+  r = set_node(r, x + 136, 53, 0, x + 135);
+  r = set_node(r, x + 137, 37, x + 136, 0);
+  // end_program
+  r = set_node(r, x + 138, 50, 0, 0);
+  r = set_node(r, x + 139, 37, x + 138, 0);
+  r = set_node(r, x + 140, 55, 0, x + 139);
   r[0] = x + GIVEN_NODES;
   return r;
 }
@@ -244,6 +270,22 @@ fn known_behind(y: [u64], n: [u64], toks: [u64]) -> (r: [u64; y.len])
   r = set_node(r, x + 107, 0, 2, 4095);
   r = known_name(r, x + 108, 5, x + 96);
   r = set_node(r, x + 110, 0, 1, 0);
+  // split_process
+  r = set_node(r, x + 116, 5, 0, 0);
+  r = set_node(r, x + 118, 0, 10, 0);
+  r = set_node(r, x + 119, 0, 2, 4095);
+  r = known_name(r, x + 120, 5, x + 116);
+  // wait_process
+  r = set_node(r, x + 124, 5, 0, 0);
+  r = set_node(r, x + 125, 5, 0, 0);
+  r = set_node(r, x + 128, 0, 10, 0);
+  r = set_node(r, x + 129, 0, 2, 4095);
+  r = known_name(r, x + 130, 5, x + 125);
+  r = known_name(r, x + 132, 5, x + 125);
+  r = set_node(r, x + 133, 0, 1, 383);
+  // end_program
+  r = set_node(r, x + 138, 6, 0, 0);
+  r = set_node(r, x + 140, 0, 10, 0);
   return r;
 }
 

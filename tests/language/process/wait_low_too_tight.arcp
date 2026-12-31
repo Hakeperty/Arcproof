@@ -1,0 +1,6 @@
+// expect: refused AP0303
+fn f(pid: i64) -> (c: i64) ensures -4094 <= c {
+  let c = wait_process(pid);
+  return c;
+}
+fn main() { let x = f(1); }

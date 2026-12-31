@@ -660,6 +660,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
   let mut talks = false;
   let mut waits = false;
   let mut starts = false;
+  let mut splits = false;
+  let mut waits_proc = false;
+  let mut ends_proc = false;
   let mut body: u64 = 0;
   // Are the names of the loop that is being written in registers?
   let mut in_registers = false;
@@ -760,6 +763,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
           } else if way == 7 {
             r = w_given_start(r, w_of(s, path, 1));
             starts = true;
+          } else if way >= 8 {
+            r = w_given_process(r, way);
+            if way == 8 { splits = true; } else if way == 9 { waits_proc = true; } else { ends_proc = true; }
           } else {
             r = w_talking(r, w_of(s, path, 1), w_of(s, data, 1), way);
             if way == 3 { connects = true; } else if way == 6 { waits = true; } else { talks = true; }
@@ -1582,7 +1588,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
     // 17: the stack was too small, or there was more to do than a tree can ask for.
     r = w_wrong(r, 17);
   }
-  r = w_outside_parts(r, reads, writes, connects, talks, waits, starts);
+  r = w_outside_parts(r, reads, writes, connects, talks, waits, starts, splits, waits_proc, ends_proc);
   r = w_print_parts(r);
   return r;
 }
