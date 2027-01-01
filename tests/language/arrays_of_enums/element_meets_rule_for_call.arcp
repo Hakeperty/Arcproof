@@ -1,0 +1,7 @@
+// expect: proven
+// An element meets the rule of its struct, so it can be given to a function that needs it.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn width(r: Range) -> (w: i64) ensures w >= 0 { return r.high as i64 - r.low as i64; }
+fn total(rs: [Range]) -> (w: i64) requires rs.len > 0 ensures w >= 0 {
+  return width(rs[0]);
+}

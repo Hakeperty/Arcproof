@@ -1,0 +1,17 @@
+// expect: proven
+// A struct with an enum in it can be in an array.
+enum Kind { A, B(u8), C }
+struct Item { k: Kind, n: u32 }
+fn f(items: [Item]) -> (c: u64) ensures c <= items.len {
+  let mut i: u64 = 0;
+  let mut c: u64 = 0;
+  while i < items.len invariant i <= items.len and c <= i decreases items.len - i {
+    match items[i].k {
+      Kind::A => { c += 1; }
+      Kind::B(_) => {}
+      Kind::C => {}
+    }
+    i += 1;
+  }
+  return c;
+}

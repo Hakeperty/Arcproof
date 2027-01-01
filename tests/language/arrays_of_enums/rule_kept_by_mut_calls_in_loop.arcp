@@ -1,0 +1,11 @@
+// expect: proven
+// A loop that changes the array only through calls keeps the rule too.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn reset(mut rs: [Range], k: u64) requires k < rs.len { rs[k] = Range { low: 0, high: 0 }; }
+fn all(mut rs: [Range]) ensures forall i in 0..rs.len: rs[i].low <= rs[i].high {
+  let mut k: u64 = 0;
+  while k < rs.len invariant k <= rs.len decreases rs.len - k {
+    reset(mut rs, k);
+    k += 1;
+  }
+}

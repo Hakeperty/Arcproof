@@ -1,0 +1,6 @@
+// expect: refused AP0320
+// A function that changes an array in place cannot break the rule of an element.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn g(mut rs: [Range]) requires rs.len > 0 {
+  rs[0].low = 100;
+}

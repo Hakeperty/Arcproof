@@ -1,0 +1,7 @@
+// expect: refused AP0320
+// A value that breaks its rule cannot fill an array.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn f() -> (x: i32) {
+  let rs = [Range { low: 5, high: 1 }; 2];
+  return rs[0].low;
+}

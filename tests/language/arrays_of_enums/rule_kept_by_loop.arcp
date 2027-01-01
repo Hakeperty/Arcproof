@@ -1,0 +1,12 @@
+// expect: proven
+// A loop that changes elements keeps their rule without an invariant of its own.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn widen(mut rs: [Range])
+  ensures forall i in 0..rs.len: rs[i].low <= rs[i].high
+{
+  let mut k: u64 = 0;
+  while k < rs.len invariant k <= rs.len decreases rs.len - k {
+    if rs[k].high < 1000 { rs[k].high = rs[k].high + 1; }
+    k += 1;
+  }
+}

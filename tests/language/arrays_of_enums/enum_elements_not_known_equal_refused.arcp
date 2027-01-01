@@ -1,0 +1,6 @@
+// expect: refused AP0303
+// Two elements of an input are not known to be equal.
+enum Token { Number(i64), Plus, Minus }
+fn f(ts: [Token]) -> (ok: bool) requires ts.len > 1 ensures ok {
+  return ts[0] == ts[1];
+}

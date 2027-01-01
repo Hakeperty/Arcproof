@@ -1,0 +1,8 @@
+// expect: refused AP0103
+// An element of an array of enums is always a case of the enum: a number cannot be one.
+enum Token { Number(i64), Plus, Minus }
+fn f() -> (x: u64) {
+  let mut ts = [Token::Plus; 2];
+  ts[0] = 1;
+  return 0;
+}

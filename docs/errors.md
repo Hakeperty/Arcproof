@@ -244,7 +244,7 @@ fn f(n: u8) -> (r: u8) ensures r == n { let mut k: u8 = 0; while k < n invariant
 
 ### AP0112
 
-**An array has a length or elements that it cannot have.** An array has 1 to 1073741824 elements, which are numbers, `bool`, or structs made of those without an `invariant`. `[i32]`, without a length, is only for inputs: everything else says how long it is, as in `[i32; a.len]`.
+**An array has a length or elements that it cannot have.** An array has 1 to 1073741824 elements, which are numbers, `bool`, structs or enums, but no arrays. A function cannot give back an array of structs or enums yet, and a struct or enum cannot hold an array. `[i32]`, without a length, is only for inputs: everything else says how long it is, as in `[i32; a.len]`.
 
 ```arcp refused AP0112
 fn f(a: [i32]) -> (r: [i32]) { return a; }
@@ -639,7 +639,7 @@ fn f(a: [i32]) -> (r: i32) requires a.len > 0 { return a[0]; }
 
 ### AP0320
 
-**A value may break the `invariant` of its struct.** The `invariant` of a struct has to be true of every value that is made, and after every change. Changes of fields of one name right after each other count as one change.
+**A value may break the `invariant` of its struct.** The `invariant` of a struct has to be true of every value that is made, and after every change. Changes of fields of one name right after each other count as one change. In an array each change of a field of an element counts by itself: give the element a whole new value to change several fields at once.
 
 ```arcp refused AP0320
 struct Range { low: i32, high: i32 } invariant low <= high

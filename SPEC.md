@@ -3,7 +3,7 @@
 A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page defines the language and what
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
-Not in the language yet: arrays of enums, structs with arrays in them, recursion, general operations on bits (`bit_and` of two variables, `bit_or`, `bit_xor`, `bit_not`, shifts by a variable), 128-bit numbers, numbers with a fraction.
+Not in the language yet: structs with arrays in them, functions that give back an array of structs or enums, recursion, general operations on bits (`bit_and` of two variables, `bit_or`, `bit_xor`, `bit_not`, shifts by a variable), 128-bit numbers, numbers with a fraction.
 Not in this compiler yet: the remarks AP0401 to AP0404.
 
 ```arcp
@@ -617,9 +617,12 @@ fn value(t: Token) -> (r: i64)
   part of the `match` for that case, and there is no other way to read them. They are copies, so they stay the same when the value that was looked
   at changes. `_` is for a field that is not used. Another case can use the same names again.
 - A `match` that is a statement has a block after each `=>`. One that gives a value has a value and a comma.
-- An array can hold structs and enums: `let mut a = [Point { x: 1, y: 2 }; 10];`, `let mut t = [Token::Plus; 4];`, `a[i].x += 1;`, `a[i] = p;`, and in a contract
-  `forall i in 0..a.len: a[i].x >= 0`. Each field (and each enum tag/case field) becomes an array of its own, so every question about places in an array is asked as for
-  numbers. Type rules of enums and of structs with an `invariant` are checked for every element (`forall`). Not there yet (AP0112): a function that gives back an array of structs (change it in place with `mut`), and a struct that holds an array.
+- An array can hold structs and enums, also structs with an `invariant` and structs with enums in them: `let mut a = [Point { x: 1, y: 2 }; 10];`,
+  `let mut t = [Token::Plus; 4];`, `a[i].x += 1;`, `a[i] = p;`, `t[i] = Token::Number(5);`, `match t[i] { ... }`, and in a contract
+  `forall i in 0..a.len: a[i].x >= 0`. Each part of the element becomes an array of its own (for an enum: the number of its case and the fields of all
+  cases), so every question about places in an array is asked as for numbers. What is always true of the element (see "Rules that belong to a struct")
+  is true of every element: it is a `forall` over the array in each `requires`, `ensures` and loop `invariant` where the rules of a value stand.
+  Not there yet (AP0112): a function that gives back an array of structs or enums (change it in place with `mut`), and a struct that holds an array.
 - `main` takes no structs, because its inputs are numbers, `bool`s and texts (AP0109).
 - A type is known in the whole file, also above the line where it stands, and in files that `use` this one. Its name belongs to it alone in the whole program, and a
   field cannot have the name of a constant that stands above it (AP0102). A field can be called like an input or another name.
@@ -643,8 +646,12 @@ call a function, also not a one-line one, and have no `forall` (AP0205).
   change, also `r = ...;`, a change of another name, an `if` or the end of a block. It also ends in front of a change whose new value
   uses `r`, or a struct or enum in it, as a whole, as in `r.high = size(r);`. Reading a single number such as `r.low` does not end it.
 - After a change, the rules of the whole name are proven, with those of the structs in it.
+- **In an array each change of a field of an element counts by itself**: after `a[i].low = 5;` the rules of `a[i]` are proven at once, whatever
+  follows. To change several fields of an element in one step, give it a whole new value: `a[i] = Range { low: 5, high: 9 };`.
 - They are known of every input, of every result of a call, of the fields of a case, and of a name that a loop changes, without
-  writing them again. A loop only forgets the fields that it changes; `p = ...;` changes all of them.
+  writing them again. A loop only forgets the fields that it changes; `p = ...;` changes all of them. Of an array of such values they are known for every
+  element: of an input, and of an array that a loop or a call with `mut` changes. A function with a `mut` array of them has to keep them for every
+  element, and its caller knows them after the call.
 - Rules that no value can meet are an error (AP0321).
 
 ### How it is proven and built
@@ -652,7 +659,9 @@ call a function, also not a one-line one, and have no `forall` (AP0205).
 `compiler/types/shapes.arcp` takes structs and enums apart before the conditions are made: a struct becomes its fields, and an enum the number of its case and the
 fields of all cases, where those of the other cases are 0 or false. So the rest of the compiler only knows numbers and yes/no
 values, and a proof about a struct is a proof about its fields. What is always true of a type becomes a `requires`, an `ensures` and a
-loop `invariant`, which are proven like those in the text. An example in an error is put together again: `p = Point { x: 3, y: -1 }`.
+loop `invariant`, which are proven like those in the text; for an array of such values it is `forall k in 0..a.len:` and the rules of `a[k]`.
+So it is asked wherever an array goes into a function, comes out of one through `mut`, or goes around in a loop, and never believed without a proof.
+An example in an error is put together again: `p = Point { x: 3, y: -1 }`.
 
 ## Loops
 

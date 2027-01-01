@@ -2242,7 +2242,7 @@ fn h_do_array_rules(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, at: u64, full:
   let d = elem_ty - H_MADE;
   if d == 0 or d >= H_LIM { return r; }
   let count = h_count_of(r, ty);
-  if count == 0 or count > 64 { return r; }
+  if count == 0 { return r; }
   let tok = h_rd(r, H_PLACE);
   let base = h_rd(r, H_VP);
   let was_con = h_rd(r, H_CON);

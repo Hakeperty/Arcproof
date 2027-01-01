@@ -1,0 +1,10 @@
+// expect: refused AP0320
+// A loop cannot break the rule of an element, not even the last thing in a pass.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn g(mut rs: [Range]) {
+  let mut k: u64 = 0;
+  while k < rs.len invariant k <= rs.len decreases rs.len - k {
+    rs[k].high = rs[k].low - 1;
+    k += 1;
+  }
+}

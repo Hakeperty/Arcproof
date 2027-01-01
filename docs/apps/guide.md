@@ -54,9 +54,10 @@ Form
 - An enum is one of a few cases: `enum Shape { Circle(u32), Box(u32, u32), Nothing }`, made with `Shape::Box(2, 3)`. Read it with
   `return match s { Shape::Circle(r) => r, Shape::Box(w, h) => w, Shape::Nothing => 0 };`, always with all cases. In contracts:
   `ensures s is Shape::Box implies r > 0`.
-- An array can hold structs: `let mut a = [Point { x: 1, y: 2 }; 10];`, `a[i].x += 1;`, `a[i] = p;`, and in a contract
-  `forall i in 0..a.len: a[i].x >= 0`. Only structs of numbers, `bool` and such structs, without an `invariant`. No arrays of enums, no
-  function that returns an array of structs (change a `mut` one), no array in a struct. No struct holds itself, so no lists or trees.
+- An array can hold structs and enums: `let mut a = [Point { x: 1, y: 2 }; 10];`, `a[i].x += 1;`, `a[i] = p;`, `match t[i] { ... }`, and in a
+  contract `forall i in 0..a.len: a[i].x >= 0`. The `invariant` of a struct is known of every element, and `a[i].low = 5;` has to keep it on that
+  line (give `a[i]` a whole new value to change two fields at once). No function that returns an array of structs or enums (change a `mut` one),
+  no array in a struct. No struct holds itself, so no lists or trees.
 - Every path ends in `return` when there is a result, and no code stands after it. Return a value directly.
   Without a result there is no `return` at all, also in `main`: put the rest in an `else`, or the test in the `while`.
 - Inputs do not change, except arrays written with `mut`, at the input and at the call. `b = a` copies an array.

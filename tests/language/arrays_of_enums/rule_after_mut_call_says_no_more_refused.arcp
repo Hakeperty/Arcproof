@@ -1,0 +1,9 @@
+// expect: refused AP0303
+// After the call only the rule is known of an element, and nothing more.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn g(mut rs: [Range]) requires rs.len > 0 {
+  rs[0] = Range { low: 0, high: 0 };
+}
+fn h(mut rs: [Range]) requires rs.len > 1 ensures rs[1].low < rs[1].high {
+  g(mut rs);
+}

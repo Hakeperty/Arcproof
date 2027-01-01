@@ -1,0 +1,6 @@
+// expect: refused AP0320
+// A change in an if cannot break the rule of an element either.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn f(mut rs: [Range], c: bool) requires rs.len > 2 {
+  if c and rs[2].low > -1000 { rs[2].high = rs[2].low - 1; }
+}

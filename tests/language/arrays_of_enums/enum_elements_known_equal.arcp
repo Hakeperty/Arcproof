@@ -1,0 +1,9 @@
+// expect: proven
+// An element that gets the same value back is equal to another one with it.
+enum Token { Number(i64), Plus, Minus }
+fn f(n: i64) -> (ok: bool) ensures ok {
+  let mut ts = [Token::Number(n); 3];
+  ts[1] = Token::Minus;
+  ts[1] = Token::Number(n);
+  return ts[0] == ts[1];
+}
