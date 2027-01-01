@@ -544,6 +544,8 @@ a file or a pipe; then nothing changes, and `read_input` still reads what comes 
 **The terminal is put back** by itself when `main` ends, when `start_program` starts another program, and when a signal ends the program:
 HUP, INT, QUIT, ILL (which a failed check in the program gives), ABRT, BUS, FPE, SEGV, PIPE and TERM. The program still ends by that signal,
 as it would have. Only what cannot be caught, such as `kill -9`, leaves the terminal raw; then `reset` or `stty sane` puts it back.
+When putting it back fails, as when the terminal has gone, it still counts as raw, and the end of `main` tries once more. `start_program`
+puts it back before it tries to start the other program, so after it failed the terminal is as it was before `raw_terminal(true)`.
 
 **`read_input` waits** at most until the clock of `wait_until` says `until`; with 0, or a time that is over, it only looks. What comes in
 between ends the wait at once. It waits longer only when another program reads the same input at the same moment. The numbers are those of
