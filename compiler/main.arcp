@@ -48,6 +48,7 @@ use "messages/guess.arcp";
 use "messages/wrong.arcp";
 use "messages/syntax.arcp";
 use "command/start.arcp";
+use "command/remarks.arcp";
 use "command/ask.arcp";
 use "sizes.arcp";
 use "command/save.arcp";
@@ -513,6 +514,8 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     return ended;
   }
   if parts[0] > 1 { n = e_text_order(n); }
+  // For `check`: remarks about the tree as it was written. They are shown only when everything is proven, and change nothing.
+  let remarks = if what == E_C_CHECK or what == E_C_CHECK + E_JSON { e_remarks(n, toks, last, text, parts) } else { [0u64; 1608] };
   let mut main = main_node(m);
   let mut y = [0u64; NODES];
   y = known(m, n, y);
@@ -973,15 +976,16 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   // ---- the program ----
   if what == E_C_CHECK {
     print("proven");
-    if starts < TEXT {
-      o = e_add_start_remark(o, starts, parts, all, names);
+    let shown = e_with_start(remarks, starts, starts < TEXT);
+    if e_cell(shown, 0, 0) > 0 {
+      o = e_add_remarks(o, shown, parts, all, names);
       let end = e_used(o);
       if end > 4 { print_error(o[4..end - 1]); }
     }
     return 0;
   }
   if what == E_C_CHECK + E_JSON {
-    o = e_add_answer_json(o, errors, e_start_remark(starts, starts < TEXT), parts, all, names);
+    o = e_add_answer_json(o, errors, e_with_start(remarks, starts, starts < TEXT), parts, all, names);
     let to = e_used(o);
     if to > 4 { print(o[4..to - 1]); }
     return 0;

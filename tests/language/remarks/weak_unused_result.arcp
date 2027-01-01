@@ -1,0 +1,9 @@
+// AP0403: an `ensures` that does not name the result says only what the `requires` says.
+// expect: proven
+// remarks: AP0403@4
+fn keep(a: i32) -> (r: i32)
+  requires a >= 0
+  ensures a >= 0
+{
+  return a;
+}

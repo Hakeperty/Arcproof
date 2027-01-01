@@ -1,0 +1,16 @@
+// Only the functions of the main file get a remark. `helper` in the file that it uses has no `ensures` either: that is said when
+// parts/helper.arcp is checked itself.
+// expect: proven
+// remarks: AP0403@7
+use "parts/helper.arcp";
+
+fn twice(a: i32) -> (r: i32)
+  requires a < 1000 and a > -1000
+{
+  let h = helper(a);
+  return h;
+}
+
+fn main() {
+  print(twice(3));
+}

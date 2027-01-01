@@ -4,7 +4,7 @@ A small language whose compiler refuses a program until it has proven it. Files 
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
 Not in the language yet: structs with arrays in them, functions that give back an array of structs or enums, recursion, `shift_left` by a name, 128-bit numbers, numbers with a fraction.
-Not in this compiler yet: the remarks AP0401 to AP0404.
+Not in this compiler yet: the remarks AP0401 and AP0402.
 
 ```arcp
 fn clamp(x: i32, low: i32, high: i32) -> (r: i32)
@@ -857,14 +857,25 @@ When a function with a loop is refused, the compiler looks for invariants that a
 the message has them: "Put this in front of `decreases` on line 8, and it is proven". Hints and examples are not trusted. They are only text about a
 program that is refused already.
 
-`explain` also knows AP0401 to AP0404,
-which are remarks about proven programs; they are not given yet. AP0405 is given by `check` and `build`: this program can start other programs. A remark is no
-error, and does not change the exit number.
+A remark is no error: it says what a proven program allows but probably does not mean. It does not change the exit number, the answer
+`proven` or a byte of what `build` writes, and it is not trusted. `check` gives these, after `proven`, on the error output:
+
+- AP0403, about a function of the file that is checked: its contract promises nothing about its result. It has no `ensures`, or none of them
+  names a result or an array that the function changes. An `ensures` with a product, a division, a call or a `forall`, or a `requires` with one,
+  can be a fact that a caller could not find by itself, as in `requires a <= b ensures a * c <= b * c`; then nothing is said.
+- AP0404, about a function of the file that is checked: it starts with `let mut r = a;` and gives `r` back, so it could change the array of
+  its caller in its place, as `x = f(x)`. But `a` is looked at after that line, so every call copies all of it. The remark stands where `a` is
+  looked at. Only for 256 bytes or more, or for an array of any length. The rules are those by which `build` decides it (see "Arrays").
+- AP0405, given by `check` and `build`: this program can start other programs.
+
+Only the main file gets AP0403 and AP0404: what another file or the library promises is said when that file is checked. `explain` also knows
+AP0401 (an `ensures` whose condition in front of `implies` is never true) and AP0402 (a condition that always comes out the same); they need
+the prover, and are not given yet.
 
 `check --json` prints one line: `file`, `proven`, `problems` and `remarks`. The option can stand in any place. A problem has `code`, `line`, `column`,
 `text`, `example` (values by name), `after` (what a whole pass of a loop made of them, when that is what goes wrong), `certain` (false when a loop or a
 call came before it, so that maybe no run gets there), `hint`, `add` (invariants that are enough to prove the function, each with the `line` and
-`column` where it goes), `file` (the file it is in) and `source` (that line of the file). Of the remarks only AP0405 is given today.
+`column` where it goes), `file` (the file it is in) and `source` (that line of the file). A remark in `remarks` has the same fields.
 
 Exit codes: 0 proven, 1 not proven, 2 not valid ArcProof or a wrong command, 3 not settled (AP0390, AP0392 or AP0393) or no room for something, 4 proven but not
 built.

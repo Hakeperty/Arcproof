@@ -1,0 +1,11 @@
+// AP0404: `a` is looked at after the copy, so every call copies all 256 bytes of it.
+// expect: proven
+// remarks: AP0404@9
+fn copy_big(a: [i32; 64]) -> (r: [i32; 64])
+  ensures r[1] == a[0]
+{
+  let mut r = a;
+  r[0] = 7;
+  r[1] = a[0];
+  return r;
+}
