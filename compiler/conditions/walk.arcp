@@ -333,7 +333,6 @@ const C_T_AS = 4;
 const C_T_LOG1 = 5;
 const C_T_LOG2 = 6;
 const C_T_TWO = 7;
-const C_T_BIT = 84;
 const C_T_IF1 = 8;
 const C_T_IF2 = 9;
 const C_T_IF3 = 10;
@@ -404,6 +403,7 @@ const C_T_DOVALUE = 80;
 const C_T_DOEND = 81;
 const C_T_VALUES = 82;
 const C_T_TAKE = 83;
+const C_T_BIT = 84;     // an operation on bits, see bits.arcp
 
 // The value of an expression. `flags` is a sum of: 1 in a contract, where numbers have no size, 2 where `as` is left out, 4 when a
 // contract is worked out only to ask about places in arrays, and 8 in a `forall`.
@@ -1315,7 +1315,7 @@ fn c_exec(m: [i64; C_SIZE], o: [u64], y: [u64], op: i64, a: i64, b: i64, c: i64)
   else if op == C_T_LOG1 { r = c_t_log1(r, o, a, b); }
   else if op == C_T_LOG2 { r = c_t_log2(r, o, a, b); }
   else if op == C_T_TWO { r = c_t_two(r, o, y, a, b, c); }
-  else if op == C_T_BIT { r = c_t_bit(r, y, a, b, c); }
+  else if op == C_T_BIT { r = c_t_bit(r, y, a, b); }
   else if op == C_T_IF1 { r = c_t_if1(r, o, a, b); }
   else if op == C_T_IF2 { r = c_t_if2(r, o, a, b); }
   else if op == C_T_IF3 { r = c_t_if3(r); }
@@ -1445,6 +1445,7 @@ fn c_start(old: [i64; C_SIZE], o: [u64], y: [u64], f: i64) -> (r: [i64; C_SIZE])
   r = c_wr(r, C_PCOUNT, 0);
   r = c_wr(r, C_PARTS, 0);
   r = c_wr(r, C_DIVS, 0);
+  r = c_wr(r, C_BITS, 0);
   r = c_wr(r, C_CALLS, 0);
   r = c_wr(r, C_WRITTEN, 0);
   r = c_wr(r, C_OPEN_CALLS, 0);

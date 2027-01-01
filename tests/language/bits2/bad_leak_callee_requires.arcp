@@ -1,0 +1,7 @@
+// expect: refused AP0301
+// g(x, 0) can be called with any x, because bit_and(x - 5, 0) is 0. That says nothing about x in f.
+fn g(x: u32, y: u32) -> (r: bool) requires x < 5 or bit_and(x - 5, y) == 0 { return true; }
+fn f(x: u32) -> (r: u32) {
+  let _t = g(x, 0);
+  return x - 5;
+}

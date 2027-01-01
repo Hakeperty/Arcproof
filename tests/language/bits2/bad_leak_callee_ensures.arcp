@@ -1,0 +1,6 @@
+// expect: refused AP0301
+fn g(x: u32) -> (r: u32) ensures x < 5 or bit_and(x - 5, r) == 0 { return 0; }
+fn f(x: u32) -> (r: u32) {
+  let _t = g(x);
+  return x - 5;
+}

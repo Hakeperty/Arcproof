@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u32, b: u32) -> (r: u32) requires a == 0 ensures r == b { return bit_xor(a, b); }

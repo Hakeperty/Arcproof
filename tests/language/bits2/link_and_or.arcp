@@ -1,4 +1,4 @@
 // expect: proven
-fn f(a: u32, b: u32) -> (r: u64) ensures r == a as u64 + b as u64 {
+fn f(a: u32, b: u32) -> (r: u64) ensures r == a + b {
   return bit_and(a, b) as u64 + bit_or(a, b) as u64;
 }

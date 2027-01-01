@@ -1,0 +1,3 @@
+// expect: refused AP0303
+// In u16, bit_not(0) is 65535, not 255.
+fn f(a: u16) -> (r: u16) requires a <= 255 ensures r == 255 - a { return bit_not(a); }

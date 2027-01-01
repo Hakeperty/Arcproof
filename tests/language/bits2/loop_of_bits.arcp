@@ -1,0 +1,16 @@
+// expect: proven
+// The bits of a, one after the other: each step halves what is left.
+fn ones(a: u32) -> (r: u32) ensures r <= 32 {
+  let mut x = a;
+  let mut n: u32 = 0;
+  let mut k: u32 = 0;
+  while k < 32
+    invariant k <= 32 and n <= k
+    decreases 32 - k
+  {
+    if bit_and(x, 1) == 1 { n = n + 1; }
+    x = shift_right(x, 1);
+    k = k + 1;
+  }
+  return n;
+}

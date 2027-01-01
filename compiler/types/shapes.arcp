@@ -1216,7 +1216,7 @@ fn h_single(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64) -> (r: [u64; H_SIZE])
     r = h_task(r, H_DO_PARTS, b, 0, 0, 0);
     r = h_task(r, H_DO_ONCE, base, 0, 0, 0);
     r = h_task(r, H_DO_PARTS, a, 0, 0, 0);
-  } else if (k >= 12 and k <= 25) or k == 27 {
+  } else if (k >= 12 and k <= 25) or (k >= 90 and k <= 93) or k == 27 {
     r = h_task(r, H_DO_COPY, x, 2, 0, 0);
     r = h_task(r, H_DO_ONE, b, 0, 0, 0);
     r = h_task(r, H_DO_ONE, a, 0, 0, 0);

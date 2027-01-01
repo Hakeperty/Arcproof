@@ -1,0 +1,5 @@
+// expect: proven
+fn f(x: u32, y: u32) -> (r: u32) requires x < 5 or bit_and(x - 5, y) == 0 ensures r == 0 {
+  if x < 5 { return 0; }
+  return bit_and(x - 5, y);
+}

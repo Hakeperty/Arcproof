@@ -1,0 +1,6 @@
+inputs: 6 1
+this program needs: <a> <k>
+    a: a whole number from 0 to 4294967295
+    k: a whole number from 0 to 255
+    and k < 32 and bit_or(a, 1) == a and shift_right(a, k) > 0
+ends with 64

@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u32, y: u32) -> (r: u32) requires x >= 1 and bit_or(x - 1, y) >= y ensures r >= y { return bit_or(x - 1, y); }

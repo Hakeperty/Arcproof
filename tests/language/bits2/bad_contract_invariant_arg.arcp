@@ -1,0 +1,11 @@
+// expect: refused AP0301
+fn f(x: u32) -> (r: u32) {
+  let mut i: u32 = 0;
+  while i < 3
+    invariant i <= 3 and bit_and(i - 1, x) <= x
+    decreases 3 - i
+  {
+    i = i + 1;
+  }
+  return i;
+}

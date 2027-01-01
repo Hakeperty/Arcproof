@@ -1,0 +1,4 @@
+// What `main` requires, with operations on bits in it, is worked out when the program starts, and stands in its message.
+fn main(a: u32, k: u8) requires k < 32 and bit_or(a, 1) == a and shift_right(a, k) > 0 {
+  print(bit_xor(a, 1), " ", shift_right(a, k));
+}

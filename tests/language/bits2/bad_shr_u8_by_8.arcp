@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn f(a: u8, k: u8) -> (r: u8) requires k <= 8 { return shift_right(a, k); }
