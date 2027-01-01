@@ -1,0 +1,30 @@
+// A child that a signal ends: it becomes a small program that runs `ud2`, which ends it with SIGILL (4). So wait_process gives 256 + 4.
+fn main() -> (code: u8) {
+  let elf: [u8; 122] = [
+    127, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // ELF, 64 bits, little endian
+    2, 0, 62, 0, 1, 0, 0, 0,                              // a program, for x86-64
+    120, 0, 64, 0, 0, 0, 0, 0,                            // it starts at 0x400078
+    64, 0, 0, 0, 0, 0, 0, 0,                              // the one part of it is described at byte 64
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 64, 0, 56, 0,
+    1, 0, 0, 0, 0, 0, 0, 0,
+    1, 0, 0, 0, 5, 0, 0, 0,                               // that part is loaded, to be read and run
+    0, 0, 0, 0, 0, 0, 0, 0,                               // from byte 0 of the file
+    0, 0, 64, 0, 0, 0, 0, 0,                              // at 0x400000
+    0, 0, 64, 0, 0, 0, 0, 0,
+    122, 0, 0, 0, 0, 0, 0, 0,                             // 122 bytes
+    122, 0, 0, 0, 0, 0, 0, 0,
+    0, 16, 0, 0, 0, 0, 0, 0,
+    15, 11];                                              // ud2
+  let p = split_process();
+  if p < 0 {
+    return 1;
+  }
+  if p == 0 {
+    let failed = start_program(elf, 122, 0);
+    end_program(9);
+  }
+  let c = wait_process(p);
+  print(c);
+  return 0;
+}

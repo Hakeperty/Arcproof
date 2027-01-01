@@ -65,7 +65,9 @@ warm (everything remembered) and after a change of one line. Every faster way ha
 ordinary one, and the compiler still has to build itself byte for byte.
 
 - [x] Proven functions are remembered in `.arcproof/store/`: `check` of the compiler 33 s cold, 2.8 s warm, 5.3 s after a change of one line
-- [ ] G1: cold `check` and `build` in at most 5 s, warm in at most 1 s, with functions proven in up to 8 processes at once (`--jobs`)
+- [ ] G1: cold `check` and `build` in at most 5 s, warm in at most 1 s, with functions proven in up to 8 processes at once (`--jobs`).
+      The first step is there: a program can split into processes, wait for them and end (`split_process`, `wait_process`,
+      `end_program`). Next: the compiler in `bootstrap/` that knows them, then `--jobs` in the compiler itself
 - [ ] G2: cold at most 2 s, warm and after a change of one line at most 0.5 s
 - [ ] G3: cold at most 0.6 s (about 100,000 lines a second with every proof done); warm at least 1,000,000 lines a second
 
@@ -77,6 +79,7 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] Programs of more than one file, and a library
 - [x] Talking to other programs of the same computer (`connect`, `send_bytes`, `receive_bytes`), and a clock (`wait_until`)
 - [x] Starting another program (`start_program`)
+- [x] Splitting into processes, waiting for one, and ending the program at once (`split_process`, `wait_process`, `end_program`)
 - [x] Structs, enums, `match`
 - [x] Arrays of structs of numbers and `bool`
 - [ ] Arrays of enums and of structs with an `invariant`, functions that give an array of structs, structs with arrays in them
