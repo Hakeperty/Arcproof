@@ -506,6 +506,52 @@ The clock counts nanoseconds from some moment before the program started, and ne
 A connection ends with the program, and no other program gets it. There is no network. The variables of the
 environment are the file `/proc/self/environ`.
 
+## The terminal
+
+```arcp
+fn main() -> (code: u8) {
+  let raw = raw_terminal(true);
+  print("press a key");
+  let mut keys = [0u8; 16];
+  let now = wait_until(0);
+  let until = if now < 1_000_000_000_000_000 { now + 5_000_000_000 } else { 0 };
+  let got = read_input(mut keys, until);
+  let back = raw_terminal(false);
+  if got > 0 { print("the first byte is ", keys[0]); }
+  if got == -11 { print("no key in 5 seconds"); }
+  return 0;
+}
+```
+
+Two more reach outside, with the same rules for where they can stand. They are enough for a game in a terminal; `library/terminal.arcp`
+has what comes on top of them: which key came, the escape codes that move the cursor and give colours, and the clock in milliseconds.
+`examples/blocks.arcp` is a whole game.
+
+| | |
+|---|---|
+| `raw_terminal(on)` | With `true` the terminal at the standard input becomes raw: each key comes at once, without Enter, and is not shown. With `false` it is put back as it was. An `i64`: 0, or below 0 why not |
+| `read_input(mut data, until)` | Waits until something can be read at the standard input, or until the clock says `until`, and puts what is there at the start of `data`, as much as fits. An `i64`: how many bytes came, 0 at the end of the input, -11 when nothing came in time, or below 0 |
+
+**What is known.** `raw_terminal` gives from -4095 to 0. `read_input` gives from -4095 to `data.len`, and after it nothing is known about any
+element of `data`, also not about those that did not change, as after `receive_bytes`. Two calls are never taken to give the same.
+
+**Raw** means: keys are not collected into lines and not shown; Ctrl+C, Ctrl+Z, Ctrl+\\, Ctrl+S and Ctrl+Q are keys like others (3, 26, 28,
+19 and 17) and end or stop nothing; Enter comes as 13. What the program prints is not changed, so `\n` still starts a new line. In
+Linux words: no ICANON, ECHO, ISIG and IEXTEN, no IXON and ICRNL, VMIN 1 and VTIME 0, of the terminal of file 0. `raw_terminal(true)` when
+it is raw already, and `raw_terminal(false)` when it is not, do nothing and give 0. -25 means that the standard input is no terminal, such as
+a file or a pipe; then nothing changes, and `read_input` still reads what comes from there.
+
+**The terminal is put back** by itself when `main` ends, when `start_program` starts another program, and when a signal ends the program:
+HUP, INT, QUIT, ILL (which a failed check in the program gives), ABRT, BUS, FPE, SEGV, PIPE and TERM. The program still ends by that signal,
+as it would have. Only what cannot be caught, such as `kill -9`, leaves the terminal raw; then `reset` or `stty sane` puts it back.
+
+**`read_input` waits** at most until the clock of `wait_until` says `until`; with 0, or a time that is over, it only looks. What comes in
+between ends the wait at once. It waits longer only when another program reads the same input at the same moment. The numbers are those of
+Linux: -9 there is no standard input, -5 the terminal has gone. An arrow key comes as 3 bytes (27, 91 and 65 to 68), so give it room.
+
+A monotonic clock in milliseconds and sleeping are no built-ins of their own: `wait_until(0) / 1_000_000` is the clock, and
+`wait_until(now + ms * 1_000_000)` sleeps; `term_now_ms` and `term_sleep_ms` in `library/terminal.arcp` do that.
+
 ## Operations on bits
 
 For unsigned numbers (`u8`, `u16`, `u32`, `u64`) there are six operations on their bits. Below, `bits` is the number of bits of the type

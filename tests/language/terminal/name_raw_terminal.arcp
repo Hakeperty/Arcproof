@@ -1,0 +1,3 @@
+// expect: refused AP0102
+fn raw_terminal(on: bool) -> (r: i64) { return 0; }
+fn main() { }

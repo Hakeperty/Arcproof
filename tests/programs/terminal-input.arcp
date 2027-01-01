@@ -1,0 +1,16 @@
+// raw_terminal and read_input where the standard input may be no terminal, as when the tests run: what is promised holds in any case.
+fn main() -> (code: u8) {
+  let raw = raw_terminal(true);
+  let again = raw_terminal(true);
+  let mut keys = [0u8; 8];
+  let got = read_input(mut keys, 0);
+  let now = wait_until(0);
+  let until = if now < 1_000_000_000_000_000 { now + 1_000_000 } else { 0 };
+  let more = read_input(mut keys, until);
+  let back = raw_terminal(false);
+  let twice = raw_terminal(false);
+  print("raw: ", -4095 <= raw and raw <= 0, ", again: ", again == 0 or again == raw);
+  print("read: ", -4095 <= got and got <= 8, " and ", -4095 <= more and more <= 8);
+  print("back: ", back, ", twice: ", twice);
+  return 0;
+}

@@ -258,8 +258,8 @@ fn w_inputs_end(c: [u64], digits: u64, u: [u8], many: u64) -> (r: [u64; c.len])
 }
 
 // Run `main`, which has the label `main`, and end with 0, or with what it returns when it `gives` something, when everything was
-// written. Then the place where the program stops.
-fn w_runtime(c: [u64], main: u64, gives: bool) -> (r: [u64; c.len])
+// written. `raw`: the program can make the terminal raw, so it is put back first. Then the place where the program stops.
+fn w_runtime(c: [u64], main: u64, gives: bool, raw: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -268,6 +268,10 @@ fn w_runtime(c: [u64], main: u64, gives: bool) -> (r: [u64; c.len])
   if gives {
     r = w_put3(r, 69, 133, 237);  // test r13d, r13d
     r = w_put4(r, 68, 15, 68, 232);  // cmovz r13d, eax
+  }
+  if raw {
+    r = w_put2(r, 49, 255);  // xor edi, edi
+    r = w_call(r, W_RAW_TERMINAL);
   }
   r = w_put3(r, 68, 137, 239);  // mov edi, r13d
   r = w_put1(r, 184);

@@ -2,16 +2,17 @@
 // lengths are worked out, a function without a block is put behind the tree for each of them that is called:
 //   n = w_given_tree(n, k, t);  s = w_given_known(s, n, k, t);
 // Its inputs, its result, 105 in the place of its block with its number for a, a list of these, the function, and one more in the list of
-// the file: 2 * inputs + 6 nodes. `n` needs room for 86 more nodes when all of them are called.
+// the file: 2 * inputs + 6 nodes. `n` needs room for 106 more nodes when all of them are called.
 
 use "tree.arcp";
 
 const W_ANY_LENGTH = 2147483648;
-// 0 write_file, 1 replace_file, 2 write_program, 3 connect, 4 send_bytes, 5 receive_bytes, 6 wait_until, 7 start_program
-const W_WAYS = 8;
-const W_INPUTS: [u64; W_WAYS] = [3, 3, 3, 1, 4, 2, 1, 3];
-const W_RESULTS: [u64; W_WAYS] = [164, 164, 164, 132, 164, 164, 164, 164];
-const W_ALL_NODES = 86;
+// 0 write_file, 1 replace_file, 2 write_program, 3 connect, 4 send_bytes, 5 receive_bytes, 6 wait_until, 7 start_program,
+// 8 raw_terminal, 9 read_input
+const W_WAYS = 10;
+const W_INPUTS: [u64; W_WAYS] = [3, 3, 3, 1, 4, 2, 1, 3, 1, 2];
+const W_RESULTS: [u64; W_WAYS] = [164, 164, 164, 132, 164, 164, 164, 164, 164, 164];
+const W_ALL_NODES = 106;
 
 // The type of input j. 1008 is an array of bytes, which has any length.
 fn w_input_type(way: u64, j: u64) -> (r: u64)
@@ -20,6 +21,8 @@ fn w_input_type(way: u64, j: u64) -> (r: u64)
   if way == 3 { return 1008; }
   if way == 6 { return 164; }
   if way == 7 { return if j == 0 { 1008 } else { 64 }; }
+  if way == 8 { return 1; }
+  if way == 9 { return if j == 0 { 1008 } else { 164 }; }
   return if j == 0 { 132 } else if j == 1 { 1008 } else { 64 };
 }
 
@@ -55,6 +58,8 @@ fn w_which_given(n: [u64], k: [u64], t: [u8], e: u64) -> (r: u64)
   if w_is_word(k, t, w_word, "receive_bytes") { return 5; }
   if w_is_word(k, t, w_word, "wait_until") { return 6; }
   if w_is_word(k, t, w_word, "start_program") { return 7; }
+  if w_is_word(k, t, w_word, "raw_terminal") { return 8; }
+  if w_is_word(k, t, w_word, "read_input") { return 9; }
   return W_WAYS;
 }
 
@@ -106,8 +111,8 @@ fn w_given_tree(n: [u64], k: [u64], t: [u8]) -> (r: [u64; n.len])
         invariant j <= inputs and inputs <= 4 and free <= 2000000000
         decreases inputs - j
       {
-        // `receive_bytes` changes its second input.
-        r = w_put_node(r, free + j, if way == 5 and j == 1 { 69 } else { 50 }, 0, 0);
+        // `receive_bytes` changes its second input, and `read_input` its first.
+        r = w_put_node(r, free + j, if way == 5 and j == 1 or way == 9 and j == 0 { 69 } else { 50 }, 0, 0);
         r = w_put_node(r, result + 3 + inputs - j, 37, free + j, result + 2 + inputs - j);
         j = j + 1;
       }

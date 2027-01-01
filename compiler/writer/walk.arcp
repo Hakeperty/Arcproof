@@ -674,6 +674,8 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
   let mut talks = false;
   let mut waits = false;
   let mut starts = false;
+  let mut raw = false;
+  let mut keys = false;
   let mut body: u64 = 0;
   // Are the names of the loop that is being written in registers?
   let mut in_registers = false;
@@ -774,6 +776,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
           } else if way == 7 {
             r = w_given_start(r, w_of(s, path, 1));
             starts = true;
+          } else if way == 8 or way == 9 {
+            r = w_terminal(r, w_of(s, path, 1), way);
+            if way == 8 { raw = true; } else { keys = true; }
           } else {
             r = w_talking(r, w_of(s, path, 1), w_of(s, data, 1), way);
             if way == 3 { connects = true; } else if way == 6 { waits = true; } else { talks = true; }
@@ -1596,7 +1601,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
     // 17: the stack was too small, or there was more to do than a tree can ask for.
     r = w_wrong(r, 17);
   }
-  r = w_outside_parts(r, reads, writes, connects, talks, waits, starts);
+  r = w_outside_parts(r, reads, writes, connects, talks, waits, starts, raw, keys);
   r = w_print_parts(r);
   return r;
 }
@@ -1675,7 +1680,32 @@ fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [u6
     r = w_inputs_end(r, digits, u, long);
   }
   // Behind the inputs stands the result, when there is one.
-  r = w_runtime(r, W_FIRST + main, w_kind(n, w_of(n, w_part, 2)) == 51);
+  r = w_runtime(r, W_FIRST + main, w_kind(n, w_of(n, w_part, 2)) == 51, w_calls_way(n, 8));
   r = w_functions(r, n, s, k, t, main, p0);
   return r;
+}
+
+// Does a function of the program have the body of what comes with the language as `way` (see writer/given.arcp)? Then it is written,
+// as every function in the list of the file is.
+fn w_calls_way(n: [u64], way: u64) -> (r: bool)
+{
+  let mut cell = w_of(n, w_of(n, 0, 2), 3);
+  let mut left: u64 = 1000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    let mut part = w_of(n, w_of(n, cell, 2), 3);
+    let mut more: u64 = 1000000;
+    while part != 0 and more > 0
+      decreases more
+    {
+      let x = w_of(n, part, 2);
+      if w_kind(n, x) == 105 and w_of(n, x, 2) == way { return true; }
+      part = w_of(n, part, 3);
+      more = more - 1;
+    }
+    cell = w_of(n, cell, 3);
+    left = left - 1;
+  }
+  return false;
 }
