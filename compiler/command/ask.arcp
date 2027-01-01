@@ -196,18 +196,20 @@ fn e_add_length(o: [u8], t: [u8], toks: [u64], from: u64, to: u64, x: u8, more: 
   return r;
 }
 
-// The question about the function whose `fn` is token i, or nothing when it has no answer: no result, or it changes an array.
-// Is a token from `from` to `to` the name of a `private fn` (command/one.arcp)? Its name means that function only in its own file, and
-// the questions stand behind all files.
+// Is a token from `from` to `to` the name of a `private fn` (e_private_names in command/one.arcp)? Its name means that function only in
+// its own file, and the questions stand behind all files.
 fn e_any_hidden(hide: [u64], from: u64, to: u64) -> (r: bool) {
-  let mut k = from;
-  while k < to and k < hide.len decreases to - k {
-    if hide[k] != 0 { return true; }
+  let room = if hide.len > 2 { (hide.len - 1) / 2 } else { 0 };
+  let many = if hide.len > 0 and hide[0] <= room { hide[0] } else { 0 };
+  let mut k: u64 = 0;
+  while k < many decreases many - k {
+    if from <= hide[1 + 2 * k] and hide[1 + 2 * k] < to { return true; }
     k += 1;
   }
   return false;
 }
 
+// The question about the function whose `fn` is token i, or nothing when it has no answer: no result, or it changes an array.
 fn e_add_question(o: [u8], t: [u8], toks: [u64], i: u64, last: u64, x: u8, hide: [u64]) -> (r: [u8; o.len]) {
   let mut r = o;
   if i >= E_TOKENS or e_is_token(t, toks, i + 1, "main") { return r; }

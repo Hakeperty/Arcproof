@@ -22,6 +22,7 @@ const E_MOST_ITEMS = 40000;
 const E_BY_NAME = 320008;
 const E_PLACES = 131071;
 const E_PUBLIC = 1000000000000;  // for e_find_private: no file, the item that is no `private fn`
+const E_FULL = 1000000000000;    // e_private_names had no room
 
 // The next word from k on that is in no comment and no text, or `to`.
 fn e_next_word(t: [u8], from: u64, to: u64) -> (r: u64)
@@ -365,17 +366,20 @@ fn e_in_part(parts: [u64], place: u64) -> (r: u64) {
   return p;
 }
 
-// For each token 0, or 1 + the token that stands for the name of a `private fn` there, for the type checker (types/types.arcp). Only
-// where a function is made or called (and not in a type) does the name of a `private fn` of the same file mean that function, so only there a token gets
-// one, and the first of them in that file stands for all. No token of another file gets it, so there the name means another function
+// The tokens that stand for the name of a `private fn`, for the type checker (types/types.arcp): r[0] is how many, then for each the
+// token and the token that it stands for, in the order of the tokens; r[0] is E_FULL when there is no room. Only where a function is
+// made or called (and not in a type) does the name of a `private fn` of the same file mean that function, so only there a token is
+// one of them, and the first of them in that file stands for all. No token of another file is, so there the name means another function
 // or none, and two files can each have a `private fn` with this name.
 fn e_private_names(t: [u8], toks: [u64], last: u64, parts: [u64], items: [u64], old: [u64]) -> (r: [u64; old.len]) {
   let mut r = old;
+  if r.len < 3 { return r; }
+  r[0] = 0;
   // For each `private fn`: 1 + the first token that is its name.
   let mut first = [0u64; 40001];
   let mut tk: u64 = 0;
-  while tk < last and tk < r.len decreases last - tk {
-    if 3 * tk + 2 < toks.len and toks[3 * tk] == 1 and e_called_at(t, toks, tk) {
+  while tk < last and tk < toks.len / 3 and r[0] < (r.len - 1) / 2 decreases last - tk {
+    if toks[3 * tk] == 1 and e_called_at(t, toks, tk) {
       let from = toks[3 * tk + 1];
       let to = toks[3 * tk + 2];
       if e_find_private(t, items, 0, from, to) != 0 {
@@ -385,12 +389,16 @@ fn e_private_names(t: [u8], toks: [u64], last: u64, parts: [u64], items: [u64], 
         let q = if part != 0 and not inside { e_find_private(t, items, part, from, to) } else { 0 };
         if q != 0 and q < first.len {
           if first[q] == 0 { first[q] = tk + 1; }
-          r[tk] = first[q];
+          let n = r[0];
+          r[1 + 2 * n] = tk;
+          r[2 + 2 * n] = first[q] - 1;
+          r[0] = n + 1;
         }
       }
     }
     tk += 1;
   }
+  if tk < last and tk < toks.len / 3 { r[0] = E_FULL; }
   return r;
 }
 

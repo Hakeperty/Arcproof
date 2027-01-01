@@ -953,7 +953,8 @@ fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   return r;
 }
 
-// The tokens and nodes into `m`, where every node has to point to earlier ones. `own` is for the names of `private fn`, see t_put_name.
+// The tokens and nodes into `m`, where every node has to point to earlier ones. `own` has the tokens that stand for the name of a
+// `private fn` (see t_put_name): how many, then for each the token and the token that it stands for, in the order of the tokens.
 fn t_read_in(m: [u32], t: [u8], k: [u64], n: [u64], own: [u64]) -> (r: [u32; m.len])
   requires n.len >= 4
 {
@@ -961,6 +962,9 @@ fn t_read_in(m: [u32], t: [u8], k: [u64], n: [u64], own: [u64]) -> (r: [u32; m.l
   let mut i: u64 = 0;
   let mut t_line: u64 = 0;
   let mut seen: u64 = 0;
+  let room = if own.len > 2 { (own.len - 1) / 2 } else { 0 };
+  let many = if own.len > 0 and own[0] <= room { own[0] } else { 0 };
+  let mut next: u64 = 0;
   let mut going = true;
   while going and i < T_TOKENS and i < k.len / 3
     invariant i <= T_TOKENS and t_line <= i and seen <= t.len
@@ -980,7 +984,10 @@ fn t_read_in(m: [u32], t: [u8], k: [u64], n: [u64], own: [u64]) -> (r: [u32; m.l
       r = t_tput(r, T_START, i, to);
       r = t_tput(r, T_END, i, k[3 * i + 2]);
       r = t_tput(r, T_LINE, i, t_line);
-      if k[3 * i] == 1 { r = t_put_name(r, t, i, if i < own.len { own[i] } else { 0 }); }
+      // The next of them, when it is this token.
+      while next < many and own[1 + 2 * next] < i decreases many - next { next += 1; }
+      let name = if next < many and own[1 + 2 * next] == i and own[2 + 2 * next] < T_TOKENS { own[2 + 2 * next] + 1 } else { 0 };
+      if k[3 * i] == 1 { r = t_put_name(r, t, i, name); }
       i += 1;
     }
   }

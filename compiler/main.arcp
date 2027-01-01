@@ -340,6 +340,8 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   // ---- tokens, words, tree ----
   // Large arrays get a name before a call gets them: only the zeros of a `let` are never written, see writer/arrays.arcp.
   let mut toks = [0u64; 3 * TEXT + 3];
+  // Where a name means a `private fn` of its file (command/one.arcp).
+  let mut private_names = [0u64; 131073];
   toks = p_tokens(text, toks);
   if what == E_C_CONTRACT {
     // For each function another one behind the program, which is proven when its contract leaves only one answer (command/ask.arcp).
@@ -352,9 +354,8 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     }
     let letter = e_free_letter(text, whole);
     o = e_set_used(o, 4);
-    let mut hide = [0u64; TEXT + 1];
-    hide = e_private_names(text, toks, end_of_program, parts, items, hide);
-    if letter != 0 { o = e_add_questions(o, text, toks, end_of_program, letter, hide); }
+    private_names = e_private_names(text, toks, end_of_program, parts, items, private_names);
+    if letter != 0 { o = e_add_questions(o, text, toks, end_of_program, letter, private_names); }
     let written = e_used(o);
     // Without room for all of them nothing is said.
     if letter == 0 or written >= o.len or written > TEXT - whole { errors = e_add_error(errors, [2, 0, 2, 0, 0, 0, 0, 0]); }
@@ -452,10 +453,10 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
 
   // ---- types ----
   if wrong == 0 {
-    // The name of a `private fn` means that function only in its own file (command/one.arcp).
-    let mut own = [0u64; TEXT + 1];
-    own = e_private_names(text, toks, last, parts, items, own);
-    m = t_check_types(m, text, toks, n, own);
+    // The name of a `private fn` means that function only in its own file. The questions of `contract` stand behind all files.
+    private_names = e_private_names(text, toks, last, parts, items, private_names);
+    if private_names[0] >= E_FULL { print_error("too many calls of private functions"); return 3; }
+    m = t_check_types(m, text, toks, n, private_names);
     if m[T_FULL] != 0 or m[T_WRONG] != 0 { print_error("the types have no room: ", m[T_FULL], " ", m[T_WRONG]); return 3; }
     if m[T_USES] != 0 { print_error("a program of several files cannot be read yet"); return 3; }
     if m[T_CODE] != 0 {
