@@ -1,0 +1,8 @@
+// expect: refused AP0103
+// An array of numbers is no array of enums.
+enum Token { Number(i64), Plus, Minus }
+fn g(ts: [Token; 2]) -> (x: u64) { return 0; }
+fn f() -> (x: u64) {
+  let ns = [0u64; 2];
+  return g(ns);
+}

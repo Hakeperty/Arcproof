@@ -1,0 +1,11 @@
+// expect: proven
+enum Token { Number(i64), Plus, Minus }
+
+fn same_after_overwrite() -> (ok: bool)
+  ensures ok
+{
+  let mut a = [Token::Plus; 2];
+  a[0] = Token::Number(42);
+  a[0] = Token::Plus;
+  return a[0] == a[1];
+}

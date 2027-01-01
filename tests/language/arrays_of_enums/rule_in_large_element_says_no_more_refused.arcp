@@ -1,0 +1,9 @@
+// expect: refused AP0303
+// Deep inside a large element only the rule is known.
+struct P { x: i32, y: i32 } invariant x <= y
+struct Q4 { a: P, b: P, c: P, d: P }
+struct Q16 { a: Q4, b: Q4, c: Q4, d: Q4 }
+struct Q48 { a: Q16, b: Q4, c: Q4 }
+fn f(qs: [Q48]) -> (ok: bool) requires qs.len > 3 ensures ok {
+  return qs[3].a.d.b.x < qs[3].a.d.b.y;
+}

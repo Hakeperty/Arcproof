@@ -2585,8 +2585,8 @@ fn t_all_types(m: [u32]) -> (r: [u32; m.len]) {
   return r;
 }
 
-// Can an array not hold values of this type? 1: no, 2: there is an error in the type, which is told already. What is true of every value of
-// a struct with an `invariant` or of an enum would have to be said of all elements.
+// Can an array not hold values of this type? 1: no, 2: there is an error in the type, which is told already.
+// Structs (also with `invariant`) and enums are allowed; their rules are checked for every element in shapes.arcp.
 fn t_not_held(m: [u32], ty: u64) -> (r: u64) {
   if t_is_lost(m, ty) { return 2; }
   if not t_is_made(ty) { return 0; }
@@ -2601,20 +2601,39 @@ fn t_not_held(m: [u32], ty: u64) -> (r: u64) {
     left -= 1;
     many -= 1;
     let s = todo[many];
-    if t_nget(m, T_KIND, s) != 71 { return 1; }
+    let sk = t_nget(m, T_KIND, s);
+    if sk != 71 and sk != 74 { return 1; }
     let mut c = t_nget(m, T_B, s);
     while c > 0
       invariant many <= 64
       decreases c
     {
       let f = t_part_at(m, c);
-      let of = t_type_of(m, f);
-      if t_nget(m, T_KIND, f) == 73 { return 1; }
-      if t_is_lost(m, of) { return 2; }
-      if t_is_made(of) {
-        if many >= 64 { return 1; }
-        todo[many] = of - T_HALF;
-        many += 1;
+      let fk = t_nget(m, T_KIND, f);
+      if sk == 71 and fk == 72 {
+        let of = t_type_of(m, f);
+        if t_is_lost(m, of) { return 2; }
+        if t_is_made(of) {
+          if many >= 64 { return 1; }
+          todo[many] = of - T_HALF;
+          many += 1;
+        }
+      } else if sk == 74 and fk == 75 {
+        let mut ac = t_nget(m, T_B, f);
+        while ac > 0
+          invariant many <= 64
+          decreases ac
+        {
+          let arg = t_part_at(m, ac);
+          let of = t_type_of(m, arg);
+          if t_is_lost(m, of) { return 2; }
+          if t_is_made(of) {
+            if many >= 64 { return 1; }
+            todo[many] = of - T_HALF;
+            many += 1;
+          }
+          ac = t_rest(m, ac);
+        }
       }
       c = t_rest(m, c);
     }

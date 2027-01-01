@@ -1,0 +1,73 @@
+// Arrays of enums, of structs with an invariant, and of structs with both in them: filled, changed in place, matched and compared.
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Token { Number(i64), Plus, Minus, Pair(u8, u8) }
+struct Item { k: Token, r: Range, on: bool }
+
+fn widen(mut rs: [Range], by: i32)
+  requires by >= 0 and by <= 1000
+  requires forall i in 0..rs.len: rs[i].high <= 1000000
+{
+  let mut k: u64 = 0;
+  while k < rs.len
+    invariant k <= rs.len
+    invariant forall i in k..rs.len: rs[i].high <= 1000000
+    decreases rs.len - k
+  {
+    rs[k].high = rs[k].high + by;
+    k += 1;
+  }
+}
+
+fn value(t: Token) -> (v: i64)
+  ensures v >= -1000 and v <= 1000
+{
+  return match t {
+    Token::Number(n) => if n > 1000 { 1000 } else if n < -1000 { -1000 } else { n },
+    Token::Plus => 1,
+    Token::Minus => -1,
+    Token::Pair(a, b) => a as i64 + b as i64,
+  };
+}
+
+fn total(ts: [Token]) -> (s: i64)
+  requires ts.len <= 1000
+{
+  let mut s: i64 = 0;
+  let mut k: u64 = 0;
+  while k < ts.len
+    invariant k <= ts.len and s >= -1000 * k and s <= 1000 * k
+    decreases ts.len - k
+  {
+    s = s + value(ts[k]);
+    k += 1;
+  }
+  return s;
+}
+
+fn main() {
+  let mut ts = [Token::Plus; 5];
+  ts[1] = Token::Number(40);
+  ts[2] = Token::Minus;
+  ts[3] = Token::Pair(7, 9);
+  ts[4] = Token::Number(5000);
+  print("total ", total(ts));
+  let mut rs = [Range { low: 1, high: 2 }; 3];
+  rs[1] = Range { low: -5, high: 5 };
+  widen(mut rs, 10);
+  print("ranges ", rs[0].low, " ", rs[0].high, " ", rs[1].low, " ", rs[1].high, " ", rs[2].high);
+  let mut items = [Item { k: Token::Minus, r: Range { low: 0, high: 0 }, on: false }; 2];
+  items[1] = Item { k: Token::Pair(1, 2), r: Range { low: 3, high: 4 }, on: true };
+  items[0].r.high = 9;
+  items[0].on = true;
+  let mut k: u64 = 0;
+  while k < 2 invariant k <= 2 decreases 2 - k {
+    match items[k].k {
+      Token::Number(n) => { print("item n ", n); }
+      Token::Plus => { print("item +"); }
+      Token::Minus => { print("item - ", items[k].r.high); }
+      Token::Pair(a, b) => { print("item pair ", a, " ", b, " ", items[k].r.low, " ", items[k].on); }
+    }
+    k += 1;
+  }
+  if ts[2] == Token::Minus and ts[3] == Token::Pair(7, 9) and ts[3] != Token::Pair(9, 7) { print("eq ok"); }
+}

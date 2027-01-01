@@ -1,0 +1,7 @@
+// expect: refused AP0320
+// A value that breaks its rule cannot stand in a list of elements.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn f() -> (x: i32) {
+  let rs = [Range { low: 1, high: 2 }, Range { low: 3, high: 2 }];
+  return rs[1].low;
+}

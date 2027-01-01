@@ -79,7 +79,8 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] Starting another program (`start_program`)
 - [x] Structs, enums, `match`
 - [x] Arrays of structs of numbers and `bool`
-- [ ] Arrays of enums and of structs with an `invariant`, functions that give an array of structs, structs with arrays in them
+- [x] Arrays of enums and of structs with an `invariant`: their rules hold for every element, and are proven wherever an array goes into a function, comes out of one with `mut` or goes around in a loop
+- [ ] Functions that give back an array of structs or enums (the machine code writer cannot give back more than one array yet; change it in place with `mut`), structs with arrays in them
 - [~] Operations on bits: shifts and masks by fixed amounts are there (`shift_left`, `shift_right`, `bit_and` with 2^j - 1); `bit_and` of two variables, `bit_or`, `bit_xor`, `bit_not` and shifts by a variable come next
 - [ ] 128-bit numbers
 - [ ] Recursion with `decreases`

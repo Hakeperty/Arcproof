@@ -1,0 +1,13 @@
+// expect: refused AP0303
+// After the loop only the rule is known of an element that it changed.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn widen(mut rs: [Range])
+  requires rs.len > 0
+  ensures rs[0].low < rs[0].high
+{
+  let mut k: u64 = 0;
+  while k < rs.len invariant k <= rs.len decreases rs.len - k {
+    if rs[k].high < 1000 { rs[k].high = rs[k].high + 1; }
+    k += 1;
+  }
+}

@@ -1,0 +1,9 @@
+// expect: proven
+// A whole new element keeps the rules of all elements.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn first_ok(rs: [Range]) -> (ok: bool) requires rs.len > 0 ensures ok { return rs[0].low <= rs[0].high; }
+fn make(a: i32) -> (ok: bool) requires a < 100 {
+  let mut rs = [Range { low: 0, high: 0 }; 3];
+  rs[1] = Range { low: a, high: 100 };
+  return first_ok(rs);
+}

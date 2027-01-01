@@ -2042,40 +2042,6 @@ fn j_set_field(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], x: u64, code: 
   return r;
 }
 
-// The struct with an `invariant`, or the enum, because of which an array cannot hold values of this type: its node, or 0. As `not_held` of
-// t_types.
-fn j_not_held(m: [u32], n: [u64], ty: u64) -> (r: u64)
-{
-  if ty <= T_HALF or ty >= T_WORD { return 0; }
-  let mut todo = [0u64; 64];
-  todo[0] = ty - T_HALF;
-  let mut many: u64 = 1;
-  let mut left: u64 = 4096;
-  while many > 0 and left > 0
-    invariant many <= 64
-    decreases left
-  {
-    left -= 1;
-    many -= 1;
-    let s = todo[many];
-    if x_kind(n, s) == 74 { return s; }
-    let mut c = w_usage_of(n, s, 3);
-    let mut turns: u64 = 1000;
-    while c != 0 and turns > 0
-      invariant many <= 64
-      decreases turns
-    {
-      turns -= 1;
-      let part = w_usage_of(n, c, 2);
-      if x_kind(n, part) == 73 { return s; }
-      let of = j_type(m, part);
-      if of > T_HALF and of < T_WORD and many < 64 { todo[many] = of - T_HALF; many += 1; }
-      c = w_usage_of(n, c, 3);
-    }
-  }
-  return 0;
-}
-
 // The input or result of this kind whose name is this token, when it is an array of structs or enums: the type of an element, or 0.
 fn j_element_of(m: [u32], n: [u64], token: u64, kind: u64) -> (r: u64)
 {
@@ -2091,21 +2057,6 @@ fn j_element_of(m: [u32], n: [u64], token: u64, kind: u64) -> (r: u64)
     i += 1;
   }
   return 0;
-}
-
-// An array of these is not there yet.
-fn j_no_array_of(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], ty: u64) -> (r: [u8; o.len])
-{
-  let mut r = o;
-  let node = j_not_held(m, n, ty);
-  if node == 0 { return r; }
-  let other = x_kind(n, node) == 74;
-  if other { r = e_add_text(r, "an array cannot hold the enum `"); } else { r = e_add_text(r, "an array cannot hold a `"); }
-  r = x_word(r, toks, t, w_usage_of(n, node, 1));
-  if other { r = e_add_text(r, "` yet"); } else { r = e_add_text(r, "` yet, because it has an `invariant`"); }
-  r = j_hint(r);
-  r = e_add_text(r, "it can hold numbers, `bool`, and structs of those. Make one array for each part, and use the same place in all of them");
-  return r;
 }
 
 // The left side of `a[i].x = 1;`, when the name a in it is this token, or 0.
@@ -2243,10 +2194,6 @@ fn j_shaped(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64, code:
   }
   if code == 112 {
     if j_element_of(m, n, token, 51) != 0 { r = j_both(r, "a function cannot return an array of structs yet", "let it change one of its caller: write `mut a: [T; 10]` in the inputs"); return r; }
-    let input = j_element_of(m, n, token, 50);
-    r = j_no_array_of(r, m, n, toks, t, if input != 0 { input } else { j_element_of(m, n, token, 69) });
-    if e_used(r) != start { return r; }
-    let named = if token < 1000000000 { j_at(n, token + 1, 85) } else { 0 };
     let e = if x_kind(n, about) == 38 or x_kind(n, about) == 31 or x_kind(n, about) == 30 { about } else { j_array_at(n, token) };
     let part = j_part_with(n, e);
     if x_kind(n, e) == 38 and part != 0 {
@@ -2255,10 +2202,6 @@ fn j_shaped(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64, code:
       r = e_add_text(r, "give a function the array as an input of its own, next to the struct: `fn f(box: Box, cells: [u8; 200])`");
       return r;
     }
-    let mut ty = j_type(m, if x_kind(n, e) == 30 { w_usage_of(n, w_usage_of(n, e, 3), 2) } else if e != 0 { w_usage_of(n, e, 2) } else { about });
-    if ty < T_HALF or ty > T_WORD { ty = j_type(m, about); }
-    if (ty < T_HALF or ty > T_WORD) and named != 0 { ty = j_type(m, named); }
-    r = j_no_array_of(r, m, n, toks, t, ty);
     return r;
   }
   if code == 120 {

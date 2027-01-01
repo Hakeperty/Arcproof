@@ -1,0 +1,10 @@
+// expect: proven
+// The rule of a struct in the case of an enum is known of every element.
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Shape { R(Range), Empty }
+fn f(s: [Shape]) -> (ok: bool) requires s.len > 0 ensures ok {
+  match s[0] {
+    Shape::R(r) => { return r.low <= r.high; }
+    Shape::Empty => { return true; }
+  }
+}

@@ -1,0 +1,17 @@
+// expect: proven
+// An array of enums that a call changed can be given to another function.
+enum Token { Number(i64), Plus, Minus }
+fn nums(ts: [Token]) -> (c: u64) ensures c <= ts.len {
+  let mut i: u64 = 0; let mut c: u64 = 0;
+  while i < ts.len invariant i <= ts.len and c <= i decreases ts.len - i {
+    match ts[i] { Token::Number(_) => { c += 1; } Token::Plus => {} Token::Minus => {} }
+    i += 1;
+  }
+  return c;
+}
+fn set(mut ts: [Token], v: i64) requires ts.len > 0 { ts[0] = Token::Number(v); }
+fn go(v: i64) -> (c: u64) ensures c <= 4 {
+  let mut ts = [Token::Plus; 4];
+  set(mut ts, v);
+  return nums(ts);
+}

@@ -597,8 +597,72 @@ $ arcproof run points.arcp
 2 21 2
 ```
 
-Such a struct has only numbers, `bool`s and structs of those in it, and no `invariant`. There are no arrays of enums yet, and no arrays in a
-struct: write one array for each field there.
+An array can also hold enums, and structs with an `invariant`. What is always true of such a value is then true of every element: a function
+that gets the array knows it, and a loop that changes the array keeps it without an `invariant` of its own:
+
+```arcp file=tokens.arcp
+struct Range { low: i32, high: i32 }
+  invariant low <= high
+
+enum Token { Number(i64), Plus, Minus }
+
+fn widths(rs: [Range]) -> (total: i64)
+  requires rs.len <= 1000
+  ensures total >= 0
+{
+  let mut total: i64 = 0;
+  let mut i = 0;
+  while i < rs.len
+    invariant i <= rs.len and 0 <= total and total <= 4294967295 * i
+    decreases rs.len - i
+  {
+    total += rs[i].high as i64 - rs[i].low as i64;
+    i += 1;
+  }
+  return total;
+}
+
+fn numbers(ts: [Token]) -> (n: u64)
+  ensures n <= ts.len
+{
+  let mut n = 0;
+  let mut i = 0;
+  while i < ts.len
+    invariant n <= i and i <= ts.len
+    decreases ts.len - i
+  {
+    match ts[i] {
+      Token::Number(_) => { n += 1; }
+      Token::Plus => {}
+      Token::Minus => {}
+    }
+    i += 1;
+  }
+  return n;
+}
+
+fn main() {
+  let mut rs = [Range { low: 0, high: 1 }; 3];
+  rs[1] = Range { low: -5, high: 5 };
+  rs[2].high = 4;
+  let mut ts = [Token::Plus; 4];
+  ts[0] = Token::Number(7);
+  ts[3] = Token::Number(-1);
+  print(widths(rs), " ", numbers(ts));
+}
+```
+
+```console
+$ arcproof run tokens.arcp
+15 2
+```
+
+`widths` can only promise `total >= 0` because `high - low` is not below 0 for any element. `rs[2].high = 4;` is proven to keep `low <= high`
+on that line: in an array each change of a field counts by itself. `rs[2].low = 9;` would be refused with AP0320; to change two fields at once,
+give the element a whole new value, as in `rs[1] = Range { low: -5, high: 5 };`.
+
+A function cannot give back an array of structs or enums yet: give it the array with `mut`. And a struct cannot hold an array yet: write one
+array for each field there.
 
 ## 11. When a proof does not work
 

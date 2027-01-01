@@ -1,0 +1,9 @@
+// expect: proven
+// After a call that changes the array, its rules are known of every element again.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn g(mut rs: [Range]) requires rs.len > 0 {
+  rs[0] = Range { low: 0, high: 0 };
+}
+fn h(mut rs: [Range]) requires rs.len > 0 ensures rs[0].low <= rs[0].high {
+  g(mut rs);
+}

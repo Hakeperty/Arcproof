@@ -1,0 +1,6 @@
+// expect: refused AP0303
+// Of an input only the rule is known of each element: low <= high, and not low < high.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn f(rs: [Range]) -> (ok: bool) requires rs.len > 0 ensures ok {
+  return rs[0].low < rs[0].high;
+}

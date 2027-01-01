@@ -1,0 +1,9 @@
+// expect: refused AP0320
+// The rule of a struct inside the element is proven after a change deep inside.
+struct Range { low: i32, high: i32 } invariant low <= high
+struct Holder { id: u64, r: Range }
+fn g() -> (x: i32) {
+  let mut hs = [Holder { id: 1, r: Range { low: 1, high: 2 } }; 3];
+  hs[1].r.low = 5;
+  return hs[1].r.low;
+}

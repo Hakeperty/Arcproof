@@ -1,0 +1,8 @@
+// expect: proven
+// To change two fields at once, the element gets a whole new value.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn f() -> (x: i32) ensures x == 10 {
+  let mut rs = [Range { low: 1, high: 5 }; 2];
+  rs[0] = Range { low: 10, high: 20 };
+  return rs[0].low;
+}

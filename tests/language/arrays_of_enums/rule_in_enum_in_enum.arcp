@@ -1,0 +1,16 @@
+// expect: proven
+// The rule of a struct in an enum in an enum is known of every element.
+struct Range { low: i32, high: i32 } invariant low <= high
+enum Inner { R(Range), N }
+enum Outer { I(Inner), Z(u8) }
+fn f(os: [Outer]) -> (ok: bool) requires os.len > 0 ensures ok {
+  match os[0] {
+    Outer::I(i) => {
+      match i {
+        Inner::R(r) => { return r.low <= r.high; }
+        Inner::N => { return true; }
+      }
+    }
+    Outer::Z(_) => { return true; }
+  }
+}

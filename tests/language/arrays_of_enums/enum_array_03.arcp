@@ -1,0 +1,15 @@
+// expect: proven
+enum Token { Number(i64), Plus, Minus }
+
+fn set_first(mut ts: [Token], v: i64) -> (ok: bool)
+  requires ts.len > 0
+  ensures ok
+{
+  ts[0] = Token::Number(v);
+  return true;
+}
+
+fn use_mut() -> (ok: bool) {
+  let mut a = [Token::Plus; 3];
+  return set_first(mut a, 7);
+}

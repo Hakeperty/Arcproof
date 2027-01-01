@@ -1,0 +1,10 @@
+// expect: proven
+struct Range { low: i32, high: i32 }
+  invariant low <= high
+
+fn valid_first(rs: [Range]) -> (ok: bool)
+  requires rs.len > 0
+  ensures ok
+{
+  return rs[0].low <= rs[0].high;
+}

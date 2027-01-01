@@ -1,0 +1,21 @@
+// expect: proven
+enum Token { Number(i64), Plus, Minus }
+
+fn count_plus(ts: [Token]) -> (n: u64)
+  ensures n <= ts.len
+{
+  let mut k: u64 = 0;
+  let mut c: u64 = 0;
+  while k < ts.len
+    invariant k <= ts.len and c <= k
+    decreases ts.len - k
+  {
+    match ts[k] {
+      Token::Plus => { c += 1; }
+      Token::Number(_) => {}
+      Token::Minus => {}
+    }
+    k += 1;
+  }
+  return c;
+}

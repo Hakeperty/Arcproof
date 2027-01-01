@@ -1,0 +1,9 @@
+// expect: refused AP0320
+// In an array each change of a field counts by itself: after rs[0].low = 10 the rule is false, although the next line would repair it.
+struct Range { low: i32, high: i32 } invariant low <= high
+fn f() -> (x: i32) {
+  let mut rs = [Range { low: 1, high: 5 }; 2];
+  rs[0].low = 10;
+  rs[0].high = 20;
+  return rs[0].low;
+}
