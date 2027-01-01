@@ -682,6 +682,14 @@ fn w_put_there(c: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u64; c.le
   return r;
 }
 
+// The last place of the array at node e, or -1 when it has none or is longer than `w_inside` knows.
+fn w_last_place(s: [u64], e: u64) -> (r: i64)
+  ensures -1 <= r and r < 2147483647
+{
+  let long = w_of(s, e, 1);
+  return if long > 0 and long <= 2147483647 { long as i64 - 1 } else { -1 };
+}
+
 // Stop unless the place in this register is inside. Below 0 is a very large number here. With `--fast` nothing asks again what was proven.
 // The writer only knows shorter arrays.
 fn w_inside(c: [u64], register: u8, long: u64) -> (r: [u64; c.len])

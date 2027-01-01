@@ -463,8 +463,9 @@ fn w_index_of(h: [u64], n: [u64], s: [u64], p: [u64], i: u64) -> (r: u64)
     let b = w_of(n, i, 3);
     let v = w_of(s, b, 2);
     if not w_is_known(s, b) or v >= 16777216 { return 0; }
-    // The sum has to be asked for.
-    if h.len > 40 { if h[36] != 0 { return 0; } }
+    // The sum has to be asked for, in a program that checks again what is proven, unless it is surely inside its array: then [2] of its node
+    // is 1, see `w_inside_mark`.
+    if h.len > 40 { if h[36] != 0 and w_fact(h, i, 2) != 1 { return 0; } }
     name = w_of(n, i, 2);
     more = if k == 12 { more + v } else { more - v };
   }
@@ -632,8 +633,9 @@ fn w_sides_of(h: [u64], n: [u64], s: [u64], p: [u64], a: u64, b: u64, spare: boo
   return if w_leaves_rcx(h, n, s, p, a) { 4 } else { 0 };
 }
 
-// `a[i]`, where e is that expression, into rax (0) or rcx (1). i is in rax, when `w_index_of` gives 0 for it; not for rcx.
-fn w_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, reg: u8) -> (r: [u64; c.len])
+// `a[i]`, where e is that expression, into rax (0) or rcx (1). i is in rax, when `w_index_of` gives 0 for it; not for rcx. `inside`: i is surely
+// inside, by what the program asked itself (see `w_surely`), and is not checked again.
+fn w_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, reg: u8, inside: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE and reg <= 1
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -643,7 +645,9 @@ fn w_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, reg: u8) 
   let i = w_index_of(h, n, s, p, w_of(n, e, 3));
   let index = if i == 0 { 0 } else { w_index_register(i) };
   let off = if i == 0 { 0 } else { w_index_far(i, w_width(ty)) };
-  r = w_inside(r, index, w_of(s, a, 1));
+  // A place with a number added would be checked without it.
+  if i != 0 and off != 0 and r[12] != 0 and not inside { r = w_wrong(r, 14); }
+  if not inside { r = w_inside(r, index, w_of(s, a, 1)); }
   r = w_fetch_base(r, h, n, s, p, a);
   let base = w_base_in(h, n, s, a);
   let what = 1 + base as u64 + 16 * index as u64 + 256 * (off as i64 + 2147483648) as u64;
@@ -653,14 +657,14 @@ fn w_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, reg: u8) 
   return r;
 }
 
-// `a[i] = value;`, where e is `a[i]`, i is in rcx and the value is in rax.
-fn w_put_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64) -> (r: [u64; c.len])
+// `a[i] = value;`, where e is `a[i]`, i is in rcx and the value is in rax. `inside` as in `w_element`.
+fn w_put_element(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, inside: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
   let a = w_of(n, e, 2);
-  r = w_inside(r, 1, w_of(s, a, 1));
+  if not inside { r = w_inside(r, 1, w_of(s, a, 1)); }
   r = w_fetch_base(r, h, n, s, p, a);
   r = w_memory(r, 1, w_of(s, a, 0), 0, w_base_in(h, n, s, a), 1, 0);
   return r;
@@ -681,8 +685,9 @@ fn w_value_register(n: [u64], s: [u64], p: [u64], value: u64) -> (r: u64)
   return w_register_of(w_of(p, w_of(s, value, 3), 0));
 }
 
-// `a[i] = value;`, where e is `a[i]` and `w_index_of` gives something for i. The value is a number, or in a register, or in rax.
-fn w_put_there_far(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, value: u64) -> (r: [u64; c.len])
+// `a[i] = value;`, where e is `a[i]` and `w_index_of` gives something for i. The value is a number, or in a register, or in rax. `inside` as in
+// `w_element`.
+fn w_put_there_far(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, value: u64, inside: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -691,7 +696,8 @@ fn w_put_there_far(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, val
   let ty = w_of(s, a, 0);
   let i = w_index_of(h, n, s, p, w_of(n, e, 3));
   let off = w_index_far(i, w_width(ty));
-  r = w_inside(r, w_index_register(i), w_of(s, a, 1));
+  if off != 0 and r[12] != 0 and not inside { r = w_wrong(r, 14); }
+  if not inside { r = w_inside(r, w_index_register(i), w_of(s, a, 1)); }
   r = w_fetch_base(r, h, n, s, p, a);
   let base = w_base_in(h, n, s, a);
   if r[12] == 0 and w_fits_there(s, ty, value) {
@@ -704,10 +710,11 @@ fn w_put_there_far(c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], e: u64, val
   return r;
 }
 
-// Is x `name = name + value;` or with `-`, and is the name in a register? Then 1 more than that register.
-fn w_moves(h: [u64], n: [u64], s: [u64], p: [u64], x: u64) -> (r: u64)
+// Is x `name = name + value;` or with `-`, and is the name in a register? Then 1 more than that register. In a program that checks again what is
+// proven only when the sum surely fits (`sure`, see `w_surely_fits`), because it is not checked here.
+fn w_moves(h: [u64], n: [u64], s: [u64], p: [u64], x: u64, sure: bool) -> (r: u64)
 {
-  if h.len > 40 { if h[36] != 0 { return 0; } }
+  if h.len > 40 { if h[36] != 0 and not sure { return 0; } }
   let a = w_of(n, x, 2);
   let b = w_of(n, x, 3);
   if w_kind(n, a) != 4 or (w_kind(n, b) != 12 and w_kind(n, b) != 13) { return 0; }

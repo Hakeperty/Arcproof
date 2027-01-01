@@ -54,7 +54,7 @@ const W_DO_COPY = 34;       // x: how many bytes, from rsi to y
 const W_FROM_RAX = 35;      // mov rsi, rax
 const W_END_ELEMENT = 36;   // x: the `a[i]`. y: 0, or what `w_known_inside` says
 const W_END_PUT = 37;       // x: the `a[i]` that gets the value. y: 1 when i is a number or a name, and was not pushed.
-                          // 2 when i is known and inside
+                          // 2 when i is known and inside. 0 when i was pushed, 4 the same and it is surely inside (`w_surely`)
 const W_END_FAR = 50;       // x: the `a[i] = value;` where i is in a register, or a number away from one
 const W_END_MOVE = 51;      // x: the `name = name + value;` where the name is in a register
 const W_END_READ = 39;      // x: the `text, size = read_file(path);`
@@ -217,25 +217,25 @@ fn w_as_type(c: [u64], from: u64, ty: u64) -> (r: [u64; c.len])
 }
 
 // After both sides of a calculation: rax has the left side and rcx the right one. `op` is the kind of the node, and `signed` is about
-// the left side, and `ty` is the type of the result.
-fn w_two(c: [u64], op: u64, signed: bool, ty: u64) -> (r: [u64; c.len])
+// the left side, and `ty` is the type of the result. `sure`: the result surely fits its type (see `w_surely_fits`), so it is not checked.
+fn w_two(c: [u64], op: u64, signed: bool, ty: u64, sure: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
   let mut r = c;
   if op == 12 {
     r = w_calculate(r, 0);
-    r = w_again(r, ty, true);
+    if not sure { r = w_again(r, ty, true); }
   } else if op == 13 {
     r = w_calculate(r, 1);
-    r = w_again(r, ty, true);
+    if not sure { r = w_again(r, ty, true); }
   } else if op == 14 {
     if signed {
       r = w_calculate(r, 2);
     } else {
       r = w_calculate(r, 3);
     }
-    r = w_again(r, ty, true);
+    if not sure { r = w_again(r, ty, true); }
   } else if op == 15 or op == 16 {
     r = w_divide(r, signed);
     // Also for the rest: at the lowest number divided by -1 it is 0, but the division does not fit.
@@ -385,7 +385,8 @@ fn w_divides(n: [u64], s: [u64], x: u64) -> (r: bool)
 }
 
 // The end of a calculation with two sides, after `w_before_two`. x is its node. For a division, h[2] and h[3] are what its left side can be.
-fn w_end_two(c: [u64], n: [u64], s: [u64], p: [u64], h: [u64], x: u64) -> (r: [u64; c.len])
+// `sure`: its result surely fits, as `w_surely_fits` said when it was pushed.
+fn w_end_two(c: [u64], n: [u64], s: [u64], p: [u64], h: [u64], x: u64, sure: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -407,7 +408,7 @@ fn w_end_two(c: [u64], n: [u64], s: [u64], p: [u64], h: [u64], x: u64) -> (r: [u
     r = w_apply(r, 43, 5, s, p, b, right);
   } else if op == 12 and left != 0 {
     r = w_apply(r, 3, 0, s, p, a, left);
-  } else if op == 14 and r[12] == 0 and w_factor(n, s, x) != 0 {
+  } else if op == 14 and (r[12] == 0 or sure) and w_factor(n, s, x) != 0 {
     // Whether there is a sign does not matter for the lower half.
     let other = if w_factor(n, s, x) == 1 { a } else { b };
     let near = if w_factor(n, s, x) == 1 { b } else { a };
@@ -429,19 +430,19 @@ fn w_end_two(c: [u64], n: [u64], s: [u64], p: [u64], h: [u64], x: u64) -> (r: [u
       r = w_divide_by(r, (d % 2147483648) as i64, op == 16, way[0], way[1], way[2], low < 0, signed);
     } else {
       r = w_simple(r, n, s, p, b, 1);
-      r = w_two(r, op, signed, w_of(s, x, 0));
+      r = w_two(r, op, signed, w_of(s, x, 0), false);
     }
   } else {
     // Whether there is a sign does not matter for the lower half. Only the question whether it fits needs it.
-    let low_half = op == 14 and r[12] == 0;
-    r = w_two(r, op, signed or low_half, w_of(s, x, 0));
+    let low_half = op == 14 and (r[12] == 0 or sure);
+    r = w_two(r, op, signed or low_half, w_of(s, x, 0), sure);
   }
-  if op <= 13 and (left != 0 and op == 12 or right != 0) { r = w_again(r, w_of(s, x, 0), true); }
+  if op <= 13 and (left != 0 and op == 12 or right != 0) and not sure { r = w_again(r, w_of(s, x, 0), true); }
   return r;
 }
 
 // What has to be done before it.
-fn w_before_two(st: [u64], c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], x: u64, spare: bool) -> (r: [u64; st.len])
+fn w_before_two(st: [u64], c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], x: u64, spare: bool, sure: bool) -> (r: [u64; st.len])
   requires st.len >= 2 and c.len >= W_CODE
 {
   let mut r = st;
@@ -457,7 +458,7 @@ fn w_before_two(st: [u64], c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], x: 
   } else if op == 12 and w_where_is(n, s, a) != 0 {
     // The other way around it is the same, and nothing has to move.
     r = w_push(r, W_DO_VALUE, b, 0);
-  } else if op == 14 and c[12] == 0 and w_factor(n, s, x) != 0 {
+  } else if op == 14 and (c[12] == 0 or sure) and w_factor(n, s, x) != 0 {
     let other = if w_factor(n, s, x) == 1 { a } else { b };
     let near = if w_factor(n, s, x) == 1 { b } else { a };
     if w_where_is(n, s, near) == 1 or w_only_there(c, n, s, p, other) == 0 { r = w_push(r, W_DO_VALUE, other, 0); }
@@ -705,7 +706,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
       } else {
         r = w_wrong(r, 6);
       }
-    } else if what == W_END_RIGHT or what == W_END_SUM or what == W_PART_INSIDE or what == W_END_ASK or (what == W_END_PUT and y == 0) {
+    } else if what == W_END_RIGHT or what == W_END_SUM or what == W_PART_INSIDE or what == W_END_ASK or (what == W_END_PUT and y % 4 == 0) {
       if waiting > 0 {
         waiting = waiting - 1;
       } else {
@@ -839,7 +840,14 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
           st = w_push(st, W_DO_ARRAY, b, 0);
         }
       } else if stmt == 42 {
+        // A sum or difference that surely fits can be done in the register of the name: see `w_moves`.
+        let mut sure_move = false;
+        if w_kind(n, a) == 4 and (w_kind(n, b) == 12 or w_kind(n, b) == 13) {
+          h = w_surely_fits(h, n, s, b);
+          sure_move = h[38] == 1;
+        }
         if w_kind(n, a) == 27 {
+          h = w_inside_mark(h, n, s, a);
           let index = w_of(n, a, 3);
           if w_known_inside(n, s, a) != 0 {
             st = w_push(st, W_END_PUT, a, 2);
@@ -852,12 +860,14 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
             st = w_push(st, W_END_PUT, a, 1);
             st = w_push(st, W_DO_VALUE, b, 0);
           } else {
-            st = w_push(st, W_END_PUT, a, 0);
+            // The place is worked out first, with what is known now.
+            h = w_surely(h, n, s, index, 0, w_last_place(s, w_of(n, a, 2)));
+            st = w_push(st, W_END_PUT, a, if h[38] == 1 { 4 } else { 0 });
             st = w_push(st, W_DO_VALUE, b, 0);
             st = w_push(st, W_DO_PUSH, 0, 0);
             st = w_push(st, W_DO_VALUE, index, 0);
           }
-        } else if w_moves(h, n, s, p, x) != 0 {
+        } else if w_moves(h, n, s, p, x, sure_move) != 0 {
           st = w_push(st, W_END_MOVE, x, 0);
           if w_where_is(n, s, w_of(n, b, 3)) == 0 { st = w_push(st, W_DO_VALUE, w_of(n, b, 3), 0); }
         } else if not w_is_array(w_of(s, b, 0)) and w_where_is(n, s, b) == 1 and w_register_of(w_of(p, w_of(s, a, 3), 0)) <= 15 {
@@ -1101,14 +1111,17 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
       if w_is_simple(n, s, x) {
         r = w_simple(r, n, s, p, x, 0);
       } else if e == 10 {
-        st = w_push(st, W_END_MINUS, x, 0);
+        // y: the result surely fits, see `w_surely_fits`. Only asked in a program that checks again what is proven.
+        h = w_surely_fits(h, n, s, x);
+        st = w_push(st, W_END_MINUS, x, h[38]);
         st = w_push(st, W_DO_VALUE, b, 0);
       } else if e == 11 {
         st = w_push(st, W_END_NOT, 0, 0);
         st = w_push(st, W_DO_VALUE, b, 0);
       } else if e == 26 {
         // All 64 bits are used of every number, so nothing changes.
-        st = w_push(st, W_END_AS, x, 0);
+        h = w_surely_fits(h, n, s, x);
+        st = w_push(st, W_END_AS, x, h[38]);
         st = w_push(st, W_DO_VALUE, a, 0);
       } else if e == 23 or e == 24 {
         let end = r[1];
@@ -1142,8 +1155,9 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
         st = w_push(st, W_DO_PUSH, 0, 0);
         st = w_push(st, W_DO_VALUE, a, 0);
       } else if (e >= 12 and e <= 22) or (e >= 90 and e <= 93) {
-        st = w_push(st, W_END_TWO, x, 0);
-        st = w_before_two(st, r, h, n, s, p, x, in_registers and h[21] != 0);
+        h = w_surely_fits(h, n, s, x);
+        st = w_push(st, W_END_TWO, x, h[38]);
+        st = w_before_two(st, r, h, n, s, p, x, in_registers and h[21] != 0, h[38] == 1);
       } else if e == 32 {
         let no = r[1];
         r = w_label(r);
@@ -1188,6 +1202,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
           cell = w_of(n, cell, 3);
         }
       } else if e == 27 {
+        h = w_inside_mark(h, n, s, x);
         let there = w_known_inside(n, s, x);
         st = w_push(st, W_END_ELEMENT, x, there);
         if there == 0 and w_index_of(h, n, s, p, b) == 0 {
@@ -1237,7 +1252,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
         p = w_set_of(p, w_of(s, a, 3), w_label_kept(r[1]));
         r = w_constant(r, n, s, k, t, a);
       }
-      r = w_element(r, h, n, s, p, x, 1);
+      r = w_element(r, h, n, s, p, x, 1, false);
     } else if what == W_TO_RIGHT {
       r = w_move_rax(r, 1, false);
     } else if what == W_END_RIGHT {
@@ -1274,14 +1289,14 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
         r = w_push_rax(r);
       }
     } else if what == W_END_TWO {
-      r = w_end_two(r, n, s, p, h, x);
+      r = w_end_two(r, n, s, p, h, x, y == 1);
     } else if what == W_END_MINUS {
       r = w_negate(r);
-      r = w_again(r, ty, true);
+      if y != 1 { r = w_again(r, ty, true); }
     } else if what == W_END_NOT {
       r = w_invert(r);
     } else if what == W_END_AS {
-      r = w_as_type(r, w_of(s, a, 0), ty);
+      if y != 1 { r = w_as_type(r, w_of(s, a, 0), ty); }
     } else if what == W_END_CALL {
       let callee = w_of(s, x, 3);
       if callee > 1000000 {
@@ -1563,23 +1578,32 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
       if y > 0 {
         r = w_element_there(r, n, s, p, x, y);
       } else {
-        r = w_element(r, h, n, s, p, x, 0);
+        // The place is surely inside by what the program asked itself: see `w_surely`.
+        h = w_surely(h, n, s, b, 0, w_last_place(s, a));
+        r = w_element(r, h, n, s, p, x, 0, h[38] == 1);
       }
     } else if what == W_END_PUT {
       if y == 2 {
         r = w_put_there(r, n, s, p, x);
       } else {
-        if y == 1 {
+        // y is 1: the place is a number or a name, which is read only now, so what is known now counts. Otherwise it was worked out and
+        // waits; then 4 more says that it was surely inside, as `w_surely` said before it was worked out.
+        let mut inside = y >= 4;
+        if y % 4 == 1 {
+          h = w_surely(h, n, s, b, 0, w_last_place(s, a));
+          inside = h[38] == 1;
           r = w_simple(r, n, s, p, w_of(n, x, 3), 1);
         } else {
           let kept = if in_registers { w_waits_in(h, true) } else { 0 };
           if in_registers { h = w_now_waits(h, true); }
           if kept != 0 { r = w_use_place(r, 1, kept); } else { r = w_pop_reg(r, 1); }
         }
-        r = w_put_element(r, h, n, s, p, x);
+        r = w_put_element(r, h, n, s, p, x, inside);
       }
     } else if what == W_END_FAR {
-      r = w_put_there_far(r, h, n, s, p, a, b);
+      // The place is in a register, which is read only now.
+      h = w_surely(h, n, s, w_of(n, a, 3), 0, w_last_place(s, w_of(n, a, 2)));
+      r = w_put_there_far(r, h, n, s, p, a, b, h[38] == 1);
     } else if what == W_END_MOVE {
       r = w_end_move(r, n, s, p, x);
       h = w_range(h, n, s, b, true);

@@ -6,6 +6,7 @@
 // A range has two ends. What is not between -W_LIMIT and W_LIMIT counts as unknown on that side. An end is kept as W_LIMIT + 1 more than it
 // is, so that 0 can mean that nothing is known. All is in one array h:
 //   h[36] 1 when the program checks again what is proven. Then no contract is believed: `w_learn` leaves them out
+//   h[38] what `w_surely` and `w_surely_fits` found; h[39] how many places in W_TODO `w_forget_changed` uses
 //   h[0]  how many entries the trail has     h[1]  not 0 when there was no room     h[2], h[3]  what `w_range` found
 //   W_TRAIL + 4 * i     what a name had before something new was known about it: its node, the two ends, and 1 when it got a new value
 //   W_GIVES + 2 * f     what function f gives
@@ -523,8 +524,129 @@ fn w_all_gives(h: [u64], n: [u64], s: [u64]) -> (r: [u64; h.len])
   return r;
 }
 
-// Nothing is known any more about the names that get a value somewhere in this block.
+// While `w_forget_changed` looks at a block, the lower end of a name that gets a value there is 0, so that nothing is known of it, and its upper end
+// is W_WAY_MARK + how + 16 times how often it gets a value by `=` + 16777216 times 1 more than its place in W_TODO, where 2 numbers for it say what
+// all these values can be. How is a sum of: 1 one value is the name plus a number that is not below 0, 2 one is the name minus such a number, 4 one
+// is something else, 8 it is made in the block or gets a value in another way. No end that is kept is as large, and `w_end_of` reads it as not known.
+const W_WAY_MARK: u64 = 13835058055282163712;
+const W_WAY_COUNT = 1048576;
+const W_WAY_PLACES = 8192;
+
+// How `name = value;` changes the name that is made at d: 1 it gets larger or stays, because the value is the name plus a number that is not
+// below 0; 2 it gets smaller or stays, the name minus such a number; 4 another way. A sum that does not fit its type stops the program, or was
+// proven to fit, so it does not go round.
+fn w_way_of(n: [u64], s: [u64], d: u64, value: u64) -> (r: u64)
+  ensures r == 1 or r == 2 or r == 4
+{
+  let k = w_kind(n, value);
+  if k != 12 and k != 13 { return 4; }
+  if not w_is_name(n, s, w_of(n, value, 2), d) { return 4; }
+  let b = w_of(n, value, 3);
+  let ty = w_of(s, b, 0);
+  let not_below = ty == 8 or ty == 16 or ty == 32 or ty == 64 or (w_is_number_known(s, b) and w_of(s, b, 2) <= 9223372036854775807);
+  if not not_below { return 4; }
+  return if k == 12 { 1 } else { 2 };
+}
+
+// The upper end that marks a name, see W_WAY_MARK.
+fn w_way_mark(how: u64, times: u64, place: u64) -> (r: u64)
+  requires how < 16 and times < W_WAY_COUNT and place < W_WAY_PLACES
+  ensures r >= W_WAY_MARK
+{
+  return W_WAY_MARK + how + 16 * times + 16777216 * place;
+}
+
+// Both ways together: each of the four parts that one of them has.
+fn w_both_ways(a: u64, b: u64) -> (r: u64)
+  requires a < 16 and b < 16
+  ensures r < 16
+{
+  let one = if a % 2 == 1 or b % 2 == 1 { 1 } else { 0 };
+  let two = if a / 2 % 2 == 1 or b / 2 % 2 == 1 { 2 } else { 0 };
+  let four = if a / 4 % 2 == 1 or b / 4 % 2 == 1 { 4 } else { 0 };
+  let eight = if a / 8 == 1 or b / 8 == 1 { 8 } else { 0 };
+  return one + two + four + eight;
+}
+
+// The name that is made at d gets a value in the block, in this way (see W_WAY_MARK). `value`: the value, when it is given by `=`, or 0.
+fn w_changes_so(h: [u64], d: u64, way: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT and way < 16
+{
+  let mut r = h;
+  let high = w_fact(r, d, 1);
+  if w_fact(r, d, 0) == 0 and high >= W_WAY_MARK {
+    let m = high - W_WAY_MARK;
+    let old_way = m % 16;
+    let times = m / 16 % W_WAY_COUNT;
+    let place = m / 16777216 % W_WAY_PLACES;
+    let more = if way == 8 { times } else { times + 1 };
+    let both = if more >= W_WAY_COUNT { 8 } else { w_both_ways(old_way, way) };
+    r = w_set_fact(r, d, 1, w_way_mark(both, more % W_WAY_COUNT, place));
+  } else {
+    // Its place in W_TODO: 2 numbers, nothing found yet. When there is no room, nothing stays known of it.
+    let place = if r[39] < W_WAY_PLACES { r[39] + 1 } else { W_WAY_PLACES };
+    let mut how = way;
+    let mut at: u64 = 0;
+    if place < W_WAY_PLACES {
+      r[39] = place;
+      r[W_TODO + 2 * place] = 0;
+      r[W_TODO + 2 * place + 1] = 0;
+      at = place;
+    } else {
+      how = 8;
+    }
+    r = w_new_fact(r, d, 0, w_way_mark(how, if way == 8 { 0 } else { 1 }, at), true);
+  }
+  return r;
+}
+
+// One more value of the name that is made at d, from `value`: what it can be is added to its 2 numbers in W_TODO. Each name that gets a value in
+// the block is not known here, so what the value can be is true in each pass.
+fn w_value_so(h: [u64], n: [u64], s: [u64], d: u64, value: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let high = w_fact(r, d, 1);
+  if w_fact(r, d, 0) != 0 or high < W_WAY_MARK { return r; }
+  let m = high - W_WAY_MARK;
+  let place = m / 16777216 % W_WAY_PLACES;
+  if place == 0 or m % 16 >= 8 { return r; }
+  let before = r[1];
+  r = w_range(r, n, s, value, true);
+  if r[1] != before {
+    r[1] = before;
+    r = w_set_fact(r, d, 1, w_way_mark(m % 16 + 8, m / 16 % W_WAY_COUNT, place));
+    return r;
+  }
+  let low = r[2];
+  let top = r[3];
+  let old_low = r[W_TODO + 2 * place];
+  let old_top = r[W_TODO + 2 * place + 1];
+  r[W_TODO + 2 * place] = if old_low == 0 or low < old_low { low } else { old_low };
+  r[W_TODO + 2 * place + 1] = if old_low == 0 or top > old_top { top } else { old_top };
+  return r;
+}
+
+// What is known of the names that get a value somewhere in this block, which is a loop whose passes start where the one before ended, or the rest of
+// a pass of it. Each such name can only have what it had before the block, or one of the values that it gets in the block. So what it can be is what
+// was known before together with what these values can be, worked out while nothing is known of the names that get a value in the block. And a
+// name that only gets larger there, always by a number that is not below 0, keeps what was known of its lower end; one that only gets smaller
+// keeps its upper end. Nothing stays known of a name that is made in the block, or that gets a value in another way than `=`.
 fn w_forget_changed(h: [u64], n: [u64], s: [u64], block: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let start = r[0];
+  r[39] = 0;
+  r = w_walk_changes(r, n, s, block, false);
+  r = w_walk_changes(r, n, s, block, true);
+  r = w_keep_ways(r, n, s, block, start);
+  return r;
+}
+
+// The walk of `w_forget_changed` over the block: first each name that gets a value is marked (see W_WAY_MARK), then (`values`) what these values
+// can be is added up.
+fn w_walk_changes(h: [u64], n: [u64], s: [u64], block: u64, values: bool) -> (r: [u64; h.len])
   requires h.len >= W_FACT
 {
   let mut r = h;
@@ -548,18 +670,21 @@ fn w_forget_changed(h: [u64], n: [u64], s: [u64], block: u64) -> (r: [u64; h.len
     }
     if x == 0 {
     } else if k == 40 or k == 41 {
-      r = w_new_fact(r, x, 0, 0, true);
+      if not values { r = w_changes_so(r, x, 8); }
     } else if k == 42 {
-      if w_kind(n, a) == 4 { r = w_new_fact(r, w_of(s, a, 3), 0, 0, true); }
+      if w_kind(n, a) == 4 {
+        let d = w_of(s, a, 3);
+        if values { r = w_value_so(r, n, s, d, b); } else { r = w_changes_so(r, d, w_way_of(n, s, d, b)); }
+      }
     } else if k == 64 {
-      r = w_new_fact(r, w_of(s, w_of(n, a, 3), 3), 0, 0, true);
+      if not values { r = w_changes_so(r, w_of(s, w_of(n, a, 3), 3), 8); }
     } else if k == 113 {
       let mut cell = a;
       let mut more: u64 = 1000000;
-      while cell != 0 and more > 0
+      while cell != 0 and more > 0 and not values
         decreases more
       {
-        r = w_new_fact(r, w_of(n, cell, 2), 0, 0, true);
+        r = w_changes_so(r, w_of(n, cell, 2), 8);
         cell = w_of(n, cell, 3);
         more = more - 1;
       }
@@ -578,6 +703,48 @@ fn w_forget_changed(h: [u64], n: [u64], s: [u64], block: u64) -> (r: [u64; h.len
       todo[many] = w_of(n, w_of(n, b, 3), 3);
       many = many + 1;
     }
+  }
+  if many > 0 { r[1] = 1; }
+  return r;
+}
+
+// The end of `w_forget_changed`: the names on the trail from `start` on get what stays known of them. The first entry of a name there has what was
+// known before the block. Every value that it gets in the block has to be one that was looked at, also where a function is written in its place.
+fn w_keep_ways(h: [u64], n: [u64], s: [u64], block: u64, start: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let end = r[0];
+  if end > W_TRAILS or start > end { return r; }
+  let none: [u64; 4] = [0; 4];
+  let mut i = start;
+  while i < end
+    invariant end <= W_TRAILS
+    decreases end - i
+  {
+    let d = r[W_TRAIL + 4 * i];
+    let high = w_fact(r, d, 1);
+    if w_fact(r, d, 0) == 0 and high >= W_WAY_MARK {
+      let m = high - W_WAY_MARK;
+      let way = m % 16;
+      let times = m / 16 % W_WAY_COUNT;
+      let place = m / 16777216 % W_WAY_PLACES;
+      let old_low = r[W_TRAIL + 4 * i + 1];
+      let old_top = r[W_TRAIL + 4 * i + 2];
+      let mut low: u64 = 0;
+      let mut top: u64 = 0;
+      let found_low = r[W_TODO + 2 * place];
+      let found_top = r[W_TODO + 2 * place + 1];
+      if way < 8 and place != 0 and found_low != 0 and found_top != 0 and old_low != 0 and old_top != 0 and old_low < W_WAY_MARK and old_top < W_WAY_MARK {
+        if w_search(n, s, none, block, W_SETS, d) == times {
+          low = if way == 1 or old_low < found_low { old_low } else { found_low };
+          top = if way == 2 or old_top > found_top { old_top } else { found_top };
+        }
+      }
+      r = w_set_fact(r, d, 0, low);
+      r = w_set_fact(r, d, 1, top);
+    }
+    i = i + 1;
   }
   return r;
 }
@@ -615,6 +782,122 @@ fn w_settled(h: [u64], n: [u64], s: [u64], e: u64) -> (r: [u64; h.len])
   if k == 17 { no = less or more; }
   if k == 18 { yes = less or more; }
   r[2] = if yes { 1 } else if no { 2 } else { 0 };
+  return r;
+}
+
+// Is there no block in the expression e, where a function is written in its place? Only such an expression is looked at by `w_surely`: nothing
+// in it gives a name a value while it is worked out, so what is known of its names is true for all of it. No when it is too large to look at.
+fn w_plain(n: [u64], e: u64) -> (r: bool)
+{
+  let mut todo: [u64; 256] = [0; 256];
+  let mut many: u64 = 1;
+  todo[0] = e;
+  let mut left: u64 = 10000;
+  while many > 0 and left > 0
+    invariant many <= 256
+    decreases left
+  {
+    left = left - 1;
+    many = many - 1;
+    let x = todo[many];
+    let k = w_kind(n, x);
+    if k == 112 or many + 2 > 256 { return false; }
+    let which = w_sides(k);
+    if which >= 2 and w_of(n, x, 3) != 0 {
+      todo[many] = w_of(n, x, 3);
+      many = many + 1;
+    }
+    if which % 2 == 1 and w_of(n, x, 2) != 0 {
+      todo[many] = w_of(n, x, 2);
+      many = many + 1;
+    }
+  }
+  return many == 0;
+}
+
+// Is the value of the expression e surely from `low` to `high`, by what the program has asked itself and by the types of its values? Then r[38] is
+// 1, otherwise 0. Only in a program that checks again what is proven: there `w_learn` has left out every contract, so no proof is believed here, and
+// each value that the running program made has passed its own check. That check can then be left out, because it cannot fail.
+fn w_surely(h: [u64], n: [u64], s: [u64], e: u64, low: i64, high: i64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  r[38] = 0;
+  if r[36] == 0 or not w_plain(n, e) { return r; }
+  let before = r[1];
+  r = w_range(r, n, s, e, true);
+  let l = w_end_of(r[2]);
+  let m = w_end_of(r[3]);
+  if r[1] != before {
+    r[1] = before;
+    return r;
+  }
+  if -W_LIMIT < l and m < W_LIMIT and low <= l and m <= high { r[38] = 1; }
+  return r;
+}
+
+// In a program that checks again what is proven, a place `i + k` or `i - k` of the array `a[...]` at node e can be worked out in the instruction that
+// reads or writes the element, with nothing checked, when it is surely inside (`w_surely`). Then [2] of the node of that place is 1 (no name is made
+// there, so it has no other use), and `w_index_of` says so. The writer reads each node once in such a program, so it is not asked at another place.
+fn w_inside_mark(h: [u64], n: [u64], s: [u64], e: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  let i = w_of(n, e, 3);
+  if r[36] == 0 or w_kind(n, e) != 27 or (w_kind(n, i) != 12 and w_kind(n, i) != 13) { return r; }
+  r = w_surely(r, n, s, i, 0, w_last_place(s, w_of(n, e, 2)));
+  r = w_set_fact(r, i, 2, if r[38] == 1 { 1 } else { 0 });
+  return r;
+}
+
+// Does the calculation x (`-a`, `a + b`, `a - b`, `a * b` or `a as type`) surely give a number that its type holds, for every value that its parts can
+// have here? Then r[38] is 1, otherwise 0. The same as `w_surely`, but for what the calculation gives before it is checked.
+fn w_surely_fits(h: [u64], n: [u64], s: [u64], x: u64) -> (r: [u64; h.len])
+  requires h.len >= W_FACT
+{
+  let mut r = h;
+  r[38] = 0;
+  let k = w_kind(n, x);
+  let ty = w_of(s, x, 0);
+  let whole = ty == 8 or ty == 16 or ty == 32 or ty == 64 or ty == 108 or ty == 116 or ty == 132 or ty == 164;
+  if r[36] == 0 or not whole or not (k == 10 or k == 12 or k == 13 or k == 14 or k == 26) or not w_plain(n, x) { return r; }
+  let before = r[1];
+  r = w_range(r, n, s, if k == 10 { w_of(n, x, 3) } else { w_of(n, x, 2) }, true);
+  let a0 = w_end_of(r[2]);
+  let a1 = w_end_of(r[3]);
+  let mut b0: i64 = 0;
+  let mut b1: i64 = 0;
+  if k >= 12 and k <= 14 {
+    r = w_range(r, n, s, w_of(n, x, 3), true);
+    b0 = w_end_of(r[2]);
+    b1 = w_end_of(r[3]);
+  }
+  if r[1] != before {
+    r[1] = before;
+    return r;
+  }
+  if a0 <= -W_LIMIT or a1 >= W_LIMIT or b0 <= -W_LIMIT or b1 >= W_LIMIT or a0 > a1 or b0 > b1 { return r; }
+  let mut l = a0;
+  let mut m = a1;
+  if k == 10 {
+    l = -a1;
+    m = -a0;
+  } else if k == 12 {
+    l = a0 + b0;
+    m = a1 + b1;
+  } else if k == 13 {
+    l = a0 - b1;
+    m = a1 - b0;
+  } else if k == 14 {
+    if not (w_small(a0, a1) and w_small(b0, b1)) { return r; }
+    let p = w_product(a0, b0);
+    let q = w_product(a0, b1);
+    let u = w_product(a1, b0);
+    let v = w_product(a1, b1);
+    l = w_smaller(w_smaller(p, q), w_smaller(u, v));
+    m = w_larger(w_larger(p, q), w_larger(u, v));
+  }
+  if -W_LIMIT < l and m < W_LIMIT and w_least(ty) <= l and m <= w_most(ty) { r[38] = 1; }
   return r;
 }
 
