@@ -119,5 +119,11 @@ This is an early version.
 | [docs/library.md](docs/library.md) | The library: texts, numbers, sorting, searching, with an example for each function |
 | `library/` | The library. Copy this folder beside your program. An older `text` and `math` are also inside the compiler |
 
+## Help and contact
+
+Questions and help: [arcflare.owner@gmail.com](mailto:arcflare.owner@gmail.com). News: [Bluesky](https://bsky.app/profile/arc-flare.bsky.social). Bugs: [arcflare.net/report](https://arcflare.net/report).
+
+## Licence
+
 ArcProof is free to use, also at work, and the programs that you write in it are yours. It is not open source: the compiler may
 not be sold or shared as your own. See [LICENSE](LICENSE).
