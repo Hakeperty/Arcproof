@@ -3,6 +3,7 @@
 
 use "../command/out.arcp";
 use "../command/letters.arcp";
+use "../command/one.arcp";
 use "layout.arcp";
 
 fn f_is_space(c: u64) -> (r: bool) = c == 32 or c == 9 or c == 10 or c == 13 or c == 12;
@@ -165,4 +166,66 @@ fn f_same_file(file: [u8], long: u64, t: [u8], made: u64) -> (r: bool) {
     k += 1;
   }
   return true;
+}
+
+// The parser does not know `private fn`. For `check` the word `private` becomes spaces (e_one_text), but here the text has to stay as it
+// is. So its token is taken out for the parser, and then the `fn` behind it starts where `private` starts: one token, moved as a whole.
+// `private fn main` keeps its token, and the parser refuses it, as it does for `check`.
+fn f_hide_private(old: [u64], t: [u8], most: u64) -> (r: [u64; old.len])
+  requires forall i in 0..old.len: old[i] <= most
+  ensures forall i in 0..r.len: r[i] <= most
+{
+  let mut r = old;
+  let mut i: u64 = 0;
+  let mut j: u64 = 0;
+  while i < 100000000
+    invariant j <= i
+    invariant forall k in 0..r.len: r[k] <= most
+    decreases 100000000 - i
+  {
+    if 3 * i + 2 >= r.len { return r; }
+    let kind = r[3 * i];
+    let from = r[3 * i + 1];
+    let end = r[3 * i + 2];
+    if not f_is_private(r, t, i) {
+      r[3 * j] = kind;
+      r[3 * j + 1] = from;
+      r[3 * j + 2] = end;
+      j += 1;
+    }
+    if kind == 6 { return r; }
+    i += 1;
+  }
+  return r;
+}
+
+// Is token i the word `private` of a `private fn` that is not `main`?
+fn f_is_private(toks: [u64], t: [u8], i: u64) -> (r: bool) {
+  if i >= 100000000 { return false; }
+  let k = f_start(toks, i + 1);
+  let at = e_private_at(t, k, 0);
+  if at == k or at != f_start(toks, i) { return false; }
+  return e_is_fn(t, k, f_end(toks, i + 1)) and not e_is_main(t, f_start(toks, i + 2), f_end(toks, i + 2));
+}
+
+// Each `fn` whose `private` f_hide_private has taken out starts at that word now.
+fn f_show_private(old: [u64], t: [u8], last: u64, most: u64) -> (r: [u64; old.len])
+  requires forall i in 0..old.len: old[i] <= most
+  ensures forall i in 0..r.len: r[i] <= most
+{
+  let mut r = old;
+  let mut behind: u64 = 0;
+  let mut i: u64 = 0;
+  while i < last and i < 100000000
+    invariant forall k in 0..r.len: r[k] <= most
+    decreases 100000000 - i
+  {
+    if 3 * i + 2 >= r.len { return r; }
+    let from = r[3 * i + 1];
+    let at = e_private_at(t, from, 0);
+    if behind <= at and at < from { r[3 * i + 1] = at; }
+    behind = r[3 * i + 2];
+    i += 1;
+  }
+  return r;
 }

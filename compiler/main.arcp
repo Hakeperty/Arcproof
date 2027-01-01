@@ -380,6 +380,8 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   }
     toks = p_tokens(text, toks);
   }
+  // `fmt` keeps the word `private` in the text, and the parser does not know it (format/check.arcp).
+  if what == E_C_FMT { toks = f_hide_private(toks, text, TEXT + 6); }
   let mut last: u64 = 0;
   while last < TEXT and toks[3 * last] != 6
     invariant last <= TEXT
@@ -412,6 +414,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   if what == E_C_FMT and wrong == 0 {
     // The table of the types is empty until now, so the old tree is kept there.
     m = f_keep(m, n);
+    toks = f_show_private(toks, text, last, TEXT + 6);
     names = e_set_used(names, 4);
     names = f_layout(names, text, toks, w, last, [0; 20000], [0; 20000]);
     all = e_set_used(all, 4);
@@ -423,6 +426,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     let marks = f_marks([0u8; TEXT + 1], text, toks, last, all);
     let letters = f_same_letters(text, all);
     toks = p_tokens(all, toks);
+    toks = f_hide_private(toks, all, TEXT + 6);
     let mut now: u64 = 0;
     while now < TEXT and toks[3 * now] != 6
       invariant now <= TEXT
@@ -430,9 +434,10 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     {
       now += 1;
     }
-    let tokens = f_same_tokens(marks, toks, last, now);
     w = p_words(all, toks, w);
     n = p_parse(w, now, n);
+    toks = f_show_private(toks, all, now, TEXT + 6);
+    let tokens = f_same_tokens(marks, toks, last, now);
     let tree = f_same_tree(m, n);
     if not letters or not tokens or not tree { print_error("fmt would change the program, which is a mistake in fmt, so the file is left as it was"); return 3; }
     if f_same_file(data, length, all, long) { print("already formatted: ", path[0..text_end(path)]); return 0; }

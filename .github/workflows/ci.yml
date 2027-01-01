@@ -116,7 +116,7 @@ jobs:
           chmod +x fmt1.sh
           find library examples tests compiler -name '*.arcp' | sort | xargs -P "$(nproc)" -n 1 ./fmt1.sh > fmt.txt
           # These files are in the layout of fmt, and have to stay so.
-          for f in tests/programs/fmt-structs.arcp; do grep -qx "SAME $f" fmt.txt || echo "FAIL not in the layout of fmt: $f" >> fmt.txt; done
+          for f in tests/programs/fmt-structs.arcp tests/programs/fmt-private.arcp; do grep -qx "SAME $f" fmt.txt || echo "FAIL not in the layout of fmt: $f" >> fmt.txt; done
           grep '^FAIL' fmt.txt || true
           total=$(wc -l < fmt.txt); same=$(grep -c '^SAME' fmt.txt || true); changed=$(grep -c '^CHANGED' fmt.txt || true)
           refused=$(grep -c '^REFUSED' fmt.txt || true); fail=$(grep -c '^FAIL' fmt.txt || true)

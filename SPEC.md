@@ -592,8 +592,7 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
   name means the private one, everywhere else the other one. In its own file nothing else has that name, no function, constant or type (AP0102).
   The line starts with `private fn`, with one space between them. Constants and types cannot be private, nor can `main` (AP0001). A
   `private fn` is proven like any other function, also when nothing calls it, and every call of it has to meet its `requires`.
-  `arcproof contract` leaves out private functions and functions whose contract calls one. `arcproof fmt` does not know `private` yet: it
-  says AP0001 and leaves the file as it was.
+  `arcproof contract` leaves out private functions and functions whose contract calls one.
 - A file sees its own functions and constants and those of what it uses itself. What a used file uses has to be used here too to be seen here.
 - The path starts at the folder of the file that says it, has `/` between folders and ends in `.arcp`. It has only letters, digits,
   spaces, `.`, `_` and `-`. `..` goes one folder up, but never out of the folder of the main file, which is the one that the command names.
