@@ -277,6 +277,50 @@ The first complaint is that `count + 1` may not fit, because nothing says how la
 To find an invariant, ask: what do I know in the middle of the work, when some passes are done and some are not? Most loops that count
 need at least `invariant k <= n`.
 
+### A function that calls itself
+
+Some work is said most simply by a function that calls itself. It needs `decreases` in its head, as a loop does:
+
+```arcp file=gcd.arcp
+// The greatest number that divides both, by Euclid.
+fn gcd(a: u64, b: u64) -> (r: u64)
+  decreases b
+  ensures b == 0 implies r == a
+  ensures (a > 0 or b > 0) implies r > 0
+{
+  if b == 0 { return a; }
+  return gcd(b, a % b);
+}
+
+fn main() {
+  print("gcd of 1071 and 462 is ", gcd(1071, 462));
+}
+```
+
+```console
+$ arcproof run gcd.arcp
+gcd of 1071 and 462 is 21
+```
+
+At each call of itself the compiler proves two things about the number after `decreases`, with the inputs of that call: it is 0 or
+more, and it is smaller than for the inputs of the function that calls. Here the call gets `a % b`, which is smaller than `b`. So the
+calls inside each other end. Then the call is like every other one: its `requires` is proven, and its `ensures` is believed.
+
+With `decreases a` the second question fails, because `b` may be larger than `a`:
+
+```arcp refused AP0313
+fn gcd(a: u64, b: u64) -> (r: u64)
+  decreases a
+{
+  if b == 0 { return a; }
+  return gcd(b, a % b);
+}
+```
+
+In this version a function can only call itself, not another one that calls it back (AP0204). It cannot be one line, and it makes no
+arrays of its own, because each call that runs would need its own: it takes them as inputs instead. And the proof does not say that the
+stack is large enough: with more than 7 MiB of calls inside each other, the program stops with a message and ends with 71.
+
 ## 6. Arrays
 
 An array is a row of values of one type. The first one is `a[0]`.

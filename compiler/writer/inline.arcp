@@ -2156,7 +2156,10 @@ fn i_finish(w: [u64], f: u64, t: [u8], k: [u64]) -> (r: [u64; w.len]) {
   let small = long <= I_SHORT and not makes;
   let calls = i_fun(r, f, I_F_CALLS);
   let few = plain or long <= I_TINY or calls == 0 or (long <= I_SHORT and long <= I_TOGETHER / calls);
-  if (plain or several) and if calls == 1 { long <= I_LONG } else { small and few } {
+  // A function that can call itself (1 in the value of its node, see types/bridge.arcp) is never written in place of a call: it would have
+  // to be written into itself again and again.
+  let itself = i_of(r, i_fun(r, f, I_F_NODE), 6) != 0;
+  if not itself and (plain or several) and if calls == 1 { long <= I_LONG } else { small and few } {
     if plain { r = i_find_input(r, f); }
     r = i_put_fun(r, f, I_F_READY, if plain { 1 } else { 2 });
   }
@@ -2427,7 +2430,7 @@ fn i_inline(w: [u64], n: [u64], s: [u64], t: [u8], k: [u64], main: u64, checks: 
     f += 1;
   }
   r = i_look_at_start(r, I_CALLS, 2);
-  // What a function calls is done before the function itself. It never calls itself.
+  // What a function calls is done before the function itself. One that calls itself is done once.
   let mut left: u64 = I_LONG_LOOP;
   while i_at(r, I_LINE_AT) != 0 and left > 0 and i_at(r, 0) == 0
     decreases left

@@ -6,7 +6,7 @@ use "types.arcp";
 //   0  its type, 1 bool, 2 to 5 i8 to i64, 6 to 9 u8 to u64, and for an array 2 to the power 32 times its length more
 //   1  the node where the name, constant or function is made
 //   2  0 when it is no fixed number, 1 a number, 2 a number below 0, 3 false, 4 true, 5 a number that has more than 64 bits
-//   3  the size of that number; for a comparison the type of both its sides
+//   3  the size of that number; for a comparison the type of both its sides; for a function 1 when it calls itself (types.arcp, T_GOES)
 // `n` are the nodes of the parser, `m` what the type checker made of them. Only a value that stands there as one counts as fixed, or a
 // constant, or a length: not a sum of those.
 fn known(m: [u32], n: [u64], old: [u64]) -> (r: [u64; old.len])
@@ -44,6 +44,8 @@ fn known(m: [u32], n: [u64], old: [u64]) -> (r: [u64; old.len])
       }
     }
     if kind == 56 { r = constant_list(r, m, n, i); }
+    // A function that calls itself (types.arcp, T_GOES): 1. The writer looks at the room on the stack where it starts.
+    if kind == 55 { r[4 * i + 3] = t_nget(m, T_GOES, i); }
     i = i + 1;
   }
   return r;
@@ -134,6 +136,8 @@ fn for_writer(n: [u64], y: [u64], old: [u64]) -> (r: [u64; old.len])
     if flag == 1 or (flag == 2 and size == 0) { r[4 * i + 2] = size; }
     if flag == 2 and size > 0 { r[4 * i + 2] = 18446744073709551615 - size + 1; }
     if flag == 4 { r[4 * i + 2] = 1; }
+    // A function that calls itself: 1, so that the writer never writes it in place of a call, and looks at the room on the stack when it starts.
+    if n[4 * i] % 128 == 55 and y[4 * i + 3] != 0 { r[4 * i + 2] = 1; }
     // A number in a contract that 64 bits do not hold: its value here says nothing.
     if code == 0 and (flag == 5 or (flag == 1 or flag == 2) and size > 9223372036854775807) { r[4 * i] = 2; }
     r[4 * i + 3] = y[4 * i + 1];

@@ -33,7 +33,7 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 | Messages | What an error says: values, hints, missing invariants. Runs only when a program is refused already | no |
 | Format | `arcproof fmt`: the layout of a file, and a second look whether its words are still the same. Not used for a proof | no |
 | Parser | Makes words of the text, and a tree of the words | yes |
-| Types | Names, types, constants, what may stand in a `forall`, and one function for each length of an array that is used | yes |
+| Types | Names, types, constants, what may stand in a `forall`, which functions call themselves and what those may do, and one function for each length of an array that is used | yes |
 | Shapes | Takes structs and enums apart, so that the parts behind it only see numbers and yes/no values. What has to be true of a type becomes a question here | yes |
 | Conditions | Makes the questions | yes |
 | Facts about arrays | What is always true of arrays and of `forall` | yes |
@@ -108,6 +108,11 @@ The writer has one flag for run-time guards (`c[12]` and `h[36]` in `compiler/wr
 | Fused index offsets (`w_index_of`, `writer/fast.arcp`) | Folds `a[i + k]` and `a[i - k]` (constant `k < 2^24`) into the memory addressing offset without checking `i + k` or `i - k` separately. | The fit obligation for `i + k` / `i - k` and the array bounds obligation for the result. |
 | Direct element/register helpers (`w_direct`, `w_leaves_rcx`, `w_moves`, `w_fits_there` in `writer/fast.arcp` and `writer/walk.arcp`) | `w_direct` peels `as` casts around array elements; `w_leaves_rcx` evaluates subexpressions while a value waits in `rcx` (no guard code clobbers registers); `w_moves` emits in-place register `add`/`sub` for `x = x +/- v`; `w_fits_there` stores small constants directly into memory/array slots. | The peeled `as` casts cannot trap, and the in-place operations cannot overflow because their fit obligations are proven. |
 | Loop unrolling and hoisted `if` (`writer/turns.arcp`) | `w_last_if` moves assignments after the last `if` without `else` in a loop to the start of the next pass; `turns.arcp` runs 4 passes (or 2 with a name step) per loop-bound check. | The structural conditions listed above (counter updated once last, fixed bound/step, direction matches comparison, and static or dynamic `0 .. 2^60` guard so sums cannot wrap). |
+
+A function that calls itself (with `decreases`, see SPEC.md) looks first whether the stack has room for it: `w_deep_check` in
+`writer/walk.arcp` compares `rsp` with a place that the start of the program fills in, 7 MiB below where the stack started. That check stays
+with `--fast`, because it is about the size of the machine and not about something that is proven. Such a function is never written in the
+place of its calls (`writer/inline.arcp`), and the types refuse it when it would make an array, because arrays have one place for all calls.
 
 ## Proven, and not proven
 

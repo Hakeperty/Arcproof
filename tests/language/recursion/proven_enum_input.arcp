@@ -1,0 +1,17 @@
+// expect: proven
+// An enum as input, looked at with `match`, and the measure on a number input beside it.
+enum Step { Up, Down }
+
+fn go(s: Step, n: u64, at: i64) -> (r: i64)
+  requires n <= 100 and -100 <= at and at <= 100
+  decreases n
+  ensures -200 <= r and r <= 200
+{
+  if n == 0 { return at; }
+  match s {
+    Step::Up => { if at < 100 { return go(s, n - 1, at + 1); } return at; }
+    Step::Down => { if at > -100 { return go(s, n - 1, at - 1); } return at; }
+  }
+}
+
+fn main() { print(go(Step::Up, 5, 0), " ", go(Step::Down, 3, 0)); }

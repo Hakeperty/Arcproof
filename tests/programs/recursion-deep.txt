@@ -1,0 +1,3 @@
+start
+this program stops: its calls inside each other need more than the 7 MiB of the stack that it may take
+(ends with 71)

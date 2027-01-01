@@ -404,6 +404,9 @@ const C_T_DOEND = 81;
 const C_T_VALUES = 82;
 const C_T_TAKE = 83;
 const C_T_BIT = 84;     // an operation on bits, see bits.arcp
+const C_T_MSAVE = 85;
+const C_T_CDEC = 86;
+const C_T_DEC = 87;
 
 // The value of an expression. `flags` is a sum of: 1 in a contract, where numbers have no size, 2 where `as` is left out, 4 when a
 // contract is worked out only to ask about places in arrays, and 8 in a `forall`.
@@ -1277,6 +1280,67 @@ fn c_t_req(m: [i64; C_SIZE], o: [u64], y: [u64], at: i64) -> (r: [i64; C_SIZE])
   return r;
 }
 
+// ---- a function that calls itself: `decreases` ----
+// Its `decreases` is a number that goes down at each call of itself. At each one it is asked that the number, with the inputs of the
+// call, is 0 or more (AP0312) and smaller than it is for the inputs of the function where it started (AP0313). So calls inside each other
+// give numbers that go down and are 0 or more from the second on: they end. That is why the `ensures` of such a call can be believed as
+// for every other call: it holds for the smallest numbers first, and then for each larger one. Calls through other functions are refused
+// by the types (AP0204), so a call of the function itself is the only one.
+
+// The value on top is the `decreases` of this function where it starts.
+fn c_t_msave(m: [i64; C_SIZE]) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let v = c_top(r, 0);
+  if c_top_kind(r, 0) != 1 or v == 0 { r = c_fail(r, 3); return r; }
+  r = c_drop(r, 1);
+  r = c_wr(r, C_MEASURE, v);
+  return r;
+}
+
+// At the call `node`, when its `requires` are asked and only the inputs of the called function can be seen: when it calls this function,
+// the two questions, each where only the three values of `c_scope` stand on top, as for a `requires`. Without `decreases` it is an error,
+// never skipped.
+fn c_t_cdec(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let f = c_rd(r, C_FN);
+  if c_y_made(y, node) != f { return r; }
+  let e = c_fn_item(o, f, 86);
+  if e == 0 or c_rd(r, C_MEASURE) == 0 { r = c_fail(r, 3); return r; }
+  r = c_task(r, C_T_ASK, 313, node, 0);
+  r = c_task(r, C_T_DEC, 0, 2, 0);
+  r = c_task(r, C_T_EVAL, c_kb(o, e), 1, 0);
+  r = c_task(r, C_T_ASK, 312, node, 0);
+  r = c_task(r, C_T_DEC, 0, 1, 0);
+  r = c_task(r, C_T_EVAL, c_kb(o, e), 1, 0);
+  return r;
+}
+
+// The `decreases` with the inputs of the call is on top, and the question takes its place. Step 1: it is 0 or more. Step 2: it is
+// smaller than C_MEASURE.
+fn c_t_dec(m: [i64; C_SIZE], step: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  let v = c_top(r, 0);
+  let was = c_rd(r, C_MEASURE);
+  if c_top_kind(r, 0) != 1 or v == 0 or was == 0 { r = c_fail(r, 3); return r; }
+  r = c_drop(r, 1);
+  if step == 1 {
+    r = c_sum_small(r, 0);
+    let zero = c_rd(r, C_RET);
+    r = c_f_le(r, zero, v);
+  } else {
+    r = c_f_le(r, was, v);
+    let no = c_rd(r, C_RET);
+    r = c_f_not(r, no);
+  }
+  let f = c_rd(r, C_RET);
+  r = c_push(r, 2, f);
+  return r;
+}
+
 // Is there an input that meets the `requires`? This asks for an example and not for a proof, and nothing is learned from it.
 fn c_t_q304(m: [i64; C_SIZE], node: i64) -> (r: [i64; C_SIZE])
 {
@@ -1364,6 +1428,9 @@ fn c_exec(m: [i64; C_SIZE], o: [u64], y: [u64], op: i64, a: i64, b: i64, c: i64)
   else if op == C_T_DOEND { r = c_t_doend(r, a, b, c); }
   else if op == C_T_VALUES { r = c_t_values(r, o, a, b, c); }
   else if op == C_T_TAKE { r = c_t_take(r, o, y, a, b); }
+  else if op == C_T_MSAVE { r = c_t_msave(r); }
+  else if op == C_T_CDEC { r = c_t_cdec(r, o, y, a); }
+  else if op == C_T_DEC { r = c_t_dec(r, b); }
   else { r = c_fail(r, 3); }
   return r;
 }
@@ -1454,6 +1521,7 @@ fn c_start(old: [i64; C_SIZE], o: [u64], y: [u64], f: i64) -> (r: [i64; C_SIZE])
   if c_fn_flags(y, f) == 0 { r = c_fail(r, 5); return r; }
   r = c_wr(r, C_WHOLE, 0);
   r = c_wr(r, C_WITHIN_DO, 0);
+  r = c_wr(r, C_MEASURE, 0);
   // The inputs: of each only its type is known.
   r = c_lens_room(r, c_count_list(o, c_kb(o, f)));
   let mut input = 0;
@@ -1471,7 +1539,7 @@ fn c_start(old: [i64; C_SIZE], o: [u64], y: [u64], f: i64) -> (r: [i64; C_SIZE])
       let v = c_rd(r, C_RET);
       let k = c_rd(r, C_RET2);
       r = c_name_add(r, e, c_y_type(y, e), k, v);
-    } else if c_kind(o, part) != 8 and c_kind(o, part) != 49 and (c_kind(o, part) < 51 or c_kind(o, part) > 54) and c_kind(o, part) != 116 {
+    } else if c_kind(o, part) != 8 and c_kind(o, part) != 49 and (c_kind(o, part) < 51 or c_kind(o, part) > 54) and c_kind(o, part) != 116 and c_kind(o, part) != 86 {
       // A part of a function that is not known here is never skipped.
       r = c_fail(r, 5);
     }
@@ -1482,6 +1550,13 @@ fn c_start(old: [i64; C_SIZE], o: [u64], y: [u64], f: i64) -> (r: [i64; C_SIZE])
   r = c_task(r, C_T_BODY, 0, 0, 0);
   r = c_task(r, C_T_RESPLACES, 0, 0, 0);
   r = c_task(r, C_T_OLDS, 0, 0, 0);
+  // The `decreases` of the function as it starts, for its calls of itself. Its inputs never change, except arrays with `mut`, which
+  // such a function cannot have (types.arcp), so it is the same wherever such a call stands.
+  let measure = c_fn_item(o, f, 86);
+  if measure != 0 {
+    r = c_task(r, C_T_MSAVE, 0, 0, 0);
+    r = c_task(r, C_T_EVAL, c_kb(o, measure), 1, 0);
+  }
   let first = c_fn_item(o, f, 52);
   if first != 0 { r = c_task(r, C_T_Q304, c_kb(o, first), 0, 0); }
   r = c_task(r, C_T_REQ, c_kb(o, f), 0, 0);

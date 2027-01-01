@@ -1,0 +1,14 @@
+// expect: proven
+// Euclid: the second input gets smaller at each call, and it is 0 or more, so the calls end.
+fn gcd(a: u64, b: u64) -> (r: u64)
+  decreases b
+  ensures b == 0 implies r == a
+  ensures a > 0 implies r <= a
+  ensures b > 0 implies r <= b
+  ensures (a > 0 or b > 0) implies r > 0
+{
+  if b == 0 { return a; }
+  return gcd(b, a % b);
+}
+
+fn main() { print(gcd(1071, 462)); }

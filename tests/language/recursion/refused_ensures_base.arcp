@@ -1,0 +1,10 @@
+// expect: refused AP0303
+// The measure goes down, so the `ensures` of the call is believed. It is still asked of every `return`: here the last call
+// gives 1, not 0.
+fn f(n: u64) -> (r: u64)
+  decreases n
+  ensures r == 0
+{
+  if n == 0 { return 1; }
+  return f(n - 1);
+}

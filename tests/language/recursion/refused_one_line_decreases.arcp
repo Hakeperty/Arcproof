@@ -1,0 +1,5 @@
+// expect: refused AP0204
+// So it has no `decreases` either.
+fn f(n: u64) -> (r: u64)
+  decreases n
+  = n + 1;

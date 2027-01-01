@@ -1,0 +1,11 @@
+// expect: refused AP0312
+// The calls end at -999, but the measure is below 0 before that, and it has to be 0 or more at every call. `decreases n + 1000`
+// would be right.
+fn f(n: i64) -> (r: i64)
+  requires -1000 < n and n < 1000
+  decreases n
+  ensures r == 0
+{
+  if n == 999 or n <= -999 { return 0; }
+  return f(n - 1);
+}

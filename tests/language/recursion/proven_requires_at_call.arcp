@@ -1,0 +1,14 @@
+// expect: proven
+// The `requires` of the function is asked at its call of itself, and then its `ensures` is known for the result.
+fn half_down(n: u64) -> (r: u64)
+  requires n <= 1_000_000
+  decreases n
+  ensures r <= n
+  ensures n > 0 implies r < n
+{
+  if n == 0 { return 0; }
+  let h = half_down(n / 2);
+  return h;
+}
+
+fn main() { print(half_down(1000)); }

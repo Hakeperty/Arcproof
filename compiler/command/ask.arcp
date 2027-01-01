@@ -149,7 +149,8 @@ fn e_add_clauses(o: [u8], t: [u8], toks: [u64], from: u64, to: u64, word: [u8], 
   while k < to decreases to - k {
     let a = e_find_token(t, toks, k + 1, to, "requires");
     let b = e_find_token(t, toks, k + 1, to, "ensures");
-    let end = if a < b { a } else { b };
+    let d = e_find_token(t, toks, k + 1, to, "decreases");
+    let end = if a < b and a < d { a } else if b < d { b } else { d };
     if e_is_token(t, toks, k, word) and k < end {
       r = e_add_text(r, "\n requires ");
       r = e_add_tokens(r, t, toks, k + 1, end, name, x, more, false);

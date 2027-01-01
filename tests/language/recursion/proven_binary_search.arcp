@@ -1,0 +1,20 @@
+// expect: proven
+// The first place from lo on where a sorted array has x or more: the range is halved, and the function calls itself on one half.
+fn lower(a: [u64], x: u64, lo: u64, hi: u64) -> (r: u64)
+  requires lo <= hi and hi <= a.len
+  requires forall i in 0..a.len, j in i..a.len: a[i] <= a[j]
+  decreases hi - lo
+  ensures lo <= r and r <= hi
+  ensures forall i in lo..r: a[i] < x
+  ensures forall i in r..hi: a[i] >= x
+{
+  if lo == hi { return lo; }
+  let mid = lo + (hi - lo) / 2;
+  if a[mid] < x { return lower(a, x, mid + 1, hi); }
+  return lower(a, x, lo, mid);
+}
+
+fn main() {
+  let a = [1u64, 3, 3, 7, 9, 12];
+  print(lower(a, 7, 0, a.len), " ", lower(a, 3, 0, a.len), " ", lower(a, 13, 0, a.len));
+}

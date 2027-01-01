@@ -57,7 +57,7 @@ and proofs when names and types are right too. So repair it and check again: the
 | [AP0132](#ap0132) | There is no library with this name |
 | [AP0202](#ap0202) | Dividing by a variable in a contract |
 | [AP0203](#ap0203) | Dividing by zero |
-| [AP0204](#ap0204) | Recursion (not there yet) |
+| [AP0204](#ap0204) | Functions that call each other in a circle, or a function that calls itself in a way that this version cannot prove |
 | [AP0205](#ap0205) | A call in a contract of a function that is not one line, `as` in a contract, or `implies` or `forall` outside one |
 | [AP0206](#ap0206) | This cannot stand in a `forall` |
 | [AP0207](#ap0207) | A call that reaches outside stands inside something else |
@@ -72,6 +72,8 @@ and proofs when names and types are right too. So repair it and check again: the
 | [AP0309](#ap0309) | A pass of the loop may not make `decreases` smaller |
 | [AP0310](#ap0310) | An `invariant` may be false when the loop starts |
 | [AP0311](#ap0311) | An index may be outside its array |
+| [AP0312](#ap0312) | At a call of itself, `decreases` may be below 0 |
+| [AP0313](#ap0313) | A call of itself may not make `decreases` smaller |
 | [AP0320](#ap0320) | A value may break the `invariant` of its struct |
 | [AP0321](#ap0321) | No value can meet the `invariant` of a struct |
 | [AP0390](#ap0390) | Gave up at the limit |
@@ -452,15 +454,17 @@ fn f(a: i32) -> (r: i32) { return a / 2; }
 
 ### AP0204
 
-**Recursion (not there yet).** This version has no recursion: a function cannot call itself, also not through another function. A loop can do the same work.
+**Functions that call each other in a circle, or a function that calls itself in a way that this version cannot prove.** A function
+can call itself when it says with `decreases` why that ends: a number that is 0 or more and gets smaller at each call of itself. It cannot
+be one line, change an array with `mut`, give back an array, or make an array of its own, because each call that runs would need its own
+place for it. Functions that call each other in a circle are not there yet; a loop can do the same work.
 
 ```arcp refused AP0204
 fn f(a: i32) -> (r: i32) { return f(a); }
 ```
 
 ```arcp
-fn g(a: i32) -> (r: i32) { return a; }
-fn f(a: i32) -> (r: i32) { return g(a); }
+fn f(n: u32) -> (r: u32) decreases n { if n == 0 { return 0; } return f(n - 1); }
 ```
 
 ### AP0205
@@ -638,6 +642,34 @@ fn f(a: [i32]) -> (r: i32) { return a[0]; }
 
 ```arcp
 fn f(a: [i32]) -> (r: i32) requires a.len > 0 { return a[0]; }
+```
+
+### AP0312
+
+**At a call of itself, `decreases` may be below 0.** At a call that can come back to a function that is still running, the `decreases`
+of the function that is called, with the inputs of the call, has to be 0 or more. Otherwise the calls inside each other may never end.
+
+```arcp refused AP0312
+fn f(n: i32) -> (r: i32) requires n >= -1 decreases n { if n == -1 { return 0; } return f(n - 1); }
+```
+
+```arcp
+fn f(n: i32) -> (r: i32) requires n >= -1 decreases n + 1 { if n == -1 { return 0; } return f(n - 1); }
+```
+
+### AP0313
+
+**A call of itself may not make `decreases` smaller.** At a call that can come back to a function that is still running, the
+`decreases` of the function that is called, with the inputs of the call, has to be smaller than the `decreases` of the function that
+calls, with its own inputs. Otherwise the calls inside each other may never end, and the `ensures` of the call, which is believed,
+would prove anything.
+
+```arcp refused AP0313
+fn f(n: u32) -> (r: u32) decreases n { if n == 0 { return 0; } return f(n); }
+```
+
+```arcp
+fn f(n: u32) -> (r: u32) decreases n { if n == 0 { return 0; } return f(n - 1); }
 ```
 
 ### AP0320

@@ -1,0 +1,15 @@
+// expect: proven
+// n! modulo a prime, for n up to 20: the result stays below the prime, so the product of the call below fits in u64.
+const P: u64 = 1_000_000_007;
+
+fn fact_mod(n: u64) -> (r: u64)
+  requires n <= 20
+  decreases n
+  ensures r < P
+  ensures n <= 1 implies r == 1
+{
+  if n <= 1 { return 1; }
+  return n * fact_mod(n - 1) % P;
+}
+
+fn main() { print(fact_mod(20)); }

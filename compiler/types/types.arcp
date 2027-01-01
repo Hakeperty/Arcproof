@@ -107,7 +107,7 @@ const T_CLOSED = 13;
 const T_EDGE_FROM = 14; // for a function: its calls
 const T_EDGE_TO = 15;
 const T_INSIDE = 16; // for a one-line function: how many calls are inside it
-const T_GOES = 17;   // for a function: still in the search for circles
+const T_GOES = 17;   // for a function: still in the search for circles, and after it 1 when it calls itself (`t_self_rules`)
 const T_OUTSIDE = 18; // for a function: it reads or writes files, itself or through others
 const T_N_TABLES = 19;
 
@@ -3838,6 +3838,78 @@ fn t_claims(m: [u32], parts: u64, kind: u64) -> (r: [u32; m.len])
   return r;
 }
 
+// What a `decreases` of a function (86) may be made of: fixed numbers, constants, inputs, lengths, and `-`, `+`, `*`, `/`, `%`. m[T_GOT] is
+// the first node in x that is something else, or 0. The part of the stack that is free holds what is still to be looked at.
+fn t_plain_measure(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let bottom = t_get(r, T_SP);
+  r = t_put(r, T_GOT, 0);
+  r = t_push(r, x, 0);
+  let mut left: u64 = T_STEPS;
+  while t_get(r, T_SP) > bottom and left > 0 and t_get(r, T_GOT) == 0
+    decreases left
+  {
+    left -= 1;
+    let y = t_top(r, 0);
+    r = t_pop(r);
+    let kind = t_nget(r, T_KIND, y);
+    let fine = kind == 1 or kind == 4 or kind == 5 or kind == 9 or kind == 10 or (12 <= kind and kind <= 16) or kind == 28;
+    if not fine { r = t_put(r, T_GOT, y); }
+    let a = t_nget(r, T_A, y);
+    let b = t_nget(r, T_B, y);
+    if fine and kind != 28 and a != 0 { r = t_push(r, a, 0); }
+    if fine and kind != 4 and kind != 5 and b != 0 { r = t_push(r, b, 0); }
+    if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
+  }
+  r = t_put(r, T_SP, bottom);
+  if left == 0 { r = t_put(r, T_FULL, 1); }
+  return r;
+}
+
+// The `decreases` of a function: at most one, not in a one-line function, a number that is a contract (no size, no `as`), made only of
+// what `t_plain_measure` allows. It is asked about where the function calls itself, see conditions/calls.arcp.
+fn t_measures(m: [u32], parts: u64, one_line: bool) -> (r: [u32; m.len])
+  requires parts <= 4294967295
+{
+  let mut r = m;
+  let mut c = parts;
+  let mut seen = false;
+  while c > 0
+    invariant c <= 4294967295
+    decreases c
+  {
+    let x = t_nget(r, T_A, c);
+    if t_nget(r, T_KIND, x) == 86 {
+      let e = t_nget(r, T_B, x);
+      let token = t_nget(r, T_TOKEN, x);
+      if seen or one_line {
+        r = t_put(r, T_HOW, 26);
+        r = t_put(r, T_ABOUT, x);
+        r = t_say(r, 204, token);
+      } else {
+        r = t_plain_measure(r, e);
+        let bad = t_get(r, T_GOT);
+        if bad != 0 {
+          r = t_put(r, T_HOW, 26);
+          r = t_put(r, T_ABOUT, bad);
+          let v1 = t_nget(r, T_TOKEN, bad);
+          r = t_say(r, 204, v1);
+        } else {
+          let v2 = t_nget(r, T_TOKEN, e);
+          r = t_contract_part(r, v2);
+          r = t_walk(r, e);
+          if t_get(r, T_FAIL) == 0 { r = t_number(r, e); }
+          if t_get(r, T_FAIL) != 0 { r = t_undo(r); }
+          r = t_put(r, T_FAIL, 0);
+        }
+      }
+      seen = true;
+    }
+    c = t_rest(r, c);
+  }
+  return r;
+}
+
 // The value of a one-line function is its contract too: the result is equal to it.
 fn t_short_claim(m: [u32], value: u64, result: u64) -> (r: [u32; m.len])
   requires value <= 4294967295 and result <= 4294967295
@@ -4035,6 +4107,7 @@ fn t_function(m: [u32], x: u64) -> (r: [u32; m.len])
   if main and ((value != 0 and result != 0) or t_first_kind(r, parts, 53) != 0) { return t_say(r, 109, token); }
   if main and result != 0 and t_type_of(r, result) != 6 { let v0 = t_nget(r, T_TOKEN, t_nget(r, T_A, result)); return t_say(r, 109, v0); }
   if main and t_first_kind(r, parts, 50) == 0 and t_first_kind(r, parts, 52) != 0 { return t_say(r, 109, token); }
+  if main and t_first_kind(r, parts, 86) != 0 { let v14 = t_nget(r, T_TOKEN, t_first_kind(r, parts, 86)); return t_say(r, 109, v14); }
   let changes = t_first_kind(r, parts, 69) != 0;
   if not main and result == 0 and not changes { return t_say(r, 109, token); }
   if changes {
@@ -4065,6 +4138,7 @@ fn t_function(m: [u32], x: u64) -> (r: [u32; m.len])
   r = t_put(r, T_OLD, 0);
   r = t_inputs(r, parts);
   r = t_claims(r, parts, 52);
+  r = t_measures(r, parts, value != 0);
   // From here on contracts can talk about the start.
   r = t_put(r, T_OLD, 1);
   if result != 0 {
@@ -4204,7 +4278,7 @@ fn t_functions(m: [u32]) -> (r: [u32; m.len]) {
   return r;
 }
 
-// ---- No function calls itself, and one-line functions are not too deep in each other. ----
+// ---- No functions call each other in a circle, and one-line functions are not too deep in each other. A function can call itself. ----
 
 // The first call in the code of function x of a function that is still in the search, or `none`.
 fn t_call_that_goes(m: [u32], x: u64, none: u64) -> (r: u64)
@@ -4216,7 +4290,9 @@ fn t_call_that_goes(m: [u32], x: u64, none: u64) -> (r: u64)
     invariant to <= 4294967295
     decreases to - i
   {
-    if t_get(m, T_EDGE_AT + 4 * i + 2) == 1 and t_nget(m, T_GOES, t_get(m, T_EDGE_AT + 4 * i)) != 0 { return i; }
+    let w = t_get(m, T_EDGE_AT + 4 * i);
+    // A call of the function itself is no circle here: `t_self_rules` looks at it.
+    if t_get(m, T_EDGE_AT + 4 * i + 2) == 1 and w != x and t_nget(m, T_GOES, w) != 0 { return i; }
     i += 1;
   }
   return none;
@@ -4308,6 +4384,99 @@ fn t_no_circles(m: [u32]) -> (r: [u32; m.len]) {
   {
     let x = t_get(r, T_F_AT + i);
     if t_nget(r, T_GOES, x) != 0 { return t_circle(r, x); }
+    i += 1;
+  }
+  r = t_self_rules(r);
+  return r;
+}
+
+// ---- Functions that call themselves ----
+// When no circle is left, T_GOES is 1 for a function with a call of itself in its code. Calls through other functions are circles
+// (AP0204) in this version.
+
+// The first call of function x by itself, in its code: its token plus 1, or 0.
+fn t_self_call(m: [u32], x: u64) -> (r: u64)
+  ensures r <= 4294967296
+{
+  let to = t_nget(m, T_EDGE_TO, x);
+  let mut i = t_nget(m, T_EDGE_FROM, x);
+  while i < to
+    invariant to <= 4294967295
+    decreases to - i
+  {
+    if t_get(m, T_EDGE_AT + 4 * i + 2) == 1 and t_get(m, T_EDGE_AT + 4 * i) == x { return t_get(m, T_EDGE_AT + 4 * i + 1) + 1; }
+    i += 1;
+  }
+  return 0;
+}
+
+// The first node in the code at x, or in what is in it, whose value is an array other than an input without `mut` or a constant: in
+// m[T_GOT], or 0. A function that calls itself is running more than once at a time, and every other array has one place for all of
+// them (writer/arrays.arcp). The rest of a list is followed without the stack, so only parts inside each other need it.
+fn t_array_made(m: [u32], x: u64) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let bottom = t_get(r, T_SP);
+  r = t_put(r, T_GOT, 0);
+  r = t_push(r, x, 0);
+  let mut left: u64 = T_STEPS;
+  while t_get(r, T_SP) > bottom and left > 0 and t_get(r, T_GOT) == 0
+    decreases left
+  {
+    left -= 1;
+    let mut y = t_top(r, 0);
+    r = t_pop(r);
+    let before = left;
+    while y != 0 and left > 0 and t_get(r, T_GOT) == 0
+      invariant left <= before
+      decreases left
+    {
+      left -= 1;
+      let kind = t_nget(r, T_KIND, y);
+      let at = t_nget(r, T_REF, y);
+      let made = if at == 0 { 0 } else { t_nget(r, T_KIND, at) };
+      // A type says nothing here: a name made with it is found where it is made.
+      let kept = kind == 7 or kind == 38 or (kind == 4 or kind == 5) and (made == 50 or made == 56);
+      if not kept and t_is_array(t_type_of(r, y)) { r = t_put(r, T_GOT, y); }
+      let a = t_nget(r, T_A, y);
+      let b = t_nget(r, T_B, y);
+      if a != 0 and b != 0 { r = t_push(r, a, 0); }
+      y = if b != 0 { b } else { a };
+      if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
+    }
+  }
+  r = t_put(r, T_SP, bottom);
+  if left == 0 { r = t_put(r, T_FULL, 1); }
+  return r;
+}
+
+// What a function that calls itself needs in this version: a `decreases`, a body, no `mut` input, no array as result, and no array of
+// its own. Each is AP0204 at the call, and T_HOW says which for the text (messages/wrong.arcp).
+fn t_self_rules(m: [u32]) -> (r: [u32; m.len]) {
+  let mut r = m;
+  let count = t_get(r, T_FUNCTIONS);
+  let mut i: u64 = 0;
+  while i < count and t_get(r, T_WRONG) == 0 and t_get(r, T_FULL) == 0
+    invariant count <= 4294967295
+    decreases count - i
+  {
+    let x = t_get(r, T_F_AT + i);
+    let call = t_self_call(r, x);
+    if call > 0 {
+      r = t_nput(r, T_GOES, x, 1);
+      let parts = t_nget(r, T_B, x);
+      let result = t_first_kind(r, parts, 51);
+      let body = t_first_kind(r, parts, 49);
+      let how: u64 = if body == 0 { 21 } else if t_first_kind(r, parts, 86) == 0 { 20 } else if t_first_kind(r, parts, 69) != 0 { 23 }
+        else if result != 0 and t_is_array(t_type_of(r, result)) { 24 } else { 0 };
+      r = t_array_made(r, body);
+      let made = t_get(r, T_GOT);
+      if how != 0 or made != 0 {
+        r = t_put(r, T_HOW, if how != 0 { how } else { 25 });
+        r = t_put(r, T_ABOUT, if how != 0 { x } else { made });
+        let place = if how != 0 { call - 1 } else { t_nget(r, T_TOKEN, made) };
+        r = t_say(r, 204, place);
+      }
+    }
     i += 1;
   }
   return r;

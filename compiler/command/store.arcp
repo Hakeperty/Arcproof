@@ -322,7 +322,9 @@ fn st_hash_function(mut out_key: [u64; 8], n: [u64], y: [u64], toks: [u64], last
       cell = st_nget(n, cell, 3);
       if part != 0 and part < NODES / 4 {
         let pk = st_nget(n, part, 0) % 128;
-        let include = pk == 50 or pk == 51 or pk == 52 or pk == 53 or pk == 54 or pk == 69 or pk == 70 or (pk == 49 and mode == 1);
+        // A function with `decreases` can call itself: it is always proven again, never taken from the store.
+        if pk == 86 and mode == 1 { return false; }
+        let include = pk == 50 or pk == 51 or pk == 52 or pk == 53 or pk == 54 or pk == 69 or pk == 70 or pk == 86 or (pk == 49 and mode == 1);
         if include {
           if sp >= E_STORE_STACK { return false; }
           stk[sp] = part;

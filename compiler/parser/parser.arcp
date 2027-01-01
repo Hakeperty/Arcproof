@@ -85,6 +85,7 @@ const P_N_ARM = 82;
 const P_N_MATCHV = 83;
 const P_N_MATCHS = 84;
 const P_N_TNAME = 85;
+const P_N_FDEC = 86;
 const P_X_NOT = 11;
 const P_X_DEEPER = 30;
 const P_X_MATCHV = 31;
@@ -186,6 +187,7 @@ const P_X_MITEM = 123;
 const P_X_MUT = 124;
 const P_X_ELIF = 125;
 const P_X_PAIR = 126;
+const P_X_FDEC = 127;
 const P_S_END = 1;
 const P_S_NEG = 2;
 const P_S_UN = 3;
@@ -654,6 +656,7 @@ fn p_done(k: u64, k1: u64, nl: bool, ft: u64, vk: u64, run: u64, dup: bool) -> (
   // The second time: no body can start here any more, so a `=` behind `is T::A` is one.
   if ft == P_X_REQ2 or ft == P_X_ENS2 { return P_NODE * (if ft == P_X_REQ2 { P_N_REQ } else { P_N_ENS }) + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_S_CLAUSE2; }
   if ft == P_X_INV { return P_RETAG + P_PUSH * P_X_ITEM + P_S_INV; }
+  if ft == P_X_FDEC { return P_NODE * P_N_FDEC + P_FRAME + P_RETAG + P_PUSH * P_X_ITEM + P_S_CLAUSES; }
   if ft == P_X_PIECE { return P_RETAG + P_PUSH * P_X_ITEM + P_S_PSEP; }
   if ft == P_X_READ { if k == P_K_RPAREN { return P_ADV + P_S_KEPT; } return P_WRONG; }
   // `x[` in a `print`: an element, or a part with `..`
@@ -851,6 +854,8 @@ fn p_clauses(k: u64, k1: u64) -> (r: u64)
 {
   if k == P_K_REQUIRES { return P_ADV + P_S_REQ; }
   if k == P_K_ENSURES { return P_ADV + P_S_ENS; }
+  // `decreases` of a function that calls itself. It is read as far as a value goes, and then the other parts of the head follow.
+  if k == P_K_DECREASES { return P_PUSH * P_X_FDEC + P_EMPTY + P_HEADON + P_DEEP + P_ADV + P_S_NEG; }
   if k == P_K_ASSIGN {
     if k1 != P_K_LBRACE { return P_ADV + P_S_SHORT; }
     return P_NOTE + P_ADV + P_S_BLOCK;

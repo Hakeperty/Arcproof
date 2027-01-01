@@ -1,0 +1,10 @@
+// expect: proven
+// A function that does not call itself may have `decreases`; nothing is asked about it.
+fn twice(n: u32) -> (r: u64)
+  decreases n
+  ensures r == 2 * n
+{
+  return n as u64 * 2;
+}
+
+fn main() { print(twice(21)); }

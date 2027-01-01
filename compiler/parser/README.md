@@ -56,7 +56,7 @@ Names and numbers are not copied: their token says where they stand in the text.
 | 48 | decreases | block |
 | 49 block | | list |
 | 52 requires, 53 ensures | | value |
-| 55 function (its token is the name) | | list of 50, 51, 52, 53, 49 or 54, and 8, as they stand in the text |
+| 55 function (its token is the name) | | list of 50, 51, 52, 53, 86, 49 or 54, and 8, as they stand in the text |
 | 57 use | | 6 or 58 |
 | 59 file | | list of 55, 56, 57 |
 | 60 a text as a value (`= "abc"`; 6 is a text in `print` and `use`) | | |
@@ -70,6 +70,7 @@ Names and numbers are not copied: their token says where they stand in the text.
 | 68 a call that stands alone, `f(mut a);` | | 29 |
 | 69 input with `mut` | name | type |
 | 70 input with a default, `= ""` (its token is the `=`) | | 50 or 69 |
+| 86 `decreases` of a function (its token is `decreases`) | | value |
 
 The list of a function holds 50, 69 or 70 for an input. A type in 26, 39, 50, 51 is 7 or 38.
 

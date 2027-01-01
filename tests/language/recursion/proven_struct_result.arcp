@@ -1,0 +1,15 @@
+// expect: proven
+// A struct as the result: it is taken apart into numbers, and the call of itself gives all of them.
+struct Pair { steps: u64, last: u64 }
+
+fn walk(n: u64) -> (r: Pair)
+  requires n <= 1000
+  decreases n
+  ensures r.steps == n and r.last == 0
+{
+  if n == 0 { return Pair { steps: 0, last: 0 }; }
+  let p = walk(n - 1);
+  return Pair { steps: p.steps + 1, last: p.last };
+}
+
+fn main() { let p = walk(9); print(p.steps, " ", p.last); }

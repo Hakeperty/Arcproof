@@ -1,0 +1,10 @@
+// expect: refused AP0204
+// The measure can only use inputs, lengths, fixed numbers and constants.
+fn half(n: u64) -> (r: u64) = n / 2;
+
+fn f(n: u64) -> (r: u64)
+  decreases half(n)
+{
+  if n == 0 { return 0; }
+  return f(n - 1);
+}

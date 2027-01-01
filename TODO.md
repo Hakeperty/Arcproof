@@ -84,7 +84,8 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] Operations on bits: `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_right`, and `shift_left` by a fixed number
 - [ ] `shift_left` by a name, and laws about single bits in proofs (`bit_and(a, bit_not(a)) == 0`)
 - [ ] 128-bit numbers
-- [ ] Recursion with `decreases`
+- [~] Recursion with `decreases`: a function can call itself, with `decreases` asked at each such call, and a clean stop when the
+      stack is full. Functions that call each other in a circle, and arrays in functions that call themselves, come next
 - [ ] Private functions, so that files do not get in each other's way
 - [ ] macOS, Windows and ARM
 
