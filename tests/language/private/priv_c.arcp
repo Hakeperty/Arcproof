@@ -1,0 +1,12 @@
+// Helper file C for private fn tests: a public `helper` and a function that calls it.
+fn helper() -> (r: u32)
+  ensures r == 3
+{
+  return 3;
+}
+
+fn call_c() -> (r: u32)
+  ensures r == 3
+{
+  return helper();
+}

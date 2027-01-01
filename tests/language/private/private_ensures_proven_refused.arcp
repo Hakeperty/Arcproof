@@ -1,0 +1,11 @@
+// expect: refused AP0303
+// The contract of a private function is proven like any other, also when nothing calls it.
+private fn never_called(x: u32) -> (r: u32)
+  ensures r > x
+{
+  return x;
+}
+
+fn main() {
+  print(1);
+}

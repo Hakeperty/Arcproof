@@ -1,0 +1,9 @@
+// expect: refused AP0001
+// The line starts with `private fn`, with one space between them.
+private  fn helper() -> (r: u32) {
+  return 1;
+}
+
+fn main() {
+  print(helper());
+}

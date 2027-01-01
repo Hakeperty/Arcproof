@@ -1,0 +1,14 @@
+// Helper file: a private `pick` of yes and no.
+private fn pick(b: bool) -> (r: u8)
+  ensures b implies r == 1
+  ensures not b implies r == 0
+{
+  if b { return 1; }
+  return 0;
+}
+
+fn pick_b(b: bool) -> (r: u8)
+  ensures b implies r == 1
+{
+  return pick(b);
+}

@@ -1,0 +1,7 @@
+// expect: refused AP0102
+private fn helper() -> (r: u32) ensures r == 1 { return 1; }
+fn helper() -> (r: u32) ensures r == 2 { return 2; }
+
+fn main() {
+  print(helper());
+}

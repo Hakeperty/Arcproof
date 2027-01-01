@@ -438,25 +438,6 @@ fn h_take_types(z: [u64; H_SIZE], n: [u64], y: [u64]) -> (r: [u64; H_SIZE])
   return r;
 }
 
-// The field of this struct whose name has the text of token t: the node 72 is at H_RET, and its first part at H_RET + 0 of the heap is `at`.
-fn h_field_node(n: [u64], toks: [u64], text: [u8], d: u64, t: u64) -> (x: u64)
-  requires d < H_FAR and t < H_FAR
-  ensures x < H_LIM
-{
-  let mut p = h_kb(n, d);
-  let mut left: u64 = H_MAPS;
-  while p != 0 and left > 0
-    invariant p < H_LIM
-    decreases left
-  {
-    left -= 1;
-    let e = h_ka(n, p);
-    if h_kind(n, e) == 72 { if h_same_text(toks, text, h_token(n, h_ka(n, e)), t) { return e; } }
-    p = h_kb(n, p);
-  }
-  return 0;
-}
-
 // Which part of the struct is the first one of this field.
 fn h_field_at(z: [u64; H_SIZE], n: [u64], y: [u64], d: u64, field: u64) -> (at: u64)
   requires d < H_FAR
@@ -570,39 +551,6 @@ fn h_case_first(n: [u64], d: u64, c: u64) -> (j: u64)
     p = h_kb(n, p);
   }
   return j;
-}
-
-fn h_list_count(n: [u64], at: u64) -> (c: u64)
-  requires at < H_LIM
-  ensures c <= H_MAPS
-{
-  let mut p = at;
-  let mut c: u64 = 0;
-  while p != 0 and c < H_MAPS
-    invariant p < H_LIM and c <= H_MAPS
-    decreases H_MAPS - c
-  {
-    c += 1;
-    p = h_kb(n, p);
-  }
-  return c;
-}
-
-// Element i of a list, or 0.
-fn h_list_item(n: [u64], at: u64, i: u64) -> (x: u64)
-  requires at < H_LIM
-  ensures x < H_LIM
-{
-  let mut p = at;
-  let mut k: u64 = 0;
-  while p != 0 and k < i and k < H_MAPS
-    invariant p < H_LIM
-    decreases H_MAPS - k
-  {
-    k += 1;
-    p = h_kb(n, p);
-  }
-  return h_ka(n, p);
 }
 
 // Which arm of the `match` x is for case c, or 0.

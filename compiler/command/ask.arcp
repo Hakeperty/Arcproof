@@ -196,8 +196,21 @@ fn e_add_length(o: [u8], t: [u8], toks: [u64], from: u64, to: u64, x: u8, more: 
   return r;
 }
 
+// Is a token from `from` to `to` the name of a `private fn` (e_private_names in command/one.arcp)? Its name means that function only in
+// its own file, and the questions stand behind all files.
+fn e_any_hidden(hide: [u64], from: u64, to: u64) -> (r: bool) {
+  let room = if hide.len > 2 { (hide.len - 1) / 2 } else { 0 };
+  let many = if hide.len > 0 and hide[0] <= room { hide[0] } else { 0 };
+  let mut k: u64 = 0;
+  while k < many decreases many - k {
+    if from <= hide[1 + 2 * k] and hide[1 + 2 * k] < to { return true; }
+    k += 1;
+  }
+  return false;
+}
+
 // The question about the function whose `fn` is token i, or nothing when it has no answer: no result, or it changes an array.
-fn e_add_question(o: [u8], t: [u8], toks: [u64], i: u64, last: u64, x: u8) -> (r: [u8; o.len]) {
+fn e_add_question(o: [u8], t: [u8], toks: [u64], i: u64, last: u64, x: u8, hide: [u64]) -> (r: [u8; o.len]) {
   let mut r = o;
   if i >= E_TOKENS or e_is_token(t, toks, i + 1, "main") { return r; }
   let end = e_closing(t, toks, i + 2, last);
@@ -210,6 +223,8 @@ fn e_add_question(o: [u8], t: [u8], toks: [u64], i: u64, last: u64, x: u8) -> (r
   if to >= last { return r; }
   let body = e_body_at(t, toks, to + 1, last);
   if body >= last { return r; }
+  // A `private fn`, or a contract that calls one, is left out.
+  if e_any_hidden(hide, i + 1, body) { return r; }
   r = e_add_text(r, "\nfn ");
   r = e_add_new(r, x, 0);
   r = e_add_token(r, t, toks, i + 1);
@@ -264,12 +279,12 @@ fn e_add_question(o: [u8], t: [u8], toks: [u64], i: u64, last: u64, x: u8) -> (r
 }
 
 // All of them. When there is no room the text is full, that is e_used(r) == r.len.
-fn e_add_questions(o: [u8], t: [u8], toks: [u64], last: u64, x: u8) -> (r: [u8; o.len]) {
+fn e_add_questions(o: [u8], t: [u8], toks: [u64], last: u64, x: u8, hide: [u64]) -> (r: [u8; o.len]) {
   let mut r = o;
   let mut k: u64 = 0;
   while k < last decreases last - k {
     let mut next = k + 1;
-    if e_is_token(t, toks, k, "fn") { r = e_add_question(r, t, toks, k, last, x); }
+    if e_is_token(t, toks, k, "fn") { r = e_add_question(r, t, toks, k, last, x, hide); }
     else if e_opens(t, toks, k) {
       let to = e_closing(t, toks, k, last);
       // A bracket that is never closed: the parser says so, about the program alone.

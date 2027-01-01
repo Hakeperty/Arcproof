@@ -1,0 +1,10 @@
+// expect: refused AP0102
+struct box { x: u32 }
+
+private fn box() -> (r: u32) {
+  return 4;
+}
+
+fn main() {
+  print(box());
+}

@@ -1038,8 +1038,3 @@ fn k_check(old: [i64; K_SIZE], data: [i64], start: i64) -> (m: [i64; K_SIZE])
   m[K_FINE] = 0; return m;
 }
 
-fn k_accepts(data: [i64], start: i64) -> (r: bool)
-{
-  let m = k_check([0; K_SIZE], data, start);
-  return m[K_FINE] == 1;
-}

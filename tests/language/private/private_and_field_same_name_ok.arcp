@@ -1,0 +1,16 @@
+// expect: proven
+// A field called `helper` and the private `helper` of another file do not get in each other's way.
+use "priv_a.arcp";
+use "priv_field.arcp";
+
+fn check_both(b: Boxed) -> (r: u32)
+  requires b.helper == 7
+  ensures r == 8
+{
+  return call_a() + get_helper(b);
+}
+
+fn main() {
+  let b = Boxed { helper: 7 };
+  print(check_both(b));
+}

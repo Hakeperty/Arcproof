@@ -1964,16 +1964,6 @@ fn a_pr_begin_to(a: [i64; A_S_SIZE], data: [i64], start: i64, end: i64) -> (s: [
   return s;
 }
 
-// The same for a question that ends where the data ends.
-fn a_pr_begin(a: [i64; A_S_SIZE], data: [i64], start: i64) -> (s: [i64; A_S_SIZE])
-  requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT
-  ensures  forall at0 in 0..A_S_SIZE: -A_UNIT < s[at0] and s[at0] < A_UNIT
-{
-  let mut s = a;
-  s = a_pr_begin_to(s, data, start, data.len as i64);
-  return s;
-}
-
 // The answer to the whole question was values that break it.
 fn a_pr_after_all(a: [i64; A_S_SIZE]) -> (s: [i64; A_S_SIZE])
   requires forall at0 in 0..A_S_SIZE: -A_UNIT < a[at0] and a[at0] < A_UNIT

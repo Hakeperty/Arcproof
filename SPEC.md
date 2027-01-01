@@ -100,7 +100,7 @@ constant  = "const" name [ ":" type ] "=" expr ";"
 struct    = "struct" name "{" name ":" type { "," name ":" type } [ "," ] "}" { "invariant" expr }
 enum      = "enum" name "{" case { "," case } [ "," ] "}"
 case      = name [ "(" type { "," type } ")" ]
-function  = "fn" name "(" [ params ] ")" [ "->" "(" name ":" type ")" ]
+function  = [ "private" ] "fn" name "(" [ params ] ")" [ "->" "(" name ":" type ")" ]
             { "requires" expr | "ensures" expr } ( block | "=" expr ";" )
           | "fn" "main" "(" [ params ] ")" [ "->" "(" name ":" "u8" ")" ] { "requires" expr } block
 params    = param { "," param } [ "," ]
@@ -568,6 +568,13 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
 
 - A name means one function or constant in the whole program. Two files with a function or constant of the same name do not go together (AP0102), also when
   one of the two is the library, so nothing is ever replaced silently.
+- **`private fn` belongs to its file.** Only that file can call it, also in a contract (AP0101 from another file). So two files can each have
+  a `private fn` with the same name, and a file can have a `private fn` with the name of a function of another file: in its own file the
+  name means the private one, everywhere else the other one. In its own file nothing else has that name, no function, constant or type (AP0102).
+  The line starts with `private fn`, with one space between them. Constants and types cannot be private, nor can `main` (AP0001). A
+  `private fn` is proven like any other function, also when nothing calls it, and every call of it has to meet its `requires`.
+  `arcproof contract` leaves out private functions and functions whose contract calls one. `arcproof fmt` does not know `private` yet: it
+  says AP0001 and leaves the file as it was.
 - A file sees its own functions and constants and those of what it uses itself. What a used file uses has to be used here too to be seen here.
 - The path starts at the folder of the file that says it, has `/` between folders and ends in `.arcp`. It has only letters, digits,
   spaces, `.`, `_` and `-`. `..` goes one folder up, but never out of the folder of the main file, which is the one that the command names.

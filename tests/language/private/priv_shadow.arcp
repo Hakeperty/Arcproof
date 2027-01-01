@@ -1,0 +1,14 @@
+// Helper file: uses priv_c.arcp, which has a public `helper`, and has a private `helper` of its own. Here the name means the private one.
+use "priv_c.arcp";
+
+private fn helper() -> (r: u32)
+  ensures r == 1
+{
+  return 1;
+}
+
+fn shadow_own() -> (r: u32)
+  ensures r == 1
+{
+  return helper();
+}

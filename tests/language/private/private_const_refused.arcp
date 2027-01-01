@@ -1,0 +1,7 @@
+// expect: refused AP0001
+// Only a function can be private.
+private const N = 3;
+
+fn main() {
+  print(N);
+}

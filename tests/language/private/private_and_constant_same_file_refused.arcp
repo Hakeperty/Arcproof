@@ -1,0 +1,10 @@
+// expect: refused AP0102
+const size = 4;
+
+private fn size() -> (r: u32) {
+  return 4;
+}
+
+fn main() {
+  print(size());
+}

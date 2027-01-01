@@ -848,14 +848,27 @@ fn t_is_main(t: [u8], from: u64, to: u64) -> (r: bool)
   return to - from == 4 and t[from] == 109 and t[from + 1] == 97 and t[from + 2] == 105 and t[from + 3] == 110;
 }
 
-// The first token with the same text as token i, which gets a place in the table when there is none.
-fn t_put_name(m: [u32], t: [u8], i: u64) -> (r: [u32; m.len])
+// The first token with the same text as token i, which gets a place in the table when there is none. `own` is 0, or 1 + the token that
+// stands for the name of a `private fn` of the file of token i, where a function is made or called (command/one.arcp). Then i gets that
+// name, which no token of another file has. It is not in the table, so no other token finds it there.
+fn t_put_name(m: [u32], t: [u8], i: u64, own: u64) -> (r: [u32; m.len])
   requires i <= 4294967295
 {
   let mut r = m;
   let from = t_tget(r, T_START, i);
   let to = t_tget(r, T_END, i);
   if from > to or to > t.len { return t_put(r, T_WRONG, 1); }
+  if own != 0 {
+    let name = own - 1;
+    // It is the first token of that function's name in its file, and has the same text.
+    if name > i { return t_put(r, T_WRONG, 1); }
+    if not t_same_text(t, from, to, t_tget(r, T_START, name), t_tget(r, T_END, name)) { return t_put(r, T_WRONG, 1); }
+    r = t_tput(r, T_NAME, i, name);
+    // A function cannot have the name of one that comes with the language (AP0102).
+    let g = t_given(t, from, to);
+    if g != 0 { r = t_tput(r, T_GIVEN, name, g); }
+    return r;
+  }
   let h = T_HEAD_AT + t_name_hash(t, from, to) % T_HEADS;
   let mut at = t_get(r, h);
   let mut left: u64 = T_TOKENS;
@@ -940,14 +953,18 @@ fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   return r;
 }
 
-// The tokens and nodes into `m`, where every node has to point to earlier ones.
-fn t_read_in(m: [u32], t: [u8], k: [u64], n: [u64]) -> (r: [u32; m.len])
+// The tokens and nodes into `m`, where every node has to point to earlier ones. `own` has the tokens that stand for the name of a
+// `private fn` (see t_put_name): how many, then for each the token and the token that it stands for, in the order of the tokens.
+fn t_read_in(m: [u32], t: [u8], k: [u64], n: [u64], own: [u64]) -> (r: [u32; m.len])
   requires n.len >= 4
 {
   let mut r = m;
   let mut i: u64 = 0;
   let mut t_line: u64 = 0;
   let mut seen: u64 = 0;
+  let room = if own.len > 2 { (own.len - 1) / 2 } else { 0 };
+  let many = if own.len > 0 and own[0] <= room { own[0] } else { 0 };
+  let mut next: u64 = 0;
   let mut going = true;
   while going and i < T_TOKENS and i < k.len / 3
     invariant i <= T_TOKENS and t_line <= i and seen <= t.len
@@ -967,7 +984,10 @@ fn t_read_in(m: [u32], t: [u8], k: [u64], n: [u64]) -> (r: [u32; m.len])
       r = t_tput(r, T_START, i, to);
       r = t_tput(r, T_END, i, k[3 * i + 2]);
       r = t_tput(r, T_LINE, i, t_line);
-      if k[3 * i] == 1 { r = t_put_name(r, t, i); }
+      // The next of them, when it is this token.
+      while next < many and own[1 + 2 * next] < i decreases many - next { next += 1; }
+      let name = if next < many and own[1 + 2 * next] == i and own[2 + 2 * next] < T_TOKENS { own[2 + 2 * next] + 1 } else { 0 };
+      if k[3 * i] == 1 { r = t_put_name(r, t, i, name); }
       i += 1;
     }
   }
@@ -4401,11 +4421,11 @@ fn t_outside(m: [u32]) -> (r: [u32; m.len]) {
 // The whole type checker. t: the text, k: the tokens of parser/lexer.arcp, n: the nodes of parser/parser.arcp. `m` is T_SIZE long and full of 0.
 // After it, m[T_CODE] is 0 when nothing is wrong, or the first error, at token m[T_PLACE] - 1 (T_PLACE 0: the start of the text). That counts only when m[T_FULL], m[T_WRONG]
 // and m[T_USES] are 0: there was not enough room, the tree is none, or the program has more files.
-fn t_check_types(m: [u32], t: [u8], k: [u64], n: [u64]) -> (r: [u32; m.len])
+fn t_check_types(m: [u32], t: [u8], k: [u64], n: [u64], own: [u64]) -> (r: [u32; m.len])
   requires n.len >= 4
 {
   let mut r = m;
-  r = t_read_in(r, t, k, n);
+  r = t_read_in(r, t, k, n, own);
   r = t_put(r, T_STAMP, 1);
   if t_get(r, T_WRONG) != 0 or t_get(r, T_FULL) != 0 { return r; }
   r = t_read_all(r, t);

@@ -157,27 +157,6 @@ fn w_put32(c: [u64], v: i32) -> (r: [u64; c.len])
   return r;
 }
 
-// The same for a number that may not fit: then c[3] says so. Up to 4294967295 is let through, and written without a sign.
-fn w_put32_of(c: [u64], v: i64) -> (r: [u64; c.len])
-  requires c.len >= W_CODE
-  ensures c[3] != 0 implies r[3] == c[3]
-  ensures r[3] == 0 implies r[0] == c[0] + 4
-  ensures r[3] == 0 implies (-2147483648 <= v and v <= 4294967295)
-  ensures forall i in 1..W_CODE: i != 3 implies r[i] == c[i]
-{
-  let mut r = c;
-  if v < -2147483648 or v > 4294967295 {
-    r = w_wrong(r, 6);
-    return r;
-  }
-  if v > 2147483647 {
-    r = w_put32(r, (v - 4294967296) as i32);
-    return r;
-  }
-  r = w_put32(r, v as i32);
-  return r;
-}
-
 // The eight bytes of a number of 64 bits, the lowest first. A number below 0 is written as 2 to the power 64 more.
 fn w_put64(c: [u64], v: i64) -> (r: [u64; c.len])
   requires c.len >= W_CODE

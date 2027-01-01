@@ -1,0 +1,8 @@
+// expect: refused AP0303
+use "priv_oneline.arcp";
+
+fn seven() -> (r: u32)
+  ensures r == 7
+{
+  return inc(5);
+}

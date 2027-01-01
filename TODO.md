@@ -85,7 +85,8 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [ ] `shift_left` by a name, and laws about single bits in proofs (`bit_and(a, bit_not(a)) == 0`)
 - [ ] 128-bit numbers
 - [ ] Recursion with `decreases`
-- [ ] Private functions, so that files do not get in each other's way
+- [x] Private functions (`private fn`), so that files do not get in each other's way
+- [ ] `arcproof fmt` for files with a `private fn`, private constants and types, and names of a file, as in `use "shapes.arcp" as shapes;`
 - [ ] macOS, Windows and ARM
 
 ## 6. The library

@@ -1,0 +1,14 @@
+// Helper file: a private function with a `requires`.
+private fn half(x: u32) -> (r: u32)
+  requires x % 2 == 0
+  ensures r + r == x
+{
+  return x / 2;
+}
+
+fn half_of_even(x: u32) -> (r: u32)
+  requires x < 1000
+  ensures r <= x
+{
+  return half(x + x % 2) ;
+}

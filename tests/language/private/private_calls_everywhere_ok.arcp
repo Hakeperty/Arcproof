@@ -1,0 +1,23 @@
+// expect: proven
+// A private function called right behind `{`, `,`, `:` and `[`: each of these is the function.
+struct Pair { a: u32, b: u32 }
+
+private fn one(x: u32) -> (r: u32)
+  requires x < 1000
+  ensures r == x + 1
+{
+  return x + 1;
+}
+
+fn all(c: bool) -> (r: u32)
+  ensures r == 7
+{
+  let x = if c { one(1) } else { one(1) };
+  let p = Pair { a: one(2), b: one(3) };
+  let l = [one(0), one(0)];
+  return x + p.a + l[1] + one(0);
+}
+
+fn main() {
+  print(all(true));
+}

@@ -1,0 +1,8 @@
+// expect: proven
+// Two files have a private `pick` with other inputs and results; each file calls its own.
+use "priv_pick_a.arcp";
+use "priv_pick_b.arcp";
+
+fn main() {
+  print(pick_a(7), " ", pick_b(true));
+}

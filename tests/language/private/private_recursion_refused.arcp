@@ -1,0 +1,8 @@
+// expect: refused AP0204
+private fn again(x: u32) -> (r: u32) {
+  return again(x);
+}
+
+fn main() {
+  print(again(1));
+}

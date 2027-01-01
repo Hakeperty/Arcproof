@@ -318,7 +318,8 @@ fn main(n: u32) {
 }
 ```
 
-More than one file: `use "lib/shapes.arcp";`, a path below the folder of the program.
+More than one file: `use "lib/shapes.arcp";`, a path below the folder of the program. A helper that only its own file calls is a
+`private fn` (at the start of the line): then another file can have a function with the same name.
 
 The large library (numbers to text and back, sorting, searching, lines, CSV) is in the folder `library` two folders above this skill's directory.
 Copy it beside the program: `cp -r <this directory>/../../library .`, then `use "library/write.arcp";`. LIBRARY.md in this skill's directory names every

@@ -2,8 +2,6 @@
 
 fn p_lower(c: u8) -> (r: u8) = if 65 <= c and c <= 90 { c + 32 } else { c };
 
-fn p_is_digit(c: u8) -> (r: bool) = 48 <= c and c <= 57;
-
 // True when one of the bytes from `from` up to `to - 1` is 10.
 fn p_has_line_end(t: [u8], from: u64, to: u64) -> (r: bool)
   requires from <= to and to <= t.len

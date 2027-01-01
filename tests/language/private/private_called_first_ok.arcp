@@ -1,0 +1,19 @@
+// expect: proven
+// A private function can be called above the place where it is made.
+fn twice(x: u32) -> (r: u32)
+  requires x < 1000
+  ensures r == 2 * x
+{
+  return double(x);
+}
+
+private fn double(x: u32) -> (r: u32)
+  requires x < 1000
+  ensures r == 2 * x
+{
+  return x + x;
+}
+
+fn main() {
+  print(twice(21));
+}

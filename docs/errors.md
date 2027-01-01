@@ -109,7 +109,7 @@ fn f() -> (r: i32) { let one = 1; return one; }
 
 ### AP0101
 
-**Unknown name.** This name was never made, or only inside a block that has ended. The name of the result can be used in `ensures`, but not in the body. A function of another file or of the library needs a `use` at the top of this file.
+**Unknown name.** This name was never made, or only inside a block that has ended. The name of the result can be used in `ensures`, but not in the body. A function of another file or of the library needs a `use` at the top of this file, and a `private fn` of another file cannot be called at all.
 
 ```arcp refused AP0101
 fn f(a: i32) -> (r: i32) { return b; }
@@ -121,7 +121,7 @@ fn f(a: i32) -> (r: i32) { return a; }
 
 ### AP0102
 
-**Name used twice.** A name that can be seen here cannot be made again, and inputs count too, so that a name never means two things. After the block it was made in has ended, a name is free again. To change a value, make it with `let mut`. Functions have one name in the whole program, whatever file or library they are in.
+**Name used twice.** A name that can be seen here cannot be made again, and inputs count too, so that a name never means two things. After the block it was made in has ended, a name is free again. To change a value, make it with `let mut`. Functions have one name in the whole program, whatever file or library they are in; only a `private fn` has its name just in its own file.
 
 ```arcp refused AP0102
 fn f(a: i32) -> (r: i32) { let b = 1; let b = 2; return b; }

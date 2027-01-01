@@ -1,0 +1,10 @@
+// expect: refused AP0101
+// `bump` is private to priv_oneline.arcp: a contract in another file cannot call it either.
+use "priv_oneline.arcp";
+
+fn six() -> (r: u32)
+  requires true
+  ensures r == bump(5)
+{
+  return inc(5);
+}

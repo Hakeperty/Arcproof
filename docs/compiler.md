@@ -29,7 +29,7 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 | Part | What it does | Trusted |
 |---|---|---|
 | Main file | Starts the parts one after the other, and decides what counts as proven | yes |
-| Command | Finds and reads the files, makes one text of them, saves the program | yes |
+| Command | Finds and reads the files, makes one text of them, says where a name means a `private fn` of its file, saves the program | yes |
 | Messages | What an error says: values, hints, missing invariants. Runs only when a program is refused already | no |
 | Format | `arcproof fmt`: the layout of a file, and a second look whether its words are still the same. Not used for a proof | no |
 | Parser | Makes words of the text, and a tree of the words | yes |

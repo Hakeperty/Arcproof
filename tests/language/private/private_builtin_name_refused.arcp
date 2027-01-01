@@ -1,0 +1,9 @@
+// expect: refused AP0102
+// A private function cannot have the name of one that comes with the language either.
+private fn connect(path: [u8]) -> (c: i32) {
+  return 0;
+}
+
+fn main() {
+  print(connect("x"));
+}

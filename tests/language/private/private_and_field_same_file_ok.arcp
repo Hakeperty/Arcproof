@@ -1,0 +1,14 @@
+// expect: proven
+// A field can have the name of a private function of the same file: `b.size` is the field, `size(b)` the function.
+struct Box { size: u32 }
+
+private fn size(b: Box) -> (r: u32)
+  ensures r == b.size
+{
+  return b.size;
+}
+
+fn main() {
+  let b = Box { size: 7 };
+  print(size(b), " ", b.size);
+}
