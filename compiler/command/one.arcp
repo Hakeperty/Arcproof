@@ -375,7 +375,8 @@ fn e_add_private_twice(errors: [u64], all: [u8], items: [u64]) -> (r: [u64; erro
   return r;
 }
 
-// Is the token at tk where a function is made or called: a name with `(` behind it, and no `.` or `::` in front of it?
+// Can the token at tk be where a function is made or called: a name with `(` behind it, and no `.` or `::` in front of it? (A case
+// of an enum is found by e_is_inside_type.)
 fn e_called_at(t: [u8], toks: [u64], tk: u64) -> (r: bool) {
   if tk >= 1000000000000 or 3 * tk + 5 >= toks.len { return false; }
   let open = toks[3 * tk + 4];
@@ -408,7 +409,7 @@ fn e_in_part(parts: [u64], place: u64) -> (r: u64) {
 }
 
 // For each token 0, or 1 + the token that stands for the name of a `private fn` there, for the type checker (types/types.arcp). Only
-// where a function is made or called does the name of a `private fn` of the same file mean that function, so only there a token gets
+// where a function is made or called (and not in a type) does the name of a `private fn` of the same file mean that function, so only there a token gets
 // one, and the first of them in that file stands for all. No token of another file gets it, so there the name means another function
 // or none, and two files can each have a `private fn` with this name.
 fn e_private_names(t: [u8], toks: [u64], last: u64, parts: [u64], items: [u64], old: [u64]) -> (r: [u64; old.len]) {
@@ -423,7 +424,9 @@ fn e_private_names(t: [u8], toks: [u64], last: u64, parts: [u64], items: [u64], 
       let to = toks[3 * tk + 2];
       if e_find_private(t, items, 0, from, to) != 0 {
         let part = e_in_part(parts, from);
-        let q = if part != 0 { e_find_private(t, items, part, from, to) } else { 0 };
+        // A case of an enum with fields, `enum T { square(u32) }`, has `(` behind it too.
+        let inside = part != 0 and e_is_inside_type(t, from, to, e_cell(parts, part, E_P_FROM), e_cell(parts, part, E_P_TO));
+        let q = if part != 0 and not inside { e_find_private(t, items, part, from, to) } else { 0 };
         if q != 0 and q < first.len {
           if first[q] == 0 { first[q] = tk + 1; }
           r[tk] = first[q];
