@@ -125,5 +125,7 @@ Questions and help: [arcflare.owner@gmail.com](mailto:arcflare.owner@gmail.com).
 
 ## Licence
 
-ArcProof is free to use, also at work, and the programs that you write in it are yours. It is not open source: the compiler may
-not be sold or shared as your own. See [LICENSE](LICENSE).
+ArcProof is open source under the MIT licence: the compiler, the library, the tools and the documentation may be used, changed and
+shared by anyone, also at work and in programs that are sold. The programs that you write in ArcProof are yours. See [LICENSE](LICENSE).
+
+That a program is proven means that it keeps its written contract, as SPEC.md describes, not that the contract is what you wanted.
