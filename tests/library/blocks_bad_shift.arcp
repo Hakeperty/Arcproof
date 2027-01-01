@@ -1,0 +1,12 @@
+// expect: refused AP0303
+// Rows come down by one, not by two.
+use "library/blocks.arcp";
+
+fn two(mut board: [u8])
+  requires board.len == BLOCKS_CELLS
+  ensures board[195] == old(board)[175]
+{
+  blocks_clear_row(mut board, 19);
+}
+
+fn main() { }

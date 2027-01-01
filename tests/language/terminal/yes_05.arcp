@@ -1,0 +1,7 @@
+// expect: proven
+fn must(b: bool) -> (r: bool) requires b { return b; }
+fn keys(mut d: [u8], until: i64) -> (n: i64) ensures -4095 <= n and n <= d.len { let n = read_input(mut d, until); return n; }
+fn main(until: i64, k: u8) {
+  let mut t = [0u8; 4]; let mut u = [7u8; 4]; let mut n = 0; let mut m = 0;
+  let a = raw_terminal(k > 3); let b = raw_terminal(false); let x = must(a <= 0 and b <= 0 and a + b >= -8190);
+}

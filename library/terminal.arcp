@@ -1,0 +1,203 @@
+// For programs in a terminal, such as games: which key came, the escape codes that move the cursor and give colours, and the clock in
+// milliseconds. The keys themselves come with the built-ins `raw_terminal` and `read_input` (see SPEC.md, "The terminal").
+//
+// The escape codes are written into an array of bytes as write.arcp does, so that a whole picture can be printed at once:
+//   let mut end = term_home(mut screen, 0);   end = term_color(mut screen, end, 2);   print(screen[0..end]);
+// Each gives the place behind what it wrote. When the array is full the rest is left out and that place is its length, and what is in
+// front of `at` and behind the end stays as it was.
+
+use "write.arcp";
+
+// A key that is no byte: the arrows.
+const TERM_NONE: u64 = 0;
+const TERM_UP: u64 = 1000;
+const TERM_DOWN: u64 = 1001;
+const TERM_RIGHT: u64 = 1002;
+const TERM_LEFT: u64 = 1003;
+
+// A key, and how many bytes it took.
+struct TermKey {
+  code: u64,
+  size: u64,
+}
+  invariant code <= 1003 and size <= 3
+
+// Are keys[at..at + 3] the bytes of an arrow: 27 91 and then 65 up, 66 down, 67 right or 68 left?
+fn term_is_arrow(keys: [u8], at: u64, got: u64) -> (r: bool)
+  requires got <= keys.len
+  = at < got and got - at >= 3 and keys[at] == 27 and keys[at + 1] == 91 and keys[at + 2] >= 65 and keys[at + 2] <= 68;
+
+// The key that starts at keys[at], of the bytes keys[at..got] that came. An arrow has 3 bytes and the code TERM_UP, TERM_DOWN, TERM_RIGHT
+// or TERM_LEFT. Any other byte is a key of its own, with the byte as its code: 113 for q, 32 for the space, 3 for Ctrl+C, 27 for Esc.
+// When nothing is left, the code is TERM_NONE and the size 0.
+fn term_key(keys: [u8], at: u64, got: u64) -> (k: TermKey)
+  requires got <= keys.len
+  ensures at >= got implies k.code == TERM_NONE and k.size == 0
+  ensures at < got implies 1 <= k.size and at + k.size <= got
+  ensures term_is_arrow(keys, at, got) implies k.size == 3 and k.code == TERM_UP + keys[at + 2] - 65
+  ensures (at < got and not term_is_arrow(keys, at, got)) implies k.size == 1 and k.code == keys[at]
+{
+  if at >= got { return TermKey { code: TERM_NONE, size: 0 }; }
+  if term_is_arrow(keys, at, got) { return TermKey { code: TERM_UP + keys[at + 2] as u64 - 65, size: 3 }; }
+  return TermKey { code: keys[at] as u64, size: 1 };
+}
+
+// Escape and [, which every code starts with.
+fn term_start(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 2 <= out.len implies end == at + 2 and out[at] == 27 and out[at + 1] == 91
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let a = put_byte(mut out, at, 27);
+  let b = put_byte(mut out, a, 91);
+  return b;
+}
+
+// Escape, [ and then the bytes of `w`.
+fn term_code(mut out: [u8], at: u64, w: [u8]) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 2 + w.len <= out.len implies end == at + 2 + w.len and out[at] == 27 and out[at + 1] == 91
+  ensures at + 2 + w.len <= out.len implies forall i in 0..w.len: out[at + 2 + i] == w[i]
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let b = term_start(mut out, at);
+  let c = put_text(mut out, b, w);
+  return c;
+}
+
+// The cursor to the top left corner.
+fn term_home(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 3 <= out.len implies end == at + 3 and out[at] == 27 and out[at + 1] == 91 and out[at + 2] == 72
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return term_code(mut out, at, "H");
+}
+
+// All of the screen empty.
+fn term_clear(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 4 <= out.len implies end == at + 4 and out[at] == 27 and out[at + 1] == 91 and out[at + 2] == 50 and out[at + 3] == 74
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return term_code(mut out, at, "2J");
+}
+
+// The rest of the line from the cursor on empty.
+fn term_erase_line(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 3 <= out.len implies end == at + 3 and out[at] == 27 and out[at + 1] == 91 and out[at + 2] == 75
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return term_code(mut out, at, "K");
+}
+
+// The cursor to a row and a column, both counted from 1.
+fn term_move(mut out: [u8], at: u64, row: u64, column: u64) -> (end: u64)
+  requires at <= out.len and 1 <= row and row <= 9999 and 1 <= column and column <= 9999
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let a = term_start(mut out, at);
+  let b = put_least(mut out, a, row, 1);
+  let c = put_byte(mut out, b, 59);
+  let d = put_least(mut out, c, column, 1);
+  let e = put_byte(mut out, d, 72);
+  return e;
+}
+
+// Escape [ n m for a number n from 0 to 99: a colour or the plain way of writing.
+fn term_style(mut out: [u8], at: u64, n: u64) -> (end: u64)
+  requires at <= out.len and n <= 99
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let a = term_start(mut out, at);
+  let b = put_least(mut out, a, n, 1);
+  let c = put_byte(mut out, b, 109);
+  return c;
+}
+
+// The colour of the letters from here on: 0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 white.
+fn term_color(mut out: [u8], at: u64, color: u64) -> (end: u64)
+  requires at <= out.len and color < 8
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return term_style(mut out, at, 30 + color);
+}
+
+// The colour behind the letters from here on, with the same numbers.
+fn term_back(mut out: [u8], at: u64, color: u64) -> (end: u64)
+  requires at <= out.len and color < 8
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return term_style(mut out, at, 40 + color);
+}
+
+// Plain letters from here on, as the terminal has them.
+fn term_plain(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 4 <= out.len implies end == at + 4 and out[at] == 27 and out[at + 1] == 91 and out[at + 2] == 48 and out[at + 3] == 109
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return term_code(mut out, at, "0m");
+}
+
+// The cursor is not shown.
+fn term_hide(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 6 <= out.len implies end == at + 6 and out[at + 5] == 108
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return term_code(mut out, at, "?25l");
+}
+
+// The cursor is shown again.
+fn term_show(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures at + 6 <= out.len implies end == at + 6 and out[at + 5] == 104
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return term_code(mut out, at, "?25h");
+}
+
+// Milliseconds on the clock that only goes forward. It counts from some moment before the program started, not from a date.
+fn term_now_ms() -> (ms: i64)
+  ensures ms >= 0
+{
+  let now = wait_until(0);
+  return now / 1_000_000;
+}
+
+// Waits so many milliseconds, from 0 to one minute, and gives the clock in milliseconds after that.
+fn term_sleep_ms(ms: i64) -> (now: i64)
+  requires 0 <= ms and ms <= 60_000
+  ensures now >= 0
+{
+  let start = wait_until(0);
+  if start > 9_000_000_000_000_000_000 { return start / 1_000_000; }
+  let then = wait_until(start + ms * 1_000_000);
+  return then / 1_000_000;
+}

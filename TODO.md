@@ -77,6 +77,7 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] Programs of more than one file, and a library
 - [x] Talking to other programs of the same computer (`connect`, `send_bytes`, `receive_bytes`), and a clock (`wait_until`)
 - [x] Starting another program (`start_program`)
+- [x] A terminal for games: `raw_terminal` (put back by itself at the end and after a signal) and `read_input` (keys that do not wait, or wait until a time)
 - [x] Structs, enums, `match`
 - [x] Arrays of structs of numbers and `bool`
 - [x] Arrays of enums and of structs with an `invariant`: their rules hold for every element, and are proven wherever an array goes into a function, comes out of one with `mut` or goes around in a loop
@@ -97,6 +98,8 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] `vector` (a list of numbers that grows), `builder` (putting a text together), `queue` and `heap`; `time` now proves its round trip and the exact bytes of HTTP dates
 - [x] `table` (a table that finds a name), `bitset`, `sort_search`, `utf8`, `hex`, `base64`, `path`, `args`, `csv`, `format`, `lines`, `log`, `search_text`, `regex`, `dns`, `websocket`, `form`, `html`, `number`, `graph`, `sets`, `compare`
 - [x] `ranges`, `boxes` (collisions), `tiles` (flood fill, shortest ways), `motion` (physics steps), `sorted_map`, `wrap` (word wrap)
+- [x] `terminal` (keys, escape codes, the clock in milliseconds) and `blocks` (the proven rules of a game of falling blocks), with the game in `examples/blocks.arcp`
+- [ ] Games: the size of the terminal, the mouse, sound, a window (X11, Wayland)
 - [ ] Whole numbers of any size, for all programs. The compiler has its own
 - [x] A table that finds a name
 - [ ] A list of texts

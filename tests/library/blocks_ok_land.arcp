@@ -1,0 +1,12 @@
+// expect: proven
+// A piece that fits never lands on a cell that is taken, so such a cell keeps its colour.
+use "library/blocks.arcp";
+
+fn keeps(mut board: [u8], p: Piece)
+  requires board.len == BLOCKS_CELLS and blocks_fits(board, p) and board[0] == 9 and board[199] == 4
+  ensures board[0] == 9 and board[199] == 4
+{
+  blocks_land(mut board, p);
+}
+
+fn main() { }

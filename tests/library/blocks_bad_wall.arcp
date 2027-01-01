@@ -1,0 +1,13 @@
+// expect: refused AP0303
+// A wall or another piece can stop a move, so the piece does not always go left.
+use "library/blocks.arcp";
+
+fn left(board: [u8], p: Piece) -> (r: Piece)
+  requires board.len == BLOCKS_CELLS and blocks_fits(board, p)
+  ensures r.x == p.x - 1
+{
+  let q = blocks_move(board, p, -1, 0);
+  return q;
+}
+
+fn main() { }

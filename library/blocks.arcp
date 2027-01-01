@@ -1,0 +1,431 @@
+// Falling blocks: the board and the rules of a game in which shapes of 4 cells fall, turn and land, and full rows go away.
+//
+// A board has 10 columns and 20 rows, one byte for each cell, row by row from the top: cell (x, y) is board[y * 10 + x]. 0 is empty,
+// 1 to 7 the colour of a shape that landed there. A shape is one of 7 kinds, I O T S Z J L, in one of 4 turns. Its 4 cells stand in a box
+// of 4 by 4 cells whose top left corner is at (x, y); x can be below 0 when the box sticks out on the left.
+//
+// What is proven: nothing is ever written outside the board; a piece that moves or turns still fits; landing changes only the 4 cells of
+// the piece; a full row goes away and every row above it comes down by exactly one row; the score and the lines only grow; and a game
+// that is not over always has a piece that fits. That after a landing no full row is left is tested, not proven: a contract cannot say
+// "every row has an empty cell" yet.
+
+use "write.arcp";
+
+const BLOCKS_W: u64 = 10;
+const BLOCKS_H: u64 = 20;
+const BLOCKS_CELLS: u64 = 200;
+const BLOCKS_MOST: u64 = 999_999_999;
+
+// What a key or the clock asks for.
+const BLOCKS_LEFT: u64 = 1;
+const BLOCKS_RIGHT: u64 = 2;
+const BLOCKS_TURN: u64 = 3;
+const BLOCKS_DOWN: u64 = 4;
+const BLOCKS_DROP: u64 = 5;
+const BLOCKS_FALL: u64 = 6;
+
+// For kind k, turn t and cell c, BLOCKS_DX[16 * k + 4 * t + c] is the column of that cell in its box, and BLOCKS_DY its row, both 0 to 3.
+// Turn t + 1 is turn t a quarter to the right.
+const BLOCKS_DX: [u8; 112] = [0, 1, 2, 3, 2, 2, 2, 2, 0, 1, 2, 3, 1, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 0, 1,
+  2, 1, 1, 2, 1, 0, 1, 2, 1, 1, 0, 1, 1, 1, 2, 0, 1, 1, 1, 2, 2, 1, 2, 0, 1, 0, 0, 1, 1, 0, 1, 1, 2, 2, 1, 2, 1, 0, 1, 1, 2, 1, 0, 1,
+  0, 0, 0, 1, 2, 1, 2, 1, 1, 0, 1, 2, 2, 1, 1, 0, 1, 2, 0, 1, 2, 1, 1, 1, 2, 0, 1, 2, 0, 0, 1, 1, 1];
+const BLOCKS_DY: [u8; 112] = [1, 1, 1, 1, 0, 1, 2, 3, 2, 2, 2, 2, 0, 1, 2, 3, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1,
+  1, 0, 1, 1, 2, 1, 1, 1, 2, 0, 1, 1, 2, 0, 0, 1, 1, 0, 1, 1, 2, 1, 1, 2, 2, 0, 1, 1, 2, 0, 0, 1, 1, 0, 1, 1, 2, 1, 1, 2, 2, 0, 1, 1,
+  2, 0, 1, 1, 1, 0, 0, 1, 2, 1, 1, 1, 2, 0, 1, 2, 2, 0, 1, 1, 1, 0, 1, 2, 2, 1, 1, 1, 2, 0, 0, 1, 2];
+
+// The letters of the kinds, for a board as text.
+const BLOCKS_LETTERS = "IOTSZJL";
+
+struct Piece {
+  kind: u64,
+  turn: u64,
+  x: i64,
+  y: i64,
+}
+  invariant kind < 7 and turn < 4 and -8 <= x and x <= 16 and -8 <= y and y <= 24
+
+struct Game {
+  piece: Piece,
+  next: u64,
+  score: u64,
+  lines: u64,
+  level: u64,
+  over: bool,
+  seed: u64,
+}
+  invariant next < 7 and score <= BLOCKS_MOST and lines <= BLOCKS_MOST and 1 <= level and level <= 20 and seed < 2147483648
+
+// Where cell c (0 to 3) of the piece is on the board: its column and its row.
+fn blocks_cx(p: Piece, c: u64) -> (r: i64)
+  requires p.kind < 7 and p.turn < 4 and c < 4
+  = p.x + BLOCKS_DX[16 * p.kind + 4 * p.turn + c] as i64;
+
+fn blocks_cy(p: Piece, c: u64) -> (r: i64)
+  requires p.kind < 7 and p.turn < 4 and c < 4
+  = p.y + BLOCKS_DY[16 * p.kind + 4 * p.turn + c] as i64;
+
+// Is (x, y) a cell of the board, and empty?
+fn blocks_free(board: [u8], x: i64, y: i64) -> (r: bool)
+  requires board.len == BLOCKS_CELLS
+  = 0 <= x and x < 10 and 0 <= y and y < 20 and board[(y * 10 + x) as u64] == 0;
+
+// Does the piece fit: are its 4 cells on the board, and empty? (Of a piece in a program kind < 7 and turn < 4 are always true; a contract
+// can also ask about other numbers.)
+fn blocks_fits(board: [u8], p: Piece) -> (r: bool)
+  requires board.len == BLOCKS_CELLS
+  = p.kind < 7 and p.turn < 4 and blocks_free(board, blocks_cx(p, 0), blocks_cy(p, 0)) and blocks_free(board, blocks_cx(p, 1), blocks_cy(p, 1))
+    and blocks_free(board, blocks_cx(p, 2), blocks_cy(p, 2)) and blocks_free(board, blocks_cx(p, 3), blocks_cy(p, 3));
+
+// Is cell c of the piece on the board?
+fn blocks_on(p: Piece, c: u64) -> (r: bool)
+  requires p.kind < 7 and p.turn < 4 and c < 4
+  = 0 <= blocks_cx(p, c) and blocks_cx(p, c) < 10 and 0 <= blocks_cy(p, c) and blocks_cy(p, c) < 20;
+
+// The place in the board of cell c of the piece when it is on the board, and otherwise 0.
+fn blocks_at(p: Piece, c: u64) -> (r: u64)
+  requires p.kind < 7 and p.turn < 4 and c < 4
+  ensures r < BLOCKS_CELLS
+  = if blocks_on(p, c) { (blocks_cy(p, c) * 10 + blocks_cx(p, c)) as u64 } else { 0 };
+
+// The piece lands: its 4 cells get its colour, kind + 1. No other cell changes.
+fn blocks_land(mut board: [u8], p: Piece)
+  requires board.len == BLOCKS_CELLS and blocks_fits(board, p)
+  ensures board[blocks_at(p, 0)] == p.kind + 1 and board[blocks_at(p, 1)] == p.kind + 1
+  ensures board[blocks_at(p, 2)] == p.kind + 1 and board[blocks_at(p, 3)] == p.kind + 1
+  ensures forall i in 0..BLOCKS_CELLS: (i != blocks_at(p, 0) and i != blocks_at(p, 1) and i != blocks_at(p, 2) and i != blocks_at(p, 3))
+    implies board[i] == old(board)[i]
+{
+  let colour = (p.kind + 1) as u8;
+  board[blocks_at(p, 0)] = colour;
+  board[blocks_at(p, 1)] = colour;
+  board[blocks_at(p, 2)] = colour;
+  board[blocks_at(p, 3)] = colour;
+}
+
+// Is row y full?
+fn blocks_full(board: [u8], y: u64) -> (r: bool)
+  requires board.len == BLOCKS_CELLS and y < BLOCKS_H
+  ensures r == (forall c in 0..BLOCKS_W: board[y * BLOCKS_W + c] != 0)
+{
+  let mut c: u64 = 0;
+  while c < BLOCKS_W
+    invariant c <= BLOCKS_W
+    invariant forall j in 0..c: board[y * BLOCKS_W + j] != 0
+    decreases BLOCKS_W - c
+  {
+    if board[y * BLOCKS_W + c] == 0 { return false; }
+    c += 1;
+  }
+  return true;
+}
+
+// Row y goes away: every row above it comes down by one, and the top row is empty. The rows below it stay as they were.
+fn blocks_clear_row(mut board: [u8], y: u64)
+  requires board.len == BLOCKS_CELLS and y < BLOCKS_H
+  ensures forall i in 0..BLOCKS_W: board[i] == 0
+  ensures forall i in BLOCKS_W..(y + 1) * BLOCKS_W: board[i] == old(board)[i - BLOCKS_W]
+  ensures forall i in (y + 1) * BLOCKS_W..BLOCKS_CELLS: board[i] == old(board)[i]
+{
+  let end = (y + 1) * BLOCKS_W;
+  let mut i = end;
+  while i > BLOCKS_W
+    invariant BLOCKS_W <= i and i <= end
+    invariant forall j in 0..i: board[j] == old(board)[j]
+    invariant forall j in i..end: board[j] == old(board)[j - BLOCKS_W]
+    invariant forall j in end..BLOCKS_CELLS: board[j] == old(board)[j]
+    decreases i
+  {
+    i -= 1;
+    board[i] = board[i - BLOCKS_W];
+  }
+  let mut c: u64 = 0;
+  while c < BLOCKS_W
+    invariant c <= BLOCKS_W
+    invariant forall j in 0..c: board[j] == 0
+    invariant forall j in BLOCKS_W..end: board[j] == old(board)[j - BLOCKS_W]
+    invariant forall j in end..BLOCKS_CELLS: board[j] == old(board)[j]
+    decreases BLOCKS_W - c
+  {
+    board[c] = 0;
+    c += 1;
+  }
+}
+
+// All full rows go away, from the bottom up, each as blocks_clear_row says. How many went.
+fn blocks_clear_full(mut board: [u8]) -> (count: u64)
+  requires board.len == BLOCKS_CELLS
+  ensures count <= BLOCKS_H
+{
+  let mut y = BLOCKS_H;
+  let mut count: u64 = 0;
+  while y > 0 and count < BLOCKS_H
+    invariant y <= BLOCKS_H and count <= BLOCKS_H
+    decreases y + BLOCKS_H - count
+  {
+    let full = blocks_full(board, y - 1);
+    if full {
+      blocks_clear_row(mut board, y - 1);
+      count += 1;
+    } else {
+      y -= 1;
+    }
+  }
+  return count;
+}
+
+// Points for rows that went away at once: 100, 300, 500 or 800, times the level.
+fn blocks_points(count: u64, level: u64) -> (r: u64)
+  requires count <= BLOCKS_H and level <= 20
+  ensures r <= 16000
+  = (if count == 0 { 0 } else if count == 1 { 100 } else if count == 2 { 300 } else if count == 3 { 500 } else { 800 }) * level;
+
+// The score with more points, but never above BLOCKS_MOST.
+fn blocks_add(score: u64, more: u64) -> (r: u64)
+  requires score <= BLOCKS_MOST
+  ensures score <= r and r <= BLOCKS_MOST
+  = if more <= BLOCKS_MOST - score { score + more } else { BLOCKS_MOST };
+
+// The level after so many rows: 1 more for each 10, at most 20.
+fn blocks_level(lines: u64) -> (r: u64)
+  ensures 1 <= r and r <= 20
+  = if lines >= 190 { 20 } else { 1 + lines / 10 };
+
+// How many milliseconds the piece waits before it falls one row: 800 at level 1, 50 less at each level, and 100 from level 15 on.
+fn blocks_wait_ms(level: u64) -> (r: i64)
+  requires 1 <= level and level <= 20
+  ensures 100 <= r and r <= 800
+  = if level >= 15 { 100 } else { 800 - 50 * (level as i64 - 1) };
+
+// The next number of a simple random row (a linear congruential generator, the same for the same seed).
+fn blocks_random(seed: u64) -> (r: u64)
+  requires seed < 2147483648
+  ensures r < 2147483648
+  = (seed * 1103515245 + 12345) % 2147483648;
+
+// The kind that a seed stands for.
+fn blocks_kind(seed: u64) -> (r: u64)
+  ensures r < 7
+  = seed / 65536 % 7;
+
+// A new piece at the top, in the middle.
+fn blocks_spawn(kind: u64) -> (p: Piece)
+  requires kind < 7
+  = Piece { kind: kind, turn: 0, x: 3, y: 0 };
+
+// Every cell empty.
+fn blocks_empty(mut board: [u8])
+  requires board.len == BLOCKS_CELLS
+  ensures forall i in 0..BLOCKS_CELLS: board[i] == 0
+{
+  let mut i: u64 = 0;
+  while i < BLOCKS_CELLS
+    invariant i <= BLOCKS_CELLS
+    invariant forall j in 0..i: board[j] == 0
+    decreases BLOCKS_CELLS - i
+  {
+    board[i] = 0;
+    i += 1;
+  }
+}
+
+// A new game on an empty board. Its first piece always fits there, which is tested, not proven.
+fn blocks_start(mut board: [u8], seed: u64) -> (g: Game)
+  requires board.len == BLOCKS_CELLS and seed < 2147483648
+  ensures forall i in 0..BLOCKS_CELLS: board[i] == 0
+  ensures not g.over implies blocks_fits(board, g.piece)
+  ensures g.score == 0 and g.lines == 0 and g.level == 1
+{
+  blocks_empty(mut board);
+  let first = blocks_random(seed);
+  let second = blocks_random(first);
+  let p = blocks_spawn(blocks_kind(first));
+  let fits = blocks_fits(board, p);
+  return Game { piece: p, next: blocks_kind(second), score: 0, lines: 0, level: 1, over: not fits, seed: second };
+}
+
+// The piece moved by dx columns and dy rows when it fits there; otherwise as it was.
+fn blocks_move(board: [u8], p: Piece, dx: i64, dy: i64) -> (r: Piece)
+  requires board.len == BLOCKS_CELLS and -1 <= dx and dx <= 1 and 0 <= dy and dy <= 1
+  ensures blocks_fits(board, p) implies blocks_fits(board, r)
+  ensures r == p or (r.kind == p.kind and r.turn == p.turn and r.x == p.x + dx and r.y == p.y + dy and blocks_fits(board, r))
+{
+  if p.x + dx < -8 or p.x + dx > 16 or p.y + dy > 24 { return p; }
+  let q = Piece { kind: p.kind, turn: p.turn, x: p.x + dx, y: p.y + dy };
+  if blocks_fits(board, q) { return q; }
+  return p;
+}
+
+// The piece turned a quarter to the right when it fits there, or else one column to the left or to the right of that, as a wall or
+// another piece pushes it; otherwise as it was.
+fn blocks_turn(board: [u8], p: Piece) -> (r: Piece)
+  requires board.len == BLOCKS_CELLS
+  ensures blocks_fits(board, p) implies blocks_fits(board, r)
+  ensures r == p or (r.kind == p.kind and blocks_fits(board, r))
+{
+  let turn = (p.turn + 1) % 4;
+  let q = Piece { kind: p.kind, turn: turn, x: p.x, y: p.y };
+  if blocks_fits(board, q) { return q; }
+  if p.x > -8 {
+    let left = Piece { kind: p.kind, turn: turn, x: p.x - 1, y: p.y };
+    if blocks_fits(board, left) { return left; }
+  }
+  if p.x < 16 {
+    let right = Piece { kind: p.kind, turn: turn, x: p.x + 1, y: p.y };
+    if blocks_fits(board, right) { return right; }
+  }
+  return p;
+}
+
+// The piece lands, full rows go away, the score, the rows and the level grow, and the next piece comes. When it does not fit, the game
+// is over.
+fn blocks_next(mut board: [u8], g: Game, bonus: u64) -> (r: Game)
+  requires board.len == BLOCKS_CELLS and blocks_fits(board, g.piece) and bonus <= 100
+  ensures r.score >= g.score and r.lines >= g.lines
+  ensures not r.over implies blocks_fits(board, r.piece)
+{
+  blocks_land(mut board, g.piece);
+  let count = blocks_clear_full(mut board);
+  let lines = if count <= BLOCKS_MOST - g.lines { g.lines + count } else { BLOCKS_MOST };
+  let score = blocks_add(blocks_add(g.score, bonus), blocks_points(count, g.level));
+  let level = blocks_level(lines);
+  let seed = blocks_random(g.seed);
+  let p = blocks_spawn(g.next);
+  let fits = blocks_fits(board, p);
+  return Game { piece: p, next: blocks_kind(seed), score: score, lines: lines, level: level, over: not fits, seed: seed };
+}
+
+// The piece after it fell as far as it can.
+fn blocks_drop(board: [u8], p: Piece) -> (r: Piece)
+  requires board.len == BLOCKS_CELLS and blocks_fits(board, p)
+  ensures blocks_fits(board, r) and p.y <= r.y
+{
+  let mut q = p;
+  let mut steps: u64 = 0;
+  while steps < BLOCKS_H and q.y < 24
+    invariant steps <= BLOCKS_H and blocks_fits(board, q) and p.y <= q.y
+    decreases BLOCKS_H - steps
+  {
+    let down = Piece { kind: q.kind, turn: q.turn, x: q.x, y: q.y + 1 };
+    if blocks_fits(board, down) { q = down; steps += 1; } else { steps = BLOCKS_H; }
+  }
+  return q;
+}
+
+// BLOCKS_LEFT, BLOCKS_RIGHT or BLOCKS_TURN, in a game that is not over.
+fn blocks_shift(board: [u8], g: Game, what: u64) -> (r: Game)
+  requires board.len == BLOCKS_CELLS and blocks_fits(board, g.piece)
+  ensures r.score == g.score and r.lines == g.lines and not r.over and blocks_fits(board, r.piece)
+{
+  let mut q = g.piece;
+  if what == BLOCKS_LEFT { q = blocks_move(board, g.piece, -1, 0); }
+  else if what == BLOCKS_RIGHT { q = blocks_move(board, g.piece, 1, 0); }
+  else if what == BLOCKS_TURN { q = blocks_turn(board, g.piece); }
+  // It fits, as blocks_move and blocks_turn promise. Looking once more keeps this proof short.
+  if blocks_fits(board, q) {
+    return Game { piece: q, next: g.next, score: g.score, lines: g.lines, level: g.level, over: false, seed: g.seed };
+  }
+  return Game { piece: g.piece, next: g.next, score: g.score, lines: g.lines, level: g.level, over: false, seed: g.seed };
+}
+
+// BLOCKS_DOWN or BLOCKS_FALL, in a game that is not over.
+fn blocks_down(mut board: [u8], g: Game, what: u64) -> (r: Game)
+  requires board.len == BLOCKS_CELLS and blocks_fits(board, g.piece)
+  ensures r.score >= g.score and r.lines >= g.lines
+  ensures not r.over implies blocks_fits(board, r.piece)
+{
+  let q = blocks_move(board, g.piece, 0, 1);
+  if q.y != g.piece.y {
+    let more: u64 = if what == BLOCKS_DOWN { 1 } else { 0 };
+    return Game { piece: q, next: g.next, score: blocks_add(g.score, more), lines: g.lines, level: g.level, over: false, seed: g.seed };
+  }
+  let landed = blocks_next(mut board, g, 0);
+  return landed;
+}
+
+// BLOCKS_DROP, in a game that is not over.
+fn blocks_fall_all(mut board: [u8], g: Game) -> (r: Game)
+  requires board.len == BLOCKS_CELLS and blocks_fits(board, g.piece)
+  ensures r.score >= g.score and r.lines >= g.lines
+  ensures not r.over implies blocks_fits(board, r.piece)
+{
+  let q = blocks_drop(board, g.piece);
+  let fell = q.y - g.piece.y;
+  let bonus: u64 = if fell <= 50 { 2 * fell as u64 } else { 100 };
+  let dropped = Game { piece: q, next: g.next, score: g.score, lines: g.lines, level: g.level, over: false, seed: g.seed };
+  let landed = blocks_next(mut board, dropped, bonus);
+  return landed;
+}
+
+// What a key or the clock does: BLOCKS_LEFT, BLOCKS_RIGHT and BLOCKS_TURN move the piece when it fits; BLOCKS_DOWN and BLOCKS_FALL
+// take it one row down, or let it land when it cannot go further (BLOCKS_DOWN gives 1 point for the row); BLOCKS_DROP lets it fall as far
+// as it can and land, with 2 points for each row. Anything else changes nothing, and neither does anything in a game that is over.
+fn blocks_step(mut board: [u8], g: Game, what: u64) -> (r: Game)
+  requires board.len == BLOCKS_CELLS
+  requires not g.over implies blocks_fits(board, g.piece)
+  ensures r.score >= g.score and r.lines >= g.lines
+  ensures not r.over implies blocks_fits(board, r.piece)
+  ensures g.over implies r == g
+{
+  if g.over { return g; }
+  if what == BLOCKS_LEFT or what == BLOCKS_RIGHT or what == BLOCKS_TURN {
+    let shifted = blocks_shift(board, g, what);
+    return shifted;
+  }
+  if what == BLOCKS_DOWN or what == BLOCKS_FALL {
+    let down = blocks_down(mut board, g, what);
+    return down;
+  }
+  if what == BLOCKS_DROP {
+    let dropped = blocks_fall_all(mut board, g);
+    return dropped;
+  }
+  return g;
+}
+
+// Is cell (x, y) one of the 4 cells of the piece?
+fn blocks_covers(p: Piece, x: i64, y: i64) -> (r: bool)
+  requires p.kind < 7 and p.turn < 4
+  = (blocks_cx(p, 0) == x and blocks_cy(p, 0) == y) or (blocks_cx(p, 1) == x and blocks_cy(p, 1) == y)
+    or (blocks_cx(p, 2) == x and blocks_cy(p, 2) == y) or (blocks_cx(p, 3) == x and blocks_cy(p, 3) == y);
+
+// What cell (x, y) shows: 0 empty, 1 to 7 a piece that landed, and 8 the piece that falls, when the game is not over.
+fn blocks_cell(board: [u8], g: Game, x: u64, y: u64) -> (r: u8)
+  requires board.len == BLOCKS_CELLS and x < BLOCKS_W and y < BLOCKS_H
+  ensures r <= 8 or r == board[y * BLOCKS_W + x]
+{
+  if not g.over and blocks_covers(g.piece, x as i64, y as i64) { return 8; }
+  return board[y * BLOCKS_W + x];
+}
+
+// The board as text at out[at..]: a frame of + - and |, a row of 10 letters for each row of the board, and a line break behind each
+// line. `.` is an empty cell, `#` the piece that falls, and a landed cell the letter of its kind. 22 lines of 13 bytes.
+fn blocks_text(board: [u8], g: Game, mut out: [u8], at: u64) -> (end: u64)
+  requires board.len == BLOCKS_CELLS and at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+{
+  let mut p = put_text(mut out, at, "+----------+\n");
+  let mut y: u64 = 0;
+  while y < BLOCKS_H
+    invariant y <= BLOCKS_H and at <= p and p <= out.len
+    invariant forall i in 0..at: out[i] == old(out)[i]
+    decreases BLOCKS_H - y
+  {
+    p = put_byte(mut out, p, 124);
+    let mut x: u64 = 0;
+    while x < BLOCKS_W
+      invariant x <= BLOCKS_W and at <= p and p <= out.len
+      invariant forall i in 0..at: out[i] == old(out)[i]
+      decreases BLOCKS_W - x
+    {
+      let v = blocks_cell(board, g, x, y);
+      let c: u8 = if v == 0 { 46 } else if v == 8 { 35 } else if v <= 7 { BLOCKS_LETTERS[v - 1] } else { 63 };
+      p = put_byte(mut out, p, c);
+      x += 1;
+    }
+    p = put_text(mut out, p, "|\n");
+    y += 1;
+  }
+  p = put_text(mut out, p, "+----------+\n");
+  return p;
+}

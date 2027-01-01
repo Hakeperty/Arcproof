@@ -1,0 +1,8 @@
+// expect: refused AP0302
+// There are 20 rows: 0 to 19.
+use "library/blocks.arcp";
+
+fn main() {
+  let mut board = [0u8; 200];
+  blocks_clear_row(mut board, 20);
+}

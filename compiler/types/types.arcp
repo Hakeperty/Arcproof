@@ -84,7 +84,7 @@ const T_FUNCTION = 6; // for a name: the node of the function, or 0
 const T_LOST = 7;    // for a name: 1 a constant with an error, 2 a function with an error
 const T_BROKEN = 8;
 const T_MUTE = 9;    // for a line: the parser has an error there, so nothing more is said about it
-const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program, 6 connect, 7 send_bytes, 8 receive_bytes, 9 wait_until, 10 start_program, 11 shift_left, 12 shift_right, 13 bit_and, 14 bit_or, 15 bit_xor, 16 bit_not
+const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program, 6 connect, 7 send_bytes, 8 receive_bytes, 9 wait_until, 10 start_program, 11 shift_left, 12 shift_right, 13 bit_and, 14 bit_or, 15 bit_xor, 16 bit_not, 30 raw_terminal, 31 read_input
 const T_TYPE = 11;   // for a name: the node of the struct or enum, or 0
 const T_TABLES = 12;
 
@@ -713,6 +713,8 @@ const T_BIT_AND = "bit_and";
 const T_BIT_OR = "bit_or";
 const T_BIT_XOR = "bit_xor";
 const T_BIT_NOT = "bit_not";
+const T_RAW_TERMINAL = "raw_terminal";
+const T_READ_INPUT = "read_input";
 
 fn t_is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
   requires from <= to and to <= t.len
@@ -732,7 +734,7 @@ fn t_is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
 // What comes with the language and is written like a function.
 fn t_given(t: [u8], from: u64, to: u64) -> (r: u64)
   requires from <= to and to <= t.len
-  ensures r <= 16
+  ensures r <= 31
 {
   if t_is_word(t, from, to, T_READ_FILE) { return 1; }
   if t_is_word(t, from, to, T_WRITE_FILE) { return 2; }
@@ -750,6 +752,8 @@ fn t_given(t: [u8], from: u64, to: u64) -> (r: u64)
   if t_is_word(t, from, to, T_BIT_OR) { return 14; }
   if t_is_word(t, from, to, T_BIT_XOR) { return 15; }
   if t_is_word(t, from, to, T_BIT_NOT) { return 16; }
+  if t_is_word(t, from, to, T_RAW_TERMINAL) { return 30; }
+  if t_is_word(t, from, to, T_READ_INPUT) { return 31; }
   return 0;
 }
 
@@ -910,6 +914,7 @@ fn t_add_one(m: [u32], x: u64, many: u64, types: [u64; 5], t_changed: u64) -> (r
 //   receive_bytes: fn (c: i32, mut data: [u8]) -> (got: i64)
 //   wait_until: fn (time: i64) -> (now: i64)
 //   start_program: fn (data: [u8], n: u64, from: u64) -> (failed: i64), behind the contracts of the others
+//   raw_terminal: fn (on: bool) -> (ok: i64), and read_input: fn (mut data: [u8], until: i64) -> (got: i64), behind its contract
 fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   requires x <= T_NODES
 {
@@ -922,6 +927,8 @@ fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   r = t_add_one(r, x + 25, 2, [4, second, 5, 0, 0], 1);
   r = t_add_one(r, x + 32, 1, [5, 5, 0, 0, 0], 5);
   r = t_add_one(r, x + 93, 3, [first, 9, 9, 5, 0], 5);
+  r = t_add_one(r, x + 116, 1, [1, 5, 0, 0, 0], 5);
+  r = t_add_one(r, x + 130, 2, [first, 5, 5, 0, 0], 0);
   let count = t_get(r, T_TOKEN_COUNT);
   let mut i: u64 = 0;
   while i < count
@@ -935,6 +942,8 @@ fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
     if g == 8 { r = t_tput(r, T_FUNCTION, i, x + 31); }
     if g == 9 { r = t_tput(r, T_FUNCTION, i, x + 36); }
     if g == 10 { r = t_tput(r, T_FUNCTION, i, x + 101); }
+    if g == 30 { r = t_tput(r, T_FUNCTION, i, x + 120); }
+    if g == 31 { r = t_tput(r, T_FUNCTION, i, x + 136); }
     i += 1;
   }
   return r;

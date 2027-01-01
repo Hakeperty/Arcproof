@@ -1,0 +1,3 @@
+// expect: refused AP0205
+fn f(b: bool) -> (r: i64) ensures r == raw_terminal(b) { return 0; }
+fn main() { }

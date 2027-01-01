@@ -1,0 +1,13 @@
+// expect: refused AP0303
+// A step can end the game: when the next piece does not fit.
+use "library/blocks.arcp";
+
+fn never(mut board: [u8], g: Game) -> (r: Game)
+  requires board.len == BLOCKS_CELLS and not g.over and blocks_fits(board, g.piece)
+  ensures not r.over
+{
+  let h = blocks_step(mut board, g, BLOCKS_DROP);
+  return h;
+}
+
+fn main() { }

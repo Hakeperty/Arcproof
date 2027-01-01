@@ -1,0 +1,91 @@
+// The rules of library/blocks.arcp without a terminal: a fixed list of keys, and the board as text after them.
+use "library/write.arcp";
+use "library/blocks.arcp";
+
+// The board as text, and a line with the score, the rows that went, the level and whether the game is over.
+fn show(mut out: [u8], board: [u8], g: Game) -> (end: u64)
+  requires board.len == BLOCKS_CELLS
+  ensures end <= out.len
+{
+  let mut p = blocks_text(board, g, mut out, 0);
+  p = put_text(mut out, p, "score ");
+  p = put_number(mut out, p, g.score as i64);
+  p = put_text(mut out, p, " lines ");
+  p = put_number(mut out, p, g.lines as i64);
+  p = put_text(mut out, p, " level ");
+  p = put_number(mut out, p, g.level as i64);
+  p = put_text(mut out, p, if g.over { " over" } else { " play" });
+  return p;
+}
+
+// Every step in `keys`, one after the other.
+fn play(mut board: [u8], g: Game, keys: [u64]) -> (r: Game)
+  requires board.len == BLOCKS_CELLS
+  requires not g.over implies blocks_fits(board, g.piece)
+  ensures not r.over implies blocks_fits(board, r.piece)
+  ensures r.score >= g.score and r.lines >= g.lines
+{
+  let mut h = g;
+  let mut i: u64 = 0;
+  while i < keys.len
+    invariant i <= keys.len
+    invariant not h.over implies blocks_fits(board, h.piece)
+    invariant h.score >= g.score and h.lines >= g.lines
+    decreases keys.len - i
+  {
+    h = blocks_step(mut board, h, keys[i]);
+    i += 1;
+  }
+  return h;
+}
+
+fn main() {
+  let mut out = [0u8; 400];
+  let mut e: u64 = 0;
+  // A game from a fixed seed: the same pieces each time.
+  let mut board = [0u8; 200];
+  let mut g = blocks_start(mut board, 12345);
+  e = show(mut out, board, g);
+  print(out[0..e]);
+  // Left twice and drop, turn and drop at the right wall, a few pieces straight down, and the clock.
+  g = play(mut board, g, [1, 1, 5, 3, 2, 2, 2, 2, 5, 5, 3, 3, 1, 5, 4, 4, 6, 6, 5, 2, 2, 5, 1, 1, 1, 1, 3, 5]);
+  e = show(mut out, board, g);
+  print(out[0..e]);
+
+  // Two rows that miss 4 cells in the middle, and then an I piece that falls twice: both rows go.
+  let mut rows = [0u8; 200];
+  let mut x: u64 = 0;
+  while x < BLOCKS_W
+    decreases BLOCKS_W - x
+  {
+    if x < 3 or x > 6 { rows[190 + x] = 2; rows[180 + x] = 3; }
+    x += 1;
+  }
+  let p = blocks_spawn(0);
+  let fits = blocks_fits(rows, p);
+  let mut h = Game { piece: p, next: 0, score: 0, lines: 0, level: 1, over: not fits, seed: 1 };
+  e = show(mut out, rows, h);
+  print(out[0..e]);
+  h = play(mut rows, h, [5]);
+  e = show(mut out, rows, h);
+  print(out[0..e]);
+  h = play(mut rows, h, [5]);
+  e = show(mut out, rows, h);
+  print(out[0..e]);
+
+  // A board full up to the top: the next piece does not fit, and the game is over. Then nothing changes any more.
+  let mut full = [0u8; 200];
+  let mut i: u64 = 20;
+  while i < BLOCKS_CELLS
+    decreases BLOCKS_CELLS - i
+  {
+    if i % BLOCKS_W != 0 { full[i] = 7; }
+    i += 1;
+  }
+  let q = blocks_spawn(1);
+  let fits_q = blocks_fits(full, q);
+  let mut k = Game { piece: q, next: 1, score: 5, lines: 0, level: 1, over: not fits_q, seed: 1 };
+  k = play(mut full, k, [5, 1, 3]);
+  e = show(mut out, full, k);
+  print(out[0..e]);
+}

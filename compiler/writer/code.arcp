@@ -51,7 +51,9 @@ const W_CONNECT_TO = 11;
 const W_TALK = 12;
 const W_WAIT_UNTIL = 13;
 const W_START_PROGRAM = 14;
-const W_FIRST = 15;
+const W_RAW_TERMINAL = 15;
+const W_READ_INPUT = 16;
+const W_FIRST = 17;
 
 // In the table of jumps in place of a label: here is a `ud2`, and no distance.
 const W_TRAP = W_LABELS;

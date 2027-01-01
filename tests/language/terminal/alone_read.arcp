@@ -1,0 +1,2 @@
+// expect: refused AP0116
+fn main() { let mut k = [0u8; 2]; let ok = raw_terminal(true); let x = 1 + read_input(mut k, 0); }

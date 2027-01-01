@@ -1,0 +1,12 @@
+// expect: refused AP0303
+// The top row does not stay when a row goes: it is empty after it.
+use "library/blocks.arcp";
+
+fn top(mut board: [u8])
+  requires board.len == BLOCKS_CELLS
+  ensures board[3] == old(board)[3]
+{
+  blocks_clear_row(mut board, 10);
+}
+
+fn main() { }

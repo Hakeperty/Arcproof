@@ -1,0 +1,19 @@
+// expect: proven
+struct Keys { count: i64, first: u8 }
+  invariant count >= 0
+
+fn look(mut d: [u8], until: i64) -> (k: Keys)
+  ensures k.count <= d.len
+{
+  let n = read_input(mut d, until);
+  if n > 0 { return Keys { count: n, first: d[0] }; }
+  return Keys { count: 0, first: 0 };
+}
+
+fn main() {
+  let mut t = [0u8; 8];
+  let ok = raw_terminal(true);
+  let k = look(mut t, 0);
+  let back = raw_terminal(false);
+  print(k.count <= 8, " ", ok <= 0, " ", back <= 0);
+}

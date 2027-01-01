@@ -91,6 +91,29 @@ fn w_talking(c: [u64], long: u64, w_most: u64, way: u64) -> (r: [u64; c.len])
   return r;
 }
 
+// The body of `raw_terminal` (way 8) and `read_input` (9). For `read_input` the first input is the array, and `long` is its length.
+fn w_terminal(c: [u64], long: u64, way: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if long > 2147483647 or way < 8 or way > 9 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  if way == 8 {
+    r = w_put4(r, 72, 139, 125, 16);  // mov rdi, [rbp + 16]: raw or back
+    r = w_call(r, W_RAW_TERMINAL);
+  } else {
+    r = w_put4(r, 72, 139, 117, 16);  // mov rsi, [rbp + 16]: the bytes
+    r = w_put4(r, 72, 139, 125, 24);  // mov rdi, [rbp + 24]: until when
+    r = w_put_length(r, 186, long);  // mov edx, n: all that fit
+    r = w_call(r, W_READ_INPUT);
+  }
+  r = w_leave(r);
+  return r;
+}
+
 // The body of `write_file` (way 0), `replace_file` (1) and `write_program` (2), for a path and data of these lengths.
 fn w_given(c: [u64], long: u64, w_most: u64, way: u64) -> (r: [u64; c.len])
   requires c.len >= W_CODE
@@ -199,8 +222,8 @@ fn w_text_input(c: [u64], long: u64) -> (r: [u64; c.len])
   return r;
 }
 
-// The routines that were needed.
-fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: bool, waits: bool, starts: bool) -> (r: [u64; c.len])
+// The routines that were needed. `raw`: the program calls `raw_terminal`, `keys`: it calls `read_input`.
+fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: bool, waits: bool, starts: bool, raw: bool, keys: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -208,7 +231,7 @@ fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: b
   if reads or writes or connects {
     r = w_copy_path(r);
   }
-  if reads or writes or connects or talks or waits or starts {
+  if reads or writes or connects or talks or waits or starts or raw or keys {
     r = w_system(r);
   }
   if reads {
@@ -227,15 +250,293 @@ fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: b
     r = w_wait_until_part(r);
   }
   if starts {
-    r = w_start_program_part(r);
+    r = w_start_program_part(r, raw);
   }
+  if raw {
+    r = w_raw_terminal_part(r);
+  }
+  if keys {
+    r = w_read_input_part(r);
+  }
+  return r;
+}
+
+// The signals after which the terminal is put back before they end the program: HUP, INT, QUIT, ILL (a check that failed), ABRT, BUS,
+// FPE, SEGV, PIPE and TERM.
+const W_SIGNALS: [u8; 10] = [1, 2, 3, 4, 6, 7, 8, 11, 13, 15];
+
+// The terminal at the standard input becomes raw when the lowest byte of rdi is not 0, and otherwise it is put back as it was. rax is
+// 0, or what went wrong, from -4095 to -1. Raw means: each key comes at once, without Enter, and is not shown (no ICANON and ECHO), also
+// Ctrl+C and the like, which then end nothing (no ISIG and IEXTEN), Ctrl+S and Ctrl+Q too (no IXON), and Enter as 13 (no ICRNL); a read
+// waits for 1 byte (VMIN 1, VTIME 0). What is printed is not changed. 48 bytes of memory keep the terminal as it was, in 36 bytes
+// (struct termios of Linux), and at 40 whether it is raw now. When it becomes raw, each of the signals above that would end the program
+// (it is not ignored and has no handler) gets a handler that puts the terminal back and then sends the same signal again, which now ends
+// the program as it would have. The end of `main` puts it back too.
+fn w_raw_terminal_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let back = r[1];
+  r = w_label(r);
+  let failed = r[1];
+  r = w_label(r);
+  let out = r[1];
+  r = w_label(r);
+  let handler = r[1];
+  r = w_label(r);
+  let restorer = r[1];
+  r = w_label(r);
+  let kept = w_next_place(r);
+  r = w_space(r, 48);
+  r = w_here(r, W_RAW_TERMINAL);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put4(r, 65, 82, 65, 83);
+  r = w_put4(r, 83, 85, 65, 84);
+  r = w_put4(r, 65, 85, 65, 86);
+  r = w_put2(r, 65, 87);  // push all of them
+  r = w_put4(r, 72, 131, 236, 112);  // sub rsp, 112: the raw terminal at [rsp], what a signal does at [rsp + 48], and did at [rsp + 80]
+  r = w_address(r, 3, kept);  // lea rbx, [memory]: the terminal as it was, and whether it is raw
+  r = w_put2(r, 49, 192);  // xor eax, eax
+  r = w_put3(r, 64, 132, 255);  // test dil, dil
+  r = w_to2(r, 15, 132, back);  // je back
+  r = w_put4(r, 72, 131, 123, 40);
+  r = w_put1(r, 0);  // cmp qword [rbx + 40], 0
+  r = w_to2(r, 15, 133, out);  // jne out: it is raw already
+  r = w_put2(r, 49, 255);  // xor edi, edi: the standard input
+  r = w_put4(r, 190, 1, 84, 0);
+  r = w_put1(r, 0);  // mov esi, 0x5401: TCGETS
+  r = w_put3(r, 72, 137, 218);  // mov rdx, rbx
+  r = w_put4(r, 184, 16, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 16: ioctl
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);  // js out: it is no terminal (-25), or something else went wrong
+  let mut k: u64 = 0;
+  while k < 5
+    invariant k <= 5
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases 5 - k
+  {
+    r = w_put4(r, 72, 139, 67, (8 * k) as u8);  // mov rax, [rbx + 8k]
+    r = w_put4(r, 72, 137, 68, 36);
+    r = w_put1(r, (8 * k) as u8);  // mov [rsp + 8k], rax
+    k = k + 1;
+  }
+  r = w_put3(r, 129, 36, 36);
+  r = w_put32(r, -1281);  // and dword [rsp], ~0x500: no IXON and ICRNL
+  r = w_put4(r, 129, 100, 36, 12);
+  r = w_put32(r, -32780);  // and dword [rsp + 12], ~0x800b: no ISIG, ICANON, ECHO and IEXTEN
+  r = w_put4(r, 102, 199, 68, 36);
+  r = w_put3(r, 22, 0, 1);  // mov word [rsp + 22], 0x100: VTIME 0, VMIN 1
+  // It counts as raw from here on, so that a signal puts it back whatever comes next.
+  r = w_put4(r, 72, 199, 67, 40);
+  r = w_put32(r, 1);  // mov qword [rbx + 40], 1
+  r = w_address_of_label(r, 0, handler);  // lea rax, [handler]
+  r = w_put4(r, 72, 137, 68, 36);
+  r = w_put1(r, 48);  // mov [rsp + 48], rax
+  r = w_put4(r, 184, 0, 0, 0);
+  r = w_put1(r, 132);  // mov eax, 0x84000000: SA_RESETHAND and SA_RESTORER
+  r = w_put4(r, 72, 137, 68, 36);
+  r = w_put1(r, 56);  // mov [rsp + 56], rax
+  r = w_address_of_label(r, 0, restorer);  // lea rax, [restorer]
+  r = w_put4(r, 72, 137, 68, 36);
+  r = w_put1(r, 64);  // mov [rsp + 64], rax
+  r = w_put2(r, 49, 192);  // xor eax, eax
+  r = w_put4(r, 72, 137, 68, 36);
+  r = w_put1(r, 72);  // mov [rsp + 72], rax: no other signal waits meanwhile
+  let mut j: u64 = 0;
+  while j < W_SIGNALS.len
+    invariant j <= W_SIGNALS.len
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases W_SIGNALS.len - j
+  {
+    let skip = r[1];
+    r = w_label(r);
+    r = w_put4(r, 72, 199, 68, 36);
+    r = w_put1(r, 80);
+    r = w_put32(r, 1);  // mov qword [rsp + 80], 1: as if it were ignored, when the system does not answer
+    r = w_put1(r, 191);
+    r = w_put32(r, W_SIGNALS[j] as i32);  // mov edi, the signal
+    r = w_put2(r, 49, 246);  // xor esi, esi: change nothing
+    r = w_put4(r, 72, 141, 84, 36);
+    r = w_put1(r, 80);  // lea rdx, [rsp + 80]: what it does now
+    r = w_put2(r, 65, 186);
+    r = w_put32(r, 8);  // mov r10d, 8
+    r = w_put1(r, 184);
+    r = w_put32(r, 13);  // mov eax, 13: rt_sigaction
+    r = w_put2(r, 15, 5);  // syscall
+    r = w_put4(r, 72, 131, 124, 36);
+    r = w_put2(r, 80, 0);  // cmp qword [rsp + 80], 0: it ends the program (SIG_DFL)?
+    r = w_to2(r, 15, 133, skip);  // jne skip: it is ignored, or has a handler already
+    r = w_put1(r, 191);
+    r = w_put32(r, W_SIGNALS[j] as i32);  // mov edi, the signal
+    r = w_put4(r, 72, 141, 116, 36);
+    r = w_put1(r, 48);  // lea rsi, [rsp + 48]
+    r = w_put2(r, 49, 210);  // xor edx, edx
+    r = w_put2(r, 65, 186);
+    r = w_put32(r, 8);  // mov r10d, 8
+    r = w_put1(r, 184);
+    r = w_put32(r, 13);  // mov eax, 13: rt_sigaction
+    r = w_put2(r, 15, 5);  // syscall
+    r = w_here(r, skip);
+    j = j + 1;
+  }
+  r = w_put2(r, 49, 255);  // xor edi, edi
+  r = w_put4(r, 190, 2, 84, 0);
+  r = w_put1(r, 0);  // mov esi, 0x5402: TCSETS
+  r = w_put3(r, 72, 137, 226);  // mov rdx, rsp
+  r = w_put4(r, 184, 16, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 16: ioctl
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, failed);  // js failed
+  r = w_put2(r, 49, 192);  // xor eax, eax
+  r = w_to1(r, 233, out);  // jmp out
+  r = w_here(r, failed);
+  r = w_put4(r, 72, 199, 67, 40);
+  r = w_put32(r, 0);  // mov qword [rbx + 40], 0: it did not become raw, so there is nothing to put back
+  r = w_to1(r, 233, out);  // jmp out
+  r = w_here(r, back);
+  r = w_put4(r, 72, 131, 123, 40);
+  r = w_put1(r, 0);  // cmp qword [rbx + 40], 0
+  r = w_to2(r, 15, 132, out);  // je out: it is not raw
+  r = w_put2(r, 49, 255);  // xor edi, edi
+  r = w_put4(r, 190, 2, 84, 0);
+  r = w_put1(r, 0);  // mov esi, 0x5402: TCSETS
+  r = w_put3(r, 72, 137, 218);  // mov rdx, rbx: as it was
+  r = w_put4(r, 184, 16, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 16: ioctl
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);  // js out
+  r = w_put4(r, 72, 199, 67, 40);
+  r = w_put32(r, 0);  // mov qword [rbx + 40], 0
+  r = w_put2(r, 49, 192);  // xor eax, eax
+  r = w_here(r, out);
+  r = w_put4(r, 72, 131, 196, 112);  // add rsp, 112
+  r = w_put4(r, 65, 95, 65, 94);
+  r = w_put4(r, 65, 93, 65, 92);
+  r = w_put4(r, 93, 91, 65, 91);
+  r = w_put4(r, 65, 90, 65, 89);
+  r = w_put4(r, 65, 88, 95, 94);
+  r = w_put2(r, 90, 89);  // pop all of them
+  r = w_put1(r, 195);  // ret
+  // The handler of a signal, with its number in edi.
+  r = w_here(r, handler);
+  r = w_put1(r, 87);  // push rdi
+  r = w_put2(r, 49, 255);  // xor edi, edi
+  r = w_call(r, W_RAW_TERMINAL);  // back, when it is raw
+  r = w_put4(r, 184, 39, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 39: getpid
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put2(r, 137, 199);  // mov edi, eax
+  r = w_put1(r, 94);  // pop rsi: the signal
+  r = w_put4(r, 184, 62, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 62: kill. It waits until the handler has ended, and then does what it does without one
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put1(r, 195);  // ret
+  r = w_here(r, restorer);
+  r = w_put4(r, 184, 15, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 15: rt_sigreturn
+  r = w_put2(r, 15, 5);  // syscall
+  return r;
+}
+
+// Wait until something can be read at the standard input, or until the clock that only goes forward has come to rdi nanoseconds, and
+// then put what is there into the rdx bytes at rsi, as much as fits. rax is how many came, 0 at its end, -11 when nothing came in time,
+// or what went wrong. With a time that is over it only looks. Without a clock it only looks, as `wait_until` does not wait then.
+fn w_read_input_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let look = r[1];
+  r = w_label(r);
+  let out = r[1];
+  r = w_label(r);
+  r = w_here(r, W_READ_INPUT);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put4(r, 65, 82, 65, 83);
+  r = w_put4(r, 83, 85, 65, 84);
+  r = w_put4(r, 65, 85, 65, 86);
+  r = w_put2(r, 65, 87);  // push all of them
+  r = w_put4(r, 72, 131, 236, 32);  // sub rsp, 32: what to wait for at [rsp], how long at [rsp + 8]
+  r = w_put3(r, 72, 137, 251);  // mov rbx, rdi: until when
+  r = w_put3(r, 73, 137, 246);  // mov r14, rsi: the bytes
+  r = w_put3(r, 73, 137, 215);  // mov r15, rdx: how many fit
+  r = w_put2(r, 49, 237);  // xor ebp, ebp: how long to wait, 0 unless the clock says more
+  r = w_put4(r, 191, 1, 0, 0);
+  r = w_put1(r, 0);  // mov edi, 1
+  r = w_put4(r, 72, 141, 116, 36);
+  r = w_put1(r, 8);  // lea rsi, [rsp + 8]
+  r = w_put4(r, 184, 228, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 228: clock_gettime
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 133, look);  // jne look: there is no clock
+  r = w_put4(r, 72, 105, 68, 36);
+  r = w_put1(r, 8);
+  r = w_put4(r, 0, 202, 154, 59);  // imul rax, qword [rsp + 8], 1000000000
+  r = w_put4(r, 72, 3, 68, 36);
+  r = w_put1(r, 16);  // add rax, qword [rsp + 16]: now
+  r = w_to2(r, 15, 136, look);  // js look
+  r = w_put3(r, 72, 57, 195);  // cmp rbx, rax
+  r = w_to2(r, 15, 142, look);  // jle look: the time is over
+  r = w_put3(r, 72, 137, 221);  // mov rbp, rbx
+  r = w_put3(r, 72, 41, 197);  // sub rbp, rax: from 1 to 2^63 - 1
+  r = w_here(r, look);
+  r = w_put3(r, 72, 137, 232);  // mov rax, rbp
+  r = w_put2(r, 49, 210);  // xor edx, edx
+  r = w_put4(r, 185, 0, 202, 154);
+  r = w_put1(r, 59);  // mov ecx, 1000000000
+  r = w_put3(r, 72, 247, 241);  // div rcx
+  r = w_put4(r, 72, 137, 68, 36);
+  r = w_put1(r, 8);  // mov qword [rsp + 8], rax: seconds
+  r = w_put4(r, 72, 137, 84, 36);
+  r = w_put1(r, 16);  // mov qword [rsp + 16], rdx: and nanoseconds
+  r = w_put2(r, 72, 184);
+  r = w_put4(r, 0, 0, 0, 0);
+  r = w_put4(r, 1, 0, 0, 0);  // mov rax, { fd: 0, events: POLLIN }
+  r = w_put4(r, 72, 137, 4, 36);  // mov qword [rsp], rax
+  r = w_put3(r, 72, 137, 231);  // mov rdi, rsp
+  r = w_put4(r, 190, 1, 0, 0);
+  r = w_put1(r, 0);  // mov esi, 1
+  r = w_put4(r, 72, 141, 84, 36);
+  r = w_put1(r, 8);  // lea rdx, [rsp + 8]
+  r = w_put3(r, 69, 49, 210);  // xor r10d, r10d: no other signals
+  r = w_put3(r, 69, 49, 192);  // xor r8d, r8d
+  r = w_put4(r, 184, 15, 1, 0);
+  r = w_put1(r, 0);  // mov eax, 271: ppoll, which after a signal goes on with the time that is left
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);  // js out
+  r = w_put4(r, 72, 199, 192, 245);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -11
+  r = w_to2(r, 15, 132, out);  // je out: nothing came in time
+  r = w_put2(r, 49, 255);  // xor edi, edi
+  r = w_put3(r, 76, 137, 246);  // mov rsi, r14
+  r = w_put3(r, 76, 137, 250);  // mov rdx, r15
+  r = w_put2(r, 49, 192);  // xor eax, eax: read
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_here(r, out);
+  r = w_put4(r, 72, 131, 196, 32);  // add rsp, 32
+  r = w_put4(r, 65, 95, 65, 94);
+  r = w_put4(r, 65, 93, 65, 92);
+  r = w_put4(r, 93, 91, 65, 91);
+  r = w_put4(r, 65, 90, 65, 89);
+  r = w_put4(r, 65, 88, 95, 94);
+  r = w_put2(r, 90, 89);  // pop all of them
+  r = w_put1(r, 195);  // ret
   return r;
 }
 
 // The program in the rsi bytes at rdi takes the place of this one. It gets the texts that this one was started with, from number rdx on
 // (0 is the name of this program), and the same environment. rax is what went wrong; when nothing did, nobody comes back.
 // It stands in memory only, so there is no file that somebody else could change, or that stays behind.
-fn w_start_program_part(c: [u64]) -> (r: [u64; c.len])
+fn w_start_program_part(c: [u64], raw: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -265,6 +566,13 @@ fn w_start_program_part(c: [u64]) -> (r: [u64; c.len])
   r = w_to2(r, 15, 132, ready);
   r = w_put1(r, 195);  // ret
   r = w_here(r, ready);
+  if raw {
+    // The other program gets the terminal as it was.
+    r = w_put1(r, 87);  // push rdi
+    r = w_put2(r, 49, 255);  // xor edi, edi
+    r = w_call(r, W_RAW_TERMINAL);
+    r = w_put1(r, 95);  // pop rdi
+  }
   r = w_put4(r, 81, 82, 86, 87);
   r = w_put4(r, 65, 80, 65, 81);
   r = w_put4(r, 65, 82, 65, 83);

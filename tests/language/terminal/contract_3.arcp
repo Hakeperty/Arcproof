@@ -1,0 +1,3 @@
+// expect: refused AP0113
+const X = raw_terminal(true);
+fn main() { }
