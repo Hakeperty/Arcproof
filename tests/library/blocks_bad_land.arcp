@@ -1,0 +1,11 @@
+// expect: refused AP0302
+// Only a piece that fits can land.
+use "library/blocks.arcp";
+
+fn put(mut board: [u8], p: Piece)
+  requires board.len == BLOCKS_CELLS
+{
+  blocks_land(mut board, p);
+}
+
+fn main() { }

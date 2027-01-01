@@ -1490,6 +1490,102 @@ right 74, wall 0
 down 9, wall 2
 ```
 
+## terminal: keys, colours and the clock for a game
+
+For programs in a terminal. The keys themselves come with the built-ins `raw_terminal` and `read_input` (SPEC.md, "The terminal"); this file
+says which key the bytes are, writes the escape codes that move the cursor and give colours, and has the clock in milliseconds. The escape
+codes are written into an array of bytes as `write.arcp` does, so that a whole picture goes out with one `print`.
+
+| Function | What it does |
+|---|---|
+| `term_key(keys, at, got)` | `TermKey { code, size }`: the key that starts at `keys[at]` of the bytes `keys[at..got]`. An arrow has 3 bytes and the code `TERM_UP`, `TERM_DOWN`, `TERM_RIGHT` or `TERM_LEFT`; any other byte is its own code (113 for q, 32 for the space, 3 for Ctrl+C) with size 1; at the end `TERM_NONE` and 0 |
+| `term_home(out, at)`, `term_clear(out, at)` | the cursor to the top left corner; the whole screen empty |
+| `term_move(out, at, row, column)` | the cursor to a row and a column, both from 1 |
+| `term_erase_line(out, at)` | the rest of the line empty |
+| `term_color(out, at, c)`, `term_back(out, at, c)` | the colour of the letters, and behind them: 0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 white |
+| `term_plain(out, at)` | plain letters again |
+| `term_hide(out, at)`, `term_show(out, at)` | the cursor hidden, and shown again |
+| `term_now_ms()` | the clock of `wait_until` in milliseconds |
+| `term_sleep_ms(ms)` | waits so many milliseconds, up to a minute, and gives the clock after it |
+
+All writers give the place behind what they wrote, change nothing in front of `at` or behind it, and never write past the array. `term_key`
+promises exactly which key it is and that `at + size <= got`, so a loop over the keys always goes forward. `term_now_ms` and `term_sleep_ms` reach
+outside, so each call is the whole value of a `let`.
+
+```arcp file=keys.arcp
+use "library/write.arcp";
+use "library/terminal.arcp";
+
+fn main() {
+  let keys = [113u8, 27, 91, 68, 32];
+  let mut at: u64 = 0;
+  while at < 5
+    invariant at <= 5
+    decreases 5 - at
+  {
+    let k = term_key(keys, at, 5);
+    print("key ", k.code, " of ", k.size, " bytes");
+    if k.size == 0 { at = 5; } else { at += k.size; }
+  }
+  let mut screen = [0u8; 64];
+  let mut end = term_move(mut screen, 0, 3, 7);
+  end = term_color(mut screen, end, 2);
+  end = put_text(mut screen, end, "green");
+  end = term_plain(mut screen, end);
+  print(end, " bytes");
+}
+```
+
+```text
+key 113 of 1 bytes
+key 1003 of 3 bytes
+key 32 of 1 bytes
+20 bytes
+```
+
+## blocks: the rules of a game of falling blocks
+
+The board and the rules of a game in which shapes of 4 cells fall, turn and land, and full rows go away. A board is `[u8; 200]`: 10 columns
+and 20 rows, row by row from the top, 0 empty and 1 to 7 the colour of a kind that landed there. A `Piece { kind, turn, x, y }` is one of the 7 kinds
+I O T S Z J L in one of 4 turns, in a box of 4 by 4 cells whose top left corner is at (x, y). A `Game` has the piece, the next kind, the score,
+the rows that went, the level, whether it is over, and the seed of its random row. `examples/blocks.arcp` is the whole game in a terminal.
+
+| Function | What it does |
+|---|---|
+| `blocks_start(board, seed)` | empties the board and gives a new game; the same seed gives the same pieces |
+| `blocks_step(board, g, what)` | what a key or the clock does: `BLOCKS_LEFT`, `BLOCKS_RIGHT`, `BLOCKS_TURN`, `BLOCKS_DOWN` (one row, 1 point), `BLOCKS_DROP` (all the way, 2 points a row), `BLOCKS_FALL` (the clock: one row down, or land) |
+| `blocks_fits(board, p)` | whether the 4 cells of the piece are on the board and empty |
+| `blocks_move(board, p, dx, dy)`, `blocks_turn(board, p)` | the piece moved, or turned a quarter to the right (or one column beside that, at a wall), when it fits there; otherwise as it was |
+| `blocks_land(board, p)` | the 4 cells of the piece get its colour; nothing else changes |
+| `blocks_full(board, y)`, `blocks_clear_row(board, y)`, `blocks_clear_full(board)` | whether row y is full; row y goes away and the rows above come down by one; all full rows go, and how many |
+| `blocks_wait_ms(level)` | how long the piece waits before it falls a row: 800 ms at level 1, 50 less for each level, at least 100 |
+| `blocks_cell(board, g, x, y)`, `blocks_text(board, g, out, at)` | what a cell shows (8 for the piece that falls); the board as text, for tests |
+
+**What is proven.** Nothing is written outside the board. A piece that moves or turns still fits. Landing changes only the 4 cells of the piece,
+so a taken cell keeps its colour. `blocks_clear_row` says exactly where every cell goes: the top row is empty, cell i of the rows above row y is what
+cell i - 10 was, and the rows below stay. The score and the rows only grow, the level is 1 to 20, and a game that is not over has a piece that fits;
+a game that is over never changes.
+
+**Tested, not proven**: that no full row is left after a landing (a contract cannot say "every row has an empty cell" yet), and that the first
+piece of a new game fits (`blocks_start` looks, and says `over` when it would not).
+
+```arcp file=blocks.arcp
+use "library/write.arcp";
+use "library/blocks.arcp";
+
+fn main() {
+  let mut board = [0u8; 200];
+  let mut g = blocks_start(mut board, 7);
+  g = blocks_step(mut board, g, BLOCKS_LEFT);
+  g = blocks_step(mut board, g, BLOCKS_DROP);
+  print("score ", g.score, ", over ", g.over);
+}
+```
+
+```text
+score 36, over false
+```
+
 ## vector: growable list of numbers
 
 A growable list of `u64` numbers stored in a fixed array `a` given by the caller, with active count `n` (`n <= a.len`). Active elements live in `a[0..n]`.

@@ -1,0 +1,13 @@
+// expect: proven
+// A game that is over stays as it is, whatever comes.
+use "library/blocks.arcp";
+
+fn stays(mut board: [u8], g: Game, what: u64) -> (r: Game)
+  requires board.len == BLOCKS_CELLS and g.over
+  ensures r == g
+{
+  let h = blocks_step(mut board, g, what);
+  return h;
+}
+
+fn main() { }

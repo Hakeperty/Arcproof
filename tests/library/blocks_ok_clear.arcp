@@ -1,0 +1,14 @@
+// expect: proven
+// When the bottom row goes, the row above it comes down, and the top row is empty.
+use "library/blocks.arcp";
+
+fn down(mut board: [u8])
+  requires board.len == BLOCKS_CELLS
+  requires forall i in 180..190: board[i] == 5
+  ensures forall i in 190..200: board[i] == 5
+  ensures forall i in 0..10: board[i] == 0
+{
+  blocks_clear_row(mut board, 19);
+}
+
+fn main() { }

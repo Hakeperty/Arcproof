@@ -1,0 +1,188 @@
+// Falling blocks in the terminal. Start it with `arcproof run examples/blocks.arcp`, or build it once:
+//   arcproof build examples/blocks.arcp -o blocks
+//   ./blocks
+// Keys: left and right arrow (or a and d) move, up arrow (or w) turns, down arrow (or s) goes one row down, the space lets the piece fall,
+// p stops and goes on, and q or Ctrl+C ends. The rules and the board are in library/blocks.arcp, and proven there.
+//
+// When the input is no terminal, the keys come from it as they are: `printf 'q' | ./blocks` draws the board once and ends.
+
+use "library/write.arcp";
+use "library/terminal.arcp";
+use "library/blocks.arcp";
+
+const QUIT: u64 = 99;
+const PAUSE: u64 = 98;
+
+// What a key asks for: one of the BLOCKS_ steps, QUIT, PAUSE, or 0 for nothing.
+fn action(code: u64) -> (r: u64) {
+  if code == TERM_LEFT or code == 97 or code == 104 { return BLOCKS_LEFT; }
+  if code == TERM_RIGHT or code == 100 or code == 108 { return BLOCKS_RIGHT; }
+  if code == TERM_UP or code == 119 or code == 107 { return BLOCKS_TURN; }
+  if code == TERM_DOWN or code == 115 or code == 106 { return BLOCKS_DOWN; }
+  if code == 32 { return BLOCKS_DROP; }
+  if code == 112 { return PAUSE; }
+  if code == 113 or code == 81 or code == 3 { return QUIT; }
+  return 0;
+}
+
+// The colour of a kind: I cyan, O yellow, T magenta, S green, Z red, J blue, L white.
+fn colour(kind: u64) -> (r: u64)
+  ensures r < 8
+{
+  if kind == 0 { return 6; }
+  if kind == 1 { return 3; }
+  if kind == 2 { return 5; }
+  if kind == 3 { return 2; }
+  if kind == 4 { return 1; }
+  if kind == 5 { return 4; }
+  return 7;
+}
+
+// One cell: two spaces in its colour, or a dot when it is empty.
+fn put_cell(mut out: [u8], at: u64, kind: u64, full: bool) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+{
+  if not full { return put_text(mut out, at, " ."); }
+  let a = term_back(mut out, at, colour(kind));
+  let b = put_text(mut out, a, "  ");
+  let c = term_plain(mut out, b);
+  return c;
+}
+
+// What stands right of row y of the board.
+fn put_side(mut out: [u8], at: u64, g: Game, paused: bool, y: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+{
+  let mut p = at;
+  if y == 1 { p = put_text(mut out, p, "   score "); p = put_number(mut out, p, g.score as i64); }
+  if y == 2 { p = put_text(mut out, p, "   lines "); p = put_number(mut out, p, g.lines as i64); }
+  if y == 3 { p = put_text(mut out, p, "   level "); p = put_number(mut out, p, g.level as i64); }
+  if y == 5 { p = put_text(mut out, p, "   next"); }
+  if y == 6 or y == 7 {
+    p = put_text(mut out, p, "   ");
+    let shape = Piece { kind: g.next, turn: 0, x: 0, y: 0 };
+    let mut x: u64 = 0;
+    while x < 4
+      invariant x <= 4 and at <= p and p <= out.len
+      decreases 4 - x
+    {
+      p = put_cell(mut out, p, g.next, blocks_covers(shape, x as i64, y as i64 - 6));
+      x += 1;
+    }
+  }
+  if y == 10 { p = put_text(mut out, p, "   arrows or a d: move"); }
+  if y == 11 { p = put_text(mut out, p, "   up or w: turn"); }
+  if y == 12 { p = put_text(mut out, p, "   down or s: one row"); }
+  if y == 13 { p = put_text(mut out, p, "   space: fall"); }
+  if y == 14 { p = put_text(mut out, p, "   p: stop, q: end"); }
+  if y == 17 and paused { p = put_text(mut out, p, "   stopped: p goes on"); }
+  if y == 17 and g.over { p = put_text(mut out, p, "   GAME OVER: q ends"); }
+  return p;
+}
+
+// The whole picture, from the top left corner of the terminal.
+fn draw(board: [u8], g: Game, paused: bool, mut out: [u8]) -> (end: u64)
+  requires board.len == BLOCKS_CELLS and out.len >= 1
+  ensures end <= out.len
+{
+  let mut p = term_home(mut out, 0);
+  p = put_text(mut out, p, "  +--------------------+");
+  p = term_erase_line(mut out, p);
+  p = put_text(mut out, p, "\n");
+  let mut y: u64 = 0;
+  while y < BLOCKS_H
+    invariant y <= BLOCKS_H and p <= out.len
+    decreases BLOCKS_H - y
+  {
+    p = put_text(mut out, p, "  |");
+    let mut x: u64 = 0;
+    while x < BLOCKS_W
+      invariant x <= BLOCKS_W and p <= out.len
+      decreases BLOCKS_W - x
+    {
+      let v = blocks_cell(board, g, x, y);
+      let kind: u64 = if v == 8 { g.piece.kind } else if v >= 1 { v as u64 - 1 } else { 0 };
+      p = put_cell(mut out, p, kind, v != 0);
+      x += 1;
+    }
+    p = put_text(mut out, p, "|");
+    p = put_side(mut out, p, g, paused, y);
+    p = term_erase_line(mut out, p);
+    p = put_text(mut out, p, "\n");
+    y += 1;
+  }
+  p = put_text(mut out, p, "  +--------------------+");
+  p = term_erase_line(mut out, p);
+  p = put_text(mut out, p, "\n");
+  return p;
+}
+
+// When the piece falls next: so many milliseconds after `now` as the level says.
+fn fall_time(now: i64, level: u64) -> (r: i64)
+  requires now >= 0 and 1 <= level and level <= 20
+  ensures r >= 0
+{
+  if now > 9_000_000_000_000_000_000 { return now; }
+  return now + blocks_wait_ms(level) * 1_000_000;
+}
+
+fn main() -> (code: u8) {
+  let mut board = [0u8; 200];
+  let mut screen = [0u8; 16384];
+  let mut keys = [0u8; 64];
+  let start = wait_until(0);
+  let mut g = blocks_start(mut board, (start % 2147483648) as u64);
+  // Without a terminal (-25) the keys come from the input as they are.
+  let raw = raw_terminal(true);
+  let mut p = term_clear(mut screen, 0);
+  p = term_hide(mut screen, p);
+  print(screen[0..p]);
+  let mut paused = false;
+  let mut going = true;
+  let mut fall_at = fall_time(start, g.level);
+  let mut turns: u64 = 0;
+  while going and turns < 1_000_000_000
+    invariant not g.over implies blocks_fits(board, g.piece)
+    invariant fall_at >= 0
+    decreases 1_000_000_000 - turns
+  {
+    turns += 1;
+    let end = draw(board, g, paused, mut screen);
+    print(screen[0..end]);
+    let mut until = fall_at;
+    if paused or g.over {
+      let now = wait_until(0);
+      until = fall_time(now, 20);
+    }
+    let got = read_input(mut keys, until);
+    if got == 0 or (got < 0 and got != -11) { going = false; }
+    let mut at: u64 = 0;
+    while going and got > 0 and at < got as u64
+      invariant not g.over implies blocks_fits(board, g.piece)
+      invariant at <= 64
+      decreases 64 - at
+    {
+      let k = term_key(keys, at, got as u64);
+      at += k.size;
+      let what = action(k.code);
+      if what == QUIT { going = false; }
+      if what == PAUSE and not g.over { paused = not paused; }
+      // Each key is a step; QUIT, PAUSE, 0, and any key while it stands still change nothing there.
+      g = blocks_step(mut board, g, if paused { 0 } else { what });
+    }
+    let now = wait_until(0);
+    let late = not paused and now >= fall_at;
+    g = blocks_step(mut board, g, if late { BLOCKS_FALL } else { 0 });
+    if late or paused or g.over { fall_at = fall_time(now, g.level); }
+  }
+  let back = raw_terminal(false);
+  p = term_show(mut screen, 0);
+  p = term_plain(mut screen, p);
+  print(screen[0..p]);
+  print("score ", g.score, ", lines ", g.lines, ", level ", g.level);
+  if raw < 0 and raw != -25 { print_error("the terminal could not be made raw: ", raw); }
+  if back < 0 { print_error("the terminal could not be put back: ", back); return 1; }
+  return 0;
+}

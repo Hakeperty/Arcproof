@@ -1,0 +1,12 @@
+// expect: proven
+// The piece never waits longer at a higher level: the game only gets faster.
+use "library/blocks.arcp";
+
+fn faster(a: u64, b: u64) -> (r: bool)
+  requires 1 <= a and a <= b and b <= 20
+  ensures blocks_wait_ms(b) <= blocks_wait_ms(a)
+{
+  return true;
+}
+
+fn main() { print(faster(1, 20)); }

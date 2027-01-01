@@ -1,0 +1,13 @@
+// expect: refused AP0303
+// A move to the left gives no points.
+use "library/blocks.arcp";
+
+fn more(mut board: [u8], g: Game) -> (r: Game)
+  requires board.len == BLOCKS_CELLS and not g.over and blocks_fits(board, g.piece)
+  ensures r.score > g.score
+{
+  let h = blocks_step(mut board, g, BLOCKS_LEFT);
+  return h;
+}
+
+fn main() { }
