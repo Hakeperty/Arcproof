@@ -156,7 +156,7 @@ The first version of ArcProof was written in Rust. Each part of this one was com
   the list. What the operations calculate was compared with Python for the edge values of all four types, built with and without `--fast`.
 - `raw_terminal` and `read_input` were tried in a pseudo-terminal: the terminal became raw (no ICANON, ECHO, ISIG, IEXTEN, IXON and ICRNL, VMIN 1,
   VTIME 0) and had all of its settings back afterwards, at the end of `main` without `raw_terminal(false)`, and after the signals TERM, ILL, HUP and SEGV,
-  by which the program still ended. Ctrl+C came as the byte 3, and `read_input` gave -11 at its time, 0 at the end of a pipe and -9 without an input.
+  by which the program still ended; a HUP that was ignored stayed ignored. Ctrl+C came as the byte 3, and `read_input` gave -11 at its time, 0 at the end of a pipe and -9 without an input.
   These tries are not in the tests, which run without a terminal.
 - Programs just above each size limit of the compiler, with a mistake at their end, are refused.
 

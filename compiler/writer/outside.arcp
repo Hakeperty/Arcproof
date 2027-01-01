@@ -269,8 +269,9 @@ const W_SIGNALS: [u8; 10] = [1, 2, 3, 4, 6, 7, 8, 11, 13, 15];
 // 0, or what went wrong, from -4095 to -1. Raw means: each key comes at once, without Enter, and is not shown (no ICANON and ECHO), also
 // Ctrl+C and the like, which then end nothing (no ISIG and IEXTEN), Ctrl+S and Ctrl+Q too (no IXON), and Enter as 13 (no ICRNL); a read
 // waits for 1 byte (VMIN 1, VTIME 0). What is printed is not changed. 48 bytes of memory keep the terminal as it was, in 36 bytes
-// (struct termios of Linux), and at 40 whether it is raw now. The first time it becomes raw, the signals above get a handler that puts
-// it back and then sends the same signal again, which now ends the program as it would have. The end of `main` puts it back too.
+// (struct termios of Linux), and at 40 whether it is raw now. When it becomes raw, each of the signals above that would end the program
+// (it is not ignored and has no handler) gets a handler that puts the terminal back and then sends the same signal again, which now ends
+// the program as it would have. The end of `main` puts it back too.
 fn w_raw_terminal_part(c: [u64]) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
@@ -295,7 +296,7 @@ fn w_raw_terminal_part(c: [u64]) -> (r: [u64; c.len])
   r = w_put4(r, 83, 85, 65, 84);
   r = w_put4(r, 65, 85, 65, 86);
   r = w_put2(r, 65, 87);  // push all of them
-  r = w_put4(r, 72, 131, 236, 80);  // sub rsp, 80: the raw terminal at [rsp], what a signal does at [rsp + 48]
+  r = w_put4(r, 72, 131, 236, 112);  // sub rsp, 112: the raw terminal at [rsp], what a signal does at [rsp + 48], and did at [rsp + 80]
   r = w_address(r, 3, kept);  // lea rbx, [memory]: the terminal as it was, and whether it is raw
   r = w_put2(r, 49, 192);  // xor eax, eax
   r = w_put3(r, 64, 132, 255);  // test dil, dil
@@ -351,6 +352,24 @@ fn w_raw_terminal_part(c: [u64]) -> (r: [u64; c.len])
     invariant c[3] != 0 implies r[3] == c[3]
     decreases W_SIGNALS.len - j
   {
+    let skip = r[1];
+    r = w_label(r);
+    r = w_put4(r, 72, 199, 68, 36);
+    r = w_put1(r, 80);
+    r = w_put32(r, 1);  // mov qword [rsp + 80], 1: as if it were ignored, when the system does not answer
+    r = w_put1(r, 191);
+    r = w_put32(r, W_SIGNALS[j] as i32);  // mov edi, the signal
+    r = w_put2(r, 49, 246);  // xor esi, esi: change nothing
+    r = w_put4(r, 72, 141, 84, 36);
+    r = w_put1(r, 80);  // lea rdx, [rsp + 80]: what it does now
+    r = w_put2(r, 65, 186);
+    r = w_put32(r, 8);  // mov r10d, 8
+    r = w_put1(r, 184);
+    r = w_put32(r, 13);  // mov eax, 13: rt_sigaction
+    r = w_put2(r, 15, 5);  // syscall
+    r = w_put4(r, 72, 131, 124, 36);
+    r = w_put2(r, 80, 0);  // cmp qword [rsp + 80], 0: it ends the program (SIG_DFL)?
+    r = w_to2(r, 15, 133, skip);  // jne skip: it is ignored, or has a handler already
     r = w_put1(r, 191);
     r = w_put32(r, W_SIGNALS[j] as i32);  // mov edi, the signal
     r = w_put4(r, 72, 141, 116, 36);
@@ -361,6 +380,7 @@ fn w_raw_terminal_part(c: [u64]) -> (r: [u64; c.len])
     r = w_put1(r, 184);
     r = w_put32(r, 13);  // mov eax, 13: rt_sigaction
     r = w_put2(r, 15, 5);  // syscall
+    r = w_here(r, skip);
     j = j + 1;
   }
   r = w_put2(r, 49, 255);  // xor edi, edi
@@ -395,7 +415,7 @@ fn w_raw_terminal_part(c: [u64]) -> (r: [u64; c.len])
   r = w_put32(r, 0);  // mov qword [rbx + 40], 0
   r = w_put2(r, 49, 192);  // xor eax, eax
   r = w_here(r, out);
-  r = w_put4(r, 72, 131, 196, 80);  // add rsp, 80
+  r = w_put4(r, 72, 131, 196, 112);  // add rsp, 112
   r = w_put4(r, 65, 95, 65, 94);
   r = w_put4(r, 65, 93, 65, 92);
   r = w_put4(r, 93, 91, 65, 91);
