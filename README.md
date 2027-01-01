@@ -88,7 +88,7 @@ $ ./arcproof build compiler/main.arcp -o arcproof2
 $ cmp arcproof arcproof2
 ```
 
-Each build takes about half a minute and about 400 MB of memory. `cmp` says nothing when the two files are the same, byte for byte, and they have to
+Each build takes about half a minute and about 410 MB of memory. `cmp` says nothing when the two files are the same, byte for byte, and they have to
 be. `bootstrap/SHA256.txt` has the checksum of the program in `bootstrap/`.
 
 You have to trust that first program, as with every compiler that is written in its own language. This is how it was made: the first version
