@@ -1,0 +1,17 @@
+// expect: proven
+use "library/cookie.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let hdr = "sid=abc; theme=dark";
+  let mut nf = [0u64; 4];
+  let mut nt = [0u64; 4];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  let r = cookie_parse_header(hdr, 0, hdr.len, mut nf, mut nt, mut vf, mut vt);
+  let _c1 = check(r.count <= 4);
+  if r.count > 0 {
+    let _c2 = check(nf[0] <= nt[0] and nt[0] <= vf[0] and vf[0] <= vt[0] and vt[0] <= hdr.len);
+  }
+}

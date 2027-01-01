@@ -1,0 +1,369 @@
+// Pseudo-random numbers (PCG32), unbiased ranges, and Fisher-Yates shuffle.
+// Written with arithmetic modulo 2^32 and 2^64 using u64 pieces (no bit operations).
+//
+// Algorithm: PCG32 (PCG-XSH-RR, 64-bit state, 32-bit output, odd 64-bit increment):
+//   old = state
+//   state = old * 6364136223846793005 + inc   (mod 2^64)
+//   xorshifted = ((old >> 18) ^ old) >> 27    (low 32 bits)
+//   rot = old >> 59                           (0..31)
+//   out = rotr32(xorshifted, rot)
+//
+// State is kept in a value struct `Rng`. Callers thread the returned `rng` to the next call.
+use "places.arcp";
+
+const TWO32: u64 = 4294967296;
+const TWO27: u64 = 134217728;
+const TWO45: u64 = 35184372088832;
+const TWO59: u64 = 576460752303423488;
+const HALF_U64: u64 = 9223372036854775808;
+const MAX_U64: u64 = 18446744073709551615;
+const PCG32_MULT: u64 = 6364136223846793005;
+const REJECT_TRIES: u64 = 64;
+
+struct Rng { state: u64, inc: u64 }
+  invariant inc % 2 == 1
+
+struct NextU32 { value: u32, rng: Rng }
+
+struct NextU64 { value: u64, rng: Rng }
+
+// Sum of two u64 values modulo 2^64.
+fn add64_wrap(a: u64, b: u64) -> (r: u64)
+  ensures (a + b <= MAX_U64) implies r == a + b
+  ensures (a + b > MAX_U64) implies r == a + b - MAX_U64 - 1
+{
+  if b > MAX_U64 - a {
+    return b - (MAX_U64 - a) - 1;
+  }
+  return a + b;
+}
+
+// Product of two u64 values modulo 2^64, using 32-bit halves so every product fits in u64.
+fn mul64_wrap(a: u64, b: u64) -> (r: u64)
+{
+  let a_lo = a % TWO32;
+  let a_hi = a / TWO32;
+  let b_lo = b % TWO32;
+  let b_hi = b / TWO32;
+  let lo_lo = a_lo * b_lo;
+  let mid_a = (a_lo * b_hi) % TWO32;
+  let mid_b = (a_hi * b_lo) % TWO32;
+  let mid = (mid_a + mid_b) % TWO32;
+  return add64_wrap(lo_lo, mid * TWO32);
+}
+
+// 2^k for 0 <= k <= 63.
+fn pow2_u64(k: u32) -> (r: u64)
+  requires k <= 63
+  ensures r >= 1
+  ensures k == 0 implies r == 1
+{
+  let mut p: u64 = 1;
+  let mut i: u32 = 0;
+  while i < k
+    invariant i <= k
+    invariant p >= 1
+    invariant i == 0 implies p == 1
+    invariant p <= HALF_U64
+    decreases k - i
+  {
+    // p is bounded by 2^i; since i < k <= 63, p * 2 <= 2^63 = HALF_U64.
+    if p <= HALF_U64 / 2 {
+      p = p * 2;
+    }
+    i = i + 1;
+  }
+  return p;
+}
+
+// Bitwise XOR of two u32 values using arithmetic modulo 2.
+fn xor_u32(a: u32, b: u32) -> (r: u32)
+  ensures a == b implies r == 0
+{
+  let mut x: u32 = a;
+  let mut y: u32 = b;
+  let mut p: u64 = 1;
+  let mut acc: u64 = 0;
+  let mut k: u64 = 0;
+  while k < 32
+    invariant k <= 32
+    invariant p >= 1 and p <= TWO32
+    invariant acc < p
+    invariant a == b implies (x == y and acc == 0)
+    invariant k == 0 implies (x == a and y == b and p == 1 and acc == 0)
+    decreases 32 - k
+  {
+    let bx = x % 2;
+    let by = y % 2;
+    if p <= TWO32 / 2 {
+      if bx != by {
+        acc = acc + p;
+      }
+      p = p * 2;
+    }
+    x = x / 2;
+    y = y / 2;
+    k = k + 1;
+  }
+  if acc < TWO32 {
+    return acc as u32;
+  }
+  return 0;
+}
+
+// Rotate a u32 right by `rot` bits (0 <= rot < 32).
+fn rotr_u32(x: u32, rot: u32) -> (r: u32)
+  requires rot < 32
+  ensures rot == 0 implies r == x
+{
+  if rot == 0 {
+    return x;
+  }
+  let mut p_r: u64 = 1;
+  let mut i: u32 = 0;
+  while i < rot
+    invariant i <= rot
+    invariant p_r >= 1 and p_r < TWO32
+    decreases rot - i
+  {
+    if p_r < TWO32 / 2 {
+      p_r = p_r * 2;
+    }
+    i = i + 1;
+  }
+  let p_l = TWO32 / p_r;
+  let xu = x as u64;
+  let hi = xu / p_r;
+  let lo = xu % p_r;
+  if p_l <= TWO32 / 2 and lo < p_r and hi < p_l {
+    let left = lo * p_l;
+    if left < TWO32 and hi < TWO32 - left {
+      return (left + hi) as u32;
+    }
+  }
+  return x;
+}
+
+// Advance a PCG32 state and return the next 32-bit pseudo-random number.
+fn rng_next_u32(rng: Rng) -> (res: NextU32)
+  ensures res.rng.inc == rng.inc
+{
+  let old_state = rng.state;
+  let stepped = mul64_wrap(old_state, PCG32_MULT);
+  let next_state = add64_wrap(stepped, rng.inc);
+  let shifted_18_27 = ((old_state / TWO45) % TWO32) as u32;
+  let shifted_27 = ((old_state / TWO27) % TWO32) as u32;
+  let xorshifted = xor_u32(shifted_18_27, shifted_27);
+  let rot = (old_state / TWO59) as u32;
+  let value = rotr_u32(xorshifted, rot);
+  return NextU32 { value: value, rng: Rng { state: next_state, inc: rng.inc } };
+}
+
+// Initialize a PCG32 generator (matches pcg32_srandom_r).
+fn rng_seed(init_state: u64, init_seq: u64) -> (rng: Rng)
+  ensures rng.inc == (init_seq % HALF_U64) * 2 + 1
+{
+  let inc = (init_seq % HALF_U64) * 2 + 1;
+  let start = Rng { state: 0, inc: inc };
+  let step1 = rng_next_u32(start);
+  let s = add64_wrap(step1.rng.state, init_state);
+  let step2 = rng_next_u32(Rng { state: s, inc: inc });
+  return step2.rng;
+}
+
+// Next 64-bit pseudo-random number made from two 32-bit PCG32 outputs (high then low).
+fn rng_next_u64(rng: Rng) -> (res: NextU64)
+  ensures res.rng.inc == rng.inc
+{
+  let hi = rng_next_u32(rng);
+  let lo = rng_next_u32(hi.rng);
+  let val = (hi.value as u64) * TWO32 + (lo.value as u64);
+  return NextU64 { value: val, rng: lo.rng };
+}
+
+// Rejection threshold (2^32 - bound) % bound for unbiased modulo sampling.
+// The accepted interval [threshold, 2^32) has length a multiple of `bound`.
+// (The divisibility property cannot be stated in a contract due to AP0202: no % by a variable.)
+fn rng_threshold(bound: u32) -> (t: u32)
+  requires bound > 0
+  ensures t < bound
+{
+  let b = bound as u64;
+  return ((TWO32 - b) % b) as u32;
+}
+
+// Uniform pseudo-random u32 in 0..bound (strictly below `bound`).
+// Uses rejection sampling with threshold (2^32 - bound) % bound, capped at 64 tries
+// so termination is always proven. Probability of hitting the cap is below 2^-64.
+fn rng_below(rng: Rng, bound: u32) -> (res: NextU32)
+  requires bound > 0
+  ensures res.value < bound
+  ensures res.rng.inc == rng.inc
+{
+  let threshold = rng_threshold(bound);
+  let mut cur = rng;
+  let mut tries: u64 = 0;
+  let mut last_val: u32 = 0;
+  while tries < REJECT_TRIES
+    invariant tries <= REJECT_TRIES
+    invariant cur.inc == rng.inc
+    decreases REJECT_TRIES - tries
+  {
+    let step = rng_next_u32(cur);
+    cur = step.rng;
+    last_val = step.value;
+    if last_val >= threshold {
+      return NextU32 { value: last_val % bound, rng: cur };
+    }
+    tries = tries + 1;
+  }
+  return NextU32 { value: last_val % bound, rng: cur };
+}
+
+// Uniform pseudo-random u32 in low..=high (inclusive on both ends).
+fn rng_range_u32(rng: Rng, low: u32, high: u32) -> (res: NextU32)
+  requires low <= high
+  ensures low <= res.value and res.value <= high
+  ensures res.rng.inc == rng.inc
+{
+  let span = high - low;
+  if span == 4294967295 {
+    let step = rng_next_u32(rng);
+    return step;
+  }
+  let step = rng_below(rng, span + 1);
+  return NextU32 { value: low + step.value, rng: step.rng };
+}
+
+// Swap two elements in a u64 array and keep the permutation table `t` consistent.
+fn swap_u64_rng(mut a: [u64], n: u64, mut t: [u64], b: [u64], x: u64, y: u64)
+  requires n <= a.len and n <= b.len and 2 * n <= t.len and x < n and y < n
+  requires forall i in 0..n: t[i] < n
+  requires forall j in 0..n: t[n + j] < n
+  requires forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  requires forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  requires forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+{
+  let ax = a[x];
+  let ay = a[y];
+  let tx = t[x];
+  let ty = t[y];
+  a[x] = ay;
+  a[y] = ax;
+  t[x] = ty;
+  t[y] = tx;
+  t[n + ty] = x;
+  t[n + tx] = y;
+}
+
+// Fisher-Yates shuffle of the first n elements of a u64 array.
+// Proven to keep the exact same elements: `t` records the permutation bijection
+// (t[i] is the original index of the element now at i; t[n + j] is where original j is now).
+fn shuffle_u64(mut a: [u64], n: u64, mut t: [u64], rng: Rng) -> (next: Rng)
+  requires n <= a.len and 2 * n <= t.len and n <= 4294967295
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == old(a)[j]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+  ensures next.inc == rng.inc
+{
+  let b = a;
+  places_start(mut t, n);
+  let mut cur = rng;
+  let mut i: u64 = n;
+  while i > 1
+    invariant i <= n
+    invariant forall p in 0..n: t[p] < n
+    invariant forall j in 0..n: t[n + j] < n
+    invariant forall p in 0..n, j in 0..n: t[p] == j implies t[n + j] == p
+    invariant forall p in 0..n, j in 0..n: t[n + j] == p implies t[p] == j
+    invariant forall p in 0..n, j in 0..n: t[p] == j implies a[p] == b[j]
+    invariant forall p in n..a.len: a[p] == old(a)[p]
+    invariant forall p in 2 * n..t.len: t[p] == old(t)[p]
+    invariant cur.inc == rng.inc
+    decreases i
+  {
+    let step = rng_below(cur, i as u32);
+    cur = step.rng;
+    let j = step.value as u64;
+    swap_u64_rng(mut a, n, mut t, b, i - 1, j);
+    i = i - 1;
+  }
+  return cur;
+}
+
+// Swap two elements in a u32 array and keep the permutation table `t` consistent.
+fn swap_u32_rng(mut a: [u32], n: u64, mut t: [u64], b: [u32], x: u64, y: u64)
+  requires n <= a.len and n <= b.len and 2 * n <= t.len and x < n and y < n
+  requires forall i in 0..n: t[i] < n
+  requires forall j in 0..n: t[n + j] < n
+  requires forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  requires forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  requires forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == b[j]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+{
+  let ax = a[x];
+  let ay = a[y];
+  let tx = t[x];
+  let ty = t[y];
+  a[x] = ay;
+  a[y] = ax;
+  t[x] = ty;
+  t[y] = tx;
+  t[n + ty] = x;
+  t[n + tx] = y;
+}
+
+// Fisher-Yates shuffle of the first n elements of a u32 array.
+// Proven to keep the exact same elements: `t` records the permutation bijection.
+fn shuffle_u32(mut a: [u32], n: u64, mut t: [u64], rng: Rng) -> (next: Rng)
+  requires n <= a.len and 2 * n <= t.len and n <= 4294967295
+  ensures forall i in 0..n: t[i] < n
+  ensures forall j in 0..n: t[n + j] < n
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies t[n + j] == i
+  ensures forall i in 0..n, j in 0..n: t[n + j] == i implies t[i] == j
+  ensures forall i in 0..n, j in 0..n: t[i] == j implies a[i] == old(a)[j]
+  ensures forall i in n..a.len: a[i] == old(a)[i]
+  ensures forall i in 2 * n..t.len: t[i] == old(t)[i]
+  ensures next.inc == rng.inc
+{
+  let b = a;
+  places_start(mut t, n);
+  let mut cur = rng;
+  let mut i: u64 = n;
+  while i > 1
+    invariant i <= n
+    invariant forall p in 0..n: t[p] < n
+    invariant forall j in 0..n: t[n + j] < n
+    invariant forall p in 0..n, j in 0..n: t[p] == j implies t[n + j] == p
+    invariant forall p in 0..n, j in 0..n: t[n + j] == p implies t[p] == j
+    invariant forall p in 0..n, j in 0..n: t[p] == j implies a[p] == b[j]
+    invariant forall p in n..a.len: a[p] == old(a)[p]
+    invariant forall p in 2 * n..t.len: t[p] == old(t)[p]
+    invariant cur.inc == rng.inc
+    decreases i
+  {
+    let step = rng_below(cur, i as u32);
+    cur = step.rng;
+    let j = step.value as u64;
+    swap_u32_rng(mut a, n, mut t, b, i - 1, j);
+    i = i - 1;
+  }
+  return cur;
+}

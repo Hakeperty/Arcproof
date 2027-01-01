@@ -1,0 +1,19 @@
+// expect: proven
+use "library/inflate.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let b = inf_bit_of(165u8, 0);
+  let _c1 = check(b <= 1);
+  let o = inf_cl_order(0);
+  let _c2 = check(o < 19);
+  let lb = inf_len_base(28);
+  let _c3 = check(3 <= lb and lb <= 258);
+  let le = inf_len_extra(20);
+  let _c4 = check(le <= 5);
+  let db = inf_dist_base(29);
+  let _c5 = check(1 <= db and db <= 24577);
+  let de = inf_dist_extra(29);
+  let _c6 = check(de <= 13);
+}

@@ -1,0 +1,19 @@
+// expect: proven
+use "library/wav.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut src = [0i64; 4];
+  src[0] = -100;
+  src[1] = 0;
+  src[2] = 500;
+  src[3] = 32767;
+  let mut buf = [0u8; 64];
+  let end = wav_put_header(mut buf, 0, 2, 48000, 16, 8);
+  let tail = wav_put_samples_i16(mut buf, end, src, 4);
+  let _c1 = check(tail == 52);
+  let mut dst = [0i64; 4];
+  let r = wav_get_samples_i16(buf, 44, mut dst, 4);
+  let _c2 = check(r == 52);
+}

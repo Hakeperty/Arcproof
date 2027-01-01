@@ -1,0 +1,6 @@
+// expect: refused AP0320
+use "library/random.arcp";
+
+fn main() {
+  let _bad = Rng { state: 0, inc: 2 };
+}

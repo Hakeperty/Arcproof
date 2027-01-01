@@ -1,0 +1,37 @@
+// expect: proven
+use "library/cookie.arcp";
+
+fn main() {
+  // 1. Cookie header
+  let hdr = "sid=abc123; theme=dark; empty=";
+  let mut nf = [0u64; 8];
+  let mut nt = [0u64; 8];
+  let mut vf = [0u64; 8];
+  let mut vt = [0u64; 8];
+  let r = cookie_parse_header(hdr, 0, hdr.len, mut nf, mut nt, mut vf, mut vt);
+  print("hdr_err=", r.err, " count=", r.count);
+  if r.err == COOKIE_OK and r.count == 3 {
+    print("c0=", hdr[nf[0]..nt[0]], "=>", hdr[vf[0]..vt[0]]);
+    print("c1=", hdr[nf[1]..nt[1]], "=>", hdr[vf[1]..vt[1]]);
+    print("c2=", hdr[nf[2]..nt[2]], " len=", vt[2] - vf[2]);
+    let idx = cookie_find(hdr, nf, nt, r.count, "theme");
+    print("find_theme=", idx);
+  }
+
+  // 2. Bad Cookie header (missing '=')
+  let bad = "novalue";
+  let rb = cookie_parse_header(bad, 0, bad.len, mut nf, mut nt, mut vf, mut vt);
+  print("bad_err=", rb.err);
+
+  // 3. Set-Cookie parse
+  let sc = "session=tok; Domain=example.com; Path=/app; Max-Age=3600; Secure; HttpOnly; SameSite=Strict";
+  let p = cookie_parse_set_cookie(sc, 0, sc.len);
+  print("sc_err=", p.err, " ", sc[p.name_from..p.name_to], "=", sc[p.val_from..p.val_to]);
+  print("dom=", sc[p.domain_from..p.domain_to], " path=", sc[p.path_from..p.path_to], " max_age=", p.max_age);
+  print("flags=", p.secure, " ", p.http_only, " ss=", p.same_site);
+
+  // 4. Set-Cookie format
+  let mut out = [0u8; 128];
+  let end = cookie_put_set_cookie(mut out, 0, "sid", "42", "/", "example.com", true, 600, true, true, SAMESITE_LAX);
+  print("out=", out[0..end]);
+}

@@ -1,0 +1,15 @@
+end=44
+riff=82,73,70,70
+chunk_size=52
+wave=87,65,86,69
+fmt=102,109,116,32
+fmt_size=16
+audio_fmt=1
+err=0 ch=2 sr=44100 bits=16 align=4 br=176400 off=44 size=16
+short=1
+bad_riff=2
+bad_fmt=3
+not_pcm=4
+bad_data=5
+bad_align=6
+trunc_data=1

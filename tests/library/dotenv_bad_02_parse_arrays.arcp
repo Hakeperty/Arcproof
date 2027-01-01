@@ -1,0 +1,13 @@
+// expect: refused AP0302
+use "library/dotenv.arcp";
+
+fn main() {
+  let src = "A=1";
+  let mut ks = [0u64; 4];
+  let mut ke = [0u64; 3];
+  let mut vs = [0u64; 4];
+  let mut ve = [0u64; 4];
+  let mut vq = [0u8; 4];
+  let r = dotenv_parse(src, 0, src.len, mut ks, mut ke, mut vs, mut ve, mut vq);
+  let _ = r;
+}

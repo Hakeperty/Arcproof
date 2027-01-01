@@ -1,0 +1,11 @@
+// expect: refused AP0302
+use "library/cookie.arcp";
+
+fn main() {
+  let hdr = "a=1";
+  let mut nf = [0u64; 4];
+  let mut nt = [0u64; 3];
+  let mut vf = [0u64; 4];
+  let mut vt = [0u64; 4];
+  let _r = cookie_parse_header(hdr, 0, hdr.len, mut nf, mut nt, mut vf, mut vt);
+}

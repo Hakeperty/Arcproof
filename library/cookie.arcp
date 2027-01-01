@@ -1,0 +1,342 @@
+// HTTP Cookie and Set-Cookie header parsing and formatting (RFC 6265).
+// All names, values, and attribute texts are returned as byte ranges inside `t[from..to]`.
+// Proven: all returned byte ranges lie inside `from..to`; counts fit in caller arrays;
+// `name_from <= name_to <= val_from <= val_to <= to`; writer never writes past `out.len`.
+// Tested, not proven: full RFC 6265 acceptance/rejection and Set-Cookie round trips.
+use "text.arcp";
+use "read.arcp";
+use "write.arcp";
+
+const COOKIE_OK: u8 = 0;
+const COOKIE_BAD: u8 = 1;
+const COOKIE_TOO_MANY: u8 = 2;
+
+const SAMESITE_UNSPECIFIED: u8 = 0;
+const SAMESITE_LAX: u8 = 1;
+const SAMESITE_STRICT: u8 = 2;
+const SAMESITE_NONE: u8 = 3;
+
+struct CookieListResult {
+  err: u8,
+  count: u64,
+}
+
+struct SetCookie {
+  err: u8,
+  name_from: u64,
+  name_to: u64,
+  val_from: u64,
+  val_to: u64,
+  has_domain: bool,
+  domain_from: u64,
+  domain_to: u64,
+  has_path: bool,
+  path_from: u64,
+  path_to: u64,
+  has_expires: bool,
+  expires_from: u64,
+  expires_to: u64,
+  has_max_age: bool,
+  max_age: i64,
+  secure: bool,
+  http_only: bool,
+  same_site: u8,
+}
+
+fn cookie_skip_ows(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = from;
+  while k < to and (t[k] == 32 or t[k] == 9)
+    invariant from <= k and k <= to
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+fn cookie_trim_ows_end(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+{
+  let mut k = to;
+  while k > from and (t[k - 1] == 32 or t[k - 1] == 9)
+    invariant from <= k and k <= to
+    decreases k - from
+  {
+    k = k - 1;
+  }
+  return k;
+}
+
+fn cookie_same_attr(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
+  requires from <= to and to <= t.len
+{
+  if to - from != w.len {
+    return false;
+  }
+  return same_letters(t, from, w, 0, w.len);
+}
+
+fn cookie_empty_set(err: u8, from: u64) -> (r: SetCookie)
+  ensures r.err == err
+  ensures r.name_from == from and r.name_to == from and r.val_from == from and r.val_to == from
+  ensures r.domain_from == from and r.domain_to == from
+  ensures r.path_from == from and r.path_to == from
+  ensures r.expires_from == from and r.expires_to == from
+{
+  return SetCookie {
+    err: err,
+    name_from: from, name_to: from, val_from: from, val_to: from,
+    has_domain: false, domain_from: from, domain_to: from,
+    has_path: false, path_from: from, path_to: from,
+    has_expires: false, expires_from: from, expires_to: from,
+    has_max_age: false, max_age: 0,
+    secure: false, http_only: false, same_site: SAMESITE_UNSPECIFIED,
+  };
+}
+
+// Parses a `Cookie` header value (the text after `Cookie: `) into byte ranges.
+fn cookie_parse_header(
+  t: [u8],
+  from: u64,
+  to: u64,
+  mut name_from: [u64],
+  mut name_to: [u64],
+  mut val_from: [u64],
+  mut val_to: [u64],
+) -> (r: CookieListResult)
+  requires from <= to and to <= t.len
+  requires name_from.len == name_to.len and name_to.len == val_from.len and val_from.len == val_to.len
+  ensures r.count <= name_from.len
+  ensures forall i in 0..r.count: from <= name_from[i] and name_from[i] <= name_to[i] and name_to[i] <= val_from[i]
+  ensures forall i in 0..r.count: val_from[i] <= val_to[i] and val_to[i] <= to
+{
+  let cap = name_from.len;
+  let mut p: u64 = from;
+  let mut n: u64 = 0;
+
+  while p < to
+    invariant from <= p and p <= to
+    invariant n <= cap
+    invariant forall i in 0..n: from <= name_from[i] and name_from[i] <= name_to[i] and name_to[i] <= val_from[i]
+    invariant forall i in 0..n: val_from[i] <= val_to[i] and val_to[i] <= to
+    decreases to - p
+  {
+    let semi = find_byte(t, p, to, 59); // ';'
+    let s = cookie_skip_ows(t, p, semi);
+    let e = cookie_trim_ows_end(t, s, semi);
+    if s < e {
+      let eq = find_byte(t, s, e, 61); // '='
+      if eq >= e {
+        return CookieListResult { err: COOKIE_BAD, count: n };
+      }
+      let ne = cookie_trim_ows_end(t, s, eq);
+      if ne == s {
+        return CookieListResult { err: COOKIE_BAD, count: n };
+      }
+      let vs = cookie_skip_ows(t, eq + 1, e);
+      if n >= cap {
+        return CookieListResult { err: COOKIE_TOO_MANY, count: n };
+      }
+      name_from[n] = s;
+      name_to[n] = ne;
+      val_from[n] = vs;
+      val_to[n] = e;
+      n = n + 1;
+    }
+    if semi < to {
+      p = semi + 1;
+    } else {
+      p = to;
+    }
+  }
+  return CookieListResult { err: COOKIE_OK, count: n };
+}
+
+// Finds the first cookie with exact (case-sensitive) name `name`. Returns `count` when missing.
+fn cookie_find(t: [u8], name_from: [u64], name_to: [u64], count: u64, name: [u8]) -> (idx: u64)
+  requires name_from.len == name_to.len and count <= name_from.len
+  requires forall i in 0..count: name_from[i] <= name_to[i] and name_to[i] <= t.len
+  ensures idx <= count
+{
+  let mut i: u64 = 0;
+  while i < count
+    invariant i <= count
+    decreases count - i
+  {
+    if is_word(t, name_from[i], name_to[i], name) {
+      return i;
+    }
+    i = i + 1;
+  }
+  return count;
+}
+
+// Parses a `Set-Cookie` header value (the text after `Set-Cookie: `).
+fn cookie_parse_set_cookie(t: [u8], from: u64, to: u64) -> (r: SetCookie)
+  requires from <= to and to <= t.len
+  ensures from <= r.name_from and r.name_from <= r.name_to and r.name_to <= r.val_from
+  ensures r.val_from <= r.val_to and r.val_to <= to
+  ensures from <= r.domain_from and r.domain_from <= r.domain_to and r.domain_to <= to
+  ensures from <= r.path_from and r.path_from <= r.path_to and r.path_to <= to
+  ensures from <= r.expires_from and r.expires_from <= r.expires_to and r.expires_to <= to
+{
+  let first_semi = find_byte(t, from, to, 59); // ';'
+  let s0 = cookie_skip_ows(t, from, first_semi);
+  let e0 = cookie_trim_ows_end(t, s0, first_semi);
+  let eq0 = find_byte(t, s0, e0, 61); // '='
+  if eq0 >= e0 {
+    return cookie_empty_set(COOKIE_BAD, from);
+  }
+  let name_to = cookie_trim_ows_end(t, s0, eq0);
+  if name_to == s0 {
+    return cookie_empty_set(COOKIE_BAD, from);
+  }
+  let val_from = cookie_skip_ows(t, eq0 + 1, e0);
+
+  let mut has_domain = false;
+  let mut domain_from = from;
+  let mut domain_to = from;
+  let mut has_path = false;
+  let mut path_from = from;
+  let mut path_to = from;
+  let mut has_expires = false;
+  let mut expires_from = from;
+  let mut expires_to = from;
+  let mut has_max_age = false;
+  let mut max_age: i64 = 0;
+  let mut secure = false;
+  let mut http_only = false;
+  let mut same_site: u8 = SAMESITE_UNSPECIFIED;
+
+  let mut p: u64 = if first_semi < to { first_semi + 1 } else { to };
+  while p < to
+    invariant from <= p and p <= to
+    invariant from <= domain_from and domain_from <= domain_to and domain_to <= to
+    invariant from <= path_from and path_from <= path_to and path_to <= to
+    invariant from <= expires_from and expires_from <= expires_to and expires_to <= to
+    decreases to - p
+  {
+    let semi = find_byte(t, p, to, 59);
+    let s = cookie_skip_ows(t, p, semi);
+    let e = cookie_trim_ows_end(t, s, semi);
+    if s < e {
+      let eq = find_byte(t, s, e, 61);
+      if eq < e {
+        let ae = cookie_trim_ows_end(t, s, eq);
+        let vs = cookie_skip_ows(t, eq + 1, e);
+        if cookie_same_attr(t, s, ae, "domain") {
+          has_domain = true;
+          domain_from = vs;
+          domain_to = e;
+        } else if cookie_same_attr(t, s, ae, "path") {
+          has_path = true;
+          path_from = vs;
+          path_to = e;
+        } else if cookie_same_attr(t, s, ae, "expires") {
+          has_expires = true;
+          expires_from = vs;
+          expires_to = e;
+        } else if cookie_same_attr(t, s, ae, "max-age") {
+          if is_whole(t, vs, e) {
+            has_max_age = true;
+            max_age = whole_of(t, vs, e);
+          }
+        } else if cookie_same_attr(t, s, ae, "samesite") {
+          if cookie_same_attr(t, vs, e, "lax") {
+            same_site = SAMESITE_LAX;
+          } else if cookie_same_attr(t, vs, e, "strict") {
+            same_site = SAMESITE_STRICT;
+          } else if cookie_same_attr(t, vs, e, "none") {
+            same_site = SAMESITE_NONE;
+          }
+        }
+      } else {
+        if cookie_same_attr(t, s, e, "secure") {
+          secure = true;
+        } else if cookie_same_attr(t, s, e, "httponly") {
+          http_only = true;
+        }
+      }
+    }
+    if semi < to {
+      p = semi + 1;
+    } else {
+      p = to;
+    }
+  }
+
+  return SetCookie {
+    err: COOKIE_OK,
+    name_from: s0, name_to: name_to, val_from: val_from, val_to: e0,
+    has_domain: has_domain, domain_from: domain_from, domain_to: domain_to,
+    has_path: has_path, path_from: path_from, path_to: path_to,
+    has_expires: has_expires, expires_from: expires_from, expires_to: expires_to,
+    has_max_age: has_max_age, max_age: max_age,
+    secure: secure, http_only: http_only, same_site: same_site,
+  };
+}
+
+fn cookie_put_pair_attr(mut out: [u8], at: u64, label: [u8], val: [u8]) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  if val.len == 0 { return at; }
+  let p = put_text(mut out, at, label);
+  return put_text(mut out, p, val);
+}
+
+fn cookie_put_flags(mut out: [u8], at: u64, secure: bool, http_only: bool, same_site: u8) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = at;
+  if secure { p = put_text(mut out, p, "; Secure"); }
+  if http_only { p = put_text(mut out, p, "; HttpOnly"); }
+  if same_site == SAMESITE_LAX {
+    p = put_text(mut out, p, "; SameSite=Lax");
+  } else if same_site == SAMESITE_STRICT {
+    p = put_text(mut out, p, "; SameSite=Strict");
+  } else if same_site == SAMESITE_NONE {
+    p = put_text(mut out, p, "; SameSite=None");
+  }
+  return p;
+}
+
+// Formats a `Set-Cookie` header value into `out[at..]`. Never writes past `out.len`.
+fn cookie_put_set_cookie(
+  mut out: [u8],
+  at: u64,
+  name: [u8],
+  val: [u8],
+  path: [u8],
+  domain: [u8],
+  has_max_age: bool,
+  max_age: i64,
+  secure: bool,
+  http_only: bool,
+  same_site: u8,
+) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut p = put_text(mut out, at, name);
+  p = put_byte(mut out, p, 61); // '='
+  p = put_text(mut out, p, val);
+  p = cookie_put_pair_attr(mut out, p, "; Path=", path);
+  p = cookie_put_pair_attr(mut out, p, "; Domain=", domain);
+  if has_max_age {
+    p = put_text(mut out, p, "; Max-Age=");
+    p = put_number(mut out, p, max_age);
+  }
+  return cookie_put_flags(mut out, p, secure, http_only, same_site);
+}

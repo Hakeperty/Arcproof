@@ -1,0 +1,9 @@
+// expect: proven
+use "library/random.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let _c1 = check(xor_u32(12345, 12345) == 0);
+  let _c2 = check(xor_u32(0, 0) == 0);
+}

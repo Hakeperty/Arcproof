@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/inflate.arcp";
+
+fn main() {
+  let b = inf_bit_of(255u8, 8);
+  let _ = b;
+}

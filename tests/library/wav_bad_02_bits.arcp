@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/wav.arcp";
+
+fn main() {
+  let mut buf = [0u8; 44];
+  let _ = wav_put_header(mut buf, 0, 1, 44100, 12, 0);
+}

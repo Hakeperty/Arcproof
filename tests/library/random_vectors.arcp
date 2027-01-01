@@ -1,0 +1,19 @@
+// expect: proven
+use "library/random.arcp";
+
+// Published PCG32 test vectors from pcg32-demo.c (pcg-c-basic):
+//   pcg32_srandom_r(&rng, 42u, 54u)
+//   state = 1753877967969059832, inc = 109
+//   outputs: 0xa15c02b7, 0x7b47f409, 0xba1d3330, 0x83d2f293, 0xbfa4784b, 0xcbed606e
+fn main() {
+  let rng0 = rng_seed(42, 54);
+  let r1 = rng_next_u32(rng0);
+  let r2 = rng_next_u32(r1.rng);
+  let r3 = rng_next_u32(r2.rng);
+  let r4 = rng_next_u32(r3.rng);
+  let r5 = rng_next_u32(r4.rng);
+  let r6 = rng_next_u32(r5.rng);
+  print(rng0.state, " ", rng0.inc);
+  print(r1.value, " ", r2.value, " ", r3.value);
+  print(r4.value, " ", r5.value, " ", r6.value);
+}

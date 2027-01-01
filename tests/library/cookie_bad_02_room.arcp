@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/cookie.arcp";
+
+fn main() {
+  let mut out = [0u8; 32];
+  let _end = cookie_put_set_cookie(mut out, 33, "a", "b", "/", "example.com", false, 0, false, false, SAMESITE_UNSPECIFIED);
+}

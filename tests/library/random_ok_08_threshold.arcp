@@ -1,0 +1,9 @@
+// expect: proven
+use "library/random.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let t = rng_threshold(10);
+  let _c1 = check(t < 10);
+}

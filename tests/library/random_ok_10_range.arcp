@@ -1,0 +1,14 @@
+// expect: proven
+use "library/random.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let rng = rng_seed(7, 9);
+  let r1 = rng_range_u32(rng, 5, 5);
+  let _c1 = check(r1.value == 5);
+  let r2 = rng_range_u32(r1.rng, 10, 20);
+  let _c2 = check(10 <= r2.value and r2.value <= 20);
+  let r3 = rng_range_u32(r2.rng, 0, 4294967295);
+  let _c3 = check(r3.rng.inc == rng.inc);
+}

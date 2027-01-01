@@ -1,0 +1,15 @@
+// expect: proven
+use "library/wav.arcp";
+
+fn check(b: bool) -> (r: bool) requires b = b;
+
+fn main() {
+  let mut buf = [0u8; 8];
+  let p = wav_put_u16_le(mut buf, 0, 44100);
+  let _c1 = check(p == 2);
+  let _c2 = check(wav_get_u16_le(buf, 0) == 44100);
+  let q = wav_put_u32_le(mut buf, 2, 176400);
+  let _c3 = check(q == 6);
+  let _c4 = check(wav_get_u32_le(buf, 2) == 176400);
+  let _c5 = check(wav_get_u16_le(buf, 0) == 44100);
+}
