@@ -2479,8 +2479,8 @@ use "library/wav.arcp";
 fn main() {
   let mut buf = [0u8; 64];
   let end = wav_put_header(mut buf, 0, 2, 44100, 16, 4);
-  let _ = wav_put_sample_i16(mut buf, end, -12345);
-  let _ = wav_put_sample_i16(mut buf, end + 2, 12345);
+  let end1 = wav_put_sample_i16(mut buf, end, -12345);
+  let end2 = wav_put_sample_i16(mut buf, end1, 12345);
   let h = wav_read_header(buf, 0, 48);
   if h.err == WAV_OK {
     print(h.channels, "ch ", h.sample_rate, "Hz ", wav_get_sample_i16(buf, h.data_offset));
