@@ -1,2 +1,3 @@
 // expect: proven
+// remarks:
 fn main() { if true { print(1); } }

@@ -1,0 +1,12 @@
+// expect: refused AP0313
+struct Pair { steps: u64, last: u64 }
+
+fn walk(n: u64) -> (r: Pair)
+  requires n <= 1000
+  decreases n
+  ensures r.steps == n
+{
+  if n == 0 { return Pair { steps: 0, last: 0 }; }
+  let p = walk(n);
+  return Pair { steps: n, last: p.last };
+}

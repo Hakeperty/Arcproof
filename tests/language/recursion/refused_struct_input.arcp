@@ -1,0 +1,12 @@
+// expect: refused AP0313
+// The struct is taken apart, and the `decreases` is still asked about: it does not get smaller here.
+struct Range { low: u32, high: u32 }
+  invariant low <= high
+
+fn width_steps(r: Range, n: u64) -> (c: u64)
+  decreases n
+  ensures c == 0
+{
+  if n == 0 { return 0; }
+  return width_steps(r, n);
+}

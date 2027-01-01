@@ -1,2 +1,4 @@
 // expect: proven
+// remarks:
 fn f(a: u8, b: u8) -> (r: bool) ensures r implies a + b >= a { return true; }
+// AP0403 on line 3 is not given yet: this `ensures` is true for every result, which needs the prover to see.

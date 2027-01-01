@@ -68,6 +68,62 @@ jobs:
           echo "### $total tests: $ok as expected, $known known gaps, $fail unexpected, $wrong wrongly proven" >> "$GITHUB_STEP_SUMMARY"
           test "$wrong" -eq 0 && test "$fail" -eq 0
 
+      - name: The remarks that check gives, as the line `// remarks:` of a test says
+        run: |
+          bad=0; n=0
+          for f in $(grep -rl "^// remarks:" tests --include=*.arcp | sort); do
+            n=$((n+1))
+            want=$(grep -m1 "^// remarks:" "$f" | sed 's|^// remarks:||' | xargs)
+            got=$(timeout 900 ./new2 check "$f" 2>&1 >/dev/null | sed -n 's/^[^:]*:\([0-9]*\):[0-9]*: remark \(AP[0-9]*\) .*/\2@\1/p' | xargs)
+            if [ "$got" != "$want" ]; then echo "DIFF $f: wants [$want], got [$got]"; bad=$((bad+1)); fi
+          done
+          # The same for tools: the remark is in "remarks", and the program is proven.
+          n=$((n+1))
+          if ! ./new2 check tests/language/remarks/copy_any_length.arcp --json | grep -q '"proven":true,"problems":\[\],"remarks":\[{"code":"AP0404","line":4,'; then
+            echo "DIFF check --json of tests/language/remarks/copy_any_length.arcp"; bad=$((bad+1))
+          fi
+          echo "of $n remark tests: $((n-bad)) as they say"
+          echo "### $n remark tests: $((n-bad)) right" >> "$GITHUB_STEP_SUMMARY"
+          test "$bad" -eq 0
+
+      - name: fmt changes nothing a second time and keeps every verdict, and files in its layout stay as they are
+        run: |
+          cat > fmt1.sh <<'EOF'
+          f="$1"; g="${f%.arcp}.fmt-check.arcp"
+          cp "$f" "$g"
+          if ! timeout 300 ./new2 fmt "$g" > /dev/null 2>&1; then
+            rm -f "$g"
+            # fmt needs a program without errors of the text and of names: only tests that have to be refused can have them.
+            if grep -q "^// expect: refused" "$f"; then echo "REFUSED $f"; else echo "FAIL fmt refuses $f"; fi
+            exit 0
+          fi
+          cp "$g" "$g.first"
+          timeout 300 ./new2 fmt "$g" > /dev/null 2>&1
+          if ! cmp -s "$g" "$g.first"; then echo "FAIL a second fmt changes $f"; rm -f "$g" "$g.first"; exit 0; fi
+          rm -f "$g.first"
+          if cmp -s "$f" "$g"; then echo "SAME $f"; rm -f "$g"; exit 0; fi
+          case "$f" in
+            library/*|examples/*|tests/programs/*|tests/trust/*|tests/language/remarks/*)
+              c0=$(timeout 900 ./new2 check "$f" 2>&1); r0=$?
+              c1=$(timeout 900 ./new2 check "$g" 2>&1); r1=$?
+              k0=$(printf '%s' "$c0" | grep -o 'AP[0-9]\{4\}' | sort -u | tr '\n' ' ')
+              k1=$(printf '%s' "$c1" | grep -o 'AP[0-9]\{4\}' | sort -u | tr '\n' ' ')
+              if [ "$r0" != "$r1" ] || [ "$k0" != "$k1" ]; then echo "FAIL fmt changes the verdict of $f: $r0 [$k0] and $r1 [$k1]"; else echo "CHANGED $f"; fi ;;
+            *) echo "CHANGED $f" ;;
+          esac
+          rm -f "$g"
+          EOF
+          chmod +x fmt1.sh
+          find library examples tests compiler -name '*.arcp' | sort | xargs -P "$(nproc)" -n 1 ./fmt1.sh > fmt.txt
+          # These files are in the layout of fmt, and have to stay so.
+          for f in tests/programs/fmt-structs.arcp tests/programs/fmt-private.arcp; do grep -qx "SAME $f" fmt.txt || echo "FAIL not in the layout of fmt: $f" >> fmt.txt; done
+          grep '^FAIL' fmt.txt || true
+          total=$(wc -l < fmt.txt); same=$(grep -c '^SAME' fmt.txt || true); changed=$(grep -c '^CHANGED' fmt.txt || true)
+          refused=$(grep -c '^REFUSED' fmt.txt || true); fail=$(grep -c '^FAIL' fmt.txt || true)
+          echo "of $total files: $same in the layout of fmt, $changed formatted the same twice, $refused refused by fmt (they have to be refused), $fail wrong"
+          echo "### fmt of $total files: $same in its layout, $changed the same twice, $fail wrong" >> "$GITHUB_STEP_SUMMARY"
+          test "$fail" -eq 0
+
       - name: Programs that print what the .txt beside them says
         run: |
           bad=0; n=0

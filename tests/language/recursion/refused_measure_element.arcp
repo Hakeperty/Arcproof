@@ -1,0 +1,8 @@
+// expect: refused AP0204
+fn f(a: [u64], n: u64) -> (r: u64)
+  requires a.len > 0
+  decreases a[0] + n
+{
+  if n == 0 { return 0; }
+  return f(a, n - 1);
+}

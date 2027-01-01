@@ -1030,7 +1030,7 @@ const H_DO_LINE = 75;       // x
 const H_DO_READ = 76;       // x
 const H_DO_STORE = 77;      // x, base
 
-const H_FN_CLAIMS = 80;     // a cell, 52 or 53
+const H_FN_CLAIMS = 80;     // a cell, 52, 53 or 86
 const H_FN_CLAIM = 81;      // x
 const H_FN_INPUTS = 82;     // a cell
 const H_FN_LINE = 83;       // x, the list from before, base
@@ -3068,6 +3068,8 @@ fn h_function_starts(z: [u64; H_SIZE], n: [u64], y: [u64], x: u64, start: u64, m
   let given = h_parts_of(r, result);
   if result != 0 { r = h_task(r, H_DO_ALWAYS, result, given, 53, h_token(n, h_ka(n, result))); }
   r = h_task(r, H_FN_MUT_OUT, h_kb(n, x), 0, 0, 0);
+  // The `decreases` of a function that calls itself (86) goes with it, after the `ensures`: conditions/calls.arcp asks about it at each such call.
+  r = h_task(r, H_FN_CLAIMS, h_kb(n, x), 86, 0, 0);
   r = h_task(r, H_FN_CLAIMS, h_kb(n, x), 53, 0, 0);
   if line != 0 { r = h_task(r, H_FN_SAME, line, result, 0, 0); }
   r = h_task(r, H_FN_INPUTS, h_kb(n, x), 0, 0, 0);

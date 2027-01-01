@@ -1,0 +1,16 @@
+// expect: proven
+// A function that calls itself can take a struct; the struct is taken apart before the questions are asked, and the
+// `decreases` goes with the function.
+struct Range { low: u32, high: u32 }
+  invariant low <= high
+
+fn width_steps(r: Range, n: u64) -> (c: u64)
+  requires n <= 1000
+  decreases n
+  ensures c == n
+{
+  if n == 0 { return 0; }
+  return width_steps(r, n - 1) + 1;
+}
+
+fn main() { print(width_steps(Range { low: 1, high: 9 }, 7)); }

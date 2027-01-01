@@ -1,2 +1,4 @@
 // expect: proven
+// remarks:
 fn f(a: u8) -> (r: u8) ensures r <= 255 { return a; }
+// AP0403 on line 3 is not given yet: `r <= 255` is true for every result of a u8, which needs the prover to see.

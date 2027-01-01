@@ -1,2 +1,3 @@
 // expect: proven
+// remarks:
 fn f(a: u8) -> (r: u8) ensures r <= 5 { if a <= 254 { return 5; } return 2; }

@@ -1,0 +1,11 @@
+// expect: refused AP0204
+// A call that gives back an array makes one too.
+fn pair(x: u8) -> (r: [u8; 2]) { return [x, x]; }
+
+fn f(n: u64, a: [u8]) -> (r: u64)
+  decreases n
+{
+  if n == 0 { return a.len; }
+  let b = pair(1);
+  return f(n - 1, b);
+}

@@ -1,0 +1,3 @@
+// expect: refused AP0204
+// A one-line function cannot call itself.
+fn f(n: u64) -> (r: u64) = if n == 0 { 0 } else { f(n - 1) };

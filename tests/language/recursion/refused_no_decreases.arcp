@@ -1,0 +1,8 @@
+// expect: refused AP0204
+// A function that calls itself needs `decreases`, or nothing says that the calls end.
+fn down(n: u64) -> (r: u64)
+  ensures r == 0
+{
+  if n == 0 { return 0; }
+  return down(n - 1);
+}

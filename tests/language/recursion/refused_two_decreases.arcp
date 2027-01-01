@@ -1,0 +1,8 @@
+// expect: refused AP0204
+fn f(n: u64) -> (r: u64)
+  decreases n
+  decreases n + 1
+{
+  if n == 0 { return 0; }
+  return f(n - 1);
+}

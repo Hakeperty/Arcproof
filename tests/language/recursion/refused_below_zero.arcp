@@ -1,0 +1,9 @@
+// expect: refused AP0312
+// n - 1 is smaller than n, but it can be below 0: with n = 0 the next call has -1, then -2, and it never ends.
+fn f(n: i32) -> (r: i32)
+  requires n >= -1
+  decreases n
+{
+  if n == -1 { return 0; }
+  return f(n - 1);
+}

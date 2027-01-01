@@ -1,0 +1,10 @@
+// expect: refused AP0313
+// Without the measure this would be proven, because the call is believed: it says r == 0. It goes up instead of down.
+fn f(n: u64) -> (r: u64)
+  requires n <= 50
+  decreases n
+  ensures r == 0
+{
+  if n >= 50 { return 0; }
+  return f(n + 1);
+}

@@ -41,7 +41,8 @@ useful for more programs.
 - [x] Hints, and more exact messages
 - [x] All errors of names and types in one run
 - [ ] The same for errors of the text (AP0001): only the first is shown
-- [ ] Remarks about programs that are proven but promise too little (AP0401 to AP0404)
+- [~] Remarks about programs that are proven but promise too little: AP0403 (a contract that promises nothing about the result) and AP0404
+      (a copy of a whole array that could be changed in its place) are given; AP0401 and AP0402 need the prover and come next
 - [x] The search for missing invariants
 - [ ] Constants of more than 64 bits
 - [ ] Links in the file system: refuse those that lead out of the folder of the program
@@ -87,9 +88,10 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] Operations on bits: `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_right`, and `shift_left` by a fixed number
 - [ ] `shift_left` by a name, and laws about single bits in proofs (`bit_and(a, bit_not(a)) == 0`)
 - [ ] 128-bit numbers
-- [ ] Recursion with `decreases`
+- [~] Recursion with `decreases`: a function can call itself, with `decreases` asked at each such call, and a clean stop when the
+      stack is full. Functions that call each other in a circle, and arrays in functions that call themselves, come next
 - [x] Private functions (`private fn`), so that files do not get in each other's way
-- [ ] `arcproof fmt` for files with a `private fn`, private constants and types, and names of a file, as in `use "shapes.arcp" as shapes;`
+- [ ] Private constants and types, and names of a file, as in `use "shapes.arcp" as shapes;`
 - [ ] macOS, Windows and ARM
 
 ## 6. The library

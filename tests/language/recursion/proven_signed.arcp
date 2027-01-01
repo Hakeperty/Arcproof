@@ -1,0 +1,12 @@
+// expect: proven
+// A measure can be a calculation: n + 1 is 0 or more at every call, because the call only happens when n >= 0.
+fn steps(n: i32) -> (r: i32)
+  requires n >= -1
+  decreases n + 1
+  ensures r == 0
+{
+  if n == -1 { return 0; }
+  return steps(n - 1);
+}
+
+fn main() { print(steps(10)); }

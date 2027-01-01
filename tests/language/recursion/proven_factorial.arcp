@@ -1,0 +1,18 @@
+// expect: proven
+// n! for n up to 5, which fits u8. Each `ensures` says how large the result is for a smaller n, so the product of the
+// call below fits: 5 * 24 is 120.
+fn fact(n: u8) -> (r: u8)
+  requires n <= 5
+  decreases n
+  ensures r >= 1
+  ensures n <= 1 implies r == 1
+  ensures n <= 2 implies r <= 2
+  ensures n <= 3 implies r <= 6
+  ensures n <= 4 implies r <= 24
+  ensures r <= 120
+{
+  if n <= 1 { return 1; }
+  return n * fact(n - 1);
+}
+
+fn main() { print(fact(5)); }

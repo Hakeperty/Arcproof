@@ -1,0 +1,18 @@
+// expect: refused AP0313
+// In a loop too: the call with n does not make the measure smaller.
+fn one(n: u64) -> (r: u64)
+  decreases n
+  ensures r == 1
+{
+  let mut k: u64 = 0;
+  let mut s: u64 = 1;
+  while k < n
+    invariant k <= n and s == 1
+    decreases n - k
+  {
+    let v = one(n);
+    s = v;
+    k += 1;
+  }
+  return s;
+}

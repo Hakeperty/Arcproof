@@ -1,0 +1,9 @@
+// expect: refused AP0204
+// Nor change an array in its place.
+fn f(mut a: [u8; 4], n: u64)
+  requires n < 4
+  decreases n
+{
+  a[n] = 1;
+  if n > 0 { f(mut a, n - 1); }
+}

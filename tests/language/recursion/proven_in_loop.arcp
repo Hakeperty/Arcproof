@@ -1,0 +1,20 @@
+// expect: proven
+// A call of itself inside a loop: the loop condition says that k is below n, so the measure is smaller there.
+fn one(n: u64) -> (r: u64)
+  decreases n
+  ensures r == 1
+{
+  let mut k: u64 = 0;
+  let mut s: u64 = 1;
+  while k < n
+    invariant k <= n and s == 1
+    decreases n - k
+  {
+    let v = one(k);
+    s = v;
+    k += 1;
+  }
+  return s;
+}
+
+fn main() { print(one(4)); }

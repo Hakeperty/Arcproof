@@ -1,6 +1,6 @@
 // Writes the machine code of a whole program from its tree.
 //
-// A function cannot call itself in ArcProof, so the tree is walked with a stack of things to do, in one loop. Each thing is three
+// Nothing in the compiler calls itself, so the tree is walked with a stack of things to do, in one loop. Each thing is three
 // numbers: what, and two values for it. What is pushed last is done first, so the parts of a statement are pushed from its end
 // to its start. README.md says how the tree and the other arrays are laid out.
 
@@ -736,6 +736,8 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
       waiting = 0;
       unused = 0;
       r = w_enter(r, (8 * frame) as i32);
+      // A function that can call itself looks first whether the stack has room for it (see `w_deep_start`).
+      if w_of(s, x, 2) != 0 { r = w_deep_check(r); }
       if f < 1000000 {
         f = f + 1;
       } else {
@@ -1645,6 +1647,18 @@ fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [u6
     w_part = w_of(n, w_part, 3);
     many = many + 1;
   }
+  // With functions that can call themselves: where the stack may go at most, and where the program stops when it would go further.
+  if w_has_ring(n, s) {
+    if r[7] > W_MOST {
+      r = w_wrong(r, 13);
+    } else {
+      r[13] = W_OWN + r[7];
+      r = w_space(r, 8);
+      r[14] = r[1];
+      r = w_label(r);
+      r = w_deep_start(r);
+    }
+  }
   r = w_start(r, many > 0);
   if many > 0 {
     let digits = r[1];
@@ -1682,6 +1696,98 @@ fn w_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [u6
   }
   // Behind the inputs stands the result, when there is one.
   r = w_runtime(r, W_FIRST + main, w_kind(n, w_of(n, w_part, 2)) == 51);
+  if r[14] != 0 { r = w_deep_part(r); }
   r = w_functions(r, n, s, k, t, main, p0);
+  return r;
+}
+
+// ---- Functions that call themselves ----
+// Their names and inputs are on the stack, so each call has its own; arrays, which have one place for all calls, they cannot make
+// (types/types.arcp, `t_self_rules`). What is proven is that the calls inside each other end. How deep they go can still be more than
+// the stack holds, so a program with such functions keeps at c[13], at the start of its memory for arrays, the lowest place that the stack may reach:
+// 7 MiB below where it starts. Each such function looks at it first, with and without `--fast`, and stops the program there with W_TOO_DEEP
+// and a line on the error output, at the label c[14]. Linux gives a program 8 MiB of stack unless it is told otherwise.
+const W_DEEP_ROOM = 7340032;
+const W_TOO_DEEP = 71;
+const W_DEEP_TEXT = "this program stops: its calls inside each other need more than the 7 MiB of the stack that it may take\n";
+
+// Does the program have a function that can call itself? Its node has 1 as its value, see types/bridge.arcp.
+fn w_has_ring(n: [u64], s: [u64]) -> (r: bool)
+{
+  let mut cell = w_of(n, w_of(n, 0, 2), 3);
+  let mut left: u64 = 1000000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    left = left - 1;
+    if w_kind(n, w_of(n, cell, 2)) == 55 and w_of(s, w_of(n, cell, 2), 2) != 0 { return true; }
+    cell = w_of(n, cell, 3);
+  }
+  return false;
+}
+
+// At the start of the program: lea rax, [rsp - W_DEEP_ROOM]; mov [the place at c[13]], rax.
+fn w_deep_start(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if r[13] < W_OWN { r = w_wrong(r, 14); return r; }
+  let at = r[13] - W_OWN;
+  r = w_put4(r, 72, 141, 132, 36);
+  r = w_put32(r, 0 - W_DEEP_ROOM);  // lea rax, [rsp - n]
+  r = w_put3(r, 72, 137, 5);  // mov [memory + at], rax
+  r = w_far(r, at);
+  return r;
+}
+
+// Where a function that can call itself starts: cmp rsp, [the place at c[13]]; jb to the label at c[14].
+fn w_deep_check(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if r[13] < W_OWN or r[14] == 0 { r = w_wrong(r, 14); return r; }
+  let at = r[13] - W_OWN;
+  let stop = r[14];
+  r = w_put3(r, 72, 59, 37);  // cmp rsp, [memory + at]
+  r = w_far(r, at);
+  r = w_jump_if(r, 130, stop);  // jb
+  return r;
+}
+
+// The label at c[14]: say why on the error output, and end with W_TOO_DEEP. Everything that was printed before is written already.
+fn w_deep_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let was = c[3];
+  let mut r = c;
+  // A call that gets r twice would work on a copy of it (writer/arrays.arcp), so the label is taken out first.
+  let stop = r[14];
+  r = w_here(r, stop);
+  let w_text = r[1];
+  r = w_note(r, 0);
+  let mut k: u64 = 0;
+  while k < W_DEEP_TEXT.len
+    invariant was != 0 implies r[3] == was
+    decreases W_DEEP_TEXT.len - k
+  {
+    r = w_keep(r, W_DEEP_TEXT[k]);
+    k = k + 1;
+  }
+  r = w_to3(r, 72, 141, 53, w_text);  // lea rsi, [text]
+  r = w_put1(r, 186);
+  r = w_put32(r, W_DEEP_TEXT.len as i32);  // mov edx, length
+  r = w_put1(r, 191);
+  r = w_put32(r, 2);  // to the error output
+  r = w_put1(r, 184);
+  r = w_put32(r, 1);  // write
+  r = w_put2(r, 15, 5);  // syscall
+  r = w_put1(r, 191);
+  r = w_put32(r, W_TOO_DEEP);  // mov edi, n
+  r = w_put1(r, 184);
+  r = w_put32(r, 231);  // exit_group
+  r = w_put2(r, 15, 5);
   return r;
 }

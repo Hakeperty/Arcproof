@@ -1,0 +1,518 @@
+// Remarks about a program that is proven: what it allows, but probably does not mean (AP0403, AP0404), and that it can start
+// other programs (AP0405).
+//
+// Not trusted. The remarks are looked for in the tree as it was written, before structs and enums are taken apart, they change
+// nothing in it, and they are shown only when everything is proven already. So a remark cannot change whether a program is
+// proven, its exit number or a byte of what `build` writes. A remark has to be true: where it is not certain, nothing is said.
+//
+// Only the functions of the main file get a remark, the file that is checked. What another file or the library promises is said
+// when that file is checked itself.
+//
+// AP0403: a function with a result and a body promises nothing about the result. Either it has no `ensures`, or none of them names
+//   a result or an array that the function changes, and no `requires` or `ensures` has a product, a division, a call or a `forall`.
+//   Such an `ensures` says something about the inputs only, which is true whatever the function gives back. With a product it can be
+//   worth having, as in `ensures a * c <= b * c`: a caller cannot always find that by itself.
+// AP0404: a function that starts with `let mut r = a;` and gives r back would work in the place of `a`, as writer/arrays.arcp does
+//   it, but `a` is looked at after that line, so every call copies all of it. Only for 256 bytes or more, or an array of any length.
+//   The same rules as in `w_changes`: the first `let` of an input that is given back, the same type and length, and what counts as
+//   looking at `a` is what `w_search` counts (the code, not the contracts, and not `a.len`).
+
+use text;
+use "out.arcp";
+use "place.arcp";
+use "show.arcp";
+
+// A search that did not get to its end: nothing is known.
+const R_UNKNOWN = 1000000000000;
+// How many nodes a search can still have to look at.
+const R_ROOM = 512;
+// A copy of fewer bytes is not worth a remark.
+const R_LITTLE = 256;
+// The rows of remarks: as the table of errors in show.arcp, with the number of rows in front.
+const R_ROWS = 1608;
+
+fn r_kind(n: [u64], x: u64) -> (r: u64) ensures r < 128 {
+  if x < n.len / 4 { return n[4 * x] % 128; }
+  return 0;
+}
+
+fn r_tok(n: [u64], x: u64) -> (r: u64) {
+  if x < n.len / 4 { return n[4 * x + 1]; }
+  return 0;
+}
+
+fn r_a(n: [u64], x: u64) -> (r: u64) {
+  if x < n.len / 4 { return n[4 * x + 2]; }
+  return 0;
+}
+
+fn r_b(n: [u64], x: u64) -> (r: u64) {
+  if x < n.len / 4 { return n[4 * x + 3]; }
+  return 0;
+}
+
+// Where token `k` starts and ends in the text, or 0 for a token that is not there.
+fn r_from(toks: [u64], last: u64, k: u64) -> (r: u64) {
+  if k <= last and k < toks.len / 3 { return toks[3 * k + 1]; }
+  return 0;
+}
+
+fn r_to(toks: [u64], last: u64, k: u64) -> (r: u64) {
+  if k <= last and k < toks.len / 3 { return toks[3 * k + 2]; }
+  return 0;
+}
+
+// Is token `k` the word `w`?
+fn r_is(t: [u8], toks: [u64], last: u64, k: u64, w: [u8]) -> (r: bool) {
+  let from = r_from(toks, last, k);
+  let to = r_to(toks, last, k);
+  if from <= to and to <= t.len { return is_word(t, from, to, w); }
+  return false;
+}
+
+// Do two tokens have the same text?
+fn r_same(t: [u8], toks: [u64], last: u64, k1: u64, k2: u64) -> (r: bool) {
+  let f1 = r_from(toks, last, k1);
+  let e1 = r_to(toks, last, k1);
+  let f2 = r_from(toks, last, k2);
+  let e2 = r_to(toks, last, k2);
+  if f1 >= e1 or e1 > t.len or f2 > e2 or e2 > t.len { return false; }
+  if e1 - f1 != e2 - f2 { return false; }
+  let len = e1 - f1;
+  let mut k: u64 = 0;
+  while k < len
+    decreases len - k
+  {
+    if t[f1 + k] != t[f2 + k] { return false; }
+    k += 1;
+  }
+  return true;
+}
+
+// Which sides of a node a search goes through: 0 none, 1 only a, 2 only b, 3 both, 4 a kind that it does not know.
+// In `code`, as `w_sides` in writer/arrays.arcp, for the kinds of the tree as it was written: contracts, types, `a.len`, `old(a)`
+// and `forall` are not code. Otherwise everything but the leaves.
+fn r_sides(e: u64, code: bool) -> (r: u64)
+  ensures r <= 4
+{
+  if e <= 9 or e == 58 or e == 60 or e == 79 or e == 85 { return 0; }
+  if not code { return 3; }
+  if e == 28 or e == 34 or e == 38 or e == 39 or e == 67 { return 0; }
+  if e == 37 or (e >= 12 and e <= 24) or e == 27 or e == 32 or e == 33 or e == 42 or e == 45 or e == 46 or e == 61 or e == 62 { return 3; }
+  if e == 26 or e == 31 { return 1; }
+  if e == 10 or e == 11 or e == 29 or e == 30 or e == 40 or e == 41 or e == 43 or e == 44 or (e >= 47 and e <= 49) { return 2; }
+  if e == 63 or e == 64 or e == 66 or e == 68 { return 2; }
+  // Struct values, fields, cases and `match`.
+  if e >= 76 and e <= 84 { return 3; }
+  return 4;
+}
+
+// The first name in the tree from node `start` that has the text of token `k`, 0 when there is none, R_UNKNOWN when the search did
+// not get to its end. With `code` it looks only where `w_search` looks for W_NEEDED.
+fn r_find(n: [u64], toks: [u64], last: u64, t: [u8], start: u64, k: u64, code: bool) -> (r: u64) {
+  if start == 0 { return 0; }
+  let mut todo = [0u64; R_ROOM];
+  todo[0] = start;
+  let mut many: u64 = 1;
+  let mut steps: u64 = 0;
+  while many > 0 and steps < 1000000
+    invariant many <= R_ROOM
+    decreases 1000000 - steps
+  {
+    steps += 1;
+    many -= 1;
+    let x = todo[many];
+    let e = r_kind(n, x);
+    let a = r_a(n, x);
+    let b = r_b(n, x);
+    if e == 4 {
+      if r_same(t, toks, last, r_tok(n, x), k) { return x; }
+    } else {
+      let mut sides = r_sides(e, code);
+      if sides == 4 { return R_UNKNOWN; }
+      // `a = ...;` does not look at a, but the place in `a[i] = value;` needs the array.
+      if code and e == 42 and r_kind(n, a) != 27 { sides = 2; }
+      // `text, size = read_file(path);` writes into both names.
+      if code and e == 64 {
+        if r_same(t, toks, last, r_tok(n, r_a(n, a)), k) or r_same(t, toks, last, r_tok(n, r_b(n, a)), k) { return x; }
+      }
+      if sides >= 2 and b != 0 {
+        if many >= R_ROOM { return R_UNKNOWN; }
+        todo[many] = b;
+        many += 1;
+      }
+      if sides % 2 == 1 and a != 0 {
+        if many >= R_ROOM { return R_UNKNOWN; }
+        todo[many] = a;
+        many += 1;
+      }
+    }
+  }
+  if many > 0 { return R_UNKNOWN; }
+  return 0;
+}
+
+// Is there a product, a division, a remainder, a call or a `forall` in the tree from node `start`? Also yes when that is not known.
+fn r_hard(n: [u64], start: u64) -> (r: bool) {
+  if start == 0 { return false; }
+  let mut todo = [0u64; R_ROOM];
+  todo[0] = start;
+  let mut many: u64 = 1;
+  let mut steps: u64 = 0;
+  while many > 0 and steps < 1000000
+    invariant many <= R_ROOM
+    decreases 1000000 - steps
+  {
+    steps += 1;
+    many -= 1;
+    let x = todo[many];
+    let e = r_kind(n, x);
+    if e == 14 or e == 15 or e == 16 or e == 29 or e == 34 { return true; }
+    if r_sides(e, false) != 0 {
+      let a = r_a(n, x);
+      let b = r_b(n, x);
+      if b != 0 {
+        if many >= R_ROOM { return true; }
+        todo[many] = b;
+        many += 1;
+      }
+      if a != 0 {
+        if many >= R_ROOM { return true; }
+        todo[many] = a;
+        many += 1;
+      }
+    }
+  }
+  return many > 0;
+}
+
+// How many `let` and `let mut` in the tree from node `start` make a name with the text of token `k`. 2 also when that is not known.
+fn r_lets(n: [u64], toks: [u64], last: u64, t: [u8], start: u64, k: u64) -> (r: u64) ensures r <= 2 {
+  if start == 0 { return 0; }
+  let mut todo = [0u64; R_ROOM];
+  todo[0] = start;
+  let mut many: u64 = 1;
+  let mut steps: u64 = 0;
+  let mut found: u64 = 0;
+  while many > 0 and steps < 1000000
+    invariant many <= R_ROOM and found <= 1
+    decreases 1000000 - steps
+  {
+    steps += 1;
+    many -= 1;
+    let x = todo[many];
+    let e = r_kind(n, x);
+    let a = r_a(n, x);
+    let b = r_b(n, x);
+    if e == 40 or e == 41 {
+      let name = if r_kind(n, a) == 39 { r_a(n, a) } else { a };
+      if r_same(t, toks, last, r_tok(n, name), k) {
+        if found == 1 { return 2; }
+        found = 1;
+      }
+    }
+    if r_sides(e, false) != 0 {
+      if b != 0 {
+        if many >= R_ROOM { return 2; }
+        todo[many] = b;
+        many += 1;
+      }
+      if a != 0 {
+        if many >= R_ROOM { return 2; }
+        todo[many] = a;
+        many += 1;
+      }
+    }
+  }
+  if many > 0 { return 2; }
+  return found;
+}
+
+// Is there a `return` of a name with the text of token `k` in the tree from node `start`? A return is a statement, so only blocks,
+// lists, `if` and `while` are looked through. Also yes when that is not known.
+fn r_gives(n: [u64], toks: [u64], last: u64, t: [u8], start: u64, k: u64) -> (r: bool) {
+  if start == 0 { return false; }
+  let mut todo = [0u64; R_ROOM];
+  todo[0] = start;
+  let mut many: u64 = 1;
+  let mut steps: u64 = 0;
+  while many > 0 and steps < 1000000
+    invariant many <= R_ROOM
+    decreases 1000000 - steps
+  {
+    steps += 1;
+    many -= 1;
+    let x = todo[many];
+    let e = r_kind(n, x);
+    let a = r_a(n, x);
+    let b = r_b(n, x);
+    if e == 44 {
+      if r_kind(n, b) == 4 and r_same(t, toks, last, r_tok(n, b), k) { return true; }
+    } else if e == 37 or e == 33 or e == 45 or e == 46 or e == 47 or e == 48 or e == 49 {
+      if b != 0 {
+        if many >= R_ROOM { return true; }
+        todo[many] = b;
+        many += 1;
+      }
+      if a != 0 {
+        if many >= R_ROOM { return true; }
+        todo[many] = a;
+        many += 1;
+      }
+    }
+  }
+  return many > 0;
+}
+
+// The value of a whole number as it is written, up to 2^40; 0 when it is not one, or larger.
+fn r_number(t: [u8], toks: [u64], last: u64, n: [u64], x: u64) -> (r: u64) ensures r <= 1099511627776 {
+  if r_kind(n, x) != 1 { return 0; }
+  let from = r_from(toks, last, r_tok(n, x));
+  let to = r_to(toks, last, r_tok(n, x));
+  if from >= to or to > t.len { return 0; }
+  let mut v: u64 = 0;
+  let mut k = from;
+  while k < to
+    invariant v <= 1099511627776
+    decreases to - k
+  {
+    let c = t[k];
+    if c >= 48 and c <= 57 {
+      if v > 109951162776 { return 0; }
+      v = v * 10 + (c - 48) as u64;
+    } else if c != 95 {
+      return 0;
+    }
+    k += 1;
+  }
+  return v;
+}
+
+// The value of the constant that has the text of token `k`, when it is a whole number as it is written; 0 otherwise.
+fn r_constant(t: [u8], toks: [u64], last: u64, n: [u64], root: u64, k: u64) -> (r: u64) ensures r <= 1099511627776 {
+  let mut p = r_b(n, root);
+  let mut left: u64 = 1000000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let item = r_a(n, p);
+    if r_kind(n, item) == 56 {
+      let name = if r_kind(n, r_a(n, item)) == 39 { r_a(n, r_a(n, item)) } else { r_a(n, item) };
+      if r_same(t, toks, last, r_tok(n, name), k) { return r_number(t, toks, last, n, r_b(n, item)); }
+    }
+    p = r_b(n, p);
+  }
+  return 0;
+}
+
+// The number of elements of an array type (38) as it is written, or 0 when that is not a number or a constant that is a number.
+fn r_length(t: [u8], toks: [u64], last: u64, n: [u64], root: u64, ty: u64) -> (r: u64) ensures r <= 1099511627776 {
+  let len = r_b(n, ty);
+  if r_kind(n, len) == 1 { return r_number(t, toks, last, n, len); }
+  if r_kind(n, len) == 5 { return r_constant(t, toks, last, n, root, r_tok(n, len)); }
+  return 0;
+}
+
+// How many bytes one element of an array type (38) has, or 0 when it is not a number or `bool`.
+fn r_element(t: [u8], toks: [u64], last: u64, n: [u64], ty: u64) -> (r: u64) ensures r <= 8 {
+  let of = r_a(n, ty);
+  if r_kind(n, of) != 7 { return 0; }
+  let k = r_tok(n, of);
+  if r_is(t, toks, last, k, "u8") or r_is(t, toks, last, k, "i8") or r_is(t, toks, last, k, "bool") { return 1; }
+  if r_is(t, toks, last, k, "u16") or r_is(t, toks, last, k, "i16") { return 2; }
+  if r_is(t, toks, last, k, "u32") or r_is(t, toks, last, k, "i32") { return 4; }
+  if r_is(t, toks, last, k, "u64") or r_is(t, toks, last, k, "i64") { return 8; }
+  return 0;
+}
+
+// Does the result type `to` (38) have the same elements and length as the input `input` (50), whose type is `from` (38)?
+// Only when that is certain from how they are written: the same number or constant, or `[T]` and `[T; a.len]`.
+fn r_same_type(t: [u8], toks: [u64], last: u64, n: [u64], input: u64, from: u64, to: u64) -> (r: bool) {
+  if r_kind(n, r_a(n, from)) != 7 or r_kind(n, r_a(n, to)) != 7 { return false; }
+  if not r_same(t, toks, last, r_tok(n, r_a(n, from)), r_tok(n, r_a(n, to))) { return false; }
+  let l1 = r_b(n, from);
+  let l2 = r_b(n, to);
+  if l1 == 0 { return r_kind(n, l2) == 28 and r_same(t, toks, last, r_tok(n, r_b(n, l2)), r_tok(n, r_a(n, input))); }
+  if r_kind(n, l1) == 1 and r_kind(n, l2) == 1 {
+    let v = r_number(t, toks, last, n, l1);
+    return v != 0 and v == r_number(t, toks, last, n, l2);
+  }
+  if r_kind(n, l1) == 5 and r_kind(n, l2) == 5 { return r_same(t, toks, last, r_tok(n, l1), r_tok(n, l2)); }
+  return false;
+}
+
+// The input (50) of function f whose name has the text of token `k`, or 0.
+fn r_input(t: [u8], toks: [u64], last: u64, n: [u64], f: u64, k: u64) -> (r: u64) {
+  let mut p = r_b(n, f);
+  let mut left: u64 = 100000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let e = r_a(n, p);
+    if r_kind(n, e) == 50 and r_same(t, toks, last, r_tok(n, r_a(n, e)), k) { return e; }
+    p = r_b(n, p);
+  }
+  return 0;
+}
+
+// AP0404 for function f with this result (51) and block (49): a row, or one with 0 for its code when there is nothing to say.
+fn r_copies(t: [u8], toks: [u64], last: u64, n: [u64], root: u64, f: u64, result: u64, body: u64) -> (r: [u64; 8]) {
+  let none = [0u64; 8];
+  if r_kind(n, r_b(n, result)) != 38 or r_kind(n, body) != 49 { return none; }
+  let mut cell = r_b(n, body);
+  let mut left: u64 = 100000;
+  while cell != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let made = r_a(n, cell);
+    let value = r_b(n, made);
+    let after = r_b(n, cell);
+    if (r_kind(n, made) == 40 or r_kind(n, made) == 41) and r_kind(n, value) == 4 {
+      let input = r_input(t, toks, last, n, f, r_tok(n, value));
+      if input != 0 and r_kind(n, r_b(n, input)) == 38 {
+        let name = if r_kind(n, r_a(n, made)) == 39 { r_a(n, r_a(n, made)) } else { r_a(n, made) };
+        if r_gives(n, toks, last, t, body, r_tok(n, name)) {
+          // From here on it is as the writer decides it, or there is nothing to say.
+          if r_lets(n, toks, last, t, body, r_tok(n, name)) != 1 { return none; }
+          let ty = r_b(n, input);
+          if not r_same_type(t, toks, last, n, input, ty, r_b(n, result)) { return none; }
+          let each = r_element(t, toks, last, n, ty);
+          if each == 0 { return none; }
+          if r_b(n, ty) != 0 {
+            let many = r_length(t, toks, last, n, root, ty);
+            if many == 0 or many * each < R_LITTLE { return none; }
+          }
+          let used = r_find(n, toks, last, t, after, r_tok(n, value), true);
+          if used == 0 or used == R_UNKNOWN { return none; }
+          let k = r_tok(n, f);
+          let a = r_tok(n, r_a(n, input));
+          return [404, r_from(toks, last, r_tok(n, used)), 404001, r_from(toks, last, k), r_to(toks, last, k), r_from(toks, last, a), r_to(toks, last, a), 900053];
+        }
+      }
+    }
+    cell = after;
+  }
+  return none;
+}
+
+// AP0403 for function f: a row, or one with 0 for its code when there is nothing to say.
+fn r_promise(t: [u8], toks: [u64], last: u64, n: [u64], f: u64) -> (r: [u64; 8]) {
+  let none = [0u64; 8];
+  let mut result: u64 = 0;
+  let mut body: u64 = 0;
+  let mut promises: u64 = 0;
+  let mut p = r_b(n, f);
+  let mut left: u64 = 100000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let e = r_a(n, p);
+    let k = r_kind(n, e);
+    if k == 51 and result == 0 { result = e; }
+    if k == 49 { body = e; }
+    if k == 53 and promises < 1000000 { promises += 1; }
+    p = r_b(n, p);
+  }
+  if result == 0 or body == 0 { return none; }
+  let k = r_tok(n, f);
+  let named = r_tok(n, r_a(n, result));
+  if promises == 0 {
+    return [403, r_from(toks, last, k), 403001, r_from(toks, last, k), r_to(toks, last, k), r_from(toks, last, named), r_to(toks, last, named), 900051];
+  }
+  // Does an `ensures` name a result or an array that the function changes? Or is there something in a contract that a caller may
+  // not find by itself, as `requires s * r <= b ensures s <= b`?
+  p = r_b(n, f);
+  left = 100000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let e = r_a(n, p);
+    if (r_kind(n, e) == 52 or r_kind(n, e) == 53) and r_hard(n, r_b(n, e)) { return none; }
+    if r_kind(n, e) == 53 {
+      let said = r_b(n, e);
+      let mut q = r_b(n, f);
+      let mut more: u64 = 100000;
+      while q != 0 and more > 0
+        decreases more
+      {
+        more -= 1;
+        let g = r_a(n, q);
+        let gk = r_kind(n, g);
+        let input = if gk == 70 { r_b(n, g) } else { g };
+        if gk == 51 or r_kind(n, input) == 69 {
+          if r_find(n, toks, last, t, said, r_tok(n, r_a(n, input)), false) != 0 { return none; }
+        }
+        q = r_b(n, q);
+      }
+    }
+    p = r_b(n, p);
+  }
+  return [403, r_from(toks, last, k), 403002, r_from(toks, last, k), r_to(toks, last, k), r_from(toks, last, named), r_to(toks, last, named), 900052];
+}
+
+// All remarks AP0403 and AP0404 for the functions of the main file. `n` is the tree as it was written.
+fn e_remarks(n: [u64], toks: [u64], last: u64, t: [u8], parts: [u64]) -> (r: [u64; R_ROWS]) {
+  let mut out = [0u64; R_ROWS];
+  let from = e_cell(parts, 1, E_P_FROM);
+  let to = e_cell(parts, 1, E_P_TO);
+  let root = if n.len > 2 { n[2] } else { 0 };
+  if r_kind(n, root) != 59 { return out; }
+  let mut p = r_b(n, root);
+  let mut left: u64 = 1000000;
+  while p != 0 and left > 0
+    decreases left
+  {
+    left -= 1;
+    let f = r_a(n, p);
+    let place = r_from(toks, last, r_tok(n, f));
+    if r_kind(n, f) == 55 and from <= place and place < to and not r_is(t, toks, last, r_tok(n, f), "main") {
+      let row = r_promise(t, toks, last, n, f);
+      if row[0] != 0 { out = e_add_error(out, row); }
+      let mut result: u64 = 0;
+      let mut body: u64 = 0;
+      let mut q = r_b(n, f);
+      let mut more: u64 = 100000;
+      while q != 0 and more > 0
+        decreases more
+      {
+        more -= 1;
+        let e = r_a(n, q);
+        if r_kind(n, e) == 51 and result == 0 { result = e; }
+        if r_kind(n, e) == 49 { body = e; }
+        q = r_b(n, q);
+      }
+      if result != 0 and body != 0 {
+        let copy = r_copies(t, toks, last, n, root, f, result, body);
+        if copy[0] != 0 { out = e_add_error(out, copy); }
+      }
+    }
+    p = r_b(n, p);
+  }
+  return out;
+}
+
+// The remarks with the one about `start_program` (AP0405) at its place, when `there`.
+fn e_with_start(remarks: [u64], place: u64, there: bool) -> (r: [u64; remarks.len]) {
+  let mut r = remarks;
+  if there { r = e_add_error(r, [405, place, 0, 0, 0, 0, 0, 900050]); }
+  return r;
+}
+
+// The remarks as people read them, at most E_MOST_SHOWN.
+fn e_add_remarks(o: [u8], remarks: [u64], parts: [u64], all: [u8], names: [u8]) -> (r: [u8; o.len]) {
+  let mut r = o;
+  let total = e_cell(remarks, 0, 0);
+  let mut i: u64 = 1;
+  while i <= total and i <= E_MOST_SHOWN
+    decreases E_MOST_SHOWN + 1 - i
+  {
+    r = e_add_error_text(r, remarks, i, parts, all, names, true);
+    i += 1;
+  }
+  return r;
+}

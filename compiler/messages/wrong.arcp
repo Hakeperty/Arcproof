@@ -2457,6 +2457,25 @@ fn j_kept_or(n: [u64], token: u64) -> (r: u64)
   return j_at(n, token, 16);
 }
 
+// ---- AP0204: calls in a circle, or a function that calls itself and what it cannot do yet. T_HOW is 25 and more for a part of it
+// (T_ABOUT) that cannot be there, see `t_self_rules` and `t_measures` in types. ----
+fn j_ring(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], token: u64) -> (r: [u8; o.len])
+{
+  let mut r = o;
+  if j_kept(m, T_HOW) >= 25 {
+    r = e_add_byte(r, 96);
+    r = j_value(r, n, toks, t, j_kept(m, T_ABOUT), 0);
+    r = e_add_text(r, "` cannot stand here");
+  } else {
+    r = e_add_text(r, "this call of ");
+    r = j_mark(r, toks, t, token);
+    r = e_add_text(r, " can come back to a function that is still running");
+  }
+  r = j_hint(r);
+  r = e_add_text(r, "a function can call itself when it has one `decreases` of its inputs, a body, no `mut` input, no array as result and no array of its own; functions cannot call each other in a circle yet. `arcproof explain AP0204` says more");
+  return r;
+}
+
 // The text and the hint of the error in `m`, with everything that a told error has. Nothing is written when there is nothing to say
 // that the usual text of the code does not say.
 fn j_say(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], parts: [u64]) -> (r: [u8; o.len])
@@ -2506,11 +2525,7 @@ fn j_say(o: [u8], m: [u32], n: [u64], toks: [u64], t: [u8], parts: [u64]) -> (r:
   else if code == 118 { r = j_mut(r, m, n, toks, t, token); }
   else if code == 202 { r = j_divide(r, n, toks, t, token); }
   else if code == 203 { r = j_only(r, "this divides by zero"); }
-  else if code == 204 {
-    r = e_add_text(r, "this call of ");
-    r = j_mark(r, toks, t, token);
-    r = j_both(r, " can come back to a function that is still running", "this version has no recursion yet: use a `while` loop");
-  }
+  else if code == 204 { r = j_ring(r, m, n, toks, t, token); }
   else if code == 205 { r = j_contract(r, n, toks, t, token); }
   else if code == 206 { r = j_in_forall(r, m, n, toks, t, token); }
   else if code == 207 {

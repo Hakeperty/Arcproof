@@ -1,0 +1,8 @@
+// expect: refused AP0101
+// The result has no value when the function starts.
+fn f(n: u64) -> (r: u64)
+  decreases r
+{
+  if n == 0 { return 0; }
+  return f(n - 1);
+}

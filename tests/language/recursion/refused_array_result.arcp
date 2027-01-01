@@ -1,0 +1,8 @@
+// expect: refused AP0204
+// A function that calls itself cannot give back an array yet.
+fn f(n: u64) -> (r: [u8; 2])
+  decreases n
+{
+  if n == 0 { return [1, 2]; }
+  return f(n - 1);
+}

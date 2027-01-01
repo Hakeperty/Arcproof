@@ -1,0 +1,72 @@
+// Nothing to remark: each of these says what it gives, or changes its array in its place, or copies too little to matter.
+// expect: proven
+// remarks:
+fn half_ok(a: i32) -> (r: i32) = a / 2;
+
+// `a` is not looked at after the copy: the writer changes it in its place.
+fn copy_in_place(a: [i32]) -> (r: [i32; a.len])
+  requires a.len > 1
+  ensures r[1] == r[0]
+{
+  let mut r = a;
+  r[1] = r[0];
+  return r;
+}
+
+// Only 16 bytes.
+fn copy_small(a: [i32; 4]) -> (r: [i32; 4])
+  ensures r[1] == a[0]
+{
+  let mut r = a;
+  r[1] = a[0];
+  return r;
+}
+
+// `a.len` does not look at the elements.
+fn copy_length(a: [i64; 100]) -> (r: [i64; 100])
+  ensures r[0] == 100
+{
+  let mut r = a;
+  r[0] = a.len as i64;
+  return r;
+}
+
+// A fact about the inputs with a product, which a caller cannot always find by itself.
+fn grows(a: u32, b: u32, c: u32) -> (ok: bool)
+  requires a <= b
+  ensures a * c <= b * c
+{
+  return true;
+}
+
+fn cancel(x: u64, y: u64, m: u64) -> (ok: bool)
+  requires x * m <= y * m and m > 0
+  ensures x <= y
+{
+  return true;
+}
+
+// It says what it does to the array that it changes.
+fn zero_first(mut a: [u8; 4]) -> (ok: bool)
+  ensures a[0] == 0
+{
+  a[0] = 0;
+  return true;
+}
+
+struct Point {
+  x: i32,
+  y: i32,
+}
+
+// A struct, named through its fields.
+fn origin() -> (p: Point)
+  ensures p.x == 0 and p.y == 0
+{
+  return Point { x: 0, y: 0 };
+}
+
+fn main() {
+  let h = half_ok(4);
+  print(h);
+}

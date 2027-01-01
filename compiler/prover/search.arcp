@@ -2,7 +2,7 @@
 // "or", its proof holds for all of them, and the rest is skipped. What made a case fail is kept as a lemma ("these facts are
 // never true together"), so that no other case has to find it out again. Not trusted.
 //
-// A function cannot call itself, so the open cases are on a stack, FRAMES, and S_MODE says what is next.
+// Nothing in the compiler calls itself, so the open cases are on a stack, FRAMES, and S_MODE says what is next.
 
 use "places.arcp";
 use "long.arcp";

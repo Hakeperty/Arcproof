@@ -1,0 +1,33 @@
+// expect: proven
+// Functions that are private to this file, in the layout of `arcproof fmt`. The `.txt` beside it has what it prints.
+
+struct Pair { a: u64, b: u64 }
+
+// The larger of the two.
+private fn larger(p: Pair) -> (r: u64)
+  ensures r >= p.a and r >= p.b
+{
+  return if p.a > p.b { p.a } else { p.b };  // either of them
+}
+
+private fn twice(a: u64) -> (r: u64)
+  requires a <= 1000
+  = a + a;
+
+private fn is_small(a: u64) -> (r: bool) = a < 10;
+
+// A name as any other when no `fn` stands behind it.
+fn private(a: u64) -> (r: u64) = a;
+
+private fn down(n: u64) -> (r: u64)
+  decreases n
+  ensures r == 0
+{
+  if n == 0 { return 0; }
+  return down(n - 1);
+}
+
+fn main() {
+  let p = Pair { a: 3, b: 7 };
+  print(larger(p), " ", twice(private(21)), " ", is_small(p.a), " ", down(4));
+}
