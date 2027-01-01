@@ -1884,48 +1884,6 @@ fn main() {
   let r2 = table_put(mut store, r1.store_used, mut kstart, mut klen, mut vals, mut state, "beta", 0, 4, 20);
   let v = table_get_or(store, kstart, klen, vals, state, "alpha", 0, 5, 0);
   print(table_count(state), " ", v, " ", r2.store_used);
-
-## geom2d: 2D board geometry in nanometres
-
-Exact integer 2D geometry for PCB and board checks (`i64` nanometres, no floats, no `i128`).
-Coordinates are bounded by `GEOM_COORD_MAX = 1_000_000_000` (1 m; covers a 2 m x 2 m board), and
-gaps by `GEOM_GAP_MAX = 1_000_000_000`. Polygon areas use `GEOM_AREA_COORD_MAX = 100_000_000` (100 mm)
-and at most `GEOM_AREA_MAX_N = 400` vertices so the shoelace sum fits strictly in `i64`.
-
-`geom_isqrt_u64` is a local helper with a `geom_` prefix to avoid name collisions (AP0102) until OPUS's
-`library/number.arcp` is merged.
-
-| Function | What it gives |
-|---|---|
-| `geom_isqrt_u64(n)` | floor integer square root: `r * r <= n < (r + 1) * (r + 1)` |
-| `geom_dist_sq_pp(ax, ay, bx, by)` | exact squared distance `(bx - ax)^2 + (by - ay)^2` |
-| `geom_cross(ox, oy, ax, ay, bx, by)` | cross product `(A - O) x (B - O)` |
-| `geom_dot(ox, oy, ax, ay, bx, by)` | dot product `(A - O) . (B - O)` |
-| `geom_orient(ox, oy, ax, ay, bx, by)` | `1` (CCW), `-1` (CW), or `0` (collinear), proven equal to sign of `geom_cross` |
-| `geom_bbox_seg(s)`, `geom_bbox_points(px, py, n)` | tight bounding box covering segment endpoints or all `n` points |
-| `geom_bbox_contains`, `geom_bbox_overlaps`, `geom_bbox_expand`, `geom_bbox_clear` | bounding-box containment, overlap, padding, and fast broad-phase separation |
-| `geom_on_segment(px, py, ax, ay, bx, by)` | whether `(px, py)` lies on the closed segment from `A` to `B` |
-| `geom_segments_intersect(a, b)` | exact closed-segment intersection test |
-| `geom_clear_point_point(ax, ay, bx, by, gap)` | proven `true` exactly when `dist_sq >= gap^2` |
-| `geom_clear_point_seg(px, py, s, gap)` | exact Euclidean point-to-segment clearance using wide `U128` compare (`cross^2 >= gap^2 * len_sq`) |
-| `geom_clear_seg_seg(a, b, gap)` | exact Euclidean segment-to-segment clearance |
-| `geom_point_in_polygon(px, py, vx, vy, n)` | exact integer ray casting: `1` inside, `0` boundary, `-1` outside |
-| `geom_polygon_area2(vx, vy, n)` | exact twice signed area (shoelace; positive for CCW, negative for CW) |
-| `geom_polygon_area_abs2(vx, vy, n)` | exact twice absolute area |
-| `geom_arc_sagitta_upper(r, chord_len)` | conservative integer upper bound on arc-to-chord sagitta error (nm) |
-| `geom_arc_chord_ok(r, chord_len, max_err)` | whether the chord deviates from the circular arc by at most `max_err` nm |
-
-```arcp file=geom2d.arcp
-use "library/geom2d.arcp";
-
-fn main() {
-  let s1 = Seg2 { ax: 0, ay: 0, bx: 1000, by: 0 };
-  let s2 = Seg2 { ax: 0, ay: 300, bx: 1000, by: 300 };
-  print("clear 300: ", geom_clear_seg_seg(s1, s2, 300), " clear 301: ", geom_clear_seg_seg(s1, s2, 301));
-  let px = [0i64, 1000, 1000, 0];
-  let py = [0i64, 0, 1000, 1000];
-  print("pip: ", geom_point_in_polygon(500, 500, px, py, 4), " area2: ", geom_polygon_area2(px, py, 4));
-  print("sagitta: ", geom_arc_sagitta_upper(1000, 1200));
 }
 ```
 
@@ -2446,6 +2404,51 @@ user=alice smith
 
 **Tested, not proven:** the full-slice round trip `html_unescape(html_escape(s)) == s` across arbitrary byte sequences is tested in `tests/library/html_cases.arcp` rather than proven in a single contract.
 
+## geom2d: 2D board geometry in nanometres
+
+Exact integer 2D geometry for PCB and board checks (`i64` nanometres, no floats, no `i128`).
+Coordinates are bounded by `GEOM_COORD_MAX = 1_000_000_000` (1 m; covers a 2 m x 2 m board), and
+gaps by `GEOM_GAP_MAX = 1_000_000_000`. Polygon areas use `GEOM_AREA_COORD_MAX = 100_000_000` (100 mm)
+and at most `GEOM_AREA_MAX_N = 400` vertices so the shoelace sum fits strictly in `i64`.
+
+`geom_isqrt_u64` is a local helper with a `geom_` prefix to avoid name collisions (AP0102) until OPUS's
+`library/number.arcp` is merged.
+
+| Function | What it gives |
+|---|---|
+| `geom_isqrt_u64(n)` | floor integer square root: `r * r <= n < (r + 1) * (r + 1)` |
+| `geom_dist_sq_pp(ax, ay, bx, by)` | exact squared distance `(bx - ax)^2 + (by - ay)^2` |
+| `geom_cross(ox, oy, ax, ay, bx, by)` | cross product `(A - O) x (B - O)` |
+| `geom_dot(ox, oy, ax, ay, bx, by)` | dot product `(A - O) . (B - O)` |
+| `geom_orient(ox, oy, ax, ay, bx, by)` | `1` (CCW), `-1` (CW), or `0` (collinear), proven equal to sign of `geom_cross` |
+| `geom_bbox_seg(s)`, `geom_bbox_points(px, py, n)` | tight bounding box covering segment endpoints or all `n` points |
+| `geom_bbox_contains`, `geom_bbox_overlaps`, `geom_bbox_expand`, `geom_bbox_clear` | bounding-box containment, overlap, padding, and fast broad-phase separation |
+| `geom_on_segment(px, py, ax, ay, bx, by)` | whether `(px, py)` lies on the closed segment from `A` to `B` |
+| `geom_segments_intersect(a, b)` | exact closed-segment intersection test |
+| `geom_clear_point_point(ax, ay, bx, by, gap)` | proven `true` exactly when `dist_sq >= gap^2` |
+| `geom_clear_point_seg(px, py, s, gap)` | exact Euclidean point-to-segment clearance using wide `U128` compare (`cross^2 >= gap^2 * len_sq`) |
+| `geom_clear_seg_seg(a, b, gap)` | exact Euclidean segment-to-segment clearance |
+| `geom_point_in_polygon(px, py, vx, vy, n)` | exact integer ray casting: `1` inside, `0` boundary, `-1` outside |
+| `geom_polygon_area2(vx, vy, n)` | exact twice signed area (shoelace; positive for CCW, negative for CW) |
+| `geom_polygon_area_abs2(vx, vy, n)` | exact twice absolute area |
+| `geom_arc_sagitta_upper(r, chord_len)` | conservative integer upper bound on arc-to-chord sagitta error (nm) |
+| `geom_arc_chord_ok(r, chord_len, max_err)` | whether the chord deviates from the circular arc by at most `max_err` nm |
+
+```arcp file=geom2d.arcp
+use "library/geom2d.arcp";
+
+fn main() {
+  let s1 = Seg2 { ax: 0, ay: 0, bx: 1000, by: 0 };
+  let s2 = Seg2 { ax: 0, ay: 300, bx: 1000, by: 300 };
+  print("clear 300: ", geom_clear_seg_seg(s1, s2, 300), " clear 301: ", geom_clear_seg_seg(s1, s2, 301));
+  let px = [0i64, 1000, 1000, 0];
+  let py = [0i64, 0, 1000, 1000];
+  print("pip: ", geom_point_in_polygon(500, 500, px, py, 4), " area2: ", geom_polygon_area2(px, py, 4));
+  print("sagitta: ", geom_arc_sagitta_upper(1000, 1200));
+}
+```
+
+```text
 clear 300: true clear 301: false
 pip: 1 area2: 2000000
 sagitta: 200
