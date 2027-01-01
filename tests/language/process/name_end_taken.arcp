@@ -1,0 +1,3 @@
+// expect: refused AP0102
+fn end_program(c: u8) -> (r: u8) { return c; }
+fn main() { let x = end_program(0); }

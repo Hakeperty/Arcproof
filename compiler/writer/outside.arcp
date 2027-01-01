@@ -134,6 +134,28 @@ fn w_given_start(c: [u64], w_most: u64) -> (r: [u64; c.len])
   return r;
 }
 
+// The body of `split_process` (way 8), `wait_process` (9) and `end_program` (10).
+fn w_given_process(c: [u64], way: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if way == 8 {
+    r = w_call(r, W_SPLIT_PROCESS);
+  } else if way == 9 {
+    r = w_put4(r, 72, 139, 125, 16);  // mov rdi, [rbp + 16]: the process number
+    r = w_call(r, W_WAIT_PROCESS);
+  } else if way == 10 {
+    r = w_put4(r, 72, 139, 125, 16);  // mov rdi, [rbp + 16]: the exit number
+    r = w_call(r, W_END_PROGRAM);
+  } else {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  r = w_leave(r);
+  return r;
+}
+
 // `text[from..to]` in a `print`, up to where the address of the text is needed: `from` was pushed and `w_to` is in rax. Below 0 is a
 // very large number here.
 fn w_part_inside(c: [u64], long: u64) -> (r: [u64; c.len])
@@ -200,7 +222,7 @@ fn w_text_input(c: [u64], long: u64) -> (r: [u64; c.len])
 }
 
 // The routines that were needed.
-fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: bool, waits: bool, starts: bool) -> (r: [u64; c.len])
+fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: bool, waits: bool, starts: bool, splits: bool, waits_proc: bool, ends_proc: bool) -> (r: [u64; c.len])
   requires c.len >= W_CODE
   ensures c[3] != 0 implies r[3] == c[3]
 {
@@ -208,7 +230,7 @@ fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: b
   if reads or writes or connects {
     r = w_copy_path(r);
   }
-  if reads or writes or connects or talks or waits or starts {
+  if reads or writes or connects or talks or waits or starts or splits or waits_proc {
     r = w_system(r);
   }
   if reads {
@@ -229,6 +251,124 @@ fn w_outside_parts(c: [u64], reads: bool, writes: bool, connects: bool, talks: b
   if starts {
     r = w_start_program_part(r);
   }
+  if splits {
+    r = w_split_process_part(r);
+  }
+  if waits_proc {
+    r = w_wait_process_part(r);
+  }
+  if ends_proc {
+    r = w_end_program_part(r);
+  }
+  return r;
+}
+
+// Split this process in two (Linux fork). Prints what is waiting first; when that fails returns -5 without splitting.
+// In the new process rax is 0; in the old one rax is its process number (> 0); below 0 when it failed.
+fn w_split_process_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let ready = r[1];
+  r = w_label(r);
+  r = w_here(r, W_SPLIT_PROCESS);
+  r = w_to1(r, 232, W_FLUSH);
+  r = w_put4(r, 72, 199, 192, 251);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -5
+  r = w_put3(r, 69, 133, 237);  // test r13d, r13d: was all of it written?
+  r = w_to2(r, 15, 132, ready);
+  r = w_put1(r, 195);  // ret
+  r = w_here(r, ready);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put2(r, 65, 82);
+  r = w_put2(r, 65, 83);  // push rcx, rdx, rsi, rdi, r8, r9, r10, r11
+  r = w_put4(r, 184, 57, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 57: fork
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put2(r, 65, 91);
+  r = w_put2(r, 65, 90);
+  r = w_put4(r, 65, 89, 65, 88);
+  r = w_put4(r, 95, 94, 90, 89);  // pop r11, r10, r9, r8, rdi, rsi, rdx, rcx
+  r = w_put1(r, 195);  // ret
+  return r;
+}
+
+// Wait until child process rdi ends (Linux wait4). Rejects rdi <= 0 or rdi > 2147483647 with -10 (-ECHILD).
+// Returns 0..255 on normal exit, 256 + (status & 0x7f) on signal (up to 383), or -errno below 0.
+fn w_wait_process_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let bad = r[1];
+  r = w_label(r);
+  let exited = r[1];
+  r = w_label(r);
+  let out = r[1];
+  r = w_label(r);
+  r = w_here(r, W_WAIT_PROCESS);
+  r = w_put4(r, 81, 82, 86, 87);
+  r = w_put4(r, 65, 80, 65, 81);
+  r = w_put2(r, 65, 82);
+  r = w_put2(r, 65, 83);  // push rcx, rdx, rsi, rdi, r8, r9, r10, r11
+  r = w_put4(r, 72, 131, 236, 16);  // sub rsp, 16
+  r = w_put3(r, 72, 133, 255);  // test rdi, rdi
+  r = w_to2(r, 15, 142, bad);  // jle bad
+  r = w_put4(r, 72, 129, 255, 255);
+  r = w_put3(r, 255, 255, 127);  // cmp rdi, 0x7fffffff
+  r = w_to2(r, 15, 143, bad);  // jg bad
+  r = w_put3(r, 72, 137, 230);  // mov rsi, rsp
+  r = w_put2(r, 49, 210);  // xor edx, edx
+  r = w_put3(r, 69, 49, 210);  // xor r10d, r10d
+  r = w_put4(r, 184, 61, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 61: wait4
+  r = w_to1(r, 232, W_SYSTEM);
+  r = w_put3(r, 72, 133, 192);  // test rax, rax
+  r = w_to2(r, 15, 136, out);  // js out
+  r = w_put3(r, 139, 4, 36);  // mov eax, dword [rsp]
+  r = w_put2(r, 137, 193);  // mov ecx, eax
+  r = w_put3(r, 131, 225, 127);  // and ecx, 0x7f
+  r = w_to2(r, 15, 132, exited);  // je exited
+  r = w_put4(r, 129, 193, 0, 1);
+  r = w_put2(r, 0, 0);  // add ecx, 256
+  r = w_put2(r, 137, 200);  // mov eax, ecx
+  r = w_to1(r, 233, out);  // jmp out
+  r = w_here(r, exited);
+  r = w_put3(r, 193, 232, 8);  // shr eax, 8
+  r = w_put4(r, 37, 255, 0, 0);
+  r = w_put1(r, 0);  // and eax, 0xff
+  r = w_to1(r, 233, out);  // jmp out
+  r = w_here(r, bad);
+  r = w_put4(r, 72, 199, 192, 246);
+  r = w_put3(r, 255, 255, 255);  // mov rax, -10 (-ECHILD)
+  r = w_here(r, out);
+  r = w_put4(r, 72, 131, 196, 16);  // add rsp, 16
+  r = w_put2(r, 65, 91);
+  r = w_put2(r, 65, 90);
+  r = w_put4(r, 65, 89, 65, 88);
+  r = w_put4(r, 95, 94, 90, 89);  // pop r11, r10, r9, r8, rdi, rsi, rdx, rcx
+  r = w_put1(r, 195);  // ret
+  return r;
+}
+
+// Flush waiting output and end this process now with rdi (u8), or W_NOT_WRITTEN (74) if flushing failed.
+fn w_end_program_part(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = w_here(r, W_END_PROGRAM);
+  r = w_put1(r, 87);  // push rdi
+  r = w_to1(r, 232, W_FLUSH);
+  r = w_put1(r, 95);  // pop rdi
+  r = w_put4(r, 64, 15, 182, 255);  // movzx edi, dil
+  r = w_put3(r, 69, 133, 237);  // test r13d, r13d
+  r = w_put4(r, 65, 15, 69, 253);  // cmovne edi, r13d
+  r = w_put4(r, 184, 231, 0, 0);
+  r = w_put1(r, 0);  // mov eax, 231: exit_group
+  r = w_put2(r, 15, 5);  // syscall
   return r;
 }
 

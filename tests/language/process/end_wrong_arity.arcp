@@ -1,0 +1,2 @@
+// expect: refused AP0108
+fn main() { end_program(); }

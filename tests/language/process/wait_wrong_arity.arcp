@@ -1,0 +1,2 @@
+// expect: refused AP0108
+fn main() { let c = wait_process(); }

@@ -411,6 +411,9 @@ These reach outside of the program. A path is any array of bytes; it ends at its
 | `replace_file(path, data, n)` | The same, and replaces an ordinary file that is there |
 | `write_program(path, data, n)` | The same as `write_file`, and the new file can be started as a program |
 | `start_program(data, n, from)` | The program in the first n bytes of `data` takes the place of this one. It comes back only when that failed |
+| `split_process()` | Splits this process in two (Linux `fork`). Gives 0 in the new process, its process number in the old one, or below 0 when it failed |
+| `wait_process(p)` | Waits until child process `p` ends. Gives 0..255 on normal exit, 256 + signal number (up to 383) when killed by a signal, or below 0 when it failed |
+| `end_program(code)` | Writes out what was printed and ends this process immediately with `code` (`u8`). Statement only, no result |
 
 **What is known.** What comes from outside can be anything, and is never the same twice. After `read_file` it is known that `size` is at least
 -4095 and at most `data.len`. `data` keeps its length, and nothing is known about any element, also not about those behind `size`. The
@@ -456,6 +459,19 @@ also when nothing looks at the result. This order is part of what a program mean
 - The program stands in memory only and never in a folder, so nobody can change it in between and nothing stays behind. It has to be a program for
   Linux: other bytes give -8, and a script gives -2.
 - Nothing is proven about what it does, and it can do everything that you can. So `check` and `build` say it (AP0405) when a program can start others.
+
+**Splitting and waiting on processes.** `let p = split_process();`, `let code = wait_process(p);`, and `end_program(code);` let a program
+run work in separate Linux processes.
+
+- `split_process()` writes out what was printed first, so text printed before the split is never printed twice. If flushing fails, it does not
+  split and returns -5. Its contract is `-4095 <= p`. After a split, both the parent and the child run the rest of the program from that
+  line on. The child inherits copies of the parent's memory and shares open connections, files being written, and the output (stdout and
+  stderr) with the parent.
+- `wait_process(p)` rejects `p <= 0` or `p > 2147483647` with -10 (`-ECHILD`). Otherwise it waits for that child (retrying if interrupted)
+  and gives its exit number `0..255`, `256 + (status & 0x7f)` when a signal ended it (up to 383), or `-errno` below 0. Its contract is
+  `-4095 <= code and code <= 383`.
+- `end_program(code)` is a statement with no result. It writes out what was printed first; if flushing fails it exits with 74, otherwise with
+  `code`, via `exit_group`. Nothing behind `end_program` ever runs.
 
 ## Other programs, and the clock
 

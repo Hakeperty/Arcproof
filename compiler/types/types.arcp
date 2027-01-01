@@ -84,7 +84,7 @@ const T_FUNCTION = 6; // for a name: the node of the function, or 0
 const T_LOST = 7;    // for a name: 1 a constant with an error, 2 a function with an error
 const T_BROKEN = 8;
 const T_MUTE = 9;    // for a line: the parser has an error there, so nothing more is said about it
-const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program, 6 connect, 7 send_bytes, 8 receive_bytes, 9 wait_until, 10 start_program, 11 shift_left, 12 shift_right, 13 bit_and, 14 bit_or, 15 bit_xor, 16 bit_not
+const T_GIVEN = 10;  // for a name: 1 read_file, 2 write_file, 3 replace_file, 4 print_error, 5 write_program, 6 connect, 7 send_bytes, 8 receive_bytes, 9 wait_until, 10 start_program, 11 shift_left, 12 shift_right, 13 bit_and, 14 bit_or, 15 bit_xor, 16 bit_not, 17 split_process, 18 wait_process, 19 end_program
 const T_TYPE = 11;   // for a name: the node of the struct or enum, or 0
 const T_TABLES = 12;
 
@@ -713,6 +713,9 @@ const T_BIT_AND = "bit_and";
 const T_BIT_OR = "bit_or";
 const T_BIT_XOR = "bit_xor";
 const T_BIT_NOT = "bit_not";
+const T_SPLIT_PROCESS = "split_process";
+const T_WAIT_PROCESS = "wait_process";
+const T_END_PROGRAM = "end_program";
 
 fn t_is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
   requires from <= to and to <= t.len
@@ -732,7 +735,7 @@ fn t_is_word(t: [u8], from: u64, to: u64, w: [u8]) -> (r: bool)
 // What comes with the language and is written like a function.
 fn t_given(t: [u8], from: u64, to: u64) -> (r: u64)
   requires from <= to and to <= t.len
-  ensures r <= 16
+  ensures r <= 19
 {
   if t_is_word(t, from, to, T_READ_FILE) { return 1; }
   if t_is_word(t, from, to, T_WRITE_FILE) { return 2; }
@@ -750,6 +753,9 @@ fn t_given(t: [u8], from: u64, to: u64) -> (r: u64)
   if t_is_word(t, from, to, T_BIT_OR) { return 14; }
   if t_is_word(t, from, to, T_BIT_XOR) { return 15; }
   if t_is_word(t, from, to, T_BIT_NOT) { return 16; }
+  if t_is_word(t, from, to, T_SPLIT_PROCESS) { return 17; }
+  if t_is_word(t, from, to, T_WAIT_PROCESS) { return 18; }
+  if t_is_word(t, from, to, T_END_PROGRAM) { return 19; }
   return 0;
 }
 
@@ -923,6 +929,9 @@ fn t_add_one(m: [u32], x: u64, many: u64, types: [u64; 5], t_changed: u64) -> (r
 //   receive_bytes: fn (c: i32, mut data: [u8]) -> (got: i64)
 //   wait_until: fn (time: i64) -> (now: i64)
 //   start_program: fn (data: [u8], n: u64, from: u64) -> (failed: i64), behind the contracts of the others
+//   split_process: fn () -> (p: i64)
+//   wait_process: fn (p: i64) -> (code: i64)
+//   end_program: fn (code: u8)
 fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   requires x <= T_NODES
 {
@@ -935,6 +944,15 @@ fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
   r = t_add_one(r, x + 25, 2, [4, second, 5, 0, 0], 1);
   r = t_add_one(r, x + 32, 1, [5, 5, 0, 0, 0], 5);
   r = t_add_one(r, x + 93, 3, [first, 9, 9, 5, 0], 5);
+  r = t_add_one(r, x + 116, 0, [5, 0, 0, 0, 0], 5);
+  r = t_add_one(r, x + 124, 1, [5, 5, 0, 0, 0], 5);
+  r = t_nput(r, T_KIND, x + 138, 50);
+  r = t_put_type(r, x + 138, 6);
+  r = t_nput(r, T_KIND, x + 139, 37);
+  r = t_nput(r, T_A, x + 139, x + 138);
+  r = t_nput(r, T_KIND, x + 140, 55);
+  r = t_nput(r, T_B, x + 140, x + 139);
+  r = t_nput(r, T_OUTSIDE, x + 140, 1);
   let count = t_get(r, T_TOKEN_COUNT);
   let mut i: u64 = 0;
   while i < count
@@ -948,6 +966,9 @@ fn t_add_given(m: [u32], t: [u8], x: u64) -> (r: [u32; m.len])
     if g == 8 { r = t_tput(r, T_FUNCTION, i, x + 31); }
     if g == 9 { r = t_tput(r, T_FUNCTION, i, x + 36); }
     if g == 10 { r = t_tput(r, T_FUNCTION, i, x + 101); }
+    if g == 17 { r = t_tput(r, T_FUNCTION, i, x + 118); }
+    if g == 18 { r = t_tput(r, T_FUNCTION, i, x + 128); }
+    if g == 19 { r = t_tput(r, T_FUNCTION, i, x + 140); }
     i += 1;
   }
   return r;
@@ -2073,7 +2094,8 @@ fn t_call_ends(m: [u32], x: u64, f: u64) -> (r: [u32; m.len]) {
   if result == 0 {
     let sp = t_get(r, T_SP);
     let t_line = sp >= 2 and t_nget(r, T_KIND, t_get(r, T_STACK_AT + 5 * (if sp >= 2 { sp - 2 } else { 0 }))) == 68;
-    if not changes or not t_line { let v1 = t_nget(r, T_TOKEN, x); return t_fail(r, if changes { 116 } else { 0 }, v1); }
+    let outside = t_nget(r, T_OUTSIDE, f) != 0;
+    if (not changes and not outside) or not t_line { let v1 = t_nget(r, T_TOKEN, x); return t_fail(r, if changes or outside { 116 } else { 0 }, v1); }
     return t_done(r, x, 1);
   }
   let v2 = t_real(r, x, t_type_of(r, result));

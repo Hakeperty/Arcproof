@@ -1,0 +1,6 @@
+// expect: refused AP0303
+fn f() -> (p: i64) ensures -4094 <= p {
+  let p = split_process();
+  return p;
+}
+fn main() { let x = f(); }
