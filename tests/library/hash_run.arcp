@@ -1,0 +1,23 @@
+// expect: proven
+// FNV-1a with 32 and 64 bits of known texts, and mix64 of a few numbers. The numbers were computed with a program of our own, from the
+// definitions.
+use "library/hash.arcp";
+
+fn main() {
+  let t = "123456789";
+  let fox = "The quick brown fox jumps over the lazy dog";
+  print(fnv32_add(FNV32_START, t, 0, 0), " ", fnv32_add(FNV32_START, "a", 0, 1), " ", fnv32_add(FNV32_START, "abc", 0, 3), " ", fnv32_add(FNV32_START, t, 0, t.len));
+  print(fnv32_add(FNV32_START, fox, 0, fox.len), " ", fnv32_add(fnv32_add(FNV32_START, fox, 0, 10), fox, 10, fox.len));
+  print(fnv64_add(FNV64_START, t, 0, 0), " ", fnv64_add(FNV64_START, "a", 0, 1), " ", fnv64_add(FNV64_START, "abc", 0, 3), " ", fnv64_add(FNV64_START, t, 0, t.len));
+  print(fnv64_add(FNV64_START, fox, 0, fox.len), " ", fnv64_add(fnv64_add(FNV64_START, fox, 0, 10), fox, 10, fox.len));
+  let mut all = [0u8; 256];
+  let mut i: u64 = 0;
+  while i < 256 invariant i <= 256 decreases 256 - i {
+    all[i] = i as u8;
+    i += 1;
+  }
+  print(fnv32_add(FNV32_START, all, 0, 256), " ", fnv64_add(FNV64_START, all, 0, 256));
+  print(mix64(0), " ", mix64(1), " ", mix64(9223372036854775808), " ", mix64(18446744073709551615), " ", mix64(81985529216486895));
+  print(add64(18446744073709551615, 1), " ", add64(18446744073709551615, 18446744073709551615), " ", mul64_435(18446744073709551615));
+  print(mul64(18446744073709551615, 4294967295, 4294967295), " ", mul64(12345678901234567890, 3210233709, 484763065));
+}

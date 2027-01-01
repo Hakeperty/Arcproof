@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// The text has 3 bytes.
+use "library/crc32.arcp";
+
+fn main() {
+  print(crc32_of("abc", 0, 4));
+}

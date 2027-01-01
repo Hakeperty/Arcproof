@@ -1,0 +1,5 @@
+// expect: refused AP0303
+// add64 goes round: add64(2^64 - 1, 1) is 0.
+use "library/hash.arcp";
+
+fn more(a: u64) -> (r: u64) ensures r > a { return add64(a, 1); }

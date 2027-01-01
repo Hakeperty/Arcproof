@@ -1,0 +1,8 @@
+// expect: proven
+// What add64 and mul64_435 promise, and the start of FNV-1a.
+use "library/hash.arcp";
+
+fn wrap(a: u64) -> (r: u64) requires a >= 1 ensures r == a - 1 { return add64(a, 18446744073709551615); }
+fn plain(a: u64, b: u64) -> (r: u64) requires a <= 1000 and b <= 1000 ensures r == a + b { return add64(a, b); }
+fn small(x: u64) -> (r: u64) requires x < 1000 ensures r == x * 435 { return mul64_435(x); }
+fn none(h: u64, t: [u8]) -> (r: u64) ensures r == h { return fnv64_add(h, t, 0, 0); }

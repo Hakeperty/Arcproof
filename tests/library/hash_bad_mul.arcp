@@ -1,0 +1,5 @@
+// expect: refused AP0302
+// The two halves of the fixed number have 32 bits each.
+use "library/hash.arcp";
+
+fn f(a: u64) -> (r: u64) { return mul64(a, 4294967296, 1); }
