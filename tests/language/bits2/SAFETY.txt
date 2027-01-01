@@ -53,4 +53,5 @@ shift_right: r <= a (from the cases k == 0 and k >= 1), a == 0 gives r == 0 (fro
 xor == or - and (from the two other sums).
 
 The machine code: with `and` written as `or`, tests/programs/bits2-edges, bits2-ops and bits2-writer print other numbers; without the
-nodes 90 to 93 in w_sides (writer/arrays.arcp), bits2-edges and bits2-writer cannot be built.
+nodes 90 to 93 in w_sides (writer/arrays.arcp), bits2-edges and bits2-writer cannot be built; without them in i_do_value of the
+inliner, or in h_single of shapes, bits2-writer cannot be built.

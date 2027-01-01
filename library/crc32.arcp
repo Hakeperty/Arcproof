@@ -1,0 +1,56 @@
+// CRC-32, the check value of zip, gzip and PNG (the polynomial of ISO 3309 and ITU-T V.42, lowest bit first). It finds damage by accident.
+// It does not protect against anybody who changes the data on purpose.
+//
+// The running value is kept without its last step, so that a long text can be given in pieces: begin with CRC32_START, add the bytes
+// with crc32_add, and take crc32_end at the end. crc32_of does all three.
+
+const CRC32_START: u32 = 4294967295;
+// x^32 + x^26 + x^23 + x^22 + x^16 + x^12 + x^11 + x^10 + x^8 + x^7 + x^5 + x^4 + x^2 + x + 1, the lowest power in the highest bit.
+const CRC32_POLY: u32 = 3988292384;
+
+// One bit: the lowest bit goes out, and when it was 1 the polynomial comes in.
+fn crc32_bit(c: u32) -> (r: u32) = if bit_and(c, 1) == 1 { bit_xor(shift_right(c, 1), CRC32_POLY) } else { shift_right(c, 1) };
+
+// One byte: it comes in at the low end, then 8 bits go out, each with crc32_bit.
+fn crc32_byte(c: u32, b: u8) -> (r: u32)
+{
+  let mut x = bit_xor(c, b as u32);
+  let mut k: u32 = 0;
+  while k < 8
+    invariant k <= 8
+    decreases 8 - k
+  {
+    x = crc32_bit(x);
+    k += 1;
+  }
+  return x;
+}
+
+// The running value c with the bytes t[from..to] added.
+fn crc32_add(c: u32, t: [u8], from: u64, to: u64) -> (r: u32)
+  requires from <= to and to <= t.len
+  ensures from == to implies r == c
+{
+  let mut x = c;
+  let mut i = from;
+  while i < to
+    invariant from <= i and i <= to
+    invariant i == from implies x == c
+    decreases to - i
+  {
+    x = crc32_byte(x, t[i]);
+    i += 1;
+  }
+  return x;
+}
+
+// The last step: every bit turned round.
+fn crc32_end(c: u32) -> (r: u32) = bit_not(c);
+
+// The CRC-32 of t[from..to].
+fn crc32_of(t: [u8], from: u64, to: u64) -> (r: u32)
+  requires from <= to and to <= t.len
+  ensures from == to implies r == 0
+{
+  return crc32_end(crc32_add(CRC32_START, t, from, to));
+}

@@ -8,6 +8,9 @@ fn mix(a: u32, b: u32, k: u32) -> (r: u32) requires k < 32 { return bit_xor(a, s
 
 fn low_half(a: u64) -> (r: u64) ensures r <= 4294967295 { return bit_and(a, 4294967295); }
 
+// Short and without a contract: written in place of the call inside an operation on bits.
+fn lo(x: u32) -> (r: u32) { return bit_and(x, 65535); }
+
 // In the loop, h and k are only used inside operations on bits.
 fn fold(v: [u32], s: [u32]) -> (r: u32)
   requires s.len == v.len and forall i in 0..s.len: s[i] < 32
@@ -62,5 +65,6 @@ fn main() {
   let w: [u64; 2] = [18446744073709551615, 12345];
   let x: [u8; 2] = [170, 85];
   let y: [u16; 2] = [65535, 4660];
+  print(bit_xor(lo(v[4]), v[5]), " ", bit_or(v[1], lo(v[2])));
   print(bit_and(w[0], 18446744073709551614), " ", bit_or(w[1], 9223372036854775808), " ", bit_xor(x[0], 255), " ", bit_or(y[1], 0), " ", bit_xor(x[1], x[1]));
 }

@@ -2009,6 +2009,68 @@ fn main() {
 
 **Tested, not proven:** that `adler_add` gives the same as `adler_add_all` for two bytes and more (for none and one it is proven).
 
+## crc32: the CRC-32 check value
+
+The check value of zip, gzip and PNG. **It finds damage by accident. It does not protect against anybody who changes the data on purpose.**
+
+| Function | What it gives |
+|---|---|
+| `crc32_of(t, from, to)` | the CRC-32 of `t[from..to]` |
+| `crc32_add(c, t, from, to)` | the running value `c` with the bytes `t[from..to]` added. Begin with `CRC32_START`; a long text can be given in pieces |
+| `crc32_end(c)` | the last step, `bit_not(c)`: the check value |
+| `crc32_byte(c, b)`, `crc32_bit(c)` | the same for one byte, and for one bit |
+
+```arcp file=crc32.arcp
+use "library/crc32.arcp";
+
+fn main() {
+  let t = "123456789";
+  print(crc32_of(t, 0, t.len));
+  let first = crc32_add(CRC32_START, t, 0, 4);
+  print(crc32_end(crc32_add(first, t, 4, t.len)));
+}
+```
+
+```text
+3421780262
+3421780262
+```
+
+**Proven:** everything about indexes and sizes, what `crc32_bit` does, and that no bytes change nothing (`crc32_of` of nothing is 0).
+**Tested, not proven:** the value for one byte and more. What the prover knows of `bit_xor` is not enough to follow the eight steps of a byte
+(SPEC.md, operations on bits). The answers of `tests/library/crc32_run.arcp` were computed with a program of our own and compared with zlib.
+
+## hash: FNV-1a and a mix of 64 bits
+
+Hash values for tables. **They do not protect against anybody who chooses the data on purpose.**
+
+| Function | What it gives |
+|---|---|
+| `fnv32_add(h, t, from, to)` | FNV-1a with 32 bits: `h` with the bytes `t[from..to]` added. Begin with `FNV32_START` |
+| `fnv64_add(h, t, from, to)` | the same with 64 bits. Begin with `FNV64_START` |
+| `fnv32_byte(h, b)`, `fnv64_byte(h, b)` | the same for one byte `b`, given as a number below 256 |
+| `mix64(z)` | the last step of splitmix64: numbers near each other give values far apart. 0 gives 0 |
+| `add64(a, b)`, `mul64(a, m_high, m_low)` | `a + b` and `a * (m_high * 2^32 + m_low)`, both modulo 2^64 |
+
+```arcp file=hash.arcp
+use "library/hash.arcp";
+
+fn main() {
+  let t = "abc";
+  print(fnv32_add(FNV32_START, t, 0, t.len), " ", fnv64_add(FNV64_START, t, 0, t.len));
+  print(mix64(1));
+}
+```
+
+```text
+440920331 16654208175385433931
+6238072747940578789
+```
+
+**Proven:** everything about indexes and sizes, the exact value of `add64`, `mul64_435` and `fnv32_byte`, and that no bytes change nothing.
+**Tested, not proven:** the values of `fnv64_byte`, `mul64`, `mix64`, and of `fnv32_add` and `fnv64_add` for one byte and more
+(`tests/library/hash_run.arcp`, with answers computed in two ways: with exact numbers and with machine words that go round).
+
 ## hex: hexadecimal (RFC 4648)
 
 Lowercase and uppercase hexadecimal encoding and decoding (RFC 4648 §8). A part of a text or byte array is `t, from, to` with `from <= to <= t.len`.

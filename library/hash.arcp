@@ -1,0 +1,84 @@
+// Hash values of texts and numbers: FNV-1a with 32 and with 64 bits, and the last step of splitmix64, which mixes the bits of a number.
+// They spread values over a table and find damage by accident. They do not protect against anybody who chooses the data on purpose.
+//
+// A u64 cannot hold a product above 2^64 - 1, so the 64-bit products are made of the two halves of a number: what they give is the product
+// modulo 2^64, as these hashes want it.
+
+const FNV32_START: u32 = 2166136261;
+const FNV64_START: u64 = 14695981039346656037;
+
+// a + b modulo 2^64.
+fn add64(a: u64, b: u64) -> (r: u64) = if b <= 18446744073709551615 - a { a + b } else { b - (18446744073709551615 - a) - 1 };
+
+// One byte b (below 256) of FNV-1a with 32 bits: it comes in with xor, and the value is multiplied by the prime 16777619, modulo 2^32.
+fn fnv32_byte(h: u32, b: u32) -> (r: u32) requires b <= 255 = (bit_xor(h, b) as u64 * 16777619 % 4294967296) as u32;
+
+// The value h with the bytes t[from..to] added. Begin with FNV32_START.
+fn fnv32_add(h: u32, t: [u8], from: u64, to: u64) -> (r: u32)
+  requires from <= to and to <= t.len
+  ensures from == to implies r == h
+{
+  let mut x = h;
+  let mut i = from;
+  while i < to
+    invariant from <= i and i <= to
+    invariant i == from implies x == h
+    decreases to - i
+  {
+    x = fnv32_byte(x, t[i] as u32);
+    i += 1;
+  }
+  return x;
+}
+
+// x * 435 modulo 2^64: the high half of x times 435, modulo 2^32, moved up by 32 bits, and the low half times 435.
+fn mul64_435(x: u64) -> (r: u64)
+  ensures r == x * 435 % (18446744073709551615 + 1)
+{
+  return add64(shift_right(x, 32) * 435 % 4294967296 * 4294967296, bit_and(x, 4294967295) * 435);
+}
+
+// x times the prime of FNV-1a with 64 bits, 2^40 + 435, modulo 2^64: x * 435, and the lowest 24 bits of x moved up by 40 bits.
+fn mul64_fnv(x: u64) -> (r: u64) { return add64(mul64_435(x), bit_and(x, 16777215) * 1099511627776); }
+
+// One byte b (below 256) of FNV-1a with 64 bits.
+fn fnv64_byte(h: u64, b: u64) -> (r: u64) requires b <= 255 { return mul64_fnv(bit_xor(h, b)); }
+
+// The value h with the bytes t[from..to] added. Begin with FNV64_START.
+fn fnv64_add(h: u64, t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from == to implies r == h
+{
+  let mut x = h;
+  let mut i = from;
+  while i < to
+    invariant from <= i and i <= to
+    invariant i == from implies x == h
+    decreases to - i
+  {
+    x = fnv64_byte(x, t[i] as u64);
+    i += 1;
+  }
+  return x;
+}
+
+// a * m modulo 2^64 for a fixed m = m_high * 2^32 + m_low: a * m_low with the halves of a, and the low half of a times m_high, moved up
+// by 32 bits. (a * m_high * 2^32 modulo 2^64 only depends on the low half of a.)
+fn mul64(a: u64, m_high: u64, m_low: u64) -> (r: u64)
+  requires m_high < 4294967296 and m_low < 4294967296
+{
+  let low = bit_and(a, 4294967295);
+  let high = shift_right(a, 32);
+  let by_low = add64(high * m_low % 4294967296 * 4294967296, low * m_low);
+  return add64(by_low, low * m_high % 4294967296 * 4294967296);
+}
+
+// The last step of splitmix64: it mixes the bits of z, so that numbers that are near each other give values that are far apart.
+// 0 gives 0.
+fn mix64(z: u64) -> (r: u64)
+{
+  // 0xbf58476d1ce4e5b9 and 0x94d049bb133111eb, in halves.
+  let a = mul64(bit_xor(z, shift_right(z, 30)), 3210233709, 484763065);
+  let b = mul64(bit_xor(a, shift_right(a, 27)), 2496678331, 321982955);
+  return bit_xor(b, shift_right(b, 31));
+}

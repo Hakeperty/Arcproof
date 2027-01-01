@@ -1,0 +1,5 @@
+// expect: refused AP0302
+// fnv32_byte takes one byte: 256 is too large.
+use "library/hash.arcp";
+
+fn f(h: u32) -> (r: u32) { return fnv32_byte(h, 256); }

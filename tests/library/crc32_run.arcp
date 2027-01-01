@@ -1,0 +1,19 @@
+// expect: proven
+// Check values of CRC-32 (computed with a program of our own, and compared with zlib), in one go and in two pieces.
+use "library/crc32.arcp";
+
+fn main() {
+  let t = "123456789";
+  let fox = "The quick brown fox jumps over the lazy dog";
+  print(crc32_of(t, 0, 0), " ", crc32_of("a", 0, 1), " ", crc32_of("abc", 0, 3), " ", crc32_of(t, 0, t.len));
+  print(crc32_of(fox, 0, fox.len));
+  let first = crc32_add(CRC32_START, fox, 0, 10);
+  print(crc32_end(crc32_add(first, fox, 10, fox.len)));
+  let mut all = [0u8; 256];
+  let mut i: u64 = 0;
+  while i < 256 invariant i <= 256 decreases 256 - i {
+    all[i] = i as u8;
+    i += 1;
+  }
+  print(crc32_of(all, 0, 256));
+}

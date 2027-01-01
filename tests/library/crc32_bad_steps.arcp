@@ -1,0 +1,5 @@
+// expect: refused AP0303
+// One byte changes the value: crc32_byte(c, 0) is not c for c = 1.
+use "library/crc32.arcp";
+
+fn same(c: u32) -> (r: u32) ensures r == c { return crc32_byte(c, 0); }

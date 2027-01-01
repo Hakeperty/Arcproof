@@ -1,0 +1,8 @@
+// expect: proven
+// What crc32_add and crc32_of promise for no byte, and what crc32_bit is.
+use "library/crc32.arcp";
+
+fn none(c: u32, t: [u8]) -> (r: u32) ensures r == c { return crc32_add(c, t, t.len, t.len); }
+fn empty(t: [u8]) -> (r: u32) ensures r == 0 { return crc32_of(t, 0, 0); }
+fn even(c: u32) -> (r: u32) requires c % 2 == 0 ensures r == c / 2 { return crc32_bit(c); }
+fn odd(c: u32) -> (r: u32) requires c == 1 ensures r == 3988292384 { return crc32_bit(c); }

@@ -97,6 +97,7 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] `vector` (a list of numbers that grows), `builder` (putting a text together), `queue` and `heap`; `time` now proves its round trip and the exact bytes of HTTP dates
 - [x] `table` (a table that finds a name), `bitset`, `sort_search`, `utf8`, `hex`, `base64`, `path`, `args`, `csv`, `format`, `lines`, `log`, `search_text`, `regex`, `dns`, `websocket`, `form`, `html`, `number`, `graph`, `sets`, `compare`
 - [x] `ranges`, `boxes` (collisions), `tiles` (flood fill, shortest ways), `motion` (physics steps), `sorted_map`, `wrap` (word wrap)
+- [x] `crc32` (the check value of zip and PNG), `hash` (FNV-1a with 32 and 64 bits, and the mix of splitmix64)
 - [ ] Whole numbers of any size, for all programs. The compiler has its own
 - [x] A table that finds a name
 - [ ] A list of texts

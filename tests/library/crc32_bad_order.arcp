@@ -1,0 +1,7 @@
+// expect: refused AP0302
+// from has to be at most to.
+use "library/crc32.arcp";
+
+fn main() {
+  print(crc32_add(CRC32_START, "abc", 2, 1));
+}
