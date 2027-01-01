@@ -1,5 +1,7 @@
 // expect: proven
+// remarks:
 fn f(a: u8) -> (r: u8) ensures r <= 5 {
 let mut k = a / 200;
 while k > 1 decreases k { k -= 1; }
 return 1; }
+// AP0402 on line 5 is not given yet: it needs the prover.

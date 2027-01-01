@@ -41,7 +41,8 @@ useful for more programs.
 - [x] Hints, and more exact messages
 - [x] All errors of names and types in one run
 - [ ] The same for errors of the text (AP0001): only the first is shown
-- [ ] Remarks about programs that are proven but promise too little (AP0401 to AP0404)
+- [~] Remarks about programs that are proven but promise too little: AP0403 (a contract that promises nothing about the result) and AP0404
+      (a copy of a whole array that could be changed in its place) are given; AP0401 and AP0402 need the prover and come next
 - [x] The search for missing invariants
 - [ ] Constants of more than 64 bits
 - [ ] Links in the file system: refuse those that lead out of the folder of the program

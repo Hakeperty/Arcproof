@@ -1,0 +1,4 @@
+// AP0404 for an array of any length, as in `arcproof explain AP0404`.
+// expect: proven
+// remarks: AP0404@4
+fn f(a: [i32]) -> (r: [i32; a.len]) requires a.len > 1 ensures r[1] == a[0] { let mut r = a; r[1] = a[0]; return r; }

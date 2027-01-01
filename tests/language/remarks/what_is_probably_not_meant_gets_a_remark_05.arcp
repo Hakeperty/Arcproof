@@ -1,5 +1,7 @@
 // expect: proven
+// remarks:
 fn f(a: u8) -> (r: u8) ensures r <= 5 {
 if a > 10 { return 5; }
 let b = if a > 20 { 1 } else { 2 };
 return b; }
+// AP0402 on line 5 is not given yet: it needs the prover.

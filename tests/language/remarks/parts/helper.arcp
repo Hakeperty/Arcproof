@@ -1,0 +1,6 @@
+// Used by only_the_main_file.arcp.
+fn helper(a: i32) -> (r: i32)
+  requires a < 1000 and a > -1000
+{
+  return a;
+}

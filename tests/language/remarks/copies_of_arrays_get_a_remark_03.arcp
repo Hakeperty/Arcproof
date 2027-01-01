@@ -1,4 +1,5 @@
 // expect: proven
+// remarks: AP0403@3
 fn f(m: [i64; 10]) -> (r: [i64; 10]) {
 let mut r = m;
 r[1] = 5;

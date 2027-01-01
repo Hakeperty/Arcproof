@@ -507,6 +507,8 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     return ended;
   }
   if parts[0] > 1 { n = e_text_order(n); }
+  // For `check`: remarks about the tree as it was written. They are shown only when everything is proven, and change nothing.
+  let remarks = if what == E_C_CHECK or what == E_C_CHECK + E_JSON { e_remarks(n, toks, last, text, parts) } else { [0u64; 1608] };
   let mut main = main_node(m);
   let mut y = [0u64; NODES];
   y = known(m, n, y);
@@ -967,17 +969,16 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   // ---- the program ----
   if what == E_C_CHECK {
     print("proven");
-    let remarks = if parted { e_remarks(old_n, old_n[2], toks, last, text, whole, starts) } else { e_remarks(n, n[2], toks, last, text, whole, starts) };
-    if e_cell(remarks, 0, 0) > 0 {
-      o = e_add_remarks(o, remarks, parts, all, names);
+    let shown = e_with_start(remarks, starts, starts < TEXT);
+    if e_cell(shown, 0, 0) > 0 {
+      o = e_add_remarks(o, shown, parts, all, names);
       let end = e_used(o);
       if end > 4 { print_error(o[4..end - 1]); }
     }
     return 0;
   }
   if what == E_C_CHECK + E_JSON {
-    let remarks = if parted { e_remarks(old_n, old_n[2], toks, last, text, whole, starts) } else { e_remarks(n, n[2], toks, last, text, whole, starts) };
-    o = e_add_answer_json(o, errors, remarks, parts, all, names);
+    o = e_add_answer_json(o, errors, e_with_start(remarks, starts, starts < TEXT), parts, all, names);
     let to = e_used(o);
     if to > 4 { print(o[4..to - 1]); }
     return 0;

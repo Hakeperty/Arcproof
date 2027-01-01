@@ -32,6 +32,7 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 | Command | Finds and reads the files, makes one text of them, saves the program | yes |
 | Messages | What an error says: values, hints, missing invariants. Runs only when a program is refused already | no |
 | Format | `arcproof fmt`: the layout of a file, and a second look whether its words are still the same. Not used for a proof | no |
+| Remarks | AP0403 and AP0404 for a program that is proven (`command/remarks.arcp`): they read the tree as it was written and change nothing | no |
 | Parser | Makes words of the text, and a tree of the words | yes |
 | Types | Names, types, constants, what may stand in a `forall`, and one function for each length of an array that is used | yes |
 | Shapes | Takes structs and enums apart, so that the parts behind it only see numbers and yes/no values. What has to be true of a type becomes a question here | yes |

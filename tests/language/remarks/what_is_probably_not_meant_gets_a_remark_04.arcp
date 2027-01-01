@@ -1,3 +1,5 @@
 // expect: proven
+// remarks:
 fn f(a: u8) -> (r: u8) ensures r <= 5 {
 if a >= 0 { return 5; } else { return 2; } }
+// AP0402 on line 4 is not given yet: it needs the prover.

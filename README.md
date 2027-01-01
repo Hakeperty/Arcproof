@@ -102,7 +102,7 @@ This is an early version.
 | | |
 |---|---|
 | Works | `check`, `build`, `run` and `contract`, for programs of one or more files; `fmt`, `explain`, `library`; whole numbers up to 64 bits, `bool`, `if`, `while`, functions, contracts, constants, operations on the bits of unsigned numbers (`bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_right`, and `shift_left` by a fixed amount), structs with rules, enums and `match`, arrays (also of structs and enums, and changed in place), texts, reading and writing files, starting other programs and talking to those of the same computer, a clock, inputs and an exit number for `main`, and a library for texts, numbers, sorting, searching, environment variables, dates, JSON, HTTP/1.1 heads, lists, queues, heaps, tables, text builders, UTF-8, base64, CSV, regular expressions, paths, command-line options, DNS and WebSocket messages, HTML escaping, number theory and graphs |
-| Not there yet | structs with arrays in them, functions that give back an array of structs, recursion, `shift_left` by a variable, 128-bit numbers; remarks about weak contracts |
+| Not there yet | structs with arrays in them, functions that give back an array of structs, recursion, `shift_left` by a variable, 128-bit numbers; the remarks AP0401 and AP0402 |
 | Limits | 2,200,000 bytes for all files of a program together; 1 GB for all its arrays together; Linux on x86-64 only |
 | Slow | Most small programs are proven in less than a second. Some questions with products or `forall` take much longer |
 
