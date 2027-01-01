@@ -1,0 +1,12 @@
+// Helper file: a private `pick` of numbers.
+private fn pick(x: u32) -> (r: u32)
+  ensures r == x
+{
+  return x;
+}
+
+fn pick_a(x: u32) -> (r: u32)
+  ensures r == x
+{
+  return pick(x);
+}

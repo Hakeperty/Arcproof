@@ -1,0 +1,7 @@
+// expect: refused AP0301
+// A private function of a used file is proven too, although nothing calls it.
+use "priv_unused.arcp";
+
+fn main() {
+  print(fine(2));
+}

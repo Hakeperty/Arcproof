@@ -1,0 +1,6 @@
+// expect: proven
+use "priv_requires.arcp";
+
+fn main() {
+  print(half_of_even(7));
+}

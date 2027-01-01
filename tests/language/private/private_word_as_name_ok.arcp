@@ -1,0 +1,13 @@
+// expect: proven
+// `private` is a word only in front of `fn` at the start of a line. Elsewhere it is a name as before.
+fn private(x: u32) -> (r: u32)
+  ensures r == x
+{
+  let private_too = x;
+  return private_too;
+}
+
+fn main() {
+  let private = 3;
+  print(private(private));
+}

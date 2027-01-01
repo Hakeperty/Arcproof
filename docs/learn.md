@@ -505,7 +505,8 @@ private fn double(x: u32) -> (r: u32)
 }
 ```
 
-A `private fn` cannot be called from another file (AP0101), so two files can each have a private helper with the same name without getting in each other's way.
+Only its own file can call a `private fn` (AP0101), so two files can each have a helper called `double` without getting in each other's way. It is
+proven like every other function, and a call of it still has to meet its `requires`.
 
 ## 10. Structs and enums
 

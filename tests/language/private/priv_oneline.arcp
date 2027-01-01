@@ -1,0 +1,11 @@
+// Helper file: a private one-line function in the contract of a public function.
+private fn bump(x: u32) -> (r: u32)
+  requires x < 100
+  = x + 1;
+
+fn inc(x: u32) -> (r: u32)
+  requires x < 100
+  ensures r == bump(x)
+{
+  return x + 1;
+}

@@ -1,0 +1,19 @@
+// expect: proven
+// A case of an enum can have the name of a private function of the same file: `Shape::square(2)` is the case.
+enum Shape { square(u32), none }
+
+private fn square(x: u32) -> (r: u32)
+  requires x < 1000
+  ensures r == x * x
+{
+  return x * x;
+}
+
+fn side(s: Shape) -> (r: u32)
+{
+  return match s { Shape::square(x) => x, Shape::none => 0 };
+}
+
+fn main() {
+  print(square(3), " ", side(Shape::square(2)));
+}

@@ -1,5 +1,5 @@
 // expect: proven
-// Safety test: struct field `helper` must not be renamed by e_scope_private_words.
+// A field called `helper` and the private `helper` of another file do not get in each other's way.
 use "priv_a.arcp";
 use "priv_field.arcp";
 

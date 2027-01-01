@@ -306,6 +306,7 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     // Only for names in two files, and it copies all of `items`.
     if e_cell(parts, 0, 0) > 1 { errors = e_add_twice(errors, all, parts, items); }
     items = e_put_names(all, items);
+    errors = e_add_private_twice(errors, all, items);
     // Which of two a name means is not known, so nothing more is said then.
     if e_exit_number(errors) == 0 { errors = e_add_unseen(errors, all, parts, items, uses); }
     text = e_one_text(all, parts, items);
@@ -351,7 +352,9 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
     }
     let letter = e_free_letter(text, whole);
     o = e_set_used(o, 4);
-    if letter != 0 { o = e_add_questions(o, text, toks, end_of_program, letter); }
+    let mut hide = [0u64; TEXT + 1];
+    hide = e_private_names(text, toks, end_of_program, parts, items, hide);
+    if letter != 0 { o = e_add_questions(o, text, toks, end_of_program, letter, hide); }
     let written = e_used(o);
     // Without room for all of them nothing is said.
     if letter == 0 or written >= o.len or written > TEXT - whole { errors = e_add_error(errors, [2, 0, 2, 0, 0, 0, 0, 0]); }
@@ -382,9 +385,10 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   {
     last += 1;
   }
+  // `fmt` reads one file as it is, where `private` is still there. Its layout does not know the word yet.
+  if what == E_C_FMT and e_has_private(text, toks, last) { print_error("fmt does not know `private fn` yet, so the file is left as it was"); return 2; }
   let mut w = [0u64; TEXT + 1];
   w = p_words(text, toks, w);
-  if what != E_C_FMT { w = e_scope_private_words(text, toks, last, w, parts, items); }
   let mut n = [0u64; NODES];
   n = p_parse(w, last, n);
   if n[1] % 16 >= 2 { print_error("the parser has no room"); return 3; }
@@ -450,7 +454,10 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
 
   // ---- types ----
   if wrong == 0 {
-    m = t_check_types(m, text, toks, n);
+    // The name of a `private fn` means that function only in its own file (command/one.arcp).
+    let mut own = [0u64; TEXT + 1];
+    own = e_private_names(text, toks, last, parts, items, own);
+    m = t_check_types(m, text, toks, n, own);
     if m[T_FULL] != 0 or m[T_WRONG] != 0 { print_error("the types have no room: ", m[T_FULL], " ", m[T_WRONG]); return 3; }
     if m[T_USES] != 0 { print_error("a program of several files cannot be read yet"); return 3; }
     if m[T_CODE] != 0 {

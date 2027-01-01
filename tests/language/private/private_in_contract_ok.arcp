@@ -1,0 +1,13 @@
+// expect: proven
+// The contract of `inc` calls the private one-line `bump` of its file; a caller in another file still knows what it says.
+use "priv_oneline.arcp";
+
+fn six() -> (r: u32)
+  ensures r == 6
+{
+  return inc(5);
+}
+
+fn main() {
+  print(six());
+}

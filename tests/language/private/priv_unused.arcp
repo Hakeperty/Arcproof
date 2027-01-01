@@ -1,0 +1,10 @@
+// Helper file: a private function that nothing calls, with a sum that may not fit.
+private fn overflows(x: u8) -> (r: u8) {
+  return x + 1;
+}
+
+fn fine(x: u8) -> (r: u8)
+  ensures r == x
+{
+  return x;
+}

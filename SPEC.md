@@ -568,9 +568,12 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
 
 - A name means one function or constant in the whole program. Two files with a function or constant of the same name do not go together (AP0102), also when
   one of the two is the library, so nothing is ever replaced silently.
-- A function written as `private fn` can be seen and called only inside its own file (AP0101 from another file). Two different files may each have a `private fn` of the
-  same name, and one file may have a `private fn` with the same name as a public function of another file. Inside the same file, a name can still be used only once (AP0102).
-  `private fn main` is refused (AP0001). Every `private fn` is still proven like any other function. (In `arcproof fmt` and `arcproof contract`, `private fn` is not supported yet.)
+- **`private fn` belongs to its file.** Only that file can call it, also in a contract (AP0101 from another file). So two files can each have
+  a `private fn` with the same name, and a file can have a `private fn` with the name of a function of another file: in its own file the
+  name means the private one, everywhere else the other one. In its own file nothing else has that name, no function, constant or type (AP0102).
+  `private` is the first word of its line and stands in front of `fn`, on the same line. Constants and types cannot be private, nor can `main`
+  (AP0001). A `private fn` is proven like any other function, also when nothing calls it, and every call of it has to meet its `requires`.
+  `arcproof contract` leaves out private functions and functions whose contract calls one, and `arcproof fmt` does not format a file with one yet.
 - A file sees its own functions and constants and those of what it uses itself. What a used file uses has to be used here too to be seen here.
 - The path starts at the folder of the file that says it, has `/` between folders and ends in `.arcp`. It has only letters, digits,
   spaces, `.`, `_` and `-`. `..` goes one folder up, but never out of the folder of the main file, which is the one that the command names.

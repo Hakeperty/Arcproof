@@ -1,0 +1,14 @@
+// expect: proven
+// In priv_shadow.arcp the name means its own private function, elsewhere the public one of priv_c.arcp.
+use "priv_shadow.arcp";
+use "priv_c.arcp";
+
+fn both() -> (r: u32)
+  ensures r == 7
+{
+  return shadow_own() + call_c() + helper();
+}
+
+fn main() {
+  print(both());
+}

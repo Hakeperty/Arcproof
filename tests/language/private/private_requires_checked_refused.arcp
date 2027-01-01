@@ -1,0 +1,14 @@
+// expect: refused AP0302
+// A call of a private function has to meet its `requires`, as any other call.
+private fn half(x: u32) -> (r: u32)
+  requires x % 2 == 0
+  ensures r + r == x
+{
+  return x / 2;
+}
+
+fn half_of(x: u32) -> (r: u32)
+  requires x < 1000
+{
+  return half(x);
+}
