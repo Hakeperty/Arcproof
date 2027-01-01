@@ -7,7 +7,7 @@
 // Names are kept apart by that node and not by their letters, so nothing has to be called differently here.
 
 const I_MOST = 5000;         // functions
-const I_NODE_MOST = 688128;  // nodes, as in sizes.arcp
+const I_NODE_MOST = 860160;  // nodes, as in sizes.arcp
 const I_TODO_MOST = 200000;
 
 const I_LAST = 1;     // the node that was made last

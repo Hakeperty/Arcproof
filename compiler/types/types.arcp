@@ -12,7 +12,7 @@
 
 // How much there is room for. A file has at most 1 MB.
 const T_TOKENS = 600000;
-const T_NODES = 688128;
+const T_NODES = 860160;
 const T_DEEP = 4096;
 const T_LOGS = 524288;
 const T_OPENS = 262144;
@@ -1741,7 +1741,11 @@ fn t_look_in_forall(m: [u32], x: u64) -> (r: [u32; m.len]) {
         let ty_a = t_type_at(r, t_plain(r, arg_a));
         let bits = t_bit_width(ty_a);
         let ok_mask = g != 13 or (bits > 0 and not t_is_minus(r, fix_k) and t_at_most(r, fix_k, 18446744073709551615) and t_mask_bits(t_u64_of_fix(r, fix_k), bits) != 0);
-        if ok_mask { return t_put_flags(r, x, v1, t_nget(r, T_REFUSED, arg_a)); }
+        if ok_mask {
+          // Read first: with the read inside the call the whole table would be copied.
+          let ra1 = t_nget(r, T_REFUSED, arg_a);
+          return t_put_flags(r, x, v1, ra1);
+        }
       }
     }
     let v1 = t_flags_in_list(r, b);

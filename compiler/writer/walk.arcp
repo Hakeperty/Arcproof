@@ -88,7 +88,7 @@ const W_DO_SWAP = 69;       // xchg rax, rcx
 const W_DO_RANGE = 67;      // x: an expression. What it can be comes into h[2] and h[3]
 
 // How long the array of facts is: its own places, and one for each number of the tree (NODES in sizes.arcp).
-const W_FACTS = W_FACT + 2752512;
+const W_FACTS = W_FACT + 3440640;
 
 // So many bytes of inputs that nobody needs any more can stay on the stack in one function.
 const W_UNUSED = 1024;
