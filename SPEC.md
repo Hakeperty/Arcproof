@@ -52,6 +52,7 @@ open.
 | `arcproof build file.arcp -o program` | Proves it, and then makes an executable. `-o` has to be there |
 | `arcproof build file.arcp -o program --fast` | The same, but the program does not check again what is proven: see "What `build` makes" |
 | `arcproof run file.arcp 250 true` | Proves it, and then starts it with the inputs behind the file, at most 14. Leaves no file behind. Ends with the number that the program ends with. `arcproof run --fast file.arcp` is as `build --fast`, with at most 13 inputs |
+| `arcproof check file.arcp --jobs 8` | The same, with the functions proven in up to 8 processes at once. `build` takes it too, and `run` in front of the file: see "Proofs that are remembered" |
 | `arcproof contract file.arcp` | Shows for each function whether its contract allows more than one answer |
 | `arcproof fmt file.arcp` | Writes the file in the one layout there is: spaces, line breaks and indentation |
 | `arcproof explain AP0303` | Explains a code, with a wrong and a right program |
@@ -64,6 +65,27 @@ on the error output says every 20 seconds how far it is.
 
 `arcproof fmt` changes the file itself, and only what stands between its words: before it writes, it looks whether the new text has the same words
 and comments as the old one. It needs a text without errors of the kind AP0001, but proves nothing. A second time it changes nothing more.
+
+## Proofs that are remembered, and `--jobs`
+
+When the folder `.arcproof/store/` is there in the folder where `arcproof` is started, `check`, `build` and `run` write each function that they
+prove into it, as a small file whose name is a key. The key is made of everything that the proof of the function depends on: the function
+itself, the contracts of the functions that it calls (and the whole of a one-line function that it calls), the types, the version of the store
+and the command with its options. The next run finds the function there and does not prove it again. A file that is damaged or cut off, or does
+not fit, is not used. The compiler cannot make folders: `mkdir -p .arcproof/store`. Whoever can write into that folder can make a function
+count as proven, so it has to be as much your own as the compiler.
+
+With `--jobs N` (N from 1 to 8; in any place for `check` and `build`, and for `run` in front of the file) the functions are proven in N
+processes at once:
+
+- After the files, words, tree and types, the compiler splits into N processes. Each proves its share of the functions, the largest first,
+  writes those that it proves into the store, prints nothing, and ends. What one of them cannot prove it leaves out.
+- The first process waits for all of them, and then goes through every function as without `--jobs`: it finds the proven ones in the store,
+  and proves all others itself. So the verdict, every message and their order, and the program that `build` writes are exactly those without
+  `--jobs`. Only the time is shorter. The lines every 20 seconds about how far a long run is can come at other moments, or not at all.
+- `--jobs` needs `.arcproof/store/`, because the processes give what they prove to the first one through it. Without it the run ends with 2.
+- When one of the processes is killed or does not end with 0, the run says nothing about the program and ends with 3: run it again. What the
+  others wrote into the store is whole, and only what they proved.
 
 ## What `build` makes
 

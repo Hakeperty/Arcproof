@@ -42,6 +42,9 @@ jobs:
           exp=$(grep -m1 "^// expect:" "$f" | sed 's|^// expect: *||')
           gap=$(grep -c "known gap" "$f")
           out=$(timeout 900 ./new2 check "$f" 2>&1); rc=$?
+          # What it said, for the step with --jobs (tests/jobs/same.sh reads it)
+          m=$(printf '%s' "$f" | tr '/.' '__')
+          if [ -n "$out" ]; then printf '%s\nends with %s' "$out" "$rc" > "serial/$m"; else printf 'ends with %s' "$rc" > "serial/$m"; fi
           codes=$(printf '%s' "$out" | grep -o 'AP[0-9]\{4\}' | sort -u | tr '\n' ' ')
           case "$exp" in
             proven*)
@@ -59,6 +62,7 @@ jobs:
           esac
           EOF
           chmod +x one.sh
+          mkdir -p serial
           grep -rl "^// expect:" tests --include=*.arcp | sort | xargs -P "$(nproc)" -n 1 ./one.sh > expect.txt
           total=$(wc -l < expect.txt); ok=$(grep -c '^OK' expect.txt || true)
           known=$(grep -c '^KNOWN_GAP' expect.txt || true); wrong=$(grep -c '^WRONGLY_PROVEN' expect.txt || true)
@@ -87,6 +91,22 @@ jobs:
           echo "of $n programs with output: $((n-bad)) print what they should"
           echo "### $n output tests: $((n-bad)) right" >> "$GITHUB_STEP_SUMMARY"
           test "$bad" -eq 0
+
+      - name: With --jobs 8 the compiler and every test give the same as without, byte for byte
+        run: |
+          # The compiler builds itself with --jobs 8 into the same bytes, with an empty store and with the store that this filled.
+          mkdir -p .arcproof/store
+          ./new2 build --jobs 8 compiler/main.arcp -o new2j
+          cmp new2 new2j
+          ./new2 build --jobs 8 compiler/main.arcp -o new2w
+          cmp new2 new2w
+          rm -rf .arcproof new2j new2w
+          # Every test: check --jobs 8 with an empty store, again with that store, and check --jobs 1, against what check said above.
+          grep -rl "^// expect:" tests --include=*.arcp | sort > all-tests.txt
+          REF=serial P="$(nproc)" bash tests/jobs/same.sh ./new2 jobs-work $(cat all-tests.txt) | tee jobs.txt
+          bash tests/jobs/fails.sh ./new2 jobs-fails | tee -a jobs.txt
+          echo "### --jobs: $(grep '^of ' jobs.txt | tr '\n' ' ')" >> "$GITHUB_STEP_SUMMARY"
+          test "$(grep -c '^DIFFERS\|^WRONG' jobs.txt)" -eq 0
 
       - name: The release files, as for 0.6.x (arcproof-linux-x64 and arcproof-texts.json), with every program in the texts checked
         run: |

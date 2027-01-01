@@ -69,18 +69,28 @@ fn st_init() -> (h: [u64; 8])
   return [131, 137, 149, 151, 157, 163, 167, 173];
 }
 
-// Mix one byte into all 8 lanes without overflow:
-// h[k] < 2^31 and base < 2^20 => h[k] * base < 2^51, + 256 fits easily in u64.
+// One lane: (v % m * base + b + 1) % m with m = 2^31 - c, as in a loop over st_mod and st_base, but without a division, because a key is
+// made for every function of every run. As 2^31 is c more than m, t and u below leave the same rest by m; u is below 2 m, so one
+// subtraction is enough, and the result is exactly the rest by m.
+fn st_lane(v: u64, c: u64, base: u64, b: u64) -> (r: u64)
+  requires 1 <= c and c <= 151 and base <= 1048573 and b <= 255
+{
+  let m = 2147483648 - c;
+  let x = if v < m { v } else { v % m };
+  let t = x * base + b + 1;
+  let u = t / 2147483648 * c + t % 2147483648;
+  return if u >= m { u - m } else { u };
+}
+
+// Mix one byte into all 8 lanes without overflow: the rest by m is below 2^31 and base below 2^20, so their product is below 2^51, and
+// + 256 fits easily in u64.
 fn st_mix_byte(h: [u64; 8], b: u64) -> (r: [u64; 8])
   requires b <= 255
 {
   let mut r = h;
   let mut k: u64 = 0;
   while k < 8 decreases 8 - k {
-    let m = st_mod(k);
-    let base = st_base(k);
-    let cur = r[k] % m;
-    r[k] = (cur * base + b + 1) % m;
+    r[k] = st_lane(r[k], 2147483648 - st_mod(k), st_base(k), b);
     k += 1;
   }
   return r;

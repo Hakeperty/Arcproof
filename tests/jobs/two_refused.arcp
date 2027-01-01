@@ -1,0 +1,417 @@
+// expect: refused AP0303
+// Many functions, and one in the middle is wrong: with `--jobs 8` a process refuses it, and the first process says why, as without --jobs.
+
+fn leaf_0(a: u64, b: u64) -> (r: u64)
+  requires a <= 100000 and b <= 100000
+  ensures r == a + b + 35
+{
+  return a + b + 35;
+}
+
+fn loop_0(n: u64) -> (s: u64)
+  requires n <= 1000
+  ensures s <= n * 5
+{
+  let mut i: u64 = 0;
+  let mut s: u64 = 0;
+  while i < n
+    invariant i <= n and s <= i * 5
+    decreases n - i
+  {
+    s += 5;
+    i += 1;
+  }
+  return s;
+}
+
+fn arr_0(v: u64) -> (r: u64)
+  requires v <= 1000
+  ensures r <= 14 * (v + 35)
+{
+  let mut a = [0u64; 14];
+  let mut i: u64 = 0;
+  let mut sum: u64 = 0;
+  while i < 14
+    invariant i <= 14 and sum <= i * (v + 35)
+    decreases 14 - i
+  {
+    a[i] = v + 35;
+    sum += a[i];
+    i += 1;
+  }
+  return sum;
+}
+
+fn call_0(x: u64) -> (r: u64)
+  requires x <= 500
+  ensures r >= 35
+{
+  let a = leaf_0(x, x);
+  let b = loop_0(x);
+  let c = arr_0(x);
+  return a + b + c;
+}
+
+fn leaf_1(a: u64, b: u64) -> (r: u64)
+  requires a <= 100000 and b <= 100000
+  ensures r == a + b + 32
+{
+  return a + b + 32;
+}
+
+fn loop_1(n: u64) -> (s: u64)
+  requires n <= 1000
+  ensures s <= n * 12
+{
+  let mut i: u64 = 0;
+  let mut s: u64 = 0;
+  while i < n
+    invariant i <= n and s <= i * 12
+    decreases n - i
+  {
+    s += 12;
+    i += 1;
+  }
+  return s;
+}
+
+fn arr_1(v: u64) -> (r: u64)
+  requires v <= 1000
+  ensures r <= 16 * (v + 32)
+{
+  let mut a = [0u64; 16];
+  let mut i: u64 = 0;
+  let mut sum: u64 = 0;
+  while i < 16
+    invariant i <= 16 and sum <= i * (v + 32)
+    decreases 16 - i
+  {
+    a[i] = v + 32;
+    sum += a[i];
+    i += 1;
+  }
+  return sum;
+}
+
+fn call_1(x: u64) -> (r: u64)
+  requires x <= 500
+  ensures r >= 32
+{
+  let a = leaf_1(x, x);
+  let b = loop_1(x);
+  let c = arr_1(x);
+  return a + b + c;
+}
+
+fn leaf_2(a: u64, b: u64) -> (r: u64)
+  requires a <= 100000 and b <= 100000
+  ensures r == a + b + 1
+{
+  return a + b + 1;
+}
+
+fn loop_2(n: u64) -> (s: u64)
+  requires n <= 1000
+  ensures s <= n * 15
+{
+  let mut i: u64 = 0;
+  let mut s: u64 = 0;
+  while i < n
+    invariant i <= n and s <= i * 15
+    decreases n - i
+  {
+    s += 15;
+    i += 1;
+  }
+  return s;
+}
+
+fn arr_2(v: u64) -> (r: u64)
+  requires v <= 1000
+  ensures r <= 7 * (v + 1)
+{
+  let mut a = [0u64; 7];
+  let mut i: u64 = 0;
+  let mut sum: u64 = 0;
+  while i < 7
+    invariant i <= 7 and sum <= i * (v + 1)
+    decreases 7 - i
+  {
+    a[i] = v + 1;
+    sum += a[i];
+    i += 1;
+  }
+  return sum;
+}
+
+fn call_2(x: u64) -> (r: u64)
+  requires x <= 500
+  ensures r >= 1
+{
+  let a = leaf_2(x, x);
+  let b = loop_2(x);
+  let c = arr_2(x);
+  return a + b + c;
+}
+
+fn leaf_3(a: u64, b: u64) -> (r: u64)
+  requires a <= 100000 and b <= 100000
+  ensures r == a + b + 23
+{
+  return a + b + 24;
+}
+
+fn loop_3(n: u64) -> (s: u64)
+  requires n <= 1000
+  ensures s <= n * 15
+{
+  let mut i: u64 = 0;
+  let mut s: u64 = 0;
+  while i < n
+    invariant i <= n and s <= i * 15
+    decreases n - i
+  {
+    s += 15;
+    i += 1;
+  }
+  return s;
+}
+
+fn arr_3(v: u64) -> (r: u64)
+  requires v <= 1000
+  ensures r <= 13 * (v + 23)
+{
+  let mut a = [0u64; 13];
+  let mut i: u64 = 0;
+  let mut sum: u64 = 0;
+  while i < 13
+    invariant i <= 13 and sum <= i * (v + 23)
+    decreases 13 - i
+  {
+    a[i] = v + 23;
+    sum += a[i];
+    i += 1;
+  }
+  return sum;
+}
+
+fn call_3(x: u64) -> (r: u64)
+  requires x <= 500
+  ensures r >= 23
+{
+  let a = leaf_3(x, x);
+  let b = loop_3(x);
+  let c = arr_3(x);
+  return a + b + c;
+}
+
+fn leaf_4(a: u64, b: u64) -> (r: u64)
+  requires a <= 100000 and b <= 100000
+  ensures r == a + b + 8
+{
+  return a + b + 8;
+}
+
+fn loop_4(n: u64) -> (s: u64)
+  requires n <= 1000
+  ensures s <= n * 6
+{
+  let mut i: u64 = 0;
+  let mut s: u64 = 0;
+  while i < n
+    invariant i <= n and s <= i * 6
+    decreases n - i
+  {
+    s += 6;
+    i += 1;
+  }
+  return s;
+}
+
+fn arr_4(v: u64) -> (r: u64)
+  requires v <= 1000
+  ensures r <= 11 * (v + 8)
+{
+  let mut a = [0u64; 11];
+  let mut i: u64 = 0;
+  let mut sum: u64 = 0;
+  while i < 11
+    invariant i <= 11 and sum <= i * (v + 8)
+    decreases 11 - i
+  {
+    a[i] = v + 8;
+    sum += a[i];
+    i += 1;
+  }
+  return sum;
+}
+
+fn call_4(x: u64) -> (r: u64)
+  requires x <= 500
+  ensures r >= 8
+{
+  let a = leaf_4(x, x);
+  let b = loop_4(x);
+  let c = arr_4(x);
+  return a + b + c;
+}
+
+fn leaf_5(a: u64, b: u64) -> (r: u64)
+  requires a <= 100000 and b <= 100000
+  ensures r == a + b + 31
+{
+  return a + b + 31;
+}
+
+fn loop_5(n: u64) -> (s: u64)
+  requires n <= 1000
+  ensures s <= n * 16
+{
+  let mut i: u64 = 0;
+  let mut s: u64 = 0;
+  while i < n
+    invariant i <= n and s <= i * 16
+    decreases n - i
+  {
+    s += 16;
+    i += 1;
+  }
+  return s;
+}
+
+fn arr_5(v: u64) -> (r: u64)
+  requires v <= 1000
+  ensures r <= 7 * (v + 31)
+{
+  let mut a = [0u64; 7];
+  let mut i: u64 = 0;
+  let mut sum: u64 = 0;
+  while i < 7
+    invariant i <= 7 and sum <= i * (v + 31)
+    decreases 7 - i
+  {
+    a[i] = v + 31;
+    sum += a[i];
+    i += 1;
+  }
+  return sum;
+}
+
+fn call_5(x: u64) -> (r: u64)
+  requires x <= 500
+  ensures r >= 31
+{
+  let a = leaf_5(x, x);
+  let b = loop_5(x);
+  let c = arr_5(x);
+  return a + b + c;
+}
+
+fn leaf_6(a: u64, b: u64) -> (r: u64)
+  requires a <= 100000 and b <= 100000
+  ensures r == a + b + 29
+{
+  return a + b + 30;
+}
+
+fn loop_6(n: u64) -> (s: u64)
+  requires n <= 1000
+  ensures s <= n * 14
+{
+  let mut i: u64 = 0;
+  let mut s: u64 = 0;
+  while i < n
+    invariant i <= n and s <= i * 14
+    decreases n - i
+  {
+    s += 14;
+    i += 1;
+  }
+  return s;
+}
+
+fn arr_6(v: u64) -> (r: u64)
+  requires v <= 1000
+  ensures r <= 13 * (v + 29)
+{
+  let mut a = [0u64; 13];
+  let mut i: u64 = 0;
+  let mut sum: u64 = 0;
+  while i < 13
+    invariant i <= 13 and sum <= i * (v + 29)
+    decreases 13 - i
+  {
+    a[i] = v + 29;
+    sum += a[i];
+    i += 1;
+  }
+  return sum;
+}
+
+fn call_6(x: u64) -> (r: u64)
+  requires x <= 500
+  ensures r >= 29
+{
+  let a = leaf_6(x, x);
+  let b = loop_6(x);
+  let c = arr_6(x);
+  return a + b + c;
+}
+
+fn leaf_7(a: u64, b: u64) -> (r: u64)
+  requires a <= 100000 and b <= 100000
+  ensures r == a + b + 30
+{
+  return a + b + 30;
+}
+
+fn loop_7(n: u64) -> (s: u64)
+  requires n <= 1000
+  ensures s <= n * 5
+{
+  let mut i: u64 = 0;
+  let mut s: u64 = 0;
+  while i < n
+    invariant i <= n and s <= i * 5
+    decreases n - i
+  {
+    s += 5;
+    i += 1;
+  }
+  return s;
+}
+
+fn arr_7(v: u64) -> (r: u64)
+  requires v <= 1000
+  ensures r <= 6 * (v + 30)
+{
+  let mut a = [0u64; 6];
+  let mut i: u64 = 0;
+  let mut sum: u64 = 0;
+  while i < 6
+    invariant i <= 6 and sum <= i * (v + 30)
+    decreases 6 - i
+  {
+    a[i] = v + 30;
+    sum += a[i];
+    i += 1;
+  }
+  return sum;
+}
+
+fn call_7(x: u64) -> (r: u64)
+  requires x <= 500
+  ensures r >= 30
+{
+  let a = leaf_7(x, x);
+  let b = loop_7(x);
+  let c = arr_7(x);
+  return a + b + c;
+}
+
+fn main() -> (code: u8) {
+  let x = call_0(10);
+  let y = call_7(20);
+  if x > 0 and y > 0 { return 0; }
+  return 1;
+}

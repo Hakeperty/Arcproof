@@ -67,7 +67,9 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [x] Proven functions are remembered in `.arcproof/store/`: `check` of the compiler 33 s cold, 2.8 s warm, 5.3 s after a change of one line
 - [ ] G1: cold `check` and `build` in at most 5 s, warm in at most 1 s, with functions proven in up to 8 processes at once (`--jobs`).
       The first step is there: a program can split into processes, wait for them and end (`split_process`, `wait_process`,
-      `end_program`). Next: the compiler in `bootstrap/` that knows them, then `--jobs` in the compiler itself
+      `end_program`). `--jobs N` is written (branch claude/jobs): same bytes as without it on the compiler and the tests tried so far.
+      Measured on a busy machine: cold check of the compiler 16.1 s serial, 7.1 s with `--jobs 8`. Open: the compiler in `bootstrap/`
+      that knows the built-ins, one fsync for each entry of the store, and the time of making the keys of a warm run
 - [ ] G2: cold at most 2 s, warm and after a change of one line at most 0.5 s
 - [ ] G3: cold at most 0.6 s (about 100,000 lines a second with every proof done); warm at least 1,000,000 lines a second
 

@@ -1,0 +1,131 @@
+// `--jobs N`: the functions of a program are proven in N processes at once (N is 1 to 8). After everything that all functions share (the
+// files, the words, the tree, the types), the compiler splits into N processes. Each proves only its share of the functions, writes those
+// that it proves into the store in `.arcproof/store/`, prints nothing, and ends. The first process waits for all of them, and then goes
+// through every function as without `--jobs`: those that were proven are found in the store, and all others are proven again there. So
+// what it says, and in which order, is what it says without `--jobs`; only the time is shorter. How the functions are shared out changes
+// nothing but the time.
+
+use "../sizes.arcp";
+use "order.arcp";
+use text;
+
+const E_JOBS_FNS = 65536;      // the first so many items of the list are shared out by their size, those behind them in turn
+const E_JOBS_COST = 200000;    // nodes counted for one function at most
+const E_JOBS_STORE = ".arcproof/store/";
+
+// Where `--jobs` stands among the first inputs, counted from 1, or 0. For `run` only in front of the file: what stands behind the file
+// is for the program. So there it is the first input, in front of `run`, or stands behind `run` (and `--fast`).
+fn e_jobs_at(a: [u8; 4096], b: [u8; 4096], c: [u8; 4096], d: [u8; 4096], e: [u8; 4096], f: [u8; 4096]) -> (r: u64) ensures r <= 6 {
+  if e_is_jobs(a) { return 1; }
+  if e_is_run(a) {
+    if e_is_jobs(b) { return 2; }
+    if e_is_fast(b) and e_is_jobs(c) { return 3; }
+    return 0;
+  }
+  if e_is_jobs(b) { return 2; }
+  if e_is_jobs(c) { return 3; }
+  if e_is_jobs(d) { return 4; }
+  if e_is_jobs(e) { return 5; }
+  if e_is_jobs(f) { return 6; }
+  return 0;
+}
+
+fn e_is_jobs(t: [u8; 4096]) -> (r: bool) { return is_word(t, 0, text_end(t), "--jobs"); }
+fn e_is_run(t: [u8; 4096]) -> (r: bool) { return is_word(t, 0, text_end(t), "run"); }
+fn e_is_fast(t: [u8; 4096]) -> (r: bool) { return is_word(t, 0, text_end(t), "--fast"); }
+
+// The number behind `--jobs`: one digit from 1 to 8, or 0 for anything else.
+fn e_jobs_number(t: [u8; 4096]) -> (r: u64) ensures r <= 8 {
+  if text_end(t) != 1 or t[0] < 49 or t[0] > 56 { return 0; }
+  return (t[0] - 48) as u64;
+}
+
+// How many nodes the parts of function `one` have, as a guess of how long its proof takes. At most E_JOBS_COST.
+fn e_cost(n: [u64], one: u64) -> (r: u64) ensures r <= E_JOBS_COST {
+  let mut stack = [0u64; 4096];
+  let mut top: u64 = 0;
+  let mut cell = e_of(n, one, 3);
+  let mut left: u64 = 10000;
+  while cell != 0 and left > 0 and top < 4096 invariant top <= 4096 decreases left {
+    left -= 1;
+    let part = e_of(n, cell, 2);
+    if part != 0 { stack[top] = part; top += 1; }
+    cell = e_of(n, cell, 3);
+  }
+  let mut count: u64 = 0;
+  while top > 0 and count < E_JOBS_COST invariant top <= 4096 and count <= E_JOBS_COST decreases E_JOBS_COST - count {
+    top -= 1;
+    let x = stack[top];
+    count += 1;
+    let a = e_of(n, x, 2);
+    let b = e_of(n, x, 3);
+    if a != 0 and top < 4096 { stack[top] = a; top += 1; }
+    if b != 0 and top < 4096 { stack[top] = b; top += 1; }
+  }
+  return count;
+}
+
+// Which process proves each item of the list of the program that starts at `first`: `share[i]` for the i-th item, counted from 1, is
+// 1 to `jobs`; 0 behind the list. The largest functions first, each to the process that has the least so far (sizes counted in steps of
+// twice as large). Items behind the first E_JOBS_FNS - 1 are not in it; they go round in turn (see `e_mine`). A process finds in the store
+// what is there already, and proves only the rest.
+fn e_shares(n: [u64], first: u64, jobs: u64) -> (share: [u8; E_JOBS_FNS]) {
+  let mut share = [0u8; E_JOBS_FNS];
+  let mut cost = [0u64; E_JOBS_FNS];
+  let mut size = [0u64; E_JOBS_FNS];
+  let mut many: u64 = 0;
+  let mut cell = first;
+  while cell != 0 and many + 1 < E_JOBS_FNS invariant many + 1 <= E_JOBS_FNS decreases E_JOBS_FNS - many {
+    many += 1;
+    let one = e_of(n, cell, 2);
+    let c = if e_kind_of(n, one) == E_N_FUNCTION { e_cost(n, one) } else { 0 };
+    cost[many] = c;
+    let mut v = c;
+    let mut steps: u64 = 0;
+    while v > 1 and steps < 20 decreases 20 - steps {
+      v = v / 2;
+      steps += 1;
+    }
+    size[many] = steps;
+    cell = e_of(n, cell, 3);
+  }
+  let mut load = [0u64; 8];
+  let mut b: u64 = 21;
+  while b > 0 decreases b {
+    b -= 1;
+    let mut i: u64 = 1;
+    while i <= many and i < E_JOBS_FNS decreases E_JOBS_FNS - i {
+      if size[i] == b {
+        let mut least: u64 = 0;
+        let mut k: u64 = 1;
+        while k < jobs and k < 8 invariant least < 8 decreases 8 - k {
+          if load[k] < load[least] { least = k; }
+          k += 1;
+        }
+        share[i] = (least + 1) as u8;
+        let add = if cost[i] <= E_JOBS_COST { cost[i] } else { E_JOBS_COST };
+        if load[least] < 1000000000000 { load[least] += add + 1; }
+      }
+      i += 1;
+    }
+  }
+  return share;
+}
+
+// Does process `worker` (1 to `jobs`) prove the item at place `at` of the list (counted from 1)?
+fn e_mine(share: [u8; E_JOBS_FNS], at: u64, worker: u64, jobs: u64) -> (r: bool) {
+  if at < E_JOBS_FNS { return share[at] as u64 == worker; }
+  if jobs == 0 { return false; }
+  return at % jobs + 1 == worker;
+}
+
+// How many items of the list process `worker` has in `share`.
+fn e_share_count(share: [u8; E_JOBS_FNS], worker: u64) -> (r: u64) ensures r <= E_JOBS_FNS {
+  let mut count: u64 = 0;
+  let mut i: u64 = 0;
+  while i < E_JOBS_FNS invariant count <= i and i <= E_JOBS_FNS decreases E_JOBS_FNS - i {
+    if share[i] as u64 == worker { count += 1; }
+    i += 1;
+  }
+  return count;
+}

@@ -47,6 +47,19 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 
 The operating system and the processor are trusted too, and so is the compiler that builds the compiler, which is an older copy of itself.
 
+**Remembered proofs** (`compiler/command/store.arcp`, trusted). A function that is found in `.arcproof/store/` is not proven again, so the key
+of an entry has to cover everything that its proof depends on (see SPEC.md), and an entry is used only when its length, its fields and a 256-bit
+checksum are right. The checksum finds damage, not forgery: whoever can write into the folder can make a function count as proven. An entry is
+written to a new file beside it and then renamed, so two processes that write the same key at once leave one whole entry. A key says nothing
+about the version of the compiler beyond `E_STORE_VERSION`, which has to go up when an old entry may no longer be right.
+
+**`--jobs`** (`compiler/command/jobs.arcp` and the loop in `compiler/main.arcp`, trusted). The other processes are split off after everything
+that all functions share. Each goes through the same loop, with the same code for the questions, the prover and the checker, over its share;
+it writes only functions that it proved completely into the store, prints nothing and ends with 0. Their verdicts reach the first process only
+through the store. The first process waits for every one of them; when one did not end with 0 (killed, or it crashed) the run says nothing and
+ends with 3. Then it goes through the ordinary loop, which counts a function as proven only when every question was proven there or the
+function is found in the store. How the functions are shared out changes only the time.
+
 A built program checks again while it runs that its calculations fit and that its indexes are inside. If a proof was wrong, the
 program stops there instead of going on with a wrong number. That does not help against a wrong `ensures`. The writer uses no contract to leave
 out such a check, only what the program itself has asked.
