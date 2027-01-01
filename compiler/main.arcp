@@ -385,8 +385,6 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   {
     last += 1;
   }
-  // `fmt` reads one file as it is, where `private` is still there. Its layout does not know the word yet.
-  if what == E_C_FMT and e_has_private(text, toks, last) { print_error("fmt does not know `private fn` yet, so the file is left as it was"); return 2; }
   let mut w = [0u64; TEXT + 1];
   w = p_words(text, toks, w);
   let mut n = [0u64; NODES];

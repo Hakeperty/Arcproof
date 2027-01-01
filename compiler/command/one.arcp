@@ -21,6 +21,7 @@ const E_MOST_ITEMS = 40000;
 // Where the rows of items end and a table by name starts: at most one of three places in it is taken.
 const E_BY_NAME = 320008;
 const E_PLACES = 131071;
+const E_PUBLIC = 1000000000000;  // for e_find_private: no file, the item that is no `private fn`
 
 // The next word from k on that is in no comment and no text, or `to`.
 fn e_next_word(t: [u8], from: u64, to: u64) -> (r: u64)
@@ -72,12 +73,6 @@ fn e_is_fn(t: [u8], k: u64, e: u64) -> (r: bool) {
   return e - k == 2 and e_byte_at(t, k) == 102 and e_byte_at(t, k + 1) == 110;
 }
 
-fn e_is_private(t: [u8], k: u64, e: u64) -> (r: bool) {
-  if k > t.len or e < k { return false; }
-  if e - k != 7 { return false; }
-  return e_byte_at(t, k) == 112 and e_byte_at(t, k + 1) == 114 and e_byte_at(t, k + 2) == 105 and e_byte_at(t, k + 3) == 118 and e_byte_at(t, k + 4) == 97 and e_byte_at(t, k + 5) == 116 and e_byte_at(t, k + 6) == 101;
-}
-
 fn e_is_const(t: [u8], k: u64, e: u64) -> (r: bool) {
   if k > t.len or e < k { return false; }
   return e - k == 5 and e_byte_at(t, k) == 99 and e_byte_at(t, k + 1) == 111 and e_byte_at(t, k + 2) == 110 and e_byte_at(t, k + 3) == 115 and e_byte_at(t, k + 4) == 116;
@@ -99,17 +94,12 @@ fn e_is_struct(t: [u8], k: u64, e: u64) -> (r: bool) {
   return e_byte_at(t, k + 3) == 117 and e_byte_at(t, k + 4) == 99 and e_byte_at(t, k + 5) == 116;
 }
 
-// Where `private` starts when it stands in front of the `fn` at k, on the same line, as the first word of that line. Otherwise k.
+// Where `private fn` starts, when the `fn` at k has `private ` right in front of it at the start of a line. Otherwise k.
 fn e_private_at(t: [u8], k: u64, from: u64) -> (r: u64) {
   if k > t.len or from > k or k - from < 8 { return k; }
-  let mut e = k;
-  while e > from and (e_byte_at(t, e - 1) == 32 or e_byte_at(t, e - 1) == 9) invariant from <= e decreases e { e -= 1; }
-  if e == k or e - from < 7 { return k; }
-  let s = e - 7;
-  if not e_is_private(t, s, e) { return k; }
-  let mut b = e_line_start(t, from, s);
-  while b < s and (e_byte_at(t, b) == 32 or e_byte_at(t, b) == 9) decreases s - b { b += 1; }
-  if b != s { return k; }
+  let s = k - 8;
+  if s > from and t[s - 1] != 10 { return k; }
+  if t[s] != 112 or t[s + 1] != 114 or t[s + 2] != 105 or t[s + 3] != 118 or t[s + 4] != 97 or t[s + 5] != 116 or t[s + 6] != 101 or t[s + 7] != 32 { return k; }
   return s;
 }
 
@@ -196,21 +186,9 @@ fn e_word_number(t: [u8], from: u64, to: u64) -> (r: u64) ensures r < E_PLACES {
 }
 
 // The item with this name that is no `private fn`, or 0.
-fn e_find_item(t: [u8], items: [u64], from: u64, to: u64) -> (r: u64) {
-  let mut at = e_word_number(t, from, to);
-  let mut left: u64 = E_PLACES;
-  while left > 0 invariant at < E_PLACES decreases left {
-    let place = E_BY_NAME + at;
-    let i = if place < items.len { items[place] } else { 0 };
-    if i == 0 { return 0; }
-    if e_cell(items, i, E_I_PRIV) == 0 and e_same_parts(t, e_cell(items, i, E_I_NAME), e_cell(items, i, E_I_NAME_TO), from, to) { return i; }
-    at = if at + 1 < E_PLACES { at + 1 } else { 0 };
-    left -= 1;
-  }
-  return 0;
-}
+fn e_find_item(t: [u8], items: [u64], from: u64, to: u64) -> (r: u64) { return e_find_private(t, items, E_PUBLIC, from, to); }
 
-// The `private fn` with this name in file `part`, or in any file when `part` is 0. Or 0.
+// The `private fn` with this name in file `part`, or in any file when `part` is 0, or with E_PUBLIC the item that is no `private fn`. Or 0.
 fn e_find_private(t: [u8], items: [u64], part: u64, from: u64, to: u64) -> (r: u64) {
   let mut at = e_word_number(t, from, to);
   let mut left: u64 = E_PLACES;
@@ -218,7 +196,8 @@ fn e_find_private(t: [u8], items: [u64], part: u64, from: u64, to: u64) -> (r: u
     let place = E_BY_NAME + at;
     let i = if place < items.len { items[place] } else { 0 };
     if i == 0 { return 0; }
-    if e_cell(items, i, E_I_PRIV) == 1 and (part == 0 or e_cell(items, i, E_I_PART) == part) {
+    let hid = e_cell(items, i, E_I_PRIV) == 1;
+    if (part == E_PUBLIC and not hid) or (hid and (part == 0 or e_cell(items, i, E_I_PART) == part)) {
       if e_same_parts(t, e_cell(items, i, E_I_NAME), e_cell(items, i, E_I_NAME_TO), from, to) { return i; }
     }
     at = if at + 1 < E_PLACES { at + 1 } else { 0 };
@@ -340,17 +319,6 @@ fn e_put_names(all: [u8], items: [u64]) -> (r: [u64; items.len]) {
   return r;
 }
 
-// Is there a `private fn` at all?
-fn e_any_private(items: [u64]) -> (r: bool) {
-  let n = e_cell(items, 0, 0);
-  let mut i: u64 = 1;
-  while i <= n and i <= E_MOST_ITEMS decreases E_MOST_ITEMS + 1 - i {
-    if e_cell(items, i, E_I_PRIV) == 1 { return true; }
-    i += 1;
-  }
-  return false;
-}
-
 // A `private fn` has its name to itself in its own file: no other function, constant or type there has it. In other files the name is free.
 fn e_add_private_twice(errors: [u64], all: [u8], items: [u64]) -> (r: [u64; errors.len]) {
   let mut r = errors;
@@ -390,17 +358,6 @@ fn e_called_at(t: [u8], toks: [u64], tk: u64) -> (r: bool) {
   return true;
 }
 
-// Is there a `private fn` in this text of one file?
-fn e_has_private(t: [u8], toks: [u64], last: u64) -> (r: bool) {
-  let mut tk: u64 = 0;
-  while tk < last and tk < toks.len / 3 decreases last - tk {
-    let from = toks[3 * tk + 1];
-    if toks[3 * tk] == 1 and e_is_fn(t, from, toks[3 * tk + 2]) and e_private_at(t, from, 0) < from { return true; }
-    tk += 1;
-  }
-  return false;
-}
-
 // The file that the byte at `place` is in, or 0 when it is in none.
 fn e_in_part(parts: [u64], place: u64) -> (r: u64) {
   let p = e_part_of(parts, place);
@@ -414,7 +371,6 @@ fn e_in_part(parts: [u64], place: u64) -> (r: u64) {
 // or none, and two files can each have a `private fn` with this name.
 fn e_private_names(t: [u8], toks: [u64], last: u64, parts: [u64], items: [u64], old: [u64]) -> (r: [u64; old.len]) {
   let mut r = old;
-  if not e_any_private(items) { return r; }
   // For each `private fn`: 1 + the first token that is its name.
   let mut first = [0u64; 40001];
   let mut tk: u64 = 0;
@@ -532,6 +488,10 @@ fn e_one_text(all: [u8], parts: [u64], items: [u64]) -> (r: [u8; all.len]) {
   i = 1;
   while i <= n and i <= E_MOST_ITEMS decreases E_MOST_ITEMS + 1 - i {
     let library = e_cell(parts, e_cell(items, i, E_I_PART), E_P_KIND) != 0;
+    // The word `private` becomes spaces, and the function is like any other, with a name of its own (e_private_names). The libraries
+    // inside the compiler have no `private fn`: one of them would be left out, and the calls of it refused.
+    let from = e_cell(items, i, E_I_FROM);
+    if e_cell(items, i, E_I_PRIV) == 1 and from < r.len and r.len - from >= 7 { r = e_blank(r, from, from + 7); }
     if e_cell(items, i, E_I_OUT) == 1 { r = e_blank(r, e_cell(items, i, E_I_FROM), e_cell(items, i, E_I_TO)); }
     else if not library { needed[i] = 1; }
     i += 1;
@@ -559,28 +519,11 @@ fn e_one_text(all: [u8], parts: [u64], items: [u64]) -> (r: [u8; all.len]) {
               r = e_put_back(r, all, e_cell(items, j, E_I_FROM), e_cell(items, j, E_I_TO));
             }
           }
-          // A `private fn` of the same file, which only this file can call.
-          let p = e_find_private(all, items, e_cell(items, i, E_I_PART), k, e);
-          if 0 < p and p <= E_MOST_ITEMS {
-            if needed[p] == 0 {
-              needed[p] = 1;
-              r = e_put_back(r, all, e_cell(items, p, E_I_FROM), e_cell(items, p, E_I_TO));
-            }
-          }
           k = e_next_word(all, e, to);
         }
       }
       i += 1;
     }
-  }
-  // The word `private` is for the files alone: it becomes spaces, and the function is like any other, with a name of its own (e_private_names).
-  i = 1;
-  while i <= n and i <= E_MOST_ITEMS decreases E_MOST_ITEMS + 1 - i {
-    if e_cell(items, i, E_I_PRIV) == 1 {
-      let from = e_cell(items, i, E_I_FROM);
-      if from < r.len and r.len - from >= 7 { r = e_blank(r, from, from + 7); }
-    }
-    i += 1;
   }
   return r;
 }
