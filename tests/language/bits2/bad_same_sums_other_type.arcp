@@ -1,0 +1,8 @@
+// expect: refused AP0303
+// bit_and of the same two numbers as u32 on one path does not make bit_and as u64 small on another: bit_and(2^40, 2^40) is 2^40.
+fn f(a: u64, b: u64) -> (r: u64) ensures r <= 4294967295 {
+  if a <= 4294967295 and b <= 4294967295 {
+    let _small = bit_and(a as u32, b as u32);
+  }
+  return bit_and(a, b);
+}

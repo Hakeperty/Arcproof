@@ -1,0 +1,5 @@
+// expect: proven
+// Operations on bits with the fields of a struct.
+struct Pair { hi: u32, lo: u32 }
+fn join(p: Pair) -> (r: u32) ensures r >= p.lo and r >= bit_and(p.hi, 4294901760) { return bit_or(bit_and(p.hi, 4294901760), p.lo); }
+fn low(p: Pair, k: u32) -> (r: u32) requires k < 32 ensures r <= p.lo { return shift_right(p.lo, k); }

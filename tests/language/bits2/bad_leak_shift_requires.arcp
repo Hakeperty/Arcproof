@@ -1,0 +1,3 @@
+// expect: refused AP0301
+// The requires holds for every k >= 32 too, and then the shift in the body is too far.
+fn f(a: u32, k: u32) -> (r: u32) requires k >= 32 or shift_right(a, k) == 0 { return shift_right(a, k); }

@@ -1,0 +1,3 @@
+// expect: refused AP0303
+// With k == 0 nothing is halved: shift_right(1, 0) is 1, and 2 is above 1.
+fn f(a: u32, k: u32) -> (r: u32) requires k < 32 ensures 2 * r <= a { return shift_right(a, k); }

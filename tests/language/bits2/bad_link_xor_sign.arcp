@@ -1,0 +1,7 @@
+// expect: refused AP0303
+// For a = b = 1: bit_xor is 0, bit_or 1 and bit_and 1, so bit_xor is bit_or - bit_and, not bit_or + bit_and.
+fn f(a: u32, b: u32) -> (r: u64) ensures r == bit_or(a, b) + bit_and(a, b) {
+  let _x = bit_and(a, b);
+  let _y = bit_or(a, b);
+  return bit_xor(a, b) as u64;
+}

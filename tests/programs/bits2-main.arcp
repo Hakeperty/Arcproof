@@ -1,0 +1,4 @@
+// The same as bits2-usage.arcp, with inputs that meet what `main` requires.
+fn main(a: u32, k: u8) requires k < 32 and bit_or(a, 1) == a and shift_right(a, k) > 0 {
+  print(bit_xor(a, 1), " ", shift_right(a, k));
+}

@@ -201,12 +201,18 @@ $ ./values
 - A comment starts with `//`.
 - Inputs of a function cannot be changed. That way a contract always speaks about what was given.
 
-For unsigned numbers (`u8`, `u16`, `u32`, `u64`), `shift_left(a, k)`, `shift_right(a, k)` and `bit_and(a, m)` work with a fixed shift or a mask of the form `2^j - 1`, in code and in contracts:
+For unsigned numbers (`u8`, `u16`, `u32`, `u64`) there are `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_right` and `shift_left`
+(by a fixed number). A shift by a name needs a proof that it is below the number of bits:
 
 ```arcp
 fn high_nibble(x: u8) -> (r: u8) ensures r <= 15 { return shift_right(x, 4); }
 fn low_byte(x: u32) -> (r: u32) ensures r <= 255 { return bit_and(x, 255); }
+fn both(a: u32, b: u32) -> (r: u64) ensures r == a + b { return bit_and(a, b) as u64 + bit_or(a, b) as u64; }
+fn down(x: u64, k: u64) -> (r: u64) requires k < 64 ensures r <= x { return shift_right(x, k); }
 ```
+
+Of a shift by a fixed number and of `bit_and` with `2^j - 1` everything is known. Of the others the prover knows what is always true,
+as `bit_and(a, b) <= a`, but not each bit. [SPEC.md](../SPEC.md) has the list.
 
 ## 5. Loops
 

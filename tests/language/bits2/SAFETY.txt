@@ -1,0 +1,56 @@
+Which test notices each fact of compiler/conditions/bits.arcp, and each question it asks.
+
+This was found out with a copy of the compiler in which one fact at a time was taken out, or made wrong, or one question or check
+was left out (2027-01-01). "refused" means that a test that has to be proven was refused then, "WRONGLY PROVEN" that a test that has
+to be refused was proven. Every change made at least one test fail, except the facts that follow from the others (last part).
+
+A fact taken out                          A test that fails then
+bit_and: r <= a                           and_bounds, and_const_nonmask, one_line (refused)
+bit_and: r <= b                           and_bounds (refused)
+bit_and: a == b gives r == a              and_self (refused)
+bit_and: a == M gives r == b              and_max_first (refused)
+bit_and: b == M gives r == a              and_max_variable (refused)
+bit_or:  a <= r                           or_bounds, struct_fields (refused)
+bit_or:  b <= r                           or_bounds, struct_fields (refused)
+bit_or:  r <= a + b                       or_bounds (refused)
+bit_or:  a == b gives r == a              or_self (refused)
+bit_xor: r <= a + b                       xor_sum_bound (refused)
+bit_xor: a == b gives r == 0              xor_self (refused)
+bit_xor: a == 0 gives r == b              xor_zero, xor_zero_first (refused)
+bit_xor: b == 0 gives r == a              xor_zero_second (refused)
+bit_xor: a == M gives r == M - b          xor_max_u8, xor_max_variable (refused)
+bit_xor: b == M gives r == M - a          xor_max_second (refused)
+shift_right: k == 0 gives r == a          shr_var_zero (refused)
+shift_right: 1 <= k gives 2 * r <= a      shr_var_pos (refused)
+and + or == a + b                         link_and_or (refused)
+xor + 2 * and == a + b                    link_xor_and (refused)
+
+A fact made wrong                         A test that fails then
+bit_and: a <= r instead of r <= a         bad_and_ge_a (WRONGLY PROVEN)
+bit_or:  r == a + b instead of <=         bad_or_is_sum, bad_link_xor_sign (WRONGLY PROVEN)
+bit_xor: a == M gives r == b              bad_xor_max_is_b (WRONGLY PROVEN)
+M of u8 for every type                    bad_and_max_of_u8_in_u16, bad_same_sums_other_type (WRONGLY PROVEN)
+shift_right: 0 <= k gives 2 * r <= a      bad_shr_half_without_k (WRONGLY PROVEN)
+xor + and == a + b (one and)              bad_link_xor_once, bad_link_xor_sign (WRONGLY PROVEN)
+xor == or + and                           bad_link_xor_sign (WRONGLY PROVEN)
+
+A question or rule left out               A test that fails then
+the fact without `G implies`              bad_leak_requires_or, bad_leak_requires_implies, bad_leak_callee_requires,
+                                          bad_leak_callee_ensures, bad_leak_invariant (WRONGLY PROVEN)
+the type in the key of the same r         bad_same_sums_other_type (WRONGLY PROVEN)
+k < bits in code                          bad_shr_var_oob, bad_shr_u8_by_8, bad_leak_shift_requires, bits/bad_var_shift_right (WRONGLY PROVEN)
+G in a contract                           bad_contract_arg_oob, bad_contract_minus_one, bad_contract_shift_far,
+                                          bad_contract_shift_free (WRONGLY PROVEN)
+the pass for the places of a contract     the same four (WRONGLY PROVEN)
+the same r in both orders                 and_comm, or_comm, xor_comm, one_line (refused)
+both orders also for shift_right          bad_shr_turned_round (WRONGLY PROVEN)
+
+Facts that follow from the others and from the range of r (0 to M), so that taking one out changes nothing. They stay, because
+they are true and make proofs shorter:
+0 <= r and r <= M (the range of the variable r itself); bit_and: a == 0 or b == 0 gives r == 0 (from r <= a, r <= b);
+bit_or: a == 0 gives r == b, b == 0 gives r == a (from a <= r, b <= r, r <= a + b), a == M or b == M gives r == M (from a <= r <= M);
+shift_right: r <= a (from the cases k == 0 and k >= 1), a == 0 gives r == 0 (from r <= a);
+xor == or - and (from the two other sums).
+
+The machine code: with `and` written as `or`, tests/programs/bits2-edges, bits2-ops and bits2-writer print other numbers; without the
+nodes 90 to 93 in w_sides (writer/arrays.arcp), bits2-edges and bits2-writer cannot be built.

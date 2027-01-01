@@ -1,0 +1,3 @@
+// expect: refused AP0303
+// 254 is not the largest u8: bit_and(254, 1) is 0, not 1.
+fn f(a: u8, b: u8) -> (r: u8) requires a == 254 ensures r == b { return bit_and(a, b); }

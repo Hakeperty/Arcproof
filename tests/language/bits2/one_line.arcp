@@ -1,0 +1,3 @@
+// expect: proven
+fn low(x: u32, y: u32) -> (r: u32) = bit_and(x, y);
+fn f(x: u32, y: u32) -> (r: u32) ensures r <= x and r == low(y, x) { return low(x, y); }

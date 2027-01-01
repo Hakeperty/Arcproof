@@ -1,0 +1,2 @@
+// expect: refused AP0108
+fn f(a: u32, b: u32) -> (r: u32) { return bit_not(a, b); }

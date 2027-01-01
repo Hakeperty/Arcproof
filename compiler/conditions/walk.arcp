@@ -3,6 +3,7 @@
 use "memory.arcp";
 use "calls.arcp";
 use "arrays.arcp";
+use "bits.arcp";
 
 // One number of the tree or of the types. 0 when it is not there.
 fn c_cell(o: [u64], i: i64) -> (v: i64)
@@ -402,6 +403,7 @@ const C_T_DOVALUE = 80;
 const C_T_DOEND = 81;
 const C_T_VALUES = 82;
 const C_T_TAKE = 83;
+const C_T_BIT = 84;     // an operation on bits, see bits.arcp
 
 // The value of an expression. `flags` is a sum of: 1 in a contract, where numbers have no size, 2 where `as` is left out, 4 when a
 // contract is worked out only to ask about places in arrays, and 8 in a `forall`.
@@ -454,7 +456,7 @@ fn c_t_eval(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64) -> (r: 
   } else if k >= 23 and k <= 25 {
     r = c_task(r, C_T_LOG1, node, flags, 0);
     r = c_task(r, C_T_EVAL, c_ka(o, node), flags, 0);
-  } else if k >= 12 and k <= 22 {
+  } else if (k >= 12 and k <= 22) or (k >= 90 and k <= 93) {
     r = c_task(r, C_T_TWO, node, flags, k);
     r = c_task(r, C_T_EVAL, c_kb(o, node), flags, 0);
     r = c_task(r, C_T_EVAL, c_ka(o, node), flags, 0);
@@ -678,6 +680,7 @@ fn c_t_two(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64, op: i64)
   let mut r = m;
   if op == 14 { r = c_t_mul(r, y, node, flags); return r; }
   if op == 15 or op == 16 { r = c_t_div0(r, o, y, node, flags, op); return r; }
+  if op >= 90 and op <= 93 { r = c_t_bit0(r, y, node, flags, op); return r; }
   let b = c_top(r, 0);
   let a = c_top(r, 1);
   let yes_no = c_top_kind(r, 1) == 2;
@@ -1312,6 +1315,7 @@ fn c_exec(m: [i64; C_SIZE], o: [u64], y: [u64], op: i64, a: i64, b: i64, c: i64)
   else if op == C_T_LOG1 { r = c_t_log1(r, o, a, b); }
   else if op == C_T_LOG2 { r = c_t_log2(r, o, a, b); }
   else if op == C_T_TWO { r = c_t_two(r, o, y, a, b, c); }
+  else if op == C_T_BIT { r = c_t_bit(r, y, a, b); }
   else if op == C_T_IF1 { r = c_t_if1(r, o, a, b); }
   else if op == C_T_IF2 { r = c_t_if2(r, o, a, b); }
   else if op == C_T_IF3 { r = c_t_if3(r); }
@@ -1441,6 +1445,7 @@ fn c_start(old: [i64; C_SIZE], o: [u64], y: [u64], f: i64) -> (r: [i64; C_SIZE])
   r = c_wr(r, C_PCOUNT, 0);
   r = c_wr(r, C_PARTS, 0);
   r = c_wr(r, C_DIVS, 0);
+  r = c_wr(r, C_BITS, 0);
   r = c_wr(r, C_CALLS, 0);
   r = c_wr(r, C_WRITTEN, 0);
   r = c_wr(r, C_OPEN_CALLS, 0);

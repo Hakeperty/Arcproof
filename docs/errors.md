@@ -507,6 +507,9 @@ fn main() { let saved = save(65); if saved { print("saved"); } }
 
 **A calculation may not fit its type.** There is an input for which this calculation does not fit its type. Many languages would go on with a wrong number here.
 
+The same code is used when `shift_right(a, k)` by a name may shift by the number of bits of its type or more, and when an input of `bit_and`,
+`bit_or`, `bit_xor` or `shift_right` in a contract may not be a number of its type.
+
 ```arcp refused AP0301
 fn f(a: i32) -> (r: i32) { return a + 1; }
 ```

@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn f(a: u32, k: u32) -> (r: u32) ensures r <= shift_right(a, k) { return 0; }

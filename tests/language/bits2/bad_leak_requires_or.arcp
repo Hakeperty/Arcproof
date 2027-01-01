@@ -1,0 +1,4 @@
+// expect: refused AP0301
+// What is known of bit_and(x - 5, y) holds only where x >= 5. It must not make x >= 5 known for the whole function: f(0, 0) meets the
+// requires, and then x - 5 does not fit.
+fn f(x: u32, y: u32) -> (r: u32) requires x < 5 or bit_and(x - 5, y) == 0 { return x - 5; }

@@ -243,6 +243,18 @@ fn w_two(c: [u64], op: u64, signed: bool, ty: u64) -> (r: [u64; c.len])
     if op == 16 {
       r = w_move_rax(r, 0, true);
     }
+  } else if op == 90 {
+    r = w_put3(r, 72, 33, 200);  // and rax, rcx
+  } else if op == 91 {
+    r = w_put3(r, 72, 9, 200);   // or rax, rcx
+  } else if op == 92 {
+    r = w_put3(r, 72, 49, 200);  // xor rax, rcx
+  } else if op == 93 {
+    if r[12] != 0 and (ty == 8 or ty == 16 or ty == 32 or ty == 64) {
+      r = w_put4(r, 72, 131, 249, ty as u8);  // cmp rcx, width
+      r = w_jump_if(r, 131, W_STOP);          // jae W_STOP
+    }
+    r = w_put3(r, 72, 211, 232);  // shr rax, cl
   } else {
     r = w_wrong(r, 15);
   }
@@ -436,8 +448,10 @@ fn w_before_two(st: [u64], c: [u64], h: [u64], n: [u64], s: [u64], p: [u64], x: 
   let op = w_kind(n, x);
   let a = w_of(n, x, 2);
   let b = w_of(n, x, 3);
-  if op >= 17 {
+  if op >= 17 and op <= 22 {
     r = w_before_compare(r, h, n, s, p, a, b, spare);
+  } else if op >= 90 and op <= 93 {
+    r = w_both(r, h, n, s, p, a, b, spare);
   } else if op <= 13 and w_where_is(n, s, b) != 0 {
     r = w_push(r, W_DO_VALUE, a, 0);
   } else if op == 12 and w_where_is(n, s, a) != 0 {
@@ -1127,7 +1141,7 @@ fn w_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, p0: [
         st = w_push(st, W_DO_VALUE, b, 0);
         st = w_push(st, W_DO_PUSH, 0, 0);
         st = w_push(st, W_DO_VALUE, a, 0);
-      } else if e >= 12 and e <= 22 {
+      } else if (e >= 12 and e <= 22) or (e >= 90 and e <= 93) {
         st = w_push(st, W_END_TWO, x, 0);
         st = w_before_two(st, r, h, n, s, p, x, in_registers and h[21] != 0);
       } else if e == 32 {

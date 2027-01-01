@@ -1,0 +1,2 @@
+// expect: refused AP0103
+fn f(a: u16, b: u32) -> (r: u16) { return bit_or(a, b); }

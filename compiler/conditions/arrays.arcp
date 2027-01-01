@@ -782,7 +782,8 @@ fn c_list_has(m: [i64; C_SIZE], list: i64, v: i64) -> (yes: bool)
   return false;
 }
 
-// Does this contract read an array, by itself or in a one-line function that it calls? 1 or 0 at C_RET.
+// Does this contract read an array, by itself or in a one-line function that it calls? 1 or 0 at C_RET. An operation on bits counts
+// too, because what it takes is asked at the same time (see bits.arcp).
 fn c_reads_array(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C_SIZE])
 {
   let mut r = m;
@@ -799,7 +800,7 @@ fn c_reads_array(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64) -> (r: [i64; C
     let e = c_rd(r, wp - 1);
     r = c_wr(r, C_WP, wp - 2);
     let k = c_kind(o, e);
-    if k == 27 { r = c_wr(r, C_RET, 1); return r; }
+    if k == 27 or (k >= 90 and k <= 93) { r = c_wr(r, C_RET, 1); return r; }
     if k == 10 or k == 11 or k == 30 or k == 40 or k == 49 or k == 113 {
       r = c_work(r, 0, c_kb(o, e));
     } else if k >= 12 and k <= 25 or k >= 32 and k <= 37 or k == 112 or k == 116 {

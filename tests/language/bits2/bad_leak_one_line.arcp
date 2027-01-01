@@ -1,0 +1,7 @@
+// expect: refused AP0301
+// What a call of low stands for is learned for every call with the same inputs, so it has to be true for all of them.
+fn low(x: u32, y: u32) -> (r: u32) = if x < 5 { 0 } else { bit_and(x - 5, y) };
+fn f(x: u32) -> (r: u32) {
+  let _t = low(x, 0);
+  return x - 5;
+}

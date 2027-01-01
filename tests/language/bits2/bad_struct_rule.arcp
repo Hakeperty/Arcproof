@@ -1,0 +1,4 @@
+// expect: refused AP0205
+// The rule of a struct cannot have an operation on bits yet (and this one is false for 5).
+struct Odd { v: u32 } invariant bit_or(v, 1) > v
+fn make(x: u32) -> (r: Odd) { return Odd { v: x }; }

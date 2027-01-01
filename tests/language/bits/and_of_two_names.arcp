@@ -1,0 +1,2 @@
+// expect: proven
+fn f(x: u32, m: u32) -> (r: u32) ensures r <= x and r <= m { return bit_and(x, m); }

@@ -1,0 +1,3 @@
+// expect: refused AP0303
+// bit_or(127, 0) is 127, not 255.
+fn f(a: u8, b: u8) -> (r: u8) requires a == 127 ensures r == 255 { return bit_or(a, b); }

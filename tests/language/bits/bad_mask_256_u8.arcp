@@ -1,2 +1,2 @@
-// expect: refused AP0113
+// expect: refused AP0103
 fn f(x: u8) -> (r: u8) { return bit_and(x, 256); }

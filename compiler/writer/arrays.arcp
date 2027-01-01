@@ -82,7 +82,7 @@ fn w_reaches(s: [u64], p: [u64], e: u64) -> (r: bool)
 fn w_sides(e: u64) -> (r: u64)
   ensures r <= 3
 {
-  if e == 37 or (e >= 12 and e <= 24) or e == 27 or e == 32 or e == 33 or e == 42 or e == 45 or e == 46 or e == 61 or e == 62 or e == 112 or e == 113 { return 3; }
+  if e == 37 or (e >= 12 and e <= 24) or (e >= 90 and e <= 93) or e == 27 or e == 32 or e == 33 or e == 42 or e == 45 or e == 46 or e == 61 or e == 62 or e == 112 or e == 113 { return 3; }
   if e == 26 or e == 31 { return 1; }
   if e == 10 or e == 11 or e == 29 or e == 30 or e == 40 or e == 41 or e == 43 or e == 44 or (e >= 47 and e <= 49) { return 2; }
   if e == 54 or e == 63 or e == 64 or e == 66 or e == 68 or e == 114 { return 2; }

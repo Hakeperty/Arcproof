@@ -340,7 +340,7 @@ fn i_look(w: [u64], from: u64, what: u64, y: u64) -> (r: [u64; w.len]) {
       parts = 0;
       first = a;
       second = b;
-    } else if (k >= 12 and k <= 24) or k == 27 or k == 32 or k == 45 or k == 46 {
+    } else if (k >= 12 and k <= 24) or (k >= 90 and k <= 93) or k == 27 or k == 32 or k == 45 or k == 46 {
       first = a;
       second = b;
     } else if k == 26 or k == 31 {
@@ -1048,7 +1048,7 @@ fn i_do_value(w: [u64], x: u64) -> (r: [u64; w.len]) {
     r = i_do_list(r, b, I_DO_VALUE);
   } else if k == 10 or k == 11 or k == 27 {
     r = i_todo(r, I_DO_VALUE, b);
-  } else if k >= 12 and k <= 24 {
+  } else if (k >= 12 and k <= 24) or (k >= 90 and k <= 93) {
     r = i_todo(r, I_DO_VALUE, a);
     r = i_todo(r, I_DO_VALUE, b);
   } else if k == 26 or k == 31 {

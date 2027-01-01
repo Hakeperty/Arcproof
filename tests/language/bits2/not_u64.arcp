@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u64) -> (r: u64) ensures r == 18446744073709551615 - a { return bit_not(a); }

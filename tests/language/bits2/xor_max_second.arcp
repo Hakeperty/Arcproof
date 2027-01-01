@@ -1,0 +1,2 @@
+// expect: proven
+fn f(a: u8, b: u8) -> (r: u8) requires b == 255 ensures r == 255 - a { return bit_xor(a, b); }

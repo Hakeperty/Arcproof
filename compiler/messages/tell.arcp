@@ -564,6 +564,7 @@ fn x_expression(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], node: u64, le
       else if kind == 27 { s = x_push(s, 5); s = x_node(s, b, 0, 0); s = x_push(s, 4); s = x_node(s, a, 10, 0); }
       else if kind == 28 { s = x_push(s, 6); s = x_node(s, b, 10, 0); }
       else if kind == 29 { r = x_word(r, toks, t, word); r = x_piece(r, 1); s = x_push(s, 2); s = x_list_of(s, b); }
+      else if 90 <= kind and kind <= 93 { r = x_word(r, toks, t, word); r = x_piece(r, 1); s = x_push(s, 2); s = x_node(s, b, 0, 0); s = x_push(s, 3); s = x_node(s, a, 0, 0); }
       else if kind == 30 { r = x_piece(r, 4); s = x_push(s, 5); s = x_list_of(s, b); }
       else if kind == 31 {
         r = x_piece(r, 4);
@@ -710,6 +711,14 @@ fn x_does_not_fit(o: [u8], n: [u64], y: [u64], toks: [u64], t: [u8], e: u64) -> 
     if small { r = e_add_text(r, "Write `-"); r = x_expression(r, n, y, toks, t, a, 9, 5); r = e_add_text(r, "` to calculate in i64"); }
     else if ty == 5 { r = e_add_text(r, X_FIRST); r = x_expression(r, n, y, toks, t, a, 6, 0); r = e_add_text(r, " == -9223372036854775808"); r = e_add_text(r, X_THEN); }
     else { r = x_type(r, ty); r = e_add_text(r, " has no negative numbers"); }
+    return r;
+  }
+  if kind == 93 {
+    r = e_add_text(r, "Check `");
+    r = x_expression(r, n, y, toks, t, w_usage_of(n, e, 3), 6, 0);
+    r = e_add_text(r, " < ");
+    r = e_add_number(r, if ty == 6 { 8 } else if ty == 7 { 16 } else if ty == 8 { 32 } else { 64 });
+    r = e_add_text(r, "` first");
     return r;
   }
   if kind < 12 or kind > 16 { return r; }
@@ -965,7 +974,19 @@ fn x_say(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], co
   let b = w_usage_of(n, node, 3);
   let f = x_index(c_rd(g, C_FN));
   let through = c_rd(g, C_THROUGH) != 0;
-  if code == 301 or code == 305 {
+  if code == 301 and kind >= 90 and kind <= 93 {
+    // What an operation on bits takes: in code only the shift can be too far, in a contract also an input.
+    let ty = w_usage_of(y, node, 0);
+    r = e_add_text(r, "`");
+    r = x_expression(r, n, y, toks, t, node, 0, 0);
+    r = e_add_text(r, "` may ");
+    if kind == 93 {
+      r = e_add_text(r, "shift by ");
+      r = e_add_number(r, if ty == 6 { 8 } else if ty == 7 { 16 } else if ty == 8 { 32 } else { 64 });
+      r = e_add_text(r, " or more, or get an input outside ");
+    } else { r = e_add_text(r, "get an input outside "); }
+    r = x_type(r, ty);
+  } else if code == 301 or code == 305 {
     r = e_add_text(r, "`");
     r = x_expression(r, n, y, toks, t, node, 0, 0);
     r = e_add_text(r, "` may not fit ");

@@ -1,0 +1,344 @@
+// Part 5 of the condition generator, trusted: the operations on the bits of unsigned numbers that are not a plain calculation.
+//
+// types/bridge.arcp makes these nodes of the calls. The fixed ones are `*`, `/` and `%` by a power of 2 there already, and `bit_not(a)` is
+// `M - a`, so they never come here.
+//   90 bit_and(a, b)   91 bit_or(a, b)   92 bit_xor(a, b)      a and b of the same unsigned type
+//   93 shift_right(a, k)                                      k of any unsigned type, and not fixed
+//
+// The value of each is a new variable r from 0 to M = 2^w - 1, where w is the number of bits of the type. What is known of r is one fact,
+// learned at each place where the operation stands:
+//
+//   G implies (F1 and F2 and ...)
+//
+// G says that the inputs are what the operation takes: 0 <= a <= M and 0 <= b <= M, or for shift_right 0 <= a <= M and 0 <= k <= w - 1.
+// Each F is true of the real result for every such input (the list is in `c_bit_facts`). When G is false, the fact says nothing. So the
+// fact is true whatever a and b are, and can be learned anywhere, also where a contract learns everything for all paths at once: r can be
+// read as the real result when G holds and as 0 when it does not. The same operation on the same sums, of the same type, gets the same r,
+// because it is the same value.
+//
+// Where G has to hold is asked separately, in `c_t_bit0`:
+//   - in code a and b have their type already, because every calculation was asked to fit, so only k <= w - 1 is asked for shift_right;
+//   - in a contract all of G is asked where the places of the contract are asked about (flags 4, see `c_t_places`), so a contract never
+//     means anything else than the real operation. When a contract is only worked out (flags 1), nothing is asked: that was done where
+//     the contract stands;
+//   - a `forall` never has one, because types/types.arcp refuses it (AP0206). If one comes here anyway, that is a mistake (error 3).
+
+use "memory.arcp";
+use "calls.arcp";
+use "walk.arcp";
+
+// The number of bits of an unsigned type (6 u8, 7 u16, 8 u32, 9 u64), or 0.
+fn c_bit_width(ty: i64) -> (w: i64)
+  ensures 0 <= w and w <= 64
+{
+  if ty == 6 { return 8; }
+  if ty == 7 { return 16; }
+  if ty == 8 { return 32; }
+  if ty == 9 { return 64; }
+  return 0;
+}
+
+// C_BITS is a list of: the kind (90 to 93), the type, a, b, r, and the next one. The entry for this operation, or 0.
+fn c_bit_find(m: [i64; C_SIZE], op: i64, ty: i64, a: i64, b: i64) -> (at: i64)
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+  ensures -C_BASE < at and at < C_BASE
+{
+  let mut p = c_rd(m, C_BITS);
+  let mut fuel = C_SIZE;
+  while p > 0 and fuel > 0
+    invariant -C_BASE < p and p < C_BASE
+    decreases fuel
+  {
+    if c_rd(m, p) == op and c_rd(m, p + 1) == ty and c_sum_same(m, c_rd(m, p + 2), a) and c_sum_same(m, c_rd(m, p + 3), b) { return p; }
+    p = c_rd(m, p + 5);
+    fuel = fuel - 1;
+  }
+  return 0;
+}
+
+// The r of that entry, or 0 when there is none.
+fn c_bit_value(m: [i64; C_SIZE], op: i64, ty: i64, a: i64, b: i64) -> (v: i64)
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+  ensures -C_BASE < v and v < C_BASE
+{
+  let at = c_bit_find(m, op, ty, a, b);
+  if at == 0 { return 0; }
+  return c_rd(m, at + 4);
+}
+
+// The formula f in front of the list. The new list is at C_RET.
+fn c_bit_keep(m: [i64; C_SIZE], list: i64, f: i64) -> (r: [i64; C_SIZE])
+{
+  let mut r = m;
+  r = c_pair(r, f, list);
+  return r;
+}
+
+// x <= y in front of the list.
+fn c_bit_le(m: [i64; C_SIZE], list: i64, x: i64, y: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < y and y < C_BASE
+{
+  let mut r = m;
+  r = c_f_le(r, x, y);
+  let f = c_rd(r, C_RET);
+  r = c_bit_keep(r, list, f);
+  return r;
+}
+
+// x == y in front of the list.
+fn c_bit_eq(m: [i64; C_SIZE], list: i64, x: i64, y: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < y and y < C_BASE
+{
+  let mut r = m;
+  r = c_f_eq(r, x, y);
+  let f = c_rd(r, C_RET);
+  r = c_bit_keep(r, list, f);
+  return r;
+}
+
+// `x == y implies u == v` in front of the list.
+fn c_bit_when(m: [i64; C_SIZE], list: i64, x: i64, y: i64, u: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < x and x < C_BASE and -C_BASE < y and y < C_BASE and -C_BASE < u and u < C_BASE and -C_BASE < v and v < C_BASE
+{
+  let mut r = m;
+  r = c_f_eq(r, x, y);
+  let when = c_rd(r, C_RET);
+  r = c_f_eq(r, u, v);
+  let then = c_rd(r, C_RET);
+  r = c_f_implies(r, when, then);
+  let f = c_rd(r, C_RET);
+  r = c_bit_keep(r, list, f);
+  return r;
+}
+
+// G: the inputs are what the operation takes. The formula is at C_RET.
+fn c_bit_inputs(m: [i64; C_SIZE], op: i64, ty: i64, a: i64, b: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE
+{
+  let mut r = m;
+  let w = c_bit_width(ty);
+  r = c_ty_range(r, ty);
+  r = c_f_fits(r, a);
+  let fa = c_rd(r, C_RET);
+  if op == 93 {
+    r = c_sum_small(r, 0);
+    let zero = c_rd(r, C_RET);
+    r = c_sum_small(r, w - 1);
+    let top = c_rd(r, C_RET);
+    r = c_f_le(r, zero, b);
+    let low = c_rd(r, C_RET);
+    r = c_f_le(r, b, top);
+    let high = c_rd(r, C_RET);
+    r = c_f_two(r, 5, low, high);
+  } else {
+    r = c_ty_range(r, ty);
+    r = c_f_fits(r, b);
+  }
+  let fb = c_rd(r, C_RET);
+  r = c_f_two(r, 5, fa, fb);
+  return r;
+}
+
+// The fact about r = op(a, b) of type ty, learned here. Every F below is true for all 0 <= a, b <= M (for shift_right: 0 <= k <= w - 1),
+// where `and`, `or`, `xor` work on each bit and shift_right(a, k) is a / 2^k:
+//   all:         0 <= r, r <= M
+//   bit_and:     r <= a, r <= b; a == b gives r == a; a == 0 or b == 0 gives r == 0; a == M gives r == b, b == M gives r == a
+//   bit_or:      a <= r, b <= r, r <= a + b; a == b gives r == a; a == 0 gives r == b, b == 0 gives r == a; a == M or b == M gives r == M
+//   bit_xor:     r <= a + b; a == b gives r == 0; a == 0 gives r == b, b == 0 gives r == a; a == M gives r == M - b, b == M gives r == M - a
+//   shift_right: r <= a; k == 0 gives r == a; a == 0 gives r == 0; 1 <= k gives 2 * r <= a
+// and, when the others of the same a and b (and type) are known already:
+//   bit_and + bit_or == a + b;   bit_xor == bit_or - bit_and;   bit_xor + 2 * bit_and == a + b
+// Each bit of a and b is in neither, in one or in both: and counts the last, or the last two and one, xor the one, so the sums are as said.
+fn c_bit_facts(m: [i64; C_SIZE], op: i64, ty: i64, a: i64, b: i64, v: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < a and a < C_BASE and -C_BASE < b and b < C_BASE and -C_BASE < v and v < C_BASE
+{
+  let mut r = m;
+  r = c_sum_small(r, 0);
+  let zero = c_rd(r, C_RET);
+  r = c_ty_range(r, ty);
+  r = c_sum_num(r, C_BHI);
+  let most = c_rd(r, C_RET);
+  r = c_sum_plus(r, a, b, false);
+  let both = c_rd(r, C_RET);
+  let mut list = 0;
+  r = c_bit_le(r, list, zero, v);
+  list = c_rd(r, C_RET);
+  r = c_bit_le(r, list, v, most);
+  list = c_rd(r, C_RET);
+  if op == 90 {
+    r = c_bit_le(r, list, v, a);
+    list = c_rd(r, C_RET);
+    r = c_bit_le(r, list, v, b);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, b, v, a);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, zero, v, zero);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, b, zero, v, zero);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, most, v, b);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, b, most, v, a);
+    list = c_rd(r, C_RET);
+  } else if op == 91 {
+    r = c_bit_le(r, list, a, v);
+    list = c_rd(r, C_RET);
+    r = c_bit_le(r, list, b, v);
+    list = c_rd(r, C_RET);
+    r = c_bit_le(r, list, v, both);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, b, v, a);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, zero, v, b);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, b, zero, v, a);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, most, v, most);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, b, most, v, most);
+    list = c_rd(r, C_RET);
+  } else if op == 92 {
+    r = c_bit_le(r, list, v, both);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, b, v, zero);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, zero, v, b);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, b, zero, v, a);
+    list = c_rd(r, C_RET);
+    r = c_sum_plus(r, most, b, true);
+    let not_b = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, most, v, not_b);
+    list = c_rd(r, C_RET);
+    r = c_sum_plus(r, most, a, true);
+    let not_a = c_rd(r, C_RET);
+    r = c_bit_when(r, list, b, most, v, not_a);
+    list = c_rd(r, C_RET);
+  } else if op == 93 {
+    r = c_bit_le(r, list, v, a);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, b, zero, v, a);
+    list = c_rd(r, C_RET);
+    r = c_bit_when(r, list, a, zero, v, zero);
+    list = c_rd(r, C_RET);
+    r = c_sum_small(r, 1);
+    let one = c_rd(r, C_RET);
+    r = c_f_le(r, one, b);
+    let moved = c_rd(r, C_RET);
+    r = c_sum_plus(r, v, v, false);
+    let twice = c_rd(r, C_RET);
+    r = c_f_le(r, twice, a);
+    let half = c_rd(r, C_RET);
+    r = c_f_implies(r, moved, half);
+    let f = c_rd(r, C_RET);
+    r = c_bit_keep(r, list, f);
+    list = c_rd(r, C_RET);
+  } else {
+    r = c_fail(r, 3);
+    return r;
+  }
+  if op <= 92 {
+    let v_and = if op == 90 { v } else { c_bit_value(r, 90, ty, a, b) };
+    let v_or = if op == 91 { v } else { c_bit_value(r, 91, ty, a, b) };
+    let v_xor = if op == 92 { v } else { c_bit_value(r, 92, ty, a, b) };
+    if v_and != 0 and v_or != 0 {
+      r = c_sum_plus(r, v_and, v_or, false);
+      let sum = c_rd(r, C_RET);
+      r = c_bit_eq(r, list, sum, both);
+      list = c_rd(r, C_RET);
+    }
+    if v_and != 0 and v_or != 0 and v_xor != 0 {
+      r = c_sum_plus(r, v_or, v_and, true);
+      let rest = c_rd(r, C_RET);
+      r = c_bit_eq(r, list, v_xor, rest);
+      list = c_rd(r, C_RET);
+    }
+    if v_and != 0 and v_xor != 0 {
+      r = c_sum_plus(r, v_and, v_and, false);
+      let twice = c_rd(r, C_RET);
+      r = c_sum_plus(r, v_xor, twice, false);
+      let sum = c_rd(r, C_RET);
+      r = c_bit_eq(r, list, sum, both);
+      list = c_rd(r, C_RET);
+    }
+  }
+  r = c_pair(r, 5, list);
+  let all = c_rd(r, C_RET);
+  r = c_bit_inputs(r, op, ty, a, b);
+  let inputs = c_rd(r, C_RET);
+  r = c_f_implies(r, inputs, all);
+  let fact = c_rd(r, C_RET);
+  r = c_learn(r, fact);
+  return r;
+}
+
+// First, with a and b known: what has to be asked (see the top of this file). The two values stay for `c_t_bit`.
+fn c_t_bit0(m: [i64; C_SIZE], y: [u64], node: i64, flags: i64, op: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let ty = c_y_type(y, node);
+  let w = c_bit_width(ty);
+  if w == 0 or op < 90 or op > 93 or c_top_kind(r, 0) != 1 or c_top_kind(r, 1) != 1 or flags < 0 or flags / 8 % 2 == 1 { r = c_fail(r, 3); return r; }
+  let b = c_top(r, 0);
+  let a = c_top(r, 1);
+  r = c_task(r, C_T_BIT, node, op, 0);
+  if flags % 2 == 0 {
+    if op != 93 { return r; }
+    r = c_sum_small(r, 0);
+    let zero = c_rd(r, C_RET);
+    r = c_sum_small(r, w - 1);
+    let top = c_rd(r, C_RET);
+    r = c_f_le(r, zero, b);
+    let low = c_rd(r, C_RET);
+    r = c_f_le(r, b, top);
+    let high = c_rd(r, C_RET);
+    r = c_f_two(r, 5, low, high);
+    let goal = c_rd(r, C_RET);
+    r = c_ask(r, goal, 301, node);
+    return r;
+  }
+  if flags / 4 % 2 == 0 { return r; }
+  r = c_bit_inputs(r, op, ty, a, b);
+  let goal = c_rd(r, C_RET);
+  let through = c_rd(r, C_THROUGH);
+  r = c_ask(r, goal, 301, if through != 0 { through } else { node });
+  return r;
+}
+
+// Then the value itself: the r of this operation, with its fact.
+fn c_t_bit(m: [i64; C_SIZE], y: [u64], node: i64, op: i64) -> (r: [i64; C_SIZE])
+  requires -C_BASE < node and node < C_BASE
+{
+  let mut r = m;
+  let ty = c_y_type(y, node);
+  if c_bit_width(ty) == 0 or op < 90 or op > 93 or c_top_kind(r, 0) != 1 or c_top_kind(r, 1) != 1 { r = c_fail(r, 3); return r; }
+  let first = c_top(r, 1);
+  let second = c_top(r, 0);
+  r = c_drop(r, 2);
+  // bit_and, bit_or and bit_xor do not care which input is first, so both orders get the same r.
+  let turn = op != 93 and c_sum_cmp(r, first, second) > 0;
+  let a = if turn { second } else { first };
+  let b = if turn { first } else { second };
+  let mut v = c_bit_value(r, op, ty, a, b);
+  if v == 0 {
+    r = c_ty_range(r, ty);
+    r = c_fresh_num(r);
+    let x = c_rd(r, C_RET);
+    r = c_sum_var(r, x);
+    v = c_rd(r, C_RET);
+    let next = c_rd(r, C_BITS);
+    r = c_alloc(r, 6);
+    let at = c_rd(r, C_RET);
+    r = c_wr(r, at, op);
+    r = c_wr(r, at + 1, ty);
+    r = c_wr(r, at + 2, a);
+    r = c_wr(r, at + 3, b);
+    r = c_wr(r, at + 4, v);
+    r = c_wr(r, at + 5, next);
+    r = c_wr(r, C_BITS, at);
+  }
+  r = c_bit_facts(r, op, ty, a, b, v);
+  r = c_push(r, 1, v);
+  return r;
+}

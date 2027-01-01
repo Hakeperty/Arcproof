@@ -1,0 +1,2 @@
+// expect: proven
+fn f(k: u64) -> (r: u64) requires k < 64 ensures r == 0 { return shift_right(0u64, k); }

@@ -1730,7 +1730,24 @@ fn t_look_in_forall(m: [u32], x: u64) -> (r: [u32; m.len]) {
   }
   if (kind == 28 or kind == 81) and t_nget(r, T_KIND, t_place_base(r, b)) == 27 { return t_put_flags(r, x, t_both_flags(fb, 0), rb); }
   if kind == 28 { return t_put_flags(r, x, t_both_flags(fb, 0), here); }
-  if kind == 29 or kind == 30 { let v1 = t_flags_in_list(r, b); return t_put_flags(r, x, v1, here); }
+  if kind == 29 {
+    let g = t_tget(r, T_GIVEN, t_tget(r, T_NAME, t_nget(r, T_TOKEN, x)));
+    if g >= 11 and g <= 13 and b != 0 and t_nget(r, T_B, b) != 0 {
+      let arg_a = t_nget(r, T_A, b);
+      let arg_k = t_nget(r, T_A, t_nget(r, T_B, b));
+      let v1 = t_both_flags(t_nget(r, T_FLAGS, arg_a), t_nget(r, T_FLAGS, arg_k));
+      let fix_k = t_nget(r, T_FIX, arg_k);
+      if fix_k != 0 {
+        let ty_a = t_type_at(r, t_plain(r, arg_a));
+        let bits = t_bit_width(ty_a);
+        let ok_mask = g != 13 or (bits > 0 and not t_is_minus(r, fix_k) and t_at_most(r, fix_k, 18446744073709551615) and t_mask_bits(t_u64_of_fix(r, fix_k), bits) != 0);
+        if ok_mask { return t_put_flags(r, x, v1, t_nget(r, T_REFUSED, arg_a)); }
+      }
+    }
+    let v1 = t_flags_in_list(r, b);
+    return t_put_flags(r, x, v1, here);
+  }
+  if kind == 30 { let v1 = t_flags_in_list(r, b); return t_put_flags(r, x, v1, here); }
   if kind == 31 or kind == 26 { return t_put_flags(r, x, t_both_flags(fa, 0), here); }
   if kind == 32 {
     let v2 = t_both_flags(fa, t_both_flags(t_nget(r, T_FLAGS, t_nget(r, T_A, b)), t_nget(r, T_FLAGS, t_nget(r, T_B, b))));
@@ -2309,12 +2326,9 @@ fn t_call_starts(m: [u32], x: u64) -> (r: [u32; m.len]) {
   let name = t_tget(r, T_NAME, token);
   let g = t_tget(r, T_GIVEN, name);
   if g >= 11 and g <= 16 {
-    if g >= 14 {
-      r = t_about(r, 9, x, 0, 0);
-      return t_fail(r, 103, token);
-    }
     let args = t_nget(r, T_B, x);
-    if t_count_kind(r, args, 0) != 2 { return t_fail(r, 108, token); }
+    let want_n: u64 = if g == 16 { 1 } else { 2 };
+    if t_count_kind(r, args, 0) != want_n { return t_fail(r, 108, token); }
     r = t_set_top(r, 2, args);
     r = t_set_top(r, 3, g);
     r = t_set_top(r, 4, 0);
@@ -2354,26 +2368,39 @@ fn t_real(m: [u32], x: u64, ty: u64) -> (r: u64) {
   return ty % T_WORD + T_WORD * (t_type_at(m, e) / T_WORD);
 }
 
-// Validates shift_left/shift_right (g=11,12) or bit_and (g=13). Returns 0 if ok, or a T_HOW code:
-// 8 = arg_a not unsigned or arg_k not a number, 10 = not fixed, 11 = shift out of range, 12 = bad mask.
+// Validates bit ops:
+//   g=11 shift_left:  unsigned a, fixed 0 <= k < bits
+//   g=12 shift_right: unsigned a, fixed 0 <= k < bits OR unsigned k
+//   g=13..15 bit_and/bit_or/bit_xor: unsigned a, same unsigned type b (or open literal fitting in ty_a)
+//   g=16 bit_not:     unsigned a
+// Returns 0 if ok, or T_HOW code (8 wrong type, 10 not fixed, 11 shift out of range, 12 mismatched unsigned types).
 fn t_check_bit_args(m: [u32], g: u64, ty_a: u64, ty_k: u64, fix: u64) -> (r: u64)
   requires fix <= 4294967295
   ensures r <= 12
 {
   let bits = t_bit_width(ty_a);
   if bits == 0 { return 8; }
+  if g == 16 { return 0; }
   if not t_is_number(ty_k) { return 8; }
-  if fix == 0 { return 10; }
-  if t_is_minus(m, fix) or not t_at_most(m, fix, 18446744073709551615) {
-    return if g == 13 { 12 } else { 11 };
+  if g == 11 {
+    if fix == 0 { return 10; }
+    if t_is_minus(m, fix) or not t_at_most(m, fix, 18446744073709551615) { return 11; }
+    if t_u64_of_fix(m, fix) >= bits { return 11; }
+    return 0;
   }
-  let val = t_u64_of_fix(m, fix);
-  if g == 13 {
-    if t_mask_bits(val, bits) == 0 { return 12; }
-  } else {
-    if val >= bits { return 11; }
+  if g == 12 {
+    if fix != 0 {
+      if t_is_minus(m, fix) or not t_at_most(m, fix, 18446744073709551615) { return 11; }
+      if t_u64_of_fix(m, fix) >= bits { return 11; }
+      return 0;
+    }
+    if t_bit_width(ty_k) == 0 { return 8; }
+    return 0;
   }
-  return 0;
+  // g == 13 (bit_and), 14 (bit_or), 15 (bit_xor): strictly same unsigned type (or untyped literal fitting in ty_a).
+  if ty_k == ty_a { return 0; }
+  if fix != 0 and ty_k >= 16 and ty_k < T_HALF and t_in_range(m, fix, ty_a) { return 0; }
+  return 12;
 }
 
 // In the frame: the cell of the input, the cell of what the function takes there, and its number.
@@ -2386,15 +2413,16 @@ fn t_call(m: [u32], x: u64, t_step: u64) -> (r: [u32; m.len]) {
       let g = t_top(r, 3);
       let args = t_nget(r, T_B, x);
       let arg_a = t_plain(r, t_nget(r, T_A, args));
-      let arg_k = t_plain(r, t_nget(r, T_A, t_nget(r, T_B, args)));
       let ty_a = t_type_at(r, arg_a);
-      let ty_k = t_type_at(r, arg_k);
-      let fix = t_nget(r, T_FIX, arg_k);
+      let rest = t_nget(r, T_B, args);
+      let arg_k = if g == 16 or rest == 0 { arg_a } else { t_plain(r, t_nget(r, T_A, rest)) };
+      let ty_k = if g == 16 { ty_a } else { t_type_at(r, arg_k) };
+      let fix = if g == 16 { 0 } else { t_nget(r, T_FIX, arg_k) };
       let how = t_check_bit_args(r, g, ty_a, ty_k, fix);
       if how != 0 {
         let bad = if how == 8 and t_bit_width(ty_a) == 0 { arg_a } else { arg_k };
-        r = t_about(r, how, bad, if how == 8 { 0 } else { ty_a }, if how == 8 { if bad == arg_a { ty_a } else { ty_k } } else { 0 });
-        return t_fail_at(r, if how == 8 { 103 } else { 113 }, bad);
+        r = t_about(r, how, bad, if how == 8 or how == 12 { ty_a } else { ty_a }, if bad == arg_a { ty_a } else { ty_k });
+        return t_fail_at(r, if how == 8 or how == 12 { 103 } else { 113 }, bad);
       }
       return t_done(r, x, ty_a);
     }

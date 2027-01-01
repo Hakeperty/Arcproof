@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn f(a: u8, b: u8) -> (r: u8) ensures bit_and(a + 1, b) <= 255 { return bit_and(a, b); }

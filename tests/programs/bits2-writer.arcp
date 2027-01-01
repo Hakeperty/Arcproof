@@ -1,0 +1,66 @@
+// Operations on bits where the writer does more than one step at a time: short functions written in place of their calls, names
+// in registers in a loop, an array that could be changed in its place, a struct, and operations inside each other.
+
+struct Pair { hi: u32, lo: u32 }
+
+// Short: written in place of each call.
+fn mix(a: u32, b: u32, k: u32) -> (r: u32) requires k < 32 { return bit_xor(a, shift_right(b, k)); }
+
+fn low_half(a: u64) -> (r: u64) ensures r <= 4294967295 { return bit_and(a, 4294967295); }
+
+// In the loop, h and k are only used inside operations on bits.
+fn fold(v: [u32], s: [u32]) -> (r: u32)
+  requires s.len == v.len and forall i in 0..s.len: s[i] < 32
+{
+  let mut h: u32 = 2166136261;
+  let mut i: u64 = 0;
+  while i < v.len invariant i <= v.len decreases v.len - i {
+    let k = s[i];
+    h = bit_or(bit_and(mix(h, v[i], k), 4042322160), shift_right(bit_xor(h, v[i]), k));
+    i = i + 1;
+  }
+  return h;
+}
+
+// a is read again after r is changed, so r cannot be a itself.
+fn spread(a: [u32; 4], k: u32) -> (r: [u32; 4]) requires k < 32 {
+  let mut r = a;
+  r[0] = 0;
+  r[1] = bit_or(a[0], shift_right(a[1], k));
+  r[2] = bit_xor(a[2], bit_not(a[0]));
+  return r;
+}
+
+fn packed(p: Pair, k: u32) -> (r: u32) requires k < 32 {
+  return bit_or(bit_and(p.hi, 4294901760), shift_right(p.lo, k));
+}
+
+// The right side of each operation is another one.
+fn deep(x: u64, y: u64, z: u64, k: u64) -> (r: u64) requires k < 64 {
+  return bit_and(x, bit_or(y, bit_xor(z, shift_right(x, k))));
+}
+
+fn main() {
+  let v: [u32; 6] = [0, 1, 4294967295, 2147483648, 305419896, 2863311530];
+  let s: [u32; 6] = [0, 31, 5, 16, 1, 30];
+  print(fold(v, s));
+  let mut n: u32 = 0;
+  let mut i: u64 = 0;
+  while i < 6 invariant i <= 6 decreases 6 - i {
+    n = bit_xor(n, mix(v[i], v[5 - i], s[i]));
+    print(n, " ", low_half(v[i] as u64 * 3));
+    i = i + 1;
+  }
+  let a: [u32; 4] = [4042322160, 252645135, 1431655765, 7];
+  let b = spread(a, 4);
+  print(a[0], " ", a[1], " ", a[2], " ", a[3]);
+  print(b[0], " ", b[1], " ", b[2], " ", b[3]);
+  let p = Pair { hi: 3735928559, lo: 3405691582 };
+  print(packed(p, 8), " ", packed(p, 0), " ", packed(p, 31));
+  print(deep(18446744073709551615, 0, 1311768467463790320, 63), " ", deep(12297829382473034410, 6148914691236517205, 0, 1));
+  // Numbers as the second input, also above the largest i64.
+  let w: [u64; 2] = [18446744073709551615, 12345];
+  let x: [u8; 2] = [170, 85];
+  let y: [u16; 2] = [65535, 4660];
+  print(bit_and(w[0], 18446744073709551614), " ", bit_or(w[1], 9223372036854775808), " ", bit_xor(x[0], 255), " ", bit_or(y[1], 0), " ", bit_xor(x[1], x[1]));
+}

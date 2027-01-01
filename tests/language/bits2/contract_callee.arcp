@@ -1,0 +1,3 @@
+// expect: proven
+fn g(a: u32, b: u32) -> (r: u32) requires bit_and(a, b) == 0 ensures r == bit_or(a, b) { return bit_or(a, b); }
+fn f(a: u32) -> (r: u32) ensures r == a { return g(a, 0); }

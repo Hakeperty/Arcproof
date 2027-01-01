@@ -1,0 +1,2 @@
+// expect: refused AP0301
+fn f(x: u32, y: u32) -> (r: u32) requires x >= 5 implies bit_or(x - 5, y) >= 0 { return x - 5; }

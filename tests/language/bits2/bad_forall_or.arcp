@@ -1,0 +1,2 @@
+// expect: refused AP0206
+fn f(a: [u32]) -> (r: u32) requires a.len > 0 ensures forall i in 0..a.len: bit_or(a[i], a[i]) == a[i] { return 0; }

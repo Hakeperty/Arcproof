@@ -3,7 +3,7 @@
 A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page defines the language and what
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
-Not in the language yet: structs with arrays in them, functions that give back an array of structs or enums, recursion, general operations on bits (`bit_and` of two variables, `bit_or`, `bit_xor`, `bit_not`, shifts by a variable), 128-bit numbers, numbers with a fraction.
+Not in the language yet: structs with arrays in them, functions that give back an array of structs or enums, recursion, `shift_left` by a name, 128-bit numbers, numbers with a fraction.
 Not in this compiler yet: the remarks AP0401 to AP0404.
 
 ```arcp
@@ -508,20 +508,47 @@ environment are the file `/proc/self/environ`.
 
 ## Operations on bits
 
-For unsigned numbers (`u8`, `u16`, `u32`, `u64`), ArcProof has three built-in operations with a fixed second input:
+For unsigned numbers (`u8`, `u16`, `u32`, `u64`) there are six operations on their bits. Below, `bits` is the number of bits of the type
+(8, 16, 32 or 64), and `M = 2^bits - 1` is its largest number. The result has the type of `a`.
 
 | | Meaning | Requires |
 |---|---|---|
-| `shift_left(a, k)` | `a * 2^k`, same type as `a` | `k` fixed, `0 <= k < bits` of the type; the result has to fit (AP0301 when it may not) |
-| `shift_right(a, k)` | `a / 2^k`, same type as `a` | `k` fixed, `0 <= k < bits` of the type |
-| `bit_and(a, m)` | `a % 2^j` when `m = 2^j - 1`, same type as `a` | `m` fixed and `2^j - 1` with `1 <= j <= bits` of the type; for `j = bits` it is `a` |
+| `bit_and(a, b)` | a 1 where both have a 1 | `b` of the same type as `a`; a number for `b` has to fit it |
+| `bit_or(a, b)` | a 1 where at least one of them has a 1 | the same |
+| `bit_xor(a, b)` | a 1 where exactly one of them has a 1 | the same |
+| `bit_not(a)` | each bit turned round, which is `M - a` | |
+| `shift_right(a, k)` | the bits moved down by `k`, which is `a / 2^k` | `k` of any unsigned type, and `k < bits` (AP0301 when it may not be) |
+| `shift_left(a, k)` | the bits moved up by `k`, which is `a * 2^k` | `k` a fixed number from 0 to `bits - 1`; the result has to fit (AP0301) |
 
-They work in code and in contracts. In a contract, numbers have no size, so `shift_left(a, k)` there is the exact `a * 2^k`.
-The compiler rewrites them to `*`, `/` and `%` by powers of 2 before conditions and machine code are made.
+They work in code and in contracts.
 
-Signed inputs, `bool`, a shift or mask that is not fixed, a shift outside `0..bits - 1`, or a mask that is not `2^j - 1` are refused.
-The names `shift_left`, `shift_right`, `bit_and`, `bit_or`, `bit_xor` and `bit_not` are reserved (AP0102). Calling `bit_or`, `bit_xor`
-or `bit_not` is refused because general bit operations come later.
+**What the prover knows.** A shift by a fixed number, `bit_and(a, m)` with a fixed `m = 2^j - 1`, and `bit_not(a)` are written as
+`a * 2^k`, `a / 2^k`, `a % 2^j` and `M - a` before anything is proven, so of them everything is known. Of the others it knows what is
+always true, and no more:
+
+- each result is from 0 to `M`;
+- `bit_and(a, b)` is at most `a` and at most `b`; it is `a` when `a == b` or `b == M`, `b` when `a == M`, and 0 when `a` or `b` is 0;
+- `bit_or(a, b)` is at least `a` and at least `b`, and at most `a + b`; it is `a` when `a == b` or `b == 0`, `b` when `a == 0`, and
+  `M` when `a` or `b` is `M`;
+- `bit_xor(a, b)` is at most `a + b`; it is 0 when `a == b`, `b` when `a == 0`, `a` when `b == 0`, `M - b` when `a == M`, and `M - a`
+  when `b == M`;
+- when two or three of them have the same `a` and `b`: `bit_and + bit_or == a + b`, `bit_xor == bit_or - bit_and` and
+  `bit_xor + 2 * bit_and == a + b`; the order of `a` and `b` does not matter;
+- `shift_right(a, k)` is at most `a`; it is `a` when `k == 0`, and 0 when `a == 0`; when `k >= 1`, twice the result is at most `a`.
+
+So `bit_and(a, b) <= a` is proven, but laws about single bits are not, as `bit_and(a, bit_not(a)) == 0` or
+`bit_and(a, bit_or(b, c)) == bit_or(bit_and(a, b), bit_and(a, c))`. A loop over the bits, with `shift_right(x, 1)` and `bit_and(x, 1)`, gets
+everything that is needed from the fixed forms.
+
+In a contract numbers have no size. There each input of `bit_and`, `bit_or`, `bit_xor` and `shift_right` has to be proven a number of
+its type where the operation stands, and `k` below `bits`, as an index has to be inside its array (AP0301). So an operation in a contract
+means the same as in code. `bit_and(x - 1, y)` in a contract needs `x >= 1` before it, as in `x >= 1 and bit_and(x - 1, y) == 0`.
+
+A `forall` can have the fixed forms, but not the others (AP0206). Without `--fast`, a built program checks `k < bits` once more before
+each `shift_right` by a name.
+
+Signed numbers, `bool`, two inputs of different types, and `shift_left` by a name are refused (AP0103, AP0113). The names `shift_left`,
+`shift_right`, `bit_and`, `bit_or`, `bit_xor` and `bit_not` are reserved (AP0102).
 
 ## More than one file
 
