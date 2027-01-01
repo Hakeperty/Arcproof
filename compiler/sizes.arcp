@@ -55,16 +55,6 @@ const OUT = 4194304;
 const ROOM = 1000000;    // numbers of a question
 const PROOF = 2500000;   // and with its proof
 
-// Where the function of this place in the list of a file starts.
-fn cell_byte(n: [u64], toks: [u64], cell: u64, last: u64) -> (r: u64) {
-  if cell >= NODES / 4 or n.len != NODES or toks.len != 3 * TEXT + 3 { return 0; }
-  let one = n[4 * cell + 2];
-  if one >= NODES / 4 { return 0; }
-  let t = n[4 * one + 1];
-  if t > last or t > TEXT { return 0; }
-  return toks[3 * t + 1];
-}
-
 const VALUES = A_PR_W * A_PV_MOST;
 
 // The values that the prover found, in the form that c_look reads. A value that is too long is cut: c_look only chooses facts, and says

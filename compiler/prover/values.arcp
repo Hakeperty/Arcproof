@@ -47,30 +47,3 @@ fn s_pr_values(a: [i64; S_SIZE]) -> (s: [i64; S_SIZE])
   return s;
 }
 
-// The values at S_PV_MODEL with S_PR_W digits for each variable, for `s_look`. Of a longer number only the first digits: `s_look` calls values real
-// only when it has seen itself that they are.
-fn s_pr_model(old: [i64], a: [i64; S_SIZE]) -> (data: [i64; old.len])
-  requires forall at0 in 0..S_SIZE: -S_UNIT < a[at0] and a[at0] < S_UNIT
-  requires old.len < S_UNIT
-{
-  let mut data = old;
-  let vars = a[S_PR_VARS];
-  let mut v = 0;
-  while v < vars and v < S_PV_MOST and S_PR_W * v + S_PR_W <= data.len as i64
-    invariant 0 <= v
-    decreases vars - v
-  {
-    let p = S_PV_MODEL + S_LONG * v;
-    let n = a[p];
-    let mut j = 0;
-    while j < S_PR_W
-      invariant 0 <= j and 0 <= v and S_PR_W * v + S_PR_W <= data.len and v < S_PV_MOST and p == S_PV_MODEL + S_LONG * v
-      decreases S_PR_W - j
-    {
-      data[S_PR_W * v + j] = if j < n { a[p + 1 + j] } else { 0 };
-      j = j + 1;
-    }
-    v = v + 1;
-  }
-  return data;
-}
