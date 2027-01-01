@@ -1,4 +1,5 @@
-// Test for `arcproof fmt` on struct definitions, enum struct variants and struct values.
+// Struct and enum definitions, the rules of a struct and struct values, in the layout of `arcproof fmt`: the checks on GitHub
+// see that fmt changes nothing in this file.
 
 struct Point {
   x: i64,
@@ -35,4 +36,29 @@ fn main() {
   print(seg.start.y);
   print(seg.end.x);
   print(seg.end.y);
+  let wide = widen(Range { low: 2, high: 5 });
+  print(wide.high - wide.low);
+  print(is_plus(Token::Number(9)));
+  print(is_plus(Token::Plus));
+}
+
+struct Range {
+  low: i32,
+  high: i32,
+}
+  invariant low <= high
+
+enum Token {
+  Number(i32),
+  Plus,
+  Minus,
+}
+
+fn is_plus(t: Token) -> (r: bool) = t == Token::Plus;
+
+fn widen(r: Range) -> (w: Range)
+  requires r.low > -1000 and r.high < 1000
+  ensures w.low == r.low - 1 and w.high == r.high + 1
+{
+  return Range { low: r.low - 1, high: r.high + 1 };
 }

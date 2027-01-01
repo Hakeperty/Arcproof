@@ -46,6 +46,8 @@ fn f_end(toks: [u64], i: u64) -> (r: u64) {
 fn f_is_clause(k: u64) -> (r: bool) = k == P_K_REQUIRES or k == P_K_ENSURES or k == P_K_INVARIANT or k == P_K_DECREASES;
 fn f_is_type(k: u64) -> (r: bool) = k == P_K_STRUCT or k == P_K_STRUCTTOP or k == P_K_ENUM or k == P_K_ENUMTOP;
 fn f_is_name(k: u64) -> (r: bool) = k >= P_K_NAME and k != P_K_IN;
+// Does a new part of the file start with this token? Then the rules of a struct before it have ended.
+fn f_starts_item(k: u64) -> (r: bool) = k == P_K_FN or k == P_K_CONST or k == P_K_CONSTTOP or f_is_type(k);
 
 // Does a struct value `{ field: value, ... }` start at token i?
 fn f_is_struct_val(w: [u64], i: u64, last: u64) -> (r: bool) {
@@ -61,6 +63,8 @@ fn f_ends_value(k: u64) -> (r: bool) =
 // Is there a space between two tokens on one line?
 fn f_space(before: u64, k: u64) -> (r: bool) {
   if before == P_K_LPAREN or before == P_K_LBRACK or before == P_K_DOT or before == P_K_DOTDOT { return false; }
+  // `Token::Plus`
+  if before == P_K_COLONS or k == P_K_COLONS { return false; }
   if k == P_K_RPAREN or k == P_K_RBRACK or k == P_K_COMMA or k == P_K_SEMI or k == P_K_COLON or k == P_K_DOT or k == P_K_DOTDOT {
     return false;
   }
@@ -215,8 +219,9 @@ fn f_new_line(o: [u8], empty: bool, indent: u64) -> (r: [u8; o.len]) {
   return r;
 }
 
-// Can the struct value starting at `{` (token `first`) stand on one line when starting at column `col`?
-fn f_struct_flat(t: [u8], toks: [u64], w: [u64], first: u64, last: u64, col: u64) -> (r: bool) {
+// Can the struct value starting at `{` (token `first`) stand on one line when starting at column `col`? With `one_line` only when it
+// is on one line already, as for the fields of a struct or the cases of an enum.
+fn f_struct_flat(t: [u8], toks: [u64], w: [u64], first: u64, last: u64, col: u64, one_line: bool) -> (r: bool) {
   let mut wide = col;
   let mut nest: u64 = 0;
   let mut before: u64 = 0;
@@ -230,6 +235,7 @@ fn f_struct_flat(t: [u8], toks: [u64], w: [u64], first: u64, last: u64, col: u64
     let from = f_start(toks, i);
     let end = f_end(toks, i);
     if i > first and f_comment(t, behind, from) < from { return false; }
+    if i > first and one_line and f_breaks(w, i) { return false; }
     if i > first and not minus and f_space(before, k) { wide = f_more(wide, 1); }
     wide = f_more(wide, f_less(end, from));
     if wide > F_WIDE or f_is_clause(k) or k == P_K_WHILE or k == P_K_SEMI { return false; }
@@ -269,6 +275,8 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
   let mut type_head = false;  // between `struct`/`enum` and its `{`
   let mut type_body = false;  // inside the `{ ... }` of a `struct`/`enum`
   let mut type_level: u64 = 0;
+  let mut type_rules = false; // in the `invariant` behind the `}` of a struct, which ends where the next part of the file starts
+  let mut type_flat = false;  // the fields of this struct or the cases of this enum stay on the one line where they are
   let mut col: u64 = 0;       // current column on the output line
   let mut large = false;  // the function before takes more than one line
   let mut minus = false;
@@ -281,6 +289,10 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
     let k = f_code(w, i);
     let from = f_start(toks, i);
     let end = f_end(toks, i);
+    if type_rules and nest == 0 and f_starts_item(k) {
+      type_rules = false;
+      fresh = true;
+    }
     let base = f_more(level, level);
     let next = f_code(w, i + 1);
     let started = fresh and k != P_K_RBRACE and i < last;
@@ -324,12 +336,17 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
       }
     } else if chain {
       indent = base;
-    } else if k == P_K_ASSIGN and nest == 0 and function and clauses {
+    } else if k == P_K_ASSIGN and nest == 0 and function and (clauses or f_breaks(w, i)) {
+      // The `=` of a one-line function that stands on a line of its own, as a clause would.
       breaks = true;
       indent = f_more(base, 2);
     } else {
       breaks = f_breaks(w, i) and not flat and k != P_K_SEMI and k != P_K_COMMA;
-      if type_body and nest == 0 and level == f_more(type_level, 1) and k == P_K_RBRACE { indent = f_less(base, 2); }
+      // The `}` of a struct or enum without a `,` behind the last field.
+      if type_body and nest == 0 and level == f_more(type_level, 1) and k == P_K_RBRACE {
+        indent = f_less(base, 2);
+        breaks = not flat;
+      }
       if nest > 0 and (k == P_K_RPAREN or k == P_K_RBRACK or k == P_K_RBRACE) { indent = f_at(close, nest - 1); }
     }
     // The comments before it.
@@ -384,11 +401,16 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
       r = e_add_part(r, t, from, end);
       let tok_col = col;
       col = f_more(col, f_less(end, from));
-      if struct_val and not flat and f_struct_flat(t, toks, w, i, last, tok_col) {
+      if struct_val and not flat and f_struct_flat(t, toks, w, i, last, tok_col, false) {
         flat = true;
         flat_level = level;
         flat_nest = nest;
         flat_struct = true;
+      }
+      if block and type_head and not flat and f_struct_flat(t, toks, w, i, last, tok_col, true) {
+        flat = true;
+        flat_level = level;
+        type_flat = true;
       }
     }
     // What follows.
@@ -430,9 +452,16 @@ fn f_layout(o: [u8], t: [u8], toks: [u64], w: [u64], last: u64, saved: [u64], sh
       clauses = false;
     } else if k == P_K_RBRACE {
       level = f_less(level, 1);
-      if type_body and level == type_level { type_body = false; }
+      if type_body and level == type_level {
+        type_body = false;
+        type_rules = next == P_K_INVARIANT;
+        if type_flat {
+          flat = false;
+          type_flat = false;
+        }
+      }
       chain = next == P_K_ELSE;
-      fresh = not chain;
+      fresh = not chain and not type_rules;
       if fresh and level == flat_level and not flat_struct { flat = false; }
     } else if k == P_K_SEMI and nest == 0 {
       fresh = true;
