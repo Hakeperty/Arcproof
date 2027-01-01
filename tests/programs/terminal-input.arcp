@@ -5,7 +5,7 @@ fn main() -> (code: u8) {
   let mut keys = [0u8; 8];
   let got = read_input(mut keys, 0);
   let now = wait_until(0);
-  let until = if now < 1_000_000_000_000_000 { now + 1_000_000 } else { 0 };
+  let until = if now < 1_000_000_000_000_000_000 { now + 1_000_000 } else { 0 };
   let more = read_input(mut keys, until);
   let back = raw_terminal(false);
   let twice = raw_terminal(false);

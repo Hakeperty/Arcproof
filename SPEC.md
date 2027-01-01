@@ -514,7 +514,7 @@ fn main() -> (code: u8) {
   print("press a key");
   let mut keys = [0u8; 16];
   let now = wait_until(0);
-  let until = if now < 1_000_000_000_000_000 { now + 5_000_000_000 } else { 0 };
+  let until = if now < 1_000_000_000_000_000_000 { now + 5_000_000_000 } else { 0 };
   let got = read_input(mut keys, until);
   let back = raw_terminal(false);
   if got > 0 { print("the first byte is ", keys[0]); }
