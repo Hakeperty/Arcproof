@@ -1,0 +1,53 @@
+// expect: proven
+// Exercises parse error reporting with line and column numbers.
+use "library/netlist.arcp";
+
+fn check_err(src: [u8]) -> (r: NetlistResult) {
+  let mut b_from = [0u64; 2];
+  let mut b_to = [0u64; 2];
+  let mut b_parent = [0u64; 2];
+  let mut c_ref_from = [0u64; 2];
+  let mut c_ref_to = [0u64; 2];
+  let mut c_val_from = [0u64; 2];
+  let mut c_val_to = [0u64; 2];
+  let mut c_block = [0u64; 2];
+  let mut p_comp = [0u64; 2];
+  let mut p_num = [0u64; 2];
+  let mut p_name_from = [0u64; 2];
+  let mut p_name_to = [0u64; 2];
+  let mut p_type = [0u8; 2];
+  let mut n_from = [0u64; 2];
+  let mut n_to = [0u64; 2];
+  let mut n_rail = [0u8; 2];
+  let mut k_net = [0u64; 2];
+  let mut k_pin = [0u64; 2];
+
+  let r = netlist_parse(
+    src, 0, src.len,
+    mut b_from, mut b_to, mut b_parent,
+    mut c_ref_from, mut c_ref_to, mut c_val_from, mut c_val_to, mut c_block,
+    mut p_comp, mut p_num, mut p_name_from, mut p_name_to, mut p_type,
+    mut n_from, mut n_to, mut n_rail,
+    mut k_net, mut k_pin,
+  );
+  return r;
+}
+
+fn main() {
+  let r1 = check_err("wat foo\n");
+  print("err=", r1.err, " line=", r1.line, " col=", r1.col);
+  let r2 = check_err("# ok\ncomp R1 1k -\npin R1 1 A bogus\n");
+  print("err=", r2.err, " line=", r2.line, " col=", r2.col);
+  let r3 = check_err("net VCC badrail\n");
+  print("err=", r3.err, " line=", r3.line, " col=", r3.col);
+  let r4 = check_err("block b1 -\nblock b1 -\n");
+  print("err=", r4.err, " line=", r4.line, " col=", r4.col);
+  let r5 = check_err("comp R1 1k missing\n");
+  print("err=", r5.err, " line=", r5.line, " col=", r5.col);
+  let r6 = check_err("pin R9 1 A in\n");
+  print("err=", r6.err, " line=", r6.line, " col=", r6.col);
+  let r7 = check_err("comp R1 1k -\npin R1 1 A in\nconn NOPE R1 1\n");
+  print("err=", r7.err, " line=", r7.line, " col=", r7.col);
+  let r8 = check_err("comp R1 1k -\npin R1 1 A in\nnet N1 none\nconn N1 R1 9\n");
+  print("err=", r8.err, " line=", r8.line, " col=", r8.col);
+}

@@ -1,0 +1,8 @@
+// expect: refused AP0302
+use "library/geom2d.arcp";
+
+fn main() {
+  let px = [0i64, 10, 20];
+  let py = [0i64, 0, 10];
+  print(geom_point_in_polygon(5, 5, px, py, 2));
+}

@@ -1,0 +1,11 @@
+// expect: refused AP0302
+use "library/board.arcp";
+
+fn main() {
+  let outline = [
+    PointNm { x: 0, y: 0 },
+    PointNm { x: 10000000, y: 0 },
+  ];
+  // Wrong: count exceeds array length (AP0302)
+  let _box = outline_bbox(outline, 3);
+}

@@ -1,0 +1,800 @@
+// Exact rational DC operating-point solver using Modified Nodal Analysis (MNA).
+// Uses exact i64/i64 rationals with proven overflow and zero-denominator checks.
+//
+// Part kinds (u8):
+//   DC_RESISTOR (0): resistor between n1 and n2, resistance = val (> 0, Ohms).
+//   DC_VSOURCE  (1): voltage source with + at n1, - at n2, voltage = val (Volts).
+//   DC_ISOURCE  (2): current source pushing current from n1 to n2, current = val (Amps).
+//
+// Node 0 is always ground (0 V). Unknown node voltages are nodes 1..n_nodes.
+// Unknown dimension is dim = (n_nodes - 1) + n_vsources (must be <= DC_MAX_DIM).
+
+const DC_RESISTOR: u8 = 0;
+const DC_VSOURCE: u8 = 1;
+const DC_ISOURCE: u8 = 2;
+
+const DC_OK: u8 = 0;
+const DC_SINGULAR: u8 = 1;
+const DC_OVERFLOW: u8 = 2;
+const DC_INVALID: u8 = 3;
+
+const DC_MAX_DIM: u64 = 32;
+const DC_I64_MAX: i64 = 9223372036854775807;
+const DC_I64_MIN_SAFE: i64 = -9223372036854775807;
+
+struct Rat {
+  num: i64,
+  den: i64,
+}
+  invariant den > 0
+
+struct RatRes {
+  ok: bool,
+  val: Rat,
+}
+
+struct I64Res {
+  ok: bool,
+  val: i64,
+}
+
+struct CmpRes {
+  ok: bool,
+  cmp: i8,
+}
+
+// A valid rational 0/1.
+fn rat_zero() -> (r: Rat) = Rat { num: 0, den: 1 };
+
+// A valid rational 1/1.
+fn rat_one() -> (r: Rat) = Rat { num: 1, den: 1 };
+
+// Absolute value of a safe i64 (avoids i64::MIN overflow).
+fn i64_abs_safe(x: i64) -> (r: i64)
+  requires x >= DC_I64_MIN_SAFE
+  ensures r >= 0
+  ensures (x >= 0 implies r == x) and (x < 0 implies r == -x)
+{
+  if x < 0 { return -x; }
+  return x;
+}
+
+// Overflow-checked negation of i64.
+fn i64_neg_chk(a: i64) -> (r: I64Res)
+  ensures r.ok implies r.val == -a
+{
+  if a < DC_I64_MIN_SAFE {
+    return I64Res { ok: false, val: 0 };
+  }
+  return I64Res { ok: true, val: -a };
+}
+
+// Overflow-checked addition of i64.
+fn i64_add_chk(a: i64, b: i64) -> (r: I64Res)
+  ensures r.ok implies r.val == a + b
+{
+  if b > 0 and a > DC_I64_MAX - b {
+    return I64Res { ok: false, val: 0 };
+  }
+  if b < 0 and a < DC_I64_MIN_SAFE - 1 - b {
+    return I64Res { ok: false, val: 0 };
+  }
+  return I64Res { ok: true, val: a + b };
+}
+
+// Overflow-checked subtraction of i64.
+fn i64_sub_chk(a: i64, b: i64) -> (r: I64Res)
+  ensures r.ok implies r.val == a - b
+{
+  if b < 0 and a > DC_I64_MAX + b {
+    return I64Res { ok: false, val: 0 };
+  }
+  if b > 0 and a < DC_I64_MIN_SAFE - 1 + b {
+    return I64Res { ok: false, val: 0 };
+  }
+  return I64Res { ok: true, val: a - b };
+}
+
+// Overflow-checked multiplication of i64.
+// Uses the proven exact safe bound [-3037000499, 3037000499] so `a * b` never overflows i64.
+fn i64_mul_chk(a: i64, b: i64) -> (r: I64Res)
+  ensures r.ok implies r.val == a * b
+{
+  if a == 0 or b == 0 {
+    return I64Res { ok: true, val: 0 };
+  }
+  if a < -3037000499 or a > 3037000499 or b < -3037000499 or b > 3037000499 {
+    return I64Res { ok: false, val: 0 };
+  }
+  return I64Res { ok: true, val: a * b };
+}
+
+// Greatest common divisor of non-negative integers with at least one positive.
+fn rat_gcd(a: i64, b: i64) -> (g: i64)
+  requires a >= 0 and b >= 0 and (a > 0 or b > 0)
+  ensures g > 0
+{
+  let mut x = a;
+  let mut y = b;
+  while y != 0
+    invariant x >= 0 and y >= 0 and (x > 0 or y > 0)
+    decreases y
+  {
+    let t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+// Builds a reduced rational with positive denominator.
+fn rat_norm(num: i64, den: i64) -> (r: RatRes)
+  ensures r.ok implies r.val.den > 0
+{
+  if den == 0 {
+    return RatRes { ok: false, val: rat_zero() };
+  }
+  if num == 0 {
+    return RatRes { ok: true, val: rat_zero() };
+  }
+  if num < DC_I64_MIN_SAFE or den < DC_I64_MIN_SAFE {
+    return RatRes { ok: false, val: rat_zero() };
+  }
+  let n = if den < 0 { -num } else { num };
+  let d = if den < 0 { -den } else { den };
+  let g = rat_gcd(i64_abs_safe(n), d);
+  let rn = n / g;
+  let rd = d / g;
+  if rd <= 0 {
+    return RatRes { ok: false, val: rat_zero() };
+  }
+  return RatRes { ok: true, val: Rat { num: rn, den: rd } };
+}
+
+// Exact rational negation.
+fn rat_neg(a: Rat) -> (r: RatRes)
+  ensures r.ok implies r.val.den > 0
+{
+  let nn = i64_neg_chk(a.num);
+  if not nn.ok {
+    return RatRes { ok: false, val: rat_zero() };
+  }
+  return RatRes { ok: true, val: Rat { num: nn.val, den: a.den } };
+}
+
+// Exact rational absolute value.
+fn rat_abs(a: Rat) -> (r: RatRes)
+  ensures r.ok implies r.val.den > 0 and r.val.num >= 0
+{
+  if a.num >= 0 {
+    return RatRes { ok: true, val: a };
+  }
+  let nn = i64_neg_chk(a.num);
+  if not nn.ok {
+    return RatRes { ok: false, val: rat_zero() };
+  }
+  return RatRes { ok: true, val: Rat { num: nn.val, den: a.den } };
+}
+
+// Exact rational addition (cross-cancelled via gcd to limit growth).
+fn rat_add(a: Rat, b: Rat) -> (r: RatRes)
+  ensures r.ok implies r.val.den > 0
+{
+  if a.num == 0 { return rat_norm(b.num, b.den); }
+  if b.num == 0 { return rat_norm(a.num, a.den); }
+  let g = rat_gcd(a.den, b.den);
+  let ad = a.den / g;
+  let bd = b.den / g;
+  let p1 = i64_mul_chk(a.num, bd);
+  if not p1.ok { return RatRes { ok: false, val: rat_zero() }; }
+  let p2 = i64_mul_chk(b.num, ad);
+  if not p2.ok { return RatRes { ok: false, val: rat_zero() }; }
+  let num = i64_add_chk(p1.val, p2.val);
+  if not num.ok { return RatRes { ok: false, val: rat_zero() }; }
+  let den = i64_mul_chk(ad, b.den);
+  if not den.ok { return RatRes { ok: false, val: rat_zero() }; }
+  return rat_norm(num.val, den.val);
+}
+
+// Exact rational subtraction.
+fn rat_sub(a: Rat, b: Rat) -> (r: RatRes)
+  ensures r.ok implies r.val.den > 0
+{
+  let nb = rat_neg(b);
+  if not nb.ok { return RatRes { ok: false, val: rat_zero() }; }
+  return rat_add(a, nb.val);
+}
+
+// Exact rational multiplication (cross-cancelled via gcd).
+fn rat_mul(a: Rat, b: Rat) -> (r: RatRes)
+  ensures r.ok implies r.val.den > 0
+{
+  if a.num == 0 or b.num == 0 {
+    return RatRes { ok: true, val: rat_zero() };
+  }
+  if a.num < DC_I64_MIN_SAFE or b.num < DC_I64_MIN_SAFE {
+    return RatRes { ok: false, val: rat_zero() };
+  }
+  let g1 = rat_gcd(i64_abs_safe(a.num), b.den);
+  let g2 = rat_gcd(i64_abs_safe(b.num), a.den);
+  let n = i64_mul_chk(a.num / g1, b.num / g2);
+  if not n.ok { return RatRes { ok: false, val: rat_zero() }; }
+  let d = i64_mul_chk(a.den / g2, b.den / g1);
+  if not d.ok { return RatRes { ok: false, val: rat_zero() }; }
+  return rat_norm(n.val, d.val);
+}
+
+// Exact rational division.
+fn rat_div(a: Rat, b: Rat) -> (r: RatRes)
+  ensures r.ok implies r.val.den > 0
+{
+  if b.num == 0 {
+    return RatRes { ok: false, val: rat_zero() };
+  }
+  let inv = rat_norm(b.den, b.num);
+  if not inv.ok { return RatRes { ok: false, val: rat_zero() }; }
+  return rat_mul(a, inv.val);
+}
+
+// Compares two rationals: cmp = -1 (a < b), 0 (a == b), 1 (a > b).
+fn rat_cmp(a: Rat, b: Rat) -> (r: CmpRes)
+  ensures r.ok implies (r.cmp == -1 or r.cmp == 0 or r.cmp == 1)
+{
+  let d = rat_sub(a, b);
+  if not d.ok { return CmpRes { ok: false, cmp: 0 }; }
+  if d.val.num < 0 { return CmpRes { ok: true, cmp: -1 }; }
+  if d.val.num > 0 { return CmpRes { ok: true, cmp: 1 }; }
+  return CmpRes { ok: true, cmp: 0 };
+}
+
+// Adds `delta` into matrix entry `(row, col)` of a flat `dim x dim` rational matrix.
+fn mna_add_a(
+  mut a_num: [i64],
+  mut a_den: [i64],
+  dim: u64,
+  row: u64,
+  col: u64,
+  delta: Rat,
+) -> (ok: bool)
+  requires dim <= DC_MAX_DIM and row < dim and col < dim
+  requires dim * dim <= a_num.len and dim * dim <= a_den.len
+  requires forall i in 0..dim * dim: a_den[i] > 0
+  ensures forall i in 0..dim * dim: a_den[i] > 0
+{
+  let idx = row * dim + col;
+  let sum = rat_add(Rat { num: a_num[idx], den: a_den[idx] }, delta);
+  if not sum.ok { return false; }
+  a_num[idx] = sum.val.num;
+  a_den[idx] = sum.val.den;
+  return true;
+}
+
+// Adds `delta` into right-hand-side vector entry `row`.
+fn mna_add_rhs(
+  mut rhs_num: [i64],
+  mut rhs_den: [i64],
+  dim: u64,
+  row: u64,
+  delta: Rat,
+) -> (ok: bool)
+  requires dim <= DC_MAX_DIM and row < dim
+  requires dim <= rhs_num.len and dim <= rhs_den.len
+  requires forall i in 0..dim: rhs_den[i] > 0
+  ensures forall i in 0..dim: rhs_den[i] > 0
+{
+  let sum = rat_add(Rat { num: rhs_num[row], den: rhs_den[row] }, delta);
+  if not sum.ok { return false; }
+  rhs_num[row] = sum.val.num;
+  rhs_den[row] = sum.val.den;
+  return true;
+}
+
+// Stamps all parts of a DC resistive circuit into MNA arrays `a_num`, `a_den`, `rhs_num`, `rhs_den`.
+// Returns DC_OK, DC_INVALID, or DC_OVERFLOW.
+fn dc_build_mna(
+  kinds: [u8],
+  n1: [u64],
+  n2: [u64],
+  val_num: [i64],
+  val_den: [i64],
+  n_parts: u64,
+  n_nodes: u64,
+  n_vsources: u64,
+  dim: u64,
+  mut a_num: [i64],
+  mut a_den: [i64],
+  mut rhs_num: [i64],
+  mut rhs_den: [i64],
+) -> (status: u8)
+  requires n_nodes >= 2 and dim <= DC_MAX_DIM and dim == (n_nodes - 1) + n_vsources
+  requires n_parts <= kinds.len and n_parts <= n1.len and n_parts <= n2.len
+  requires n_parts <= val_num.len and n_parts <= val_den.len
+  requires forall i in 0..n_parts: kinds[i] <= 2
+  requires forall i in 0..n_parts: n1[i] < n_nodes and n2[i] < n_nodes
+  requires forall i in 0..n_parts: val_den[i] > 0
+  requires dim * dim <= a_num.len and dim * dim <= a_den.len
+  requires dim <= rhs_num.len and dim <= rhs_den.len
+  ensures status <= 3
+  ensures forall i in 0..dim * dim: a_den[i] > 0
+  ensures forall i in 0..dim: rhs_den[i] > 0
+{
+  let sz = dim * dim;
+  let mut k: u64 = 0;
+  while k < sz
+    invariant k <= sz
+    invariant forall i in 0..k: a_num[i] == 0 and a_den[i] == 1
+    decreases sz - k
+  {
+    a_num[k] = 0;
+    a_den[k] = 1;
+    k = k + 1;
+  }
+
+  let mut r: u64 = 0;
+  while r < dim
+    invariant r <= dim
+    invariant forall i in 0..r: rhs_num[i] == 0 and rhs_den[i] == 1
+    invariant forall i in 0..sz: a_den[i] > 0
+    decreases dim - r
+  {
+    rhs_num[r] = 0;
+    rhs_den[r] = 1;
+    r = r + 1;
+  }
+
+  let mut vs_idx: u64 = 0;
+  let mut p: u64 = 0;
+  while p < n_parts
+    invariant p <= n_parts and vs_idx <= n_vsources
+    invariant forall i in 0..sz: a_den[i] > 0
+    invariant forall i in 0..dim: rhs_den[i] > 0
+    decreases n_parts - p
+  {
+    let kind = kinds[p];
+    let u = n1[p];
+    let v = n2[p];
+    let val = Rat { num: val_num[p], den: val_den[p] };
+
+    if kind == DC_RESISTOR {
+      if val.num <= 0 {
+        return DC_INVALID;
+      }
+      let g_res = rat_div(rat_one(), val);
+      if not g_res.ok { return DC_OVERFLOW; }
+      let g = g_res.val;
+      let ng_res = rat_neg(g);
+      if not ng_res.ok { return DC_OVERFLOW; }
+      let ng = ng_res.val;
+      if u > 0 {
+        let ok1 = mna_add_a(mut a_num, mut a_den, dim, u - 1, u - 1, g);
+        if not ok1 { return DC_OVERFLOW; }
+      }
+      if v > 0 {
+        let ok2 = mna_add_a(mut a_num, mut a_den, dim, v - 1, v - 1, g);
+        if not ok2 { return DC_OVERFLOW; }
+      }
+      if u > 0 and v > 0 {
+        let ok3 = mna_add_a(mut a_num, mut a_den, dim, u - 1, v - 1, ng);
+        if not ok3 { return DC_OVERFLOW; }
+        let ok4 = mna_add_a(mut a_num, mut a_den, dim, v - 1, u - 1, ng);
+        if not ok4 { return DC_OVERFLOW; }
+      }
+    } else if kind == DC_ISOURCE {
+      let ni_res = rat_neg(val);
+      if not ni_res.ok { return DC_OVERFLOW; }
+      if u > 0 {
+        let ok1 = mna_add_rhs(mut rhs_num, mut rhs_den, dim, u - 1, ni_res.val);
+        if not ok1 { return DC_OVERFLOW; }
+      }
+      if v > 0 {
+        let ok2 = mna_add_rhs(mut rhs_num, mut rhs_den, dim, v - 1, val);
+        if not ok2 { return DC_OVERFLOW; }
+      }
+    } else {
+      if vs_idx >= n_vsources {
+        return DC_INVALID;
+      }
+      let row = (n_nodes - 1) + vs_idx;
+      let one = rat_one();
+      let neg_one = Rat { num: -1, den: 1 };
+      if u > 0 {
+        let ok1 = mna_add_a(mut a_num, mut a_den, dim, u - 1, row, one);
+        if not ok1 { return DC_OVERFLOW; }
+        let ok2 = mna_add_a(mut a_num, mut a_den, dim, row, u - 1, one);
+        if not ok2 { return DC_OVERFLOW; }
+      }
+      if v > 0 {
+        let ok3 = mna_add_a(mut a_num, mut a_den, dim, v - 1, row, neg_one);
+        if not ok3 { return DC_OVERFLOW; }
+        let ok4 = mna_add_a(mut a_num, mut a_den, dim, row, v - 1, neg_one);
+        if not ok4 { return DC_OVERFLOW; }
+      }
+      let ok5 = mna_add_rhs(mut rhs_num, mut rhs_den, dim, row, val);
+      if not ok5 { return DC_OVERFLOW; }
+      vs_idx = vs_idx + 1;
+    }
+    p = p + 1;
+  }
+
+  if vs_idx != n_vsources {
+    return DC_INVALID;
+  }
+  return DC_OK;
+}
+
+// Solves `A * x = rhs` by exact Gaussian elimination with partial pivoting (non-zero pivot search).
+// Mutates `a_num`/`a_den`/`rhs_num`/`rhs_den` in place and writes solution to `x_num`/`x_den`.
+// Returns DC_OK, DC_SINGULAR, or DC_OVERFLOW.
+fn dc_solve_linear(
+  dim: u64,
+  mut a_num: [i64],
+  mut a_den: [i64],
+  mut rhs_num: [i64],
+  mut rhs_den: [i64],
+  mut x_num: [i64],
+  mut x_den: [i64],
+) -> (status: u8)
+  requires 1 <= dim and dim <= DC_MAX_DIM
+  requires dim * dim <= a_num.len and dim * dim <= a_den.len
+  requires dim <= rhs_num.len and dim <= rhs_den.len
+  requires dim <= x_num.len and dim <= x_den.len
+  requires forall i in 0..dim * dim: a_den[i] > 0
+  requires forall i in 0..dim: rhs_den[i] > 0
+  ensures status <= 2
+  ensures forall i in 0..dim: x_den[i] > 0
+{
+  let sz = dim * dim;
+  let mut xi: u64 = 0;
+  while xi < dim
+    invariant xi <= dim
+    invariant forall i in 0..xi: x_num[i] == 0 and x_den[i] == 1
+    decreases dim - xi
+  {
+    x_num[xi] = 0;
+    x_den[xi] = 1;
+    xi = xi + 1;
+  }
+
+  let mut col: u64 = 0;
+  while col < dim
+    invariant col <= dim
+    invariant forall i in 0..sz: a_den[i] > 0
+    invariant forall i in 0..dim: rhs_den[i] > 0
+    invariant forall i in 0..dim: x_den[i] > 0
+    decreases dim - col
+  {
+    // Find a row >= col with a non-zero pivot in column `col`.
+    let mut pivot = col;
+    while pivot < dim and a_num[pivot * dim + col] == 0
+      invariant col <= pivot and pivot <= dim
+      invariant forall i in 0..sz: a_den[i] > 0
+      decreases dim - pivot
+    {
+      pivot = pivot + 1;
+    }
+    if pivot == dim {
+      return DC_SINGULAR;
+    }
+
+    // Swap rows `col` and `pivot` if different.
+    if pivot != col {
+      let mut c: u64 = col;
+      while c < dim
+        invariant col <= c and c <= dim
+        invariant forall i in 0..sz: a_den[i] > 0
+        decreases dim - c
+      {
+        let i1 = col * dim + c;
+        let i2 = pivot * dim + c;
+        let tn = a_num[i1];
+        let td = a_den[i1];
+        a_num[i1] = a_num[i2];
+        a_den[i1] = a_den[i2];
+        a_num[i2] = tn;
+        a_den[i2] = td;
+        c = c + 1;
+      }
+      let rn = rhs_num[col];
+      let rd = rhs_den[col];
+      rhs_num[col] = rhs_num[pivot];
+      rhs_den[col] = rhs_den[pivot];
+      rhs_num[pivot] = rn;
+      rhs_den[pivot] = rd;
+    }
+
+    let piv = Rat { num: a_num[col * dim + col], den: a_den[col * dim + col] };
+    if piv.num == 0 {
+      return DC_SINGULAR;
+    }
+
+    // Eliminate column `col` in rows below `col`.
+    let mut row = col + 1;
+    while row < dim
+      invariant col + 1 <= row and row <= dim
+      invariant forall i in 0..sz: a_den[i] > 0
+      invariant forall i in 0..dim: rhs_den[i] > 0
+      decreases dim - row
+    {
+      let entry = Rat { num: a_num[row * dim + col], den: a_den[row * dim + col] };
+      if entry.num != 0 {
+        let factor_res = rat_div(entry, piv);
+        if not factor_res.ok { return DC_OVERFLOW; }
+        let factor = factor_res.val;
+
+        a_num[row * dim + col] = 0;
+        a_den[row * dim + col] = 1;
+
+        let mut c2 = col + 1;
+        while c2 < dim
+          invariant col + 1 <= c2 and c2 <= dim
+          invariant forall i in 0..sz: a_den[i] > 0
+          decreases dim - c2
+        {
+          let sub_res = rat_mul(factor, Rat { num: a_num[col * dim + c2], den: a_den[col * dim + c2] });
+          if not sub_res.ok { return DC_OVERFLOW; }
+          let nv_res = rat_sub(Rat { num: a_num[row * dim + c2], den: a_den[row * dim + c2] }, sub_res.val);
+          if not nv_res.ok { return DC_OVERFLOW; }
+          a_num[row * dim + c2] = nv_res.val.num;
+          a_den[row * dim + c2] = nv_res.val.den;
+          c2 = c2 + 1;
+        }
+
+        let rsub_res = rat_mul(factor, Rat { num: rhs_num[col], den: rhs_den[col] });
+        if not rsub_res.ok { return DC_OVERFLOW; }
+        let rnv_res = rat_sub(Rat { num: rhs_num[row], den: rhs_den[row] }, rsub_res.val);
+        if not rnv_res.ok { return DC_OVERFLOW; }
+        rhs_num[row] = rnv_res.val.num;
+        rhs_den[row] = rnv_res.val.den;
+      }
+      row = row + 1;
+    }
+
+    col = col + 1;
+  }
+
+  // Back-substitution from row `dim - 1` down to `0`.
+  let mut rem = dim;
+  while rem > 0
+    invariant rem <= dim
+    invariant forall i in 0..sz: a_den[i] > 0
+    invariant forall i in 0..dim: rhs_den[i] > 0
+    invariant forall i in 0..dim: x_den[i] > 0
+    decreases rem
+  {
+    let r = rem - 1;
+    let mut sum = Rat { num: rhs_num[r], den: rhs_den[r] };
+    let mut c3 = r + 1;
+    while c3 < dim
+      invariant r + 1 <= c3 and c3 <= dim
+      invariant sum.den > 0
+      invariant forall i in 0..sz: a_den[i] > 0
+      invariant forall i in 0..dim: x_den[i] > 0
+      decreases dim - c3
+    {
+      let prod = rat_mul(
+        Rat { num: a_num[r * dim + c3], den: a_den[r * dim + c3] },
+        Rat { num: x_num[c3], den: x_den[c3] },
+      );
+      if not prod.ok { return DC_OVERFLOW; }
+      let next_sum = rat_sub(sum, prod.val);
+      if not next_sum.ok { return DC_OVERFLOW; }
+      sum = next_sum.val;
+      c3 = c3 + 1;
+    }
+    let diag = Rat { num: a_num[r * dim + r], den: a_den[r * dim + r] };
+    let sol = rat_div(sum, diag);
+    if not sol.ok {
+      if diag.num == 0 { return DC_SINGULAR; }
+      return DC_OVERFLOW;
+    }
+    x_num[r] = sol.val.num;
+    x_den[r] = sol.val.den;
+    rem = rem - 1;
+  }
+
+  return DC_OK;
+}
+
+// Node voltage helper: node 0 is ground (0/1); node k > 0 is x[k - 1].
+fn dc_node_voltage(node: u64, n_nodes: u64, dim: u64, x_num: [i64], x_den: [i64]) -> (v: Rat)
+  requires node < n_nodes and n_nodes >= 2 and n_nodes - 1 <= dim
+  requires dim <= x_num.len and dim <= x_den.len
+  requires forall i in 0..dim: x_den[i] > 0
+  ensures v.den > 0
+{
+  if node == 0 { return rat_zero(); }
+  return Rat { num: x_num[node - 1], den: x_den[node - 1] };
+}
+
+// Branch current from n1 to n2 for a resistor: (V(n1) - V(n2)) / R.
+fn dc_resistor_current(v1: Rat, v2: Rat, r: Rat) -> (i: RatRes)
+  ensures i.ok implies i.val.den > 0
+{
+  if r.num <= 0 {
+    return RatRes { ok: false, val: rat_zero() };
+  }
+  let dv = rat_sub(v1, v2);
+  if not dv.ok { return RatRes { ok: false, val: rat_zero() }; }
+  return rat_div(dv.val, r);
+}
+
+// Power dissipated/supplied by a branch: P = (V(n1) - V(n2)) * I.
+fn dc_branch_power(v1: Rat, v2: Rat, current: Rat) -> (p: RatRes)
+  ensures p.ok implies p.val.den > 0
+{
+  let dv = rat_sub(v1, v2);
+  if not dv.ok { return RatRes { ok: false, val: rat_zero() }; }
+  return rat_mul(dv.val, current);
+}
+
+// Checks whether |power| > max_power.
+// Returns status: 0 = within rating, 1 = over rating, 2 = overflow.
+fn dc_check_power_rating(power: Rat, max_power: Rat) -> (res: u8)
+  ensures res <= 2
+{
+  let ap = rat_abs(power);
+  if not ap.ok { return 2; }
+  let c = rat_cmp(ap.val, max_power);
+  if not c.ok { return 2; }
+  if c.cmp > 0 { return 1; }
+  return 0;
+}
+
+// Computes exact Kirchhoff's Current Law (KCL) residual leaving `node`
+// (sum of outgoing currents from resistors, current sources, and voltage sources).
+// For an exact solution, residual == 0/1 at every non-ground node.
+fn dc_kcl_residual(
+  node: u64,
+  kinds: [u8],
+  n1: [u64],
+  n2: [u64],
+  val_num: [i64],
+  val_den: [i64],
+  n_parts: u64,
+  n_nodes: u64,
+  n_vsources: u64,
+  dim: u64,
+  x_num: [i64],
+  x_den: [i64],
+) -> (res: RatRes)
+  requires node < n_nodes and n_nodes >= 2 and dim <= DC_MAX_DIM and dim == (n_nodes - 1) + n_vsources
+  requires n_parts <= kinds.len and n_parts <= n1.len and n_parts <= n2.len
+  requires n_parts <= val_num.len and n_parts <= val_den.len
+  requires forall i in 0..n_parts: kinds[i] <= 2
+  requires forall i in 0..n_parts: n1[i] < n_nodes and n2[i] < n_nodes
+  requires forall i in 0..n_parts: val_den[i] > 0
+  requires dim <= x_num.len and dim <= x_den.len
+  requires forall i in 0..dim: x_den[i] > 0
+  ensures res.ok implies res.val.den > 0
+{
+  let mut sum = rat_zero();
+  let mut vs_idx: u64 = 0;
+  let mut p: u64 = 0;
+  while p < n_parts
+    invariant p <= n_parts and vs_idx <= n_vsources
+    invariant sum.den > 0
+    decreases n_parts - p
+  {
+    let kind = kinds[p];
+    let u = n1[p];
+    let v = n2[p];
+    let val = Rat { num: val_num[p], den: val_den[p] };
+    if kind == DC_RESISTOR {
+      let vu = dc_node_voltage(u, n_nodes, dim, x_num, x_den);
+      let vv = dc_node_voltage(v, n_nodes, dim, x_num, x_den);
+      let cur = dc_resistor_current(vu, vv, val);
+      if not cur.ok { return RatRes { ok: false, val: rat_zero() }; }
+      if u == node {
+        let s1 = rat_add(sum, cur.val);
+        if not s1.ok { return RatRes { ok: false, val: rat_zero() }; }
+        sum = s1.val;
+      }
+      if v == node {
+        let s2 = rat_sub(sum, cur.val);
+        if not s2.ok { return RatRes { ok: false, val: rat_zero() }; }
+        sum = s2.val;
+      }
+    } else if kind == DC_ISOURCE {
+      if u == node {
+        let s1 = rat_add(sum, val);
+        if not s1.ok { return RatRes { ok: false, val: rat_zero() }; }
+        sum = s1.val;
+      }
+      if v == node {
+        let s2 = rat_sub(sum, val);
+        if not s2.ok { return RatRes { ok: false, val: rat_zero() }; }
+        sum = s2.val;
+      }
+    } else {
+      if vs_idx >= n_vsources {
+        return RatRes { ok: false, val: rat_zero() };
+      }
+      let iv = Rat { num: x_num[(n_nodes - 1) + vs_idx], den: x_den[(n_nodes - 1) + vs_idx] };
+      if u == node {
+        let s1 = rat_add(sum, iv);
+        if not s1.ok { return RatRes { ok: false, val: rat_zero() }; }
+        sum = s1.val;
+      }
+      if v == node {
+        let s2 = rat_sub(sum, iv);
+        if not s2.ok { return RatRes { ok: false, val: rat_zero() }; }
+        sum = s2.val;
+      }
+      vs_idx = vs_idx + 1;
+    }
+    p = p + 1;
+  }
+  return RatRes { ok: true, val: sum };
+}
+
+// Verifies an exact rational certificate `A * x == rhs` on the original (unmutated) MNA matrix.
+// Writes each row residual `(sum_c A[r, c] * x[c]) - rhs[r]` into `res_num` / `res_den`.
+// Returns DC_OK when every row residual is exactly 0/1, DC_INVALID when any row is non-zero,
+// or DC_OVERFLOW when an intermediate rational calculation exceeds i64 bounds.
+fn dc_verify_ax_eq_rhs(
+  dim: u64,
+  a_num: [i64],
+  a_den: [i64],
+  rhs_num: [i64],
+  rhs_den: [i64],
+  x_num: [i64],
+  x_den: [i64],
+  mut res_num: [i64],
+  mut res_den: [i64],
+) -> (status: u8)
+  requires 1 <= dim and dim <= DC_MAX_DIM
+  requires dim * dim <= a_num.len and dim * dim <= a_den.len
+  requires dim <= rhs_num.len and dim <= rhs_den.len
+  requires dim <= x_num.len and dim <= x_den.len
+  requires dim <= res_num.len and dim <= res_den.len
+  requires forall i in 0..dim * dim: a_den[i] > 0
+  requires forall i in 0..dim: rhs_den[i] > 0
+  requires forall i in 0..dim: x_den[i] > 0
+  ensures status == DC_OK or status == DC_INVALID or status == DC_OVERFLOW
+  ensures status == DC_OK implies forall r in 0..dim: res_num[r] == 0 and res_den[r] == 1
+  ensures forall r in 0..dim: res_den[r] > 0 or status != DC_OK
+{
+  let sz = dim * dim;
+  let mut r: u64 = 0;
+  let mut all_zero = true;
+  while r < dim
+    invariant r <= dim
+    invariant forall i in 0..sz: a_den[i] > 0
+    invariant forall i in 0..dim: rhs_den[i] > 0
+    invariant forall i in 0..dim: x_den[i] > 0
+    invariant all_zero implies forall k in 0..r: res_num[k] == 0 and res_den[k] == 1
+    invariant forall k in 0..r: res_den[k] > 0
+    decreases dim - r
+  {
+    let mut sum = rat_zero();
+    let mut c: u64 = 0;
+    while c < dim
+      invariant c <= dim
+      invariant sum.den > 0
+      invariant forall i in 0..sz: a_den[i] > 0
+      invariant forall i in 0..dim: x_den[i] > 0
+      decreases dim - c
+    {
+      let idx = r * dim + c;
+      let a_entry = Rat { num: a_num[idx], den: a_den[idx] };
+      let x_entry = Rat { num: x_num[c], den: x_den[c] };
+      let prod = rat_mul(a_entry, x_entry);
+      if not prod.ok { return DC_OVERFLOW; }
+      let next_sum = rat_add(sum, prod.val);
+      if not next_sum.ok { return DC_OVERFLOW; }
+      sum = next_sum.val;
+      c = c + 1;
+    }
+    let b_entry = Rat { num: rhs_num[r], den: rhs_den[r] };
+    let diff = rat_sub(sum, b_entry);
+    if not diff.ok { return DC_OVERFLOW; }
+    res_num[r] = diff.val.num;
+    res_den[r] = diff.val.den;
+    if diff.val.num != 0 or diff.val.den != 1 {
+      all_zero = false;
+    }
+    r = r + 1;
+  }
+  if all_zero { return DC_OK; }
+  return DC_INVALID;
+}

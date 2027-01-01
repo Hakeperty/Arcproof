@@ -1,0 +1,82 @@
+// expect: proven
+// Exercises every ERC rule (1..8) and prints formatted findings.
+use "library/write.arcp";
+use "library/netlist.arcp";
+use "library/erc.arcp";
+
+const BAD_NL = "comp U1 IC -\npin U1 1 A in\npin U1 2 Y1 out\npin U1 3 Y2 out\npin U1 4 NC nc\npin U1 5 UNUSED in\nnet N1 none\nnet N2 none\nnet FLOAT none\nconn N1 U1 2\nconn N1 U1 3\nconn N1 U1 4\nconn N2 U1 2\nconn FLOAT U1 1\n";
+
+const UNDRIVEN_NL = "comp U2 IC -\npin U2 1 VCC pwr_in\nnet VDD pwr\nnet VSS gnd\nconn VDD U2 1\n";
+
+fn run_case(src: [u8], mut out: [u8]) -> (end: u64)
+  ensures end <= out.len
+{
+  let mut b_from = [0u64; 4];
+  let mut b_to = [0u64; 4];
+  let mut b_parent = [0u64; 4];
+  let mut c_ref_from = [0u64; 8];
+  let mut c_ref_to = [0u64; 8];
+  let mut c_val_from = [0u64; 8];
+  let mut c_val_to = [0u64; 8];
+  let mut c_block = [0u64; 8];
+  let mut p_comp = [0u64; 16];
+  let mut p_num = [0u64; 16];
+  let mut p_name_from = [0u64; 16];
+  let mut p_name_to = [0u64; 16];
+  let mut p_type = [0u8; 16];
+  let mut n_from = [0u64; 8];
+  let mut n_to = [0u64; 8];
+  let mut n_rail = [0u8; 8];
+  let mut k_net = [0u64; 16];
+  let mut k_pin = [0u64; 16];
+
+  let r = netlist_parse(
+    src, 0, src.len,
+    mut b_from, mut b_to, mut b_parent,
+    mut c_ref_from, mut c_ref_to, mut c_val_from, mut c_val_to, mut c_block,
+    mut p_comp, mut p_num, mut p_name_from, mut p_name_to, mut p_type,
+    mut n_from, mut n_to, mut n_rail,
+    mut k_net, mut k_pin,
+  );
+  if r.err != NL_OK {
+    let e = put_text(mut out, 0, "bad parse\n");
+    return e;
+  }
+  let mut f_rule = [0u8; 16];
+  let mut f_sev = [0u8; 16];
+  let mut f_pin = [0u64; 16];
+  let mut f_net = [0u64; 16];
+  let er = erc_check(
+    r.p_count, p_type,
+    r.n_count, n_rail,
+    r.k_count, k_net, k_pin,
+    mut f_rule, mut f_sev, mut f_pin, mut f_net,
+  );
+  let mut e: u64 = 0;
+  let mut i: u64 = 0;
+  while i < er.count
+    invariant i <= er.count and e <= out.len
+    decreases er.count - i
+  {
+    e = erc_format_finding(
+      mut out, e, src,
+      r.c_count, c_ref_from, c_ref_to,
+      r.p_count, p_comp, p_num, p_name_from, p_name_to,
+      r.n_count, n_from, n_to,
+      f_rule[i], f_sev[i], f_pin[i], f_net[i],
+    );
+    e = put_byte(mut out, e, 10);
+    i = i + 1;
+  }
+  return e;
+}
+
+fn main() {
+  let mut out = [0u8; 1024];
+  let n1 = run_case(BAD_NL, mut out);
+  print("case1:");
+  if n1 > 0 { print(out[0..n1 - 1]); }
+  let n2 = run_case(UNDRIVEN_NL, mut out);
+  print("case2:");
+  if n2 > 0 { print(out[0..n2 - 1]); }
+}

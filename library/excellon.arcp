@@ -1,0 +1,77 @@
+// Excellon NC drill file writer (public Excellon format specification).
+// Uses METRIC,TZ with explicit decimal millimetre coordinates from integer nanometres.
+// All functions write into a caller-supplied byte array and prove bounds safety.
+use "write.arcp";
+
+// Write the Excellon file header (metric units, trailing zeros).
+fn put_excellon_header(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at + 14 <= out.len implies end == at + 14
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, "M48\nMETRIC,TZ\n");
+}
+
+// Write a tool definition: T<tool>C<diameter_mm>\n (diameter formatted to 3 decimal places).
+fn put_excellon_tool_def(mut out: [u8], at: u64, tool: u64, diameter_nm: i64) -> (end: u64)
+  requires at <= out.len and tool >= 1 and diameter_nm > 0
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_byte(mut out, at, 84);
+  k = put_least(mut out, k, tool, 1);
+  k = put_byte(mut out, k, 67);
+  k = put_decimal(mut out, k, diameter_nm / 1000, 3);
+  return put_byte(mut out, k, 10);
+}
+
+// End header and begin absolute drill mode: %\nG90\nG05\n
+fn put_excellon_body_start(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at + 10 <= out.len implies end == at + 10
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, "%\nG90\nG05\n");
+}
+
+// Select a drill tool: T<tool>\n
+fn put_excellon_tool_select(mut out: [u8], at: u64, tool: u64) -> (end: u64)
+  requires at <= out.len and tool >= 1
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_byte(mut out, at, 84);
+  k = put_least(mut out, k, tool, 1);
+  return put_byte(mut out, k, 10);
+}
+
+// Emit a drill hit at (x_nm, y_nm) formatted in mm with 6 decimal places.
+fn put_excellon_hit(mut out: [u8], at: u64, x_nm: i64, y_nm: i64) -> (end: u64)
+  requires at <= out.len
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  let mut k = put_byte(mut out, at, 88);
+  k = put_decimal(mut out, k, x_nm, 6);
+  k = put_byte(mut out, k, 89);
+  k = put_decimal(mut out, k, y_nm, 6);
+  return put_byte(mut out, k, 10);
+}
+
+// End of Excellon drill file: M30\n
+fn put_excellon_end(mut out: [u8], at: u64) -> (end: u64)
+  requires at <= out.len
+  ensures at + 4 <= out.len implies end == at + 4
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+  ensures forall i in end..out.len: out[i] == old(out)[i]
+{
+  return put_text(mut out, at, "M30\n");
+}

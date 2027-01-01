@@ -1,0 +1,16 @@
+// expect: refused AP0302
+use "library/dc.arcp";
+
+fn main() {
+  let kinds = [DC_RESISTOR];
+  let n1 = [2u64];
+  let n2 = [0u64];
+  let vnum = [100i64];
+  let vden = [1i64];
+  let mut a_num = [0i64; 1];
+  let mut a_den = [1i64; 1];
+  let mut rhs_num = [0i64; 1];
+  let mut rhs_den = [1i64; 1];
+  let st = dc_build_mna(kinds, n1, n2, vnum, vden, 1, 2, 0, 1, mut a_num, mut a_den, mut rhs_num, mut rhs_den);
+  print(st);
+}

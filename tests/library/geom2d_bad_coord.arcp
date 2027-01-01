@@ -1,0 +1,7 @@
+// expect: refused AP0302
+use "library/geom2d.arcp";
+
+fn main() {
+  let d = geom_dist_sq_pp(0, 0, 1000000001, 0);
+  print(d);
+}

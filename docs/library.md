@@ -2465,3 +2465,167 @@ user=alice smith
 **Proven:** in every escaped output slice `out[at..end]`, no raw `<`, `>`, `"`, or `'` appears, and every `&` starts one of the five valid entities inside `at..end`; no partial entity is ever written; writers never write past `out.len` and leave `out[0..at]` and `out[end..out.len]` unchanged; `html_escape_byte` writes the exact entity bytes for each special character and copies every other byte verbatim; `html_is_escaped` is equivalent to the quantified escaping property.
 
 **Tested, not proven:** the full-slice round trip `html_unescape(html_escape(s)) == s` across arbitrary byte sequences is tested in `tests/library/html_cases.arcp` rather than proven in a single contract.
+
+## geom2d: 2D board geometry in nanometres
+
+Exact integer 2D geometry for PCB and board checks (`i64` nanometres, no floats, no `i128`).
+Coordinates are bounded by `GEOM_COORD_MAX = 1_000_000_000` (1 m; covers a 2 m x 2 m board), and
+gaps by `GEOM_GAP_MAX = 1_000_000_000`. Polygon areas use `GEOM_AREA_COORD_MAX = 100_000_000` (100 mm)
+and at most `GEOM_AREA_MAX_N = 400` vertices so the shoelace sum fits strictly in `i64`.
+
+`geom_isqrt_u64` is a local helper with a `geom_` prefix to avoid name collisions (AP0102) until OPUS's
+`library/number.arcp` is merged.
+
+| Function | What it gives |
+|---|---|
+| `geom_isqrt_u64(n)` | floor integer square root: `r * r <= n < (r + 1) * (r + 1)` |
+| `geom_dist_sq_pp(ax, ay, bx, by)` | exact squared distance `(bx - ax)^2 + (by - ay)^2` |
+| `geom_cross(ox, oy, ax, ay, bx, by)` | cross product `(A - O) x (B - O)` |
+| `geom_dot(ox, oy, ax, ay, bx, by)` | dot product `(A - O) . (B - O)` |
+| `geom_orient(ox, oy, ax, ay, bx, by)` | `1` (CCW), `-1` (CW), or `0` (collinear), proven equal to sign of `geom_cross` |
+| `geom_bbox_seg(s)`, `geom_bbox_points(px, py, n)` | tight bounding box covering segment endpoints or all `n` points |
+| `geom_bbox_contains`, `geom_bbox_overlaps`, `geom_bbox_expand`, `geom_bbox_clear` | bounding-box containment, overlap, padding, and fast broad-phase separation |
+| `geom_on_segment(px, py, ax, ay, bx, by)` | whether `(px, py)` lies on the closed segment from `A` to `B` |
+| `geom_segments_intersect(a, b)` | exact closed-segment intersection test |
+| `geom_clear_point_point(ax, ay, bx, by, gap)` | proven `true` exactly when `dist_sq >= gap^2` |
+| `geom_clear_point_seg(px, py, s, gap)` | exact Euclidean point-to-segment clearance using wide `U128` compare (`cross^2 >= gap^2 * len_sq`) |
+| `geom_clear_seg_seg(a, b, gap)` | exact Euclidean segment-to-segment clearance |
+| `geom_point_in_polygon(px, py, vx, vy, n)` | exact integer ray casting: `1` inside, `0` boundary, `-1` outside |
+| `geom_polygon_area2(vx, vy, n)` | exact twice signed area (shoelace; positive for CCW, negative for CW) |
+| `geom_polygon_area_abs2(vx, vy, n)` | exact twice absolute area |
+| `geom_arc_sagitta_upper(r, chord_len)` | conservative integer upper bound on arc-to-chord sagitta error (nm) |
+| `geom_arc_chord_ok(r, chord_len, max_err)` | whether the chord deviates from the circular arc by at most `max_err` nm |
+
+```arcp file=geom2d.arcp
+use "library/geom2d.arcp";
+
+fn main() {
+  let s1 = Seg2 { ax: 0, ay: 0, bx: 1000, by: 0 };
+  let s2 = Seg2 { ax: 0, ay: 300, bx: 1000, by: 300 };
+  print("clear 300: ", geom_clear_seg_seg(s1, s2, 300), " clear 301: ", geom_clear_seg_seg(s1, s2, 301));
+  let px = [0i64, 1000, 1000, 0];
+  let py = [0i64, 0, 1000, 1000];
+  print("pip: ", geom_point_in_polygon(500, 500, px, py, 4), " area2: ", geom_polygon_area2(px, py, 4));
+  print("sagitta: ", geom_arc_sagitta_upper(1000, 1200));
+}
+```
+
+```text
+clear 300: true clear 301: false
+pip: 1 area2: 2000000
+sagitta: 200
+```
+
+**Proven:** all bounds and overflow freedom, `geom_isqrt_u64` exact floor root, `geom_dist_sq_pp`, `geom_orient` sign equivalence, `geom_bbox_seg` and `geom_bbox_points` containment, `geom_bbox_expand`, `geom_clear_point_point` exact squared-distance equivalence, `geom_polygon_area2` sum bounds, and `geom_arc_sagitta_upper` exact conservative sagitta bound (`(r - err)^2 <= r^2 - h^2 < (r - err + 1)^2`, tight to within 1 nm).
+
+**Tested, not proven:** exact 128-bit reconstruction of `geom_mul_u64` (`hi * 2^64 + lo == a * b`), the interior `cross^2 >= gap^2 * len_sq` equivalence in `geom_clear_point_seg`, full Euclidean equivalence of `geom_clear_seg_seg`, Jordan curve semantics of `geom_point_in_polygon`, and the exact shoelace sum formula of `geom_polygon_area2`. Covered by `tests/library/geom2d_run.arcp`.
+
+## netlist: plain line-based circuit netlists
+
+Models circuits with sub-blocks, components, pins with electrical types, nets, power rails, and connections in caller-supplied parallel arrays. All names are stored as byte ranges `[from..to]` inside the input text `src`.
+
+Line format (blank lines and lines starting with `#` are ignored):
+
+```text
+block <name> <parent|->
+comp <ref> <value> <block|->
+pin <comp> <num> <name> <in|out|bidir|passive|pwr_in|pwr_out|open_col|nc>
+net <name> <none|pwr|gnd>
+conn <net> <comp> <pin_num>
+```
+
+| Function | What it gives |
+|---|---|
+| `netlist_parse(src, from, to, mut b_..., mut c_..., mut p_..., mut n_..., mut k_...)` | parses lines into parallel arrays; returns `NetlistResult` (`err`, `line`, `col`, `pos`, and counts) |
+| `netlist_write(mut out, at, src, b_count, ..., k_count, ...)` | writes the netlist in the same line-based format into `out[at..out.len]` |
+| `nl_find_name(src, q_from, q_to, name_from, name_to, count)` | index of matching name, or `NL_NONE` |
+| `nl_find_pin(p_comp, p_num, p_count, comp_idx, pin_num)` | index of matching `(comp, pin_num)`, or `NL_NONE` |
+| `nl_parse_pin_type(t, from, to)` / `nl_put_pin_type(mut out, at, kind)` | parses / writes electrical pin type words |
+| `nl_parse_rail(t, from, to)` / `nl_put_rail(mut out, at, kind)` | parses / writes power rail words |
+
+Error codes (`NL_*`): `NL_OK` (0), `NL_BAD_SYNTAX` (1), `NL_BAD_PIN_TYPE` (2), `NL_BAD_RAIL` (3), `NL_DUP_BLOCK` (4), `NL_DUP_COMP` (5), `NL_DUP_NET` (6), `NL_DUP_PIN` (7), `NL_UNKNOWN_BLOCK` (8), `NL_UNKNOWN_COMP` (9), `NL_UNKNOWN_NET` (10), `NL_UNKNOWN_PIN` (11), `NL_TOO_MANY_BLOCKS` (12), `NL_TOO_MANY_COMPS` (13), `NL_TOO_MANY_NETS` (14), `NL_TOO_MANY_PINS` (15), `NL_TOO_MANY_CONNS` (16), `NL_OUT_OF_RANGE` (17).
+
+Examples are in `tests/library/netlist_led_run.arcp` (LED with current-limiting resistor) and `tests/library/netlist_555_run.arcp` (NE555 astable blinker with sub-blocks).
+
+**Tested, not proven:** full line-grammar acceptance equivalence and write-then-parse round trip equality across all entries. Proven: all spans stay inside `from..to`, all indices refer to declared entries, counts stay within caller arrays, `r.err == NL_OK` implies `r.pos == to`, `r.line >= 1`, `nl_find_pin` exact match/absence, and `netlist_write` never writes past `out.len`.
+
+## erc: electrical rule checks for netlists
+
+Checks a parsed netlist from `library/netlist.arcp` and writes findings into parallel arrays `f_rule`, `f_sev`, `f_pin`, `f_net`.
+
+| Rule | Severity | Meaning |
+|---|---|---|
+| `ERC_UNCONNECTED` (1) | `ERC_ERR` | non-NC pin connected to 0 nets |
+| `ERC_MULTI_NET` (2) | `ERC_ERR` | pin connected to more than 1 net |
+| `ERC_NC_CONNECTED` (3) | `ERC_ERR` | `nc` pin connected to a net |
+| `ERC_OUT_CONFLICT` (4) | `ERC_ERR` | more than 1 hard driver (`out` or `pwr_out`) on a net |
+| `ERC_NO_PWR_RAIL` (5) | `ERC_ERR` | no net marked `pwr` |
+| `ERC_NO_GND_RAIL` (6) | `ERC_ERR` | no net marked `gnd` |
+| `ERC_PWR_UNDRIVEN` (7) | `ERC_ERR` | a `pwr` or `gnd` rail net has no hard driver (`out` or `pwr_out`) |
+| `ERC_FLOATING_IN` (8) | `ERC_WARN` | an `in` pin has no signal driver (`out`/`pwr_out`/`bidir`/`open_col`/`passive`), or a `pwr_in` pin has no hard driver |
+
+| Function | What it gives |
+|---|---|
+| `erc_check(p_count, p_type, n_count, n_rail, k_count, k_net, k_pin, mut f_rule, mut f_sev, mut f_pin, mut f_net)` | runs rules 1–8; returns `ErcResult` (`count`, `errors`, `warnings`, `truncated`) |
+| `erc_format_finding(...)` | formats `ERROR|WARN <RULE> pin=<comp>.<num>:<name> net=<name>` into `out[at..out.len]` |
+| `erc_has_rail(n_rail, n_count, rail)` | whether any net has the given rail kind |
+| `erc_pin_conn_count(k_pin, k_count, pin)` | number of connections for `pin` |
+| `erc_pin_first_conn(k_pin, k_count, pin)` | first connection index for `pin`, or `ERC_NONE` |
+| `erc_net_hard_drivers(...)` / `erc_net_sig_drivers(...)` | counts hard or signal drivers on a net |
+
+**Tested, not proven:** full equivalence between every emitted finding and the exact rule condition across all pin/net/connection combinations (indirect `p_type[k_pin[i]]` indexing inside `forall` is not supported in contracts today). Proven: valid rule codes `1..8`, exact rule-to-severity mapping (`ERC_FLOATING_IN` ↔ `ERC_WARN`), valid pin/net indices or `ERC_NONE`, `errors + warnings == count`, `truncated implies count == f_rule.len`, `erc_has_rail` absence, `erc_pin_first_conn` exactness, and formatting bounds.
+
+## dc: exact rational DC operating-point solver
+
+Solves DC operating points of resistive circuits (resistors, independent voltage sources, independent current sources)
+using Modified Nodal Analysis (MNA) over exact `i64`/`i64` rationals (`Rat`, invariant `den > 0`).
+Node `0` is ground (`0 V`); unknown node voltages are `1..n_nodes`. Dimension is `dim = (n_nodes - 1) + n_vsources` (`<= DC_MAX_DIM = 32`).
+
+| Function | What it gives |
+|---|---|
+| `rat_zero()`, `rat_one()`, `rat_norm(num, den)` | rational constructors; `rat_norm` reduces by `gcd` with `den > 0` |
+| `rat_neg`, `rat_abs`, `rat_add`, `rat_sub`, `rat_mul`, `rat_div`, `rat_cmp` | exact rational arithmetic returning `RatRes` / `CmpRes` with proven overflow checks |
+| `dc_build_mna(...)` | stamps `DC_RESISTOR` (`0`), `DC_VSOURCE` (`1`), `DC_ISOURCE` (`2`) into flat MNA arrays; returns `DC_OK`, `DC_INVALID`, or `DC_OVERFLOW` |
+| `dc_solve_linear(dim, mut a_num, mut a_den, mut rhs_num, mut rhs_den, mut x_num, mut x_den)` | exact Gaussian elimination with non-zero pivot search; returns `DC_OK`, `DC_SINGULAR`, or `DC_OVERFLOW` |
+| `dc_node_voltage(node, n_nodes, dim, x_num, x_den)` | voltage at `node` (`0/1` for ground) |
+| `dc_resistor_current(v1, v2, r)` | `(v1 - v2) / r` |
+| `dc_branch_power(v1, v2, current)` | `(v1 - v2) * current` |
+| `dc_check_power_rating(power, max_power)` | `0` within rating, `1` over rating, `2` overflow |
+| `dc_kcl_residual(...)` | exact sum of currents leaving a node (equals `0/1` for an exact solution) |
+| `dc_verify_ax_eq_rhs(dim, a_num, a_den, rhs_num, rhs_den, x_num, x_den, mut res_num, mut res_den)` | verifies `A * x == rhs` on the original MNA matrix; proven `DC_OK` implies every row residual is `0/1` |
+
+**Tested, not proven:** that `dc_solve_linear`'s output vector satisfies `A * x == rhs` (Kirchhoff's current law at every node) for arbitrary `dim`, because expressing nested sums over matrix products is not supported in contracts yet. Proven: termination, array bounds, zero-denominator safety, overflow checks on every `i64` operation (`i64_mul_chk` uses the proven bound `[-3037000499, 3037000499]`), and `den > 0` on every rational. `dc_kcl_residual` checks KCL exactly at run time.
+
+## board, drc, gerber, excellon, kicad: printed circuit boards for manufacturing
+
+Integer-unit PCB model and manufacturing writers. All lengths and coordinates use `i64` nanometres (`1 mm = 1_000_000 nm`, `1 mil = 25_400 nm`) bounded to `[-1_000_000_000, 1_000_000_000]` (±1 m) so differences never overflow `i64`.
+
+### `library/board.arcp`
+
+Structs: `PointNm`, `Footprint`, `Pad`, `Trace`, `Via`, `Zone`, `BoardBox`. Structs placed in arrays carry no struct `invariant` (AP0112); use the one-line predicates `valid_coord`, `valid_size`, `valid_point`, `valid_pad`, `valid_trace`, `valid_via` in contracts.
+
+Constants: layers (`LAYER_F_CU`, `LAYER_B_CU`, `LAYER_IN1_CU`, `LAYER_IN2_CU`, `LAYER_F_SILK`, `LAYER_B_SILK`, `LAYER_F_MASK`, `LAYER_B_MASK`, `LAYER_EDGE_CUTS`), pad shapes (`PAD_CIRCLE`, `PAD_RECT`, `PAD_OVAL`, `PAD_ROUNDRECT`), layer masks (`MASK_F_CU`, `MASK_B_CU`, `MASK_ALL_CU`), `NET_NONE`.
+
+Functions: `is_copper_layer`, `pad_on_layer`, `masks_share_layer`, `via_on_layer`, `coord_diff`, `coord_min`, `coord_max`, `half_ceil`, `outline_bbox`, `point_in_bbox`, `point_on_bbox_pad`, `aabb_gap`, `board_add_trace`, `board_add_pad`, `board_add_via`.
+
+### `library/drc.arcp`
+
+Design rule checker emitting `DrcFinding { rule, item_a, item_b, x, y, actual, limit }` against `DrcRules`. Every finding names the rule code (`DRC_RULE_*`), item indices, coordinates in nm, actual measurement, and rule limit. Format findings with `put_drc_finding`.
+
+Checks: `drc_check_trace_widths`, `drc_check_drills` (min/max drill + via annular ring), `drc_check_pads_inside`, `drc_check_pad_pad_clearance`, `drc_check_via_via_clearance`, `drc_check_pad_via_clearance`, `drc_check_trace_pad_clearance`, `drc_check_unrouted_nets`, and `drc_run_all`.
+
+**Tested, not proven / future integration:** Clearance checks currently use conservative axis-aligned bounding boxes; exact Euclidean segment/arc clearance will plug into `library/geom2d.arcp` (AP25) when merged. `drc_check_unrouted_nets` checks that every net on 2+ pads has at least one trace; full graph connectivity will plug into `library/netlist.arcp` (AP26). Proven: array bounds, termination, no overflow, and finding buffer bounds.
+
+### `library/gerber.arcp`
+
+Gerber RS-274X / X2 writer using `%FSLAX46Y46*%` and `%MOMM*%`, so 1 coordinate unit equals 1 nanometre (1e-6 mm). Functions: `put_gerber_header`, `put_gerber_aperture_circle`, `put_gerber_aperture_rect`, `put_gerber_aperture_oval`, `put_gerber_select_aperture`, `put_gerber_flash`, `put_gerber_move`, `put_gerber_draw`, `put_gerber_region_start`, `put_gerber_region_end`, `put_gerber_region`, `put_gerber_end`.
+
+### `library/excellon.arcp`
+
+Excellon metric drill file writer (`M48`, `METRIC,TZ`, decimal mm from nm). Functions: `put_excellon_header`, `put_excellon_tool_def`, `put_excellon_body_start`, `put_excellon_tool_select`, `put_excellon_hit`, `put_excellon_end`.
+
+### `library/kicad.arcp`
+
+KiCad `.kicad_pcb` S-expression writer and reader helpers: `put_kicad_layer_name`, `put_kicad_pad_shape_name`, `put_kicad_header`, `put_kicad_net`, `put_kicad_outline`, `put_kicad_trace`, `put_kicad_via`, `put_kicad_pad`, `put_kicad_end`, `kicad_next_token`, `kicad_read_version`.
+
+**Independent verification:** No independent Gerber/KiCad parser (`gerbv`, `kicad-cli`, `pcbnew`, `gerbonara`, `pcb_tools`) was installed when these libraries were authored, so generated Gerber/Excellon output was not verified by an external parser.

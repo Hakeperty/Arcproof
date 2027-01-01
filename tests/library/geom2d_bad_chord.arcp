@@ -1,0 +1,6 @@
+// expect: refused AP0302
+use "library/geom2d.arcp";
+
+fn main() {
+  print(geom_arc_sagitta_upper(100, 201));
+}

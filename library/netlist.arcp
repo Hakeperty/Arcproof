@@ -1,0 +1,652 @@
+// Plain line-based netlist model, parser, and writer.
+// Supports sub-blocks, components, pins with electrical types, nets, power rails, and connections.
+// All names are stored as byte ranges `[from..to]` into the source text `src`.
+// Proven: all returned spans lie inside `from..to`; all indices refer to declared entries;
+// all counts stay inside the caller's arrays; writers never write past `out.len`.
+// Tested, not proven: full grammar acceptance equivalence and write-then-parse round trip.
+use "text.arcp";
+use "read.arcp";
+use "write.arcp";
+
+// Electrical pin types.
+const PIN_INPUT: u8 = 0;
+const PIN_OUTPUT: u8 = 1;
+const PIN_BIDIR: u8 = 2;
+const PIN_PASSIVE: u8 = 3;
+const PIN_PWR_IN: u8 = 4;
+const PIN_PWR_OUT: u8 = 5;
+const PIN_OPEN_COL: u8 = 6;
+const PIN_NO_CONNECT: u8 = 7;
+
+// Power rail kinds.
+const RAIL_NONE: u8 = 0;
+const RAIL_PWR: u8 = 1;
+const RAIL_GND: u8 = 2;
+
+// Sentinel for "no parent block" or "not found".
+const NL_NONE: u64 = 18446744073709551615;
+
+// Parse result codes.
+const NL_OK: u8 = 0;
+const NL_BAD_SYNTAX: u8 = 1;
+const NL_BAD_PIN_TYPE: u8 = 2;
+const NL_BAD_RAIL: u8 = 3;
+const NL_DUP_BLOCK: u8 = 4;
+const NL_DUP_COMP: u8 = 5;
+const NL_DUP_NET: u8 = 6;
+const NL_DUP_PIN: u8 = 7;
+const NL_UNKNOWN_BLOCK: u8 = 8;
+const NL_UNKNOWN_COMP: u8 = 9;
+const NL_UNKNOWN_NET: u8 = 10;
+const NL_UNKNOWN_PIN: u8 = 11;
+const NL_TOO_MANY_BLOCKS: u8 = 12;
+const NL_TOO_MANY_COMPS: u8 = 13;
+const NL_TOO_MANY_NETS: u8 = 14;
+const NL_TOO_MANY_PINS: u8 = 15;
+const NL_TOO_MANY_CONNS: u8 = 16;
+const NL_OUT_OF_RANGE: u8 = 17;
+
+struct NetlistToken {
+  from: u64,
+  to: u64,
+  ok: bool,
+}
+
+struct NetlistResult {
+  err: u8,
+  line: u64,
+  col: u64,
+  pos: u64,
+  b_count: u64,
+  c_count: u64,
+  p_count: u64,
+  n_count: u64,
+  k_count: u64,
+}
+
+struct NetlistPinType {
+  kind: u8,
+  ok: bool,
+}
+
+struct NetlistRail {
+  kind: u8,
+  ok: bool,
+}
+
+struct NetlistU64 {
+  val: u64,
+  ok: bool,
+}
+
+// Is `c` a horizontal space or tab?
+fn nl_is_hspace(c: u8) -> (r: bool) = c == 32 or c == 9;
+
+// Skip spaces and tabs (not newlines).
+fn nl_skip_hspace(t: [u8], from: u64, to: u64) -> (r: u64)
+  requires from <= to and to <= t.len
+  ensures from <= r and r <= to
+  ensures forall i in from..r: t[i] == 32 or t[i] == 9
+  ensures r < to implies not nl_is_hspace(t[r])
+{
+  let mut k = from;
+  while k < to and nl_is_hspace(t[k])
+    invariant from <= k and k <= to
+    invariant forall i in from..k: t[i] == 32 or t[i] == 9
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return k;
+}
+
+// Read the next space-separated token in `t[from..to]`.
+fn nl_next_token(t: [u8], from: u64, to: u64) -> (r: NetlistToken)
+  requires from <= to and to <= t.len
+  ensures from <= r.from and r.from <= r.to and r.to <= to
+  ensures r.ok implies r.from < r.to
+{
+  let s = nl_skip_hspace(t, from, to);
+  if s >= to {
+    return NetlistToken { from: to, to: to, ok: false };
+  }
+  let mut k = s;
+  while k < to and not nl_is_hspace(t[k])
+    invariant s <= k and k <= to
+    decreases to - k
+  {
+    k = k + 1;
+  }
+  return NetlistToken { from: s, to: k, ok: k > s };
+}
+
+// Are two slices of `t` byte-for-byte equal?
+fn nl_same_slice(t: [u8], a_from: u64, a_to: u64, b_from: u64, b_to: u64) -> (r: bool)
+  requires a_from <= a_to and a_to <= t.len
+  requires b_from <= b_to and b_to <= t.len
+  ensures r == (a_to - a_from == b_to - b_from and forall i in 0..a_to - a_from: t[a_from + i] == t[b_from + i])
+{
+  let n = a_to - a_from;
+  if b_to - b_from != n { return false; }
+  return same_part(t, a_from, t, b_from, n);
+}
+
+// Parse an electrical pin type word.
+fn nl_parse_pin_type(t: [u8], from: u64, to: u64) -> (r: NetlistPinType)
+  requires from <= to and to <= t.len
+  ensures r.ok implies r.kind <= PIN_NO_CONNECT
+{
+  if is_word(t, from, to, "in") { return NetlistPinType { kind: PIN_INPUT, ok: true }; }
+  if is_word(t, from, to, "out") { return NetlistPinType { kind: PIN_OUTPUT, ok: true }; }
+  if is_word(t, from, to, "bidir") { return NetlistPinType { kind: PIN_BIDIR, ok: true }; }
+  if is_word(t, from, to, "passive") { return NetlistPinType { kind: PIN_PASSIVE, ok: true }; }
+  if is_word(t, from, to, "pwr_in") { return NetlistPinType { kind: PIN_PWR_IN, ok: true }; }
+  if is_word(t, from, to, "pwr_out") { return NetlistPinType { kind: PIN_PWR_OUT, ok: true }; }
+  if is_word(t, from, to, "open_col") { return NetlistPinType { kind: PIN_OPEN_COL, ok: true }; }
+  if is_word(t, from, to, "nc") { return NetlistPinType { kind: PIN_NO_CONNECT, ok: true }; }
+  return NetlistPinType { kind: 0, ok: false };
+}
+
+// Parse a power rail kind word.
+fn nl_parse_rail(t: [u8], from: u64, to: u64) -> (r: NetlistRail)
+  requires from <= to and to <= t.len
+  ensures r.ok implies r.kind <= RAIL_GND
+{
+  if is_word(t, from, to, "none") { return NetlistRail { kind: RAIL_NONE, ok: true }; }
+  if is_word(t, from, to, "pwr") { return NetlistRail { kind: RAIL_PWR, ok: true }; }
+  if is_word(t, from, to, "gnd") { return NetlistRail { kind: RAIL_GND, ok: true }; }
+  return NetlistRail { kind: 0, ok: false };
+}
+
+// Parse an unsigned decimal integer in `t[from..to]`.
+fn nl_parse_u64(t: [u8], from: u64, to: u64) -> (r: NetlistU64)
+  requires from <= to and to <= t.len
+{
+  if from == to or to - from > 20 { return NetlistU64 { val: 0, ok: false }; }
+  if digits_end(t, from, to) != to { return NetlistU64 { val: 0, ok: false }; }
+  let mut v = [0u64; 22];
+  v[0] = 0;
+  let m = read_digits(t, from, to, 18446744073709551615, mut v, 0);
+  if m < to - from { return NetlistU64 { val: 0, ok: false }; }
+  return NetlistU64 { val: v[m], ok: true };
+}
+
+// Find a name in parallel `[name_from, name_to]` arrays. Returns `NL_NONE` when absent.
+fn nl_find_name(
+  src: [u8],
+  q_from: u64,
+  q_to: u64,
+  name_from: [u64],
+  name_to: [u64],
+  count: u64,
+) -> (r: u64)
+  requires q_from <= q_to and q_to <= src.len
+  requires name_from.len == name_to.len and count <= name_from.len
+  requires forall i in 0..count: name_from[i] <= name_to[i] and name_to[i] <= src.len
+  ensures r == NL_NONE or r < count
+{
+  let mut k: u64 = 0;
+  while k < count
+    invariant k <= count
+    decreases count - k
+  {
+    if nl_same_slice(src, q_from, q_to, name_from[k], name_to[k]) {
+      return k;
+    }
+    k = k + 1;
+  }
+  return NL_NONE;
+}
+
+// Find a pin by `(comp_idx, pin_num)`. Returns `NL_NONE` when absent.
+fn nl_find_pin(
+  p_comp: [u64],
+  p_num: [u64],
+  p_count: u64,
+  comp_idx: u64,
+  pin_num: u64,
+) -> (r: u64)
+  requires p_comp.len == p_num.len and p_count <= p_comp.len
+  ensures r == NL_NONE or (r < p_count and p_comp[r] == comp_idx and p_num[r] == pin_num)
+  ensures r == NL_NONE implies forall i in 0..p_count: not (p_comp[i] == comp_idx and p_num[i] == pin_num)
+{
+  let mut k: u64 = 0;
+  while k < p_count
+    invariant k <= p_count
+    invariant forall i in 0..k: not (p_comp[i] == comp_idx and p_num[i] == pin_num)
+    decreases p_count - k
+  {
+    if p_comp[k] == comp_idx and p_num[k] == pin_num {
+      return k;
+    }
+    k = k + 1;
+  }
+  return NL_NONE;
+}
+
+// Parse a netlist in `src[from..to]` into caller-supplied parallel arrays.
+// Lines starting with `#` (after optional spaces) and blank lines are ignored.
+// Format:
+//   block <name> <parent|->
+//   comp <ref> <value> <block|->
+//   pin <comp> <num> <name> <type>
+//   net <name> <none|pwr|gnd>
+//   conn <net> <comp> <pin_num>
+fn netlist_parse(
+  src: [u8],
+  from: u64,
+  to: u64,
+  mut b_from: [u64],
+  mut b_to: [u64],
+  mut b_parent: [u64],
+  mut c_ref_from: [u64],
+  mut c_ref_to: [u64],
+  mut c_val_from: [u64],
+  mut c_val_to: [u64],
+  mut c_block: [u64],
+  mut p_comp: [u64],
+  mut p_num: [u64],
+  mut p_name_from: [u64],
+  mut p_name_to: [u64],
+  mut p_type: [u8],
+  mut n_from: [u64],
+  mut n_to: [u64],
+  mut n_rail: [u8],
+  mut k_net: [u64],
+  mut k_pin: [u64],
+) -> (r: NetlistResult)
+  requires from <= to and to <= src.len
+  requires b_from.len == b_to.len and b_from.len == b_parent.len
+  requires c_ref_from.len == c_ref_to.len and c_ref_from.len == c_val_from.len
+  requires c_ref_from.len == c_val_to.len and c_ref_from.len == c_block.len
+  requires p_comp.len == p_num.len and p_comp.len == p_name_from.len
+  requires p_comp.len == p_name_to.len and p_comp.len == p_type.len
+  requires n_from.len == n_to.len and n_from.len == n_rail.len
+  requires k_net.len == k_pin.len
+  ensures r.b_count <= b_from.len
+  ensures r.c_count <= c_ref_from.len
+  ensures r.p_count <= p_comp.len
+  ensures r.n_count <= n_from.len
+  ensures r.k_count <= k_net.len
+  ensures r.err <= NL_OUT_OF_RANGE and r.line >= 1
+  ensures r.err == NL_OK implies r.pos == to
+  ensures from <= r.pos and r.pos <= to
+  ensures forall i in 0..r.b_count: from <= b_from[i] and b_from[i] <= b_to[i] and b_to[i] <= to
+  ensures forall i in 0..r.b_count: b_parent[i] == NL_NONE or b_parent[i] < r.b_count
+  ensures forall i in 0..r.c_count: from <= c_ref_from[i] and c_ref_from[i] <= c_ref_to[i] and c_ref_to[i] <= to
+  ensures forall i in 0..r.c_count: from <= c_val_from[i] and c_val_from[i] <= c_val_to[i] and c_val_to[i] <= to
+  ensures forall i in 0..r.c_count: c_block[i] == NL_NONE or c_block[i] < r.b_count
+  ensures forall i in 0..r.p_count: p_comp[i] < r.c_count
+  ensures forall i in 0..r.p_count: from <= p_name_from[i] and p_name_from[i] <= p_name_to[i] and p_name_to[i] <= to
+  ensures forall i in 0..r.p_count: p_type[i] <= PIN_NO_CONNECT
+  ensures forall i in 0..r.n_count: from <= n_from[i] and n_from[i] <= n_to[i] and n_to[i] <= to
+  ensures forall i in 0..r.n_count: n_rail[i] <= RAIL_GND
+  ensures forall i in 0..r.k_count: k_net[i] < r.n_count and k_pin[i] < r.p_count
+{
+  let mut bc: u64 = 0;
+  let mut cc: u64 = 0;
+  let mut pc: u64 = 0;
+  let mut nc: u64 = 0;
+  let mut kc: u64 = 0;
+  let mut pos: u64 = from;
+  let mut line_no: u64 = 1;
+
+  while pos < to
+    invariant from <= pos and pos <= to
+    invariant 1 <= line_no and line_no <= 1 + (pos - from)
+    invariant bc <= b_from.len and cc <= c_ref_from.len and pc <= p_comp.len
+    invariant nc <= n_from.len and kc <= k_net.len
+    invariant forall i in 0..bc: from <= b_from[i] and b_from[i] <= b_to[i] and b_to[i] <= to
+    invariant forall i in 0..bc: b_parent[i] == NL_NONE or b_parent[i] < bc
+    invariant forall i in 0..cc: from <= c_ref_from[i] and c_ref_from[i] <= c_ref_to[i] and c_ref_to[i] <= to
+    invariant forall i in 0..cc: from <= c_val_from[i] and c_val_from[i] <= c_val_to[i] and c_val_to[i] <= to
+    invariant forall i in 0..cc: c_block[i] == NL_NONE or c_block[i] < bc
+    invariant forall i in 0..pc: p_comp[i] < cc
+    invariant forall i in 0..pc: from <= p_name_from[i] and p_name_from[i] <= p_name_to[i] and p_name_to[i] <= to
+    invariant forall i in 0..pc: p_type[i] <= PIN_NO_CONNECT
+    invariant forall i in 0..nc: from <= n_from[i] and n_from[i] <= n_to[i] and n_to[i] <= to
+    invariant forall i in 0..nc: n_rail[i] <= RAIL_GND
+    invariant forall i in 0..kc: k_net[i] < nc and k_pin[i] < pc
+    decreases to - pos
+  {
+    let raw_end = find_byte(src, pos, to, 10);
+    let mut line_end = raw_end;
+    if line_end > pos and src[line_end - 1] == 13 {
+      line_end = line_end - 1;
+    }
+    let first_ns = nl_skip_hspace(src, pos, line_end);
+    if first_ns < line_end and src[first_ns] != 35 {
+      let kw = nl_next_token(src, first_ns, line_end);
+      if not kw.ok {
+        return NetlistResult { err: NL_BAD_SYNTAX, line: line_no, col: (first_ns - pos) + 1, pos: first_ns, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+      }
+
+      if is_word(src, kw.from, kw.to, "block") {
+        let t1 = nl_next_token(src, kw.to, line_end);
+        let t2 = nl_next_token(src, t1.to, line_end);
+        let t3 = nl_next_token(src, t2.to, line_end);
+        if not t1.ok or not t2.ok or t3.ok {
+          return NetlistResult { err: NL_BAD_SYNTAX, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let dup = nl_find_name(src, t1.from, t1.to, b_from, b_to, bc);
+        if dup != NL_NONE {
+          return NetlistResult { err: NL_DUP_BLOCK, line: line_no, col: (t1.from - pos) + 1, pos: t1.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let mut parent = NL_NONE;
+        if not is_word(src, t2.from, t2.to, "-") {
+          parent = nl_find_name(src, t2.from, t2.to, b_from, b_to, bc);
+          if parent == NL_NONE {
+            return NetlistResult { err: NL_UNKNOWN_BLOCK, line: line_no, col: (t2.from - pos) + 1, pos: t2.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+          }
+        }
+        if bc >= b_from.len {
+          return NetlistResult { err: NL_TOO_MANY_BLOCKS, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        b_from[bc] = t1.from;
+        b_to[bc] = t1.to;
+        b_parent[bc] = parent;
+        bc = bc + 1;
+      } else if is_word(src, kw.from, kw.to, "comp") {
+        let t1 = nl_next_token(src, kw.to, line_end);
+        let t2 = nl_next_token(src, t1.to, line_end);
+        let t3 = nl_next_token(src, t2.to, line_end);
+        let t4 = nl_next_token(src, t3.to, line_end);
+        if not t1.ok or not t2.ok or not t3.ok or t4.ok {
+          return NetlistResult { err: NL_BAD_SYNTAX, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let dup = nl_find_name(src, t1.from, t1.to, c_ref_from, c_ref_to, cc);
+        if dup != NL_NONE {
+          return NetlistResult { err: NL_DUP_COMP, line: line_no, col: (t1.from - pos) + 1, pos: t1.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let mut blk = NL_NONE;
+        if not is_word(src, t3.from, t3.to, "-") {
+          blk = nl_find_name(src, t3.from, t3.to, b_from, b_to, bc);
+          if blk == NL_NONE {
+            return NetlistResult { err: NL_UNKNOWN_BLOCK, line: line_no, col: (t3.from - pos) + 1, pos: t3.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+          }
+        }
+        if cc >= c_ref_from.len {
+          return NetlistResult { err: NL_TOO_MANY_COMPS, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        c_ref_from[cc] = t1.from;
+        c_ref_to[cc] = t1.to;
+        c_val_from[cc] = t2.from;
+        c_val_to[cc] = t2.to;
+        c_block[cc] = blk;
+        cc = cc + 1;
+      } else if is_word(src, kw.from, kw.to, "pin") {
+        let t1 = nl_next_token(src, kw.to, line_end);
+        let t2 = nl_next_token(src, t1.to, line_end);
+        let t3 = nl_next_token(src, t2.to, line_end);
+        let t4 = nl_next_token(src, t3.to, line_end);
+        let t5 = nl_next_token(src, t4.to, line_end);
+        if not t1.ok or not t2.ok or not t3.ok or not t4.ok or t5.ok {
+          return NetlistResult { err: NL_BAD_SYNTAX, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let cidx = nl_find_name(src, t1.from, t1.to, c_ref_from, c_ref_to, cc);
+        if cidx == NL_NONE {
+          return NetlistResult { err: NL_UNKNOWN_COMP, line: line_no, col: (t1.from - pos) + 1, pos: t1.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let pnum = nl_parse_u64(src, t2.from, t2.to);
+        if not pnum.ok {
+          return NetlistResult { err: NL_OUT_OF_RANGE, line: line_no, col: (t2.from - pos) + 1, pos: t2.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let pt = nl_parse_pin_type(src, t4.from, t4.to);
+        if not pt.ok {
+          return NetlistResult { err: NL_BAD_PIN_TYPE, line: line_no, col: (t4.from - pos) + 1, pos: t4.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let dup = nl_find_pin(p_comp, p_num, pc, cidx, pnum.val);
+        if dup != NL_NONE {
+          return NetlistResult { err: NL_DUP_PIN, line: line_no, col: (t2.from - pos) + 1, pos: t2.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        if pc >= p_comp.len {
+          return NetlistResult { err: NL_TOO_MANY_PINS, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        p_comp[pc] = cidx;
+        p_num[pc] = pnum.val;
+        p_name_from[pc] = t3.from;
+        p_name_to[pc] = t3.to;
+        p_type[pc] = pt.kind;
+        pc = pc + 1;
+      } else if is_word(src, kw.from, kw.to, "net") {
+        let t1 = nl_next_token(src, kw.to, line_end);
+        let t2 = nl_next_token(src, t1.to, line_end);
+        let t3 = nl_next_token(src, t2.to, line_end);
+        if not t1.ok or not t2.ok or t3.ok {
+          return NetlistResult { err: NL_BAD_SYNTAX, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let dup = nl_find_name(src, t1.from, t1.to, n_from, n_to, nc);
+        if dup != NL_NONE {
+          return NetlistResult { err: NL_DUP_NET, line: line_no, col: (t1.from - pos) + 1, pos: t1.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let rl = nl_parse_rail(src, t2.from, t2.to);
+        if not rl.ok {
+          return NetlistResult { err: NL_BAD_RAIL, line: line_no, col: (t2.from - pos) + 1, pos: t2.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        if nc >= n_from.len {
+          return NetlistResult { err: NL_TOO_MANY_NETS, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        n_from[nc] = t1.from;
+        n_to[nc] = t1.to;
+        n_rail[nc] = rl.kind;
+        nc = nc + 1;
+      } else if is_word(src, kw.from, kw.to, "conn") {
+        let t1 = nl_next_token(src, kw.to, line_end);
+        let t2 = nl_next_token(src, t1.to, line_end);
+        let t3 = nl_next_token(src, t2.to, line_end);
+        let t4 = nl_next_token(src, t3.to, line_end);
+        if not t1.ok or not t2.ok or not t3.ok or t4.ok {
+          return NetlistResult { err: NL_BAD_SYNTAX, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let nidx = nl_find_name(src, t1.from, t1.to, n_from, n_to, nc);
+        if nidx == NL_NONE {
+          return NetlistResult { err: NL_UNKNOWN_NET, line: line_no, col: (t1.from - pos) + 1, pos: t1.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let cidx = nl_find_name(src, t2.from, t2.to, c_ref_from, c_ref_to, cc);
+        if cidx == NL_NONE {
+          return NetlistResult { err: NL_UNKNOWN_COMP, line: line_no, col: (t2.from - pos) + 1, pos: t2.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let pnum = nl_parse_u64(src, t3.from, t3.to);
+        if not pnum.ok {
+          return NetlistResult { err: NL_OUT_OF_RANGE, line: line_no, col: (t3.from - pos) + 1, pos: t3.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        let pidx = nl_find_pin(p_comp, p_num, pc, cidx, pnum.val);
+        if pidx == NL_NONE {
+          return NetlistResult { err: NL_UNKNOWN_PIN, line: line_no, col: (t3.from - pos) + 1, pos: t3.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        if kc >= k_net.len {
+          return NetlistResult { err: NL_TOO_MANY_CONNS, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+        }
+        k_net[kc] = nidx;
+        k_pin[kc] = pidx;
+        kc = kc + 1;
+      } else {
+        return NetlistResult { err: NL_BAD_SYNTAX, line: line_no, col: (kw.from - pos) + 1, pos: kw.from, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+      }
+    }
+    if raw_end < to {
+      pos = raw_end + 1;
+    } else {
+      pos = to;
+    }
+    line_no = line_no + 1;
+  }
+
+  return NetlistResult { err: NL_OK, line: line_no, col: 1, pos: pos, b_count: bc, c_count: cc, p_count: pc, n_count: nc, k_count: kc };
+}
+
+// Write the word for a pin electrical type.
+fn nl_put_pin_type(mut out: [u8], at: u64, kind: u8) -> (end: u64)
+  requires at <= out.len and kind <= PIN_NO_CONNECT
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+{
+  if kind == PIN_INPUT { return put_text(mut out, at, "in"); }
+  if kind == PIN_OUTPUT { return put_text(mut out, at, "out"); }
+  if kind == PIN_BIDIR { return put_text(mut out, at, "bidir"); }
+  if kind == PIN_PASSIVE { return put_text(mut out, at, "passive"); }
+  if kind == PIN_PWR_IN { return put_text(mut out, at, "pwr_in"); }
+  if kind == PIN_PWR_OUT { return put_text(mut out, at, "pwr_out"); }
+  if kind == PIN_OPEN_COL { return put_text(mut out, at, "open_col"); }
+  return put_text(mut out, at, "nc");
+}
+
+// Write the word for a rail kind.
+fn nl_put_rail(mut out: [u8], at: u64, kind: u8) -> (end: u64)
+  requires at <= out.len and kind <= RAIL_GND
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+{
+  if kind == RAIL_NONE { return put_text(mut out, at, "none"); }
+  if kind == RAIL_PWR { return put_text(mut out, at, "pwr"); }
+  return put_text(mut out, at, "gnd");
+}
+
+// Write a netlist in the plain line-based format into `out[at..out.len]`.
+// Returns the end position. When `end < out.len` the full text fit (unless `out` was filled exactly on the last newline).
+fn netlist_write(
+  mut out: [u8],
+  at: u64,
+  src: [u8],
+  b_count: u64,
+  b_from: [u64],
+  b_to: [u64],
+  b_parent: [u64],
+  c_count: u64,
+  c_ref_from: [u64],
+  c_ref_to: [u64],
+  c_val_from: [u64],
+  c_val_to: [u64],
+  c_block: [u64],
+  p_count: u64,
+  p_comp: [u64],
+  p_num: [u64],
+  p_name_from: [u64],
+  p_name_to: [u64],
+  p_type: [u8],
+  n_count: u64,
+  n_from: [u64],
+  n_to: [u64],
+  n_rail: [u8],
+  k_count: u64,
+  k_net: [u64],
+  k_pin: [u64],
+) -> (end: u64)
+  requires at <= out.len
+  requires b_from.len == b_to.len and b_from.len == b_parent.len and b_count <= b_from.len
+  requires c_ref_from.len == c_ref_to.len and c_ref_from.len == c_val_from.len
+  requires c_ref_from.len == c_val_to.len and c_ref_from.len == c_block.len and c_count <= c_ref_from.len
+  requires p_comp.len == p_num.len and p_comp.len == p_name_from.len
+  requires p_comp.len == p_name_to.len and p_comp.len == p_type.len and p_count <= p_comp.len
+  requires n_from.len == n_to.len and n_from.len == n_rail.len and n_count <= n_from.len
+  requires k_net.len == k_pin.len and k_count <= k_net.len
+  requires forall i in 0..b_count: b_from[i] <= b_to[i] and b_to[i] <= src.len
+  requires forall i in 0..b_count: b_parent[i] == NL_NONE or b_parent[i] < b_count
+  requires forall i in 0..c_count: c_ref_from[i] <= c_ref_to[i] and c_ref_to[i] <= src.len
+  requires forall i in 0..c_count: c_val_from[i] <= c_val_to[i] and c_val_to[i] <= src.len
+  requires forall i in 0..c_count: c_block[i] == NL_NONE or c_block[i] < b_count
+  requires forall i in 0..p_count: p_comp[i] < c_count
+  requires forall i in 0..p_count: p_name_from[i] <= p_name_to[i] and p_name_to[i] <= src.len
+  requires forall i in 0..p_count: p_type[i] <= PIN_NO_CONNECT
+  requires forall i in 0..n_count: n_from[i] <= n_to[i] and n_to[i] <= src.len
+  requires forall i in 0..n_count: n_rail[i] <= RAIL_GND
+  requires forall i in 0..k_count: k_net[i] < n_count and k_pin[i] < p_count
+  ensures at <= end and end <= out.len
+  ensures forall i in 0..at: out[i] == old(out)[i]
+{
+  let mut e = at;
+  let mut i: u64 = 0;
+
+  while i < b_count
+    invariant i <= b_count and at <= e and e <= out.len
+    invariant forall j in 0..at: out[j] == old(out)[j]
+    decreases b_count - i
+  {
+    e = put_text(mut out, e, "block ");
+    e = put_part(mut out, e, src, b_from[i], b_to[i]);
+    e = put_byte(mut out, e, 32);
+    let par = b_parent[i];
+    if par == NL_NONE {
+      e = put_byte(mut out, e, 45);
+    } else {
+      e = put_part(mut out, e, src, b_from[par], b_to[par]);
+    }
+    e = put_byte(mut out, e, 10);
+    i = i + 1;
+  }
+
+  i = 0;
+  while i < c_count
+    invariant i <= c_count and at <= e and e <= out.len
+    invariant forall j in 0..at: out[j] == old(out)[j]
+    decreases c_count - i
+  {
+    e = put_text(mut out, e, "comp ");
+    e = put_part(mut out, e, src, c_ref_from[i], c_ref_to[i]);
+    e = put_byte(mut out, e, 32);
+    e = put_part(mut out, e, src, c_val_from[i], c_val_to[i]);
+    e = put_byte(mut out, e, 32);
+    let blk = c_block[i];
+    if blk == NL_NONE {
+      e = put_byte(mut out, e, 45);
+    } else {
+      e = put_part(mut out, e, src, b_from[blk], b_to[blk]);
+    }
+    e = put_byte(mut out, e, 10);
+    i = i + 1;
+  }
+
+  i = 0;
+  while i < p_count
+    invariant i <= p_count and at <= e and e <= out.len
+    invariant forall j in 0..at: out[j] == old(out)[j]
+    decreases p_count - i
+  {
+    let ci = p_comp[i];
+    e = put_text(mut out, e, "pin ");
+    e = put_part(mut out, e, src, c_ref_from[ci], c_ref_to[ci]);
+    e = put_byte(mut out, e, 32);
+    e = put_least(mut out, e, p_num[i], 1);
+    e = put_byte(mut out, e, 32);
+    e = put_part(mut out, e, src, p_name_from[i], p_name_to[i]);
+    e = put_byte(mut out, e, 32);
+    e = nl_put_pin_type(mut out, e, p_type[i]);
+    e = put_byte(mut out, e, 10);
+    i = i + 1;
+  }
+
+  i = 0;
+  while i < n_count
+    invariant i <= n_count and at <= e and e <= out.len
+    invariant forall j in 0..at: out[j] == old(out)[j]
+    decreases n_count - i
+  {
+    e = put_text(mut out, e, "net ");
+    e = put_part(mut out, e, src, n_from[i], n_to[i]);
+    e = put_byte(mut out, e, 32);
+    e = nl_put_rail(mut out, e, n_rail[i]);
+    e = put_byte(mut out, e, 10);
+    i = i + 1;
+  }
+
+  i = 0;
+  while i < k_count
+    invariant i <= k_count and at <= e and e <= out.len
+    invariant forall j in 0..at: out[j] == old(out)[j]
+    decreases k_count - i
+  {
+    let ni = k_net[i];
+    let pi = k_pin[i];
+    let ci = p_comp[pi];
+    e = put_text(mut out, e, "conn ");
+    e = put_part(mut out, e, src, n_from[ni], n_to[ni]);
+    e = put_byte(mut out, e, 32);
+    e = put_part(mut out, e, src, c_ref_from[ci], c_ref_to[ci]);
+    e = put_byte(mut out, e, 32);
+    e = put_least(mut out, e, p_num[pi], 1);
+    e = put_byte(mut out, e, 10);
+    i = i + 1;
+  }
+
+  return e;
+}

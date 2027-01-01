@@ -1,0 +1,31 @@
+// expect: proven
+use "library/board.arcp";
+
+fn check_board_basic() -> (ok: bool)
+  ensures ok
+{
+  let outline = [
+    PointNm { x: 0, y: 0 },
+    PointNm { x: 30000000, y: 0 },
+    PointNm { x: 30000000, y: 15000000 },
+    PointNm { x: 0, y: 15000000 },
+  ];
+  let box = outline_bbox(outline, 4);
+  if box.min_x > 0 or box.max_x < 30000000 { return false; }
+  if box.min_y > 0 or box.max_y < 15000000 { return false; }
+  if not point_in_bbox(10000000, 7500000, box) { return false; }
+
+  let mut traces = [Trace { net: 0, layer: 0, x1: 0, y1: 0, x2: 0, y2: 0, width: 250000 }; 4];
+  let n = board_add_trace(mut traces, 0, Trace { net: 1, layer: LAYER_F_CU, x1: 0, y1: 0, x2: 5000000, y2: 0, width: 400000 });
+  if n != 1 { return false; }
+  if traces[0].net != 1 or traces[0].layer != LAYER_F_CU or traces[0].width != 400000 { return false; }
+
+  if coord_diff(1000, 2500) != 1500 { return false; }
+  if half_ceil(1600000) != 800000 { return false; }
+  if half_ceil(150001) != 75001 { return false; }
+  return true;
+}
+
+fn main() {
+  print(check_board_basic());
+}

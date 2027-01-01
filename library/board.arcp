@@ -1,0 +1,253 @@
+// Printed circuit board model using integer nanometre coordinates (i64).
+// 1 mm = 1_000_000 nm, 1 mil = 25_400 nm.
+// Coordinates stay inside [-BOARD_COORD_MAX, BOARD_COORD_MAX] (±1 m) so that
+// differences and squared distances never overflow i64.
+// Designed to compose cleanly with geom2d (AP25) and netlist (AP26) when merged.
+
+const BOARD_COORD_MAX: i64 = 1000000000;
+const BOARD_MM: i64 = 1000000;
+const BOARD_MIL: i64 = 25400;
+
+// Layer identifiers (0..15 copper, 16.. non-copper).
+const LAYER_F_CU: u8 = 0;
+const LAYER_B_CU: u8 = 1;
+const LAYER_IN1_CU: u8 = 2;
+const LAYER_IN2_CU: u8 = 3;
+const LAYER_F_SILK: u8 = 16;
+const LAYER_B_SILK: u8 = 17;
+const LAYER_F_MASK: u8 = 18;
+const LAYER_B_MASK: u8 = 19;
+const LAYER_EDGE_CUTS: u8 = 20;
+
+// Pad shapes.
+const PAD_CIRCLE: u8 = 0;
+const PAD_RECT: u8 = 1;
+const PAD_OVAL: u8 = 2;
+const PAD_ROUNDRECT: u8 = 3;
+
+// Layer mask bits for pads (bit 0 = F.Cu, bit 1 = B.Cu, bit 2 = In1.Cu, bit 3 = In2.Cu).
+const MASK_F_CU: u8 = 1;
+const MASK_B_CU: u8 = 2;
+const MASK_ALL_CU: u8 = 3;
+
+// Special net id meaning unconnected / no net.
+const NET_NONE: u64 = 0;
+
+// Note: structs stored inside arrays cannot carry `invariant` clauses (AP0112).
+// Use the one-line predicates `valid_point`, `valid_pad`, `valid_trace`, `valid_via` in contracts.
+struct PointNm {
+  x: i64,
+  y: i64,
+}
+
+struct Footprint {
+  name_start: u64,
+  name_end: u64,
+  x: i64,
+  y: i64,
+  angle_steps: i64,   // rotation in tenths of a degree (0..3599)
+  layer: u8,
+  pad_start: u64,
+  pad_count: u64,
+}
+
+struct Pad {
+  footprint: u64,
+  num_start: u64,
+  num_end: u64,
+  net: u64,
+  shape: u8,
+  x: i64,             // absolute board position in nm
+  y: i64,
+  width: i64,         // outer size in nm (> 0)
+  height: i64,        // outer size in nm (> 0)
+  drill: i64,         // 0 for SMD, > 0 for THT
+  layer_mask: u8,     // bitmask of copper layers
+}
+
+struct Trace {
+  net: u64,
+  layer: u8,
+  x1: i64,
+  y1: i64,
+  x2: i64,
+  y2: i64,
+  width: i64,
+}
+
+struct Via {
+  net: u64,
+  x: i64,
+  y: i64,
+  diameter: i64,
+  drill: i64,
+  layer_start: u8,
+  layer_end: u8,
+}
+
+struct Zone {
+  net: u64,
+  layer: u8,
+  vert_start: u64,
+  vert_count: u64,
+  clearance: i64,
+}
+
+struct BoardBox {
+  min_x: i64,
+  min_y: i64,
+  max_x: i64,
+  max_y: i64,
+}
+  invariant -1000000000 <= min_x and min_x <= max_x and max_x <= 1000000000
+  invariant -1000000000 <= min_y and min_y <= max_y and max_y <= 1000000000
+
+// Validation predicates (one-line functions so they can be used in contracts).
+fn valid_coord(c: i64) -> (r: bool) = -1000000000 <= c and c <= 1000000000;
+fn valid_size(s: i64) -> (r: bool) = 0 < s and s <= 1000000000;
+fn valid_point(p: PointNm) -> (r: bool) = valid_coord(p.x) and valid_coord(p.y);
+fn valid_pad(p: Pad) -> (r: bool)
+  = p.num_start <= p.num_end and p.shape <= 3
+    and valid_coord(p.x) and valid_coord(p.y)
+    and valid_size(p.width) and valid_size(p.height)
+    and 0 <= p.drill and p.drill <= 1000000000;
+fn valid_trace(t: Trace) -> (r: bool)
+  = valid_coord(t.x1) and valid_coord(t.y1) and valid_coord(t.x2) and valid_coord(t.y2) and valid_size(t.width);
+fn valid_via(v: Via) -> (r: bool)
+  = valid_coord(v.x) and valid_coord(v.y) and valid_size(v.diameter) and valid_size(v.drill) and v.layer_start <= v.layer_end;
+
+// Whether a layer id is a copper layer (0..15).
+fn is_copper_layer(layer: u8) -> (r: bool) = layer < 16;
+
+// Whether a pad connects on the given copper layer (0..7).
+fn pad_on_layer(mask: u8, layer: u8) -> (r: bool)
+  requires layer < 8
+{
+  let bit: u8 = if layer == 0 { 1 } else if layer == 1 { 2 } else if layer == 2 { 4 } else if layer == 3 { 8 } else if layer == 4 { 16 } else if layer == 5 { 32 } else if layer == 6 { 64 } else { 128 };
+  return (mask / bit) % 2 == 1;
+}
+
+// Whether two layer masks share at least one copper layer (layers 0..3).
+fn masks_share_layer(a: u8, b: u8) -> (r: bool)
+{
+  if pad_on_layer(a, 0) and pad_on_layer(b, 0) { return true; }
+  if pad_on_layer(a, 1) and pad_on_layer(b, 1) { return true; }
+  if pad_on_layer(a, 2) and pad_on_layer(b, 2) { return true; }
+  if pad_on_layer(a, 3) and pad_on_layer(b, 3) { return true; }
+  return false;
+}
+
+// Whether a via spans the given copper layer.
+fn via_on_layer(v: Via, layer: u8) -> (r: bool) = v.layer_start <= layer and layer <= v.layer_end;
+
+// One-line arithmetic helpers so they can appear directly in contracts.
+fn coord_diff(a: i64, b: i64) -> (d: i64)
+  requires -1000000000 <= a and a <= 1000000000
+  requires -1000000000 <= b and b <= 1000000000
+  = if a >= b { a - b } else { b - a };
+
+fn coord_min(a: i64, b: i64) -> (r: i64) = if a <= b { a } else { b };
+
+fn coord_max(a: i64, b: i64) -> (r: i64) = if a >= b { a } else { b };
+
+// Half of a positive pad/via size (rounded up so conservative checks never underestimate).
+fn half_ceil(size: i64) -> (r: i64)
+  requires 0 <= size and size <= 1000000000
+  = (size + 1) / 2;
+
+// Compute the axis-aligned bounding box of a non-empty outline polygon.
+fn outline_bbox(pts: [PointNm], count: u64) -> (box: BoardBox)
+  requires 1 <= count and count <= pts.len
+  requires forall i in 0..count: -1000000000 <= pts[i].x and pts[i].x <= 1000000000 and -1000000000 <= pts[i].y and pts[i].y <= 1000000000
+  ensures forall i in 0..count: box.min_x <= pts[i].x and pts[i].x <= box.max_x
+  ensures forall i in 0..count: box.min_y <= pts[i].y and pts[i].y <= box.max_y
+{
+  let mut min_x = pts[0].x;
+  let mut max_x = pts[0].x;
+  let mut min_y = pts[0].y;
+  let mut max_y = pts[0].y;
+  let mut i: u64 = 1;
+  while i < count
+    invariant 1 <= i and i <= count
+    invariant -1000000000 <= min_x and min_x <= max_x and max_x <= 1000000000
+    invariant -1000000000 <= min_y and min_y <= max_y and max_y <= 1000000000
+    invariant forall k in 0..i: min_x <= pts[k].x and pts[k].x <= max_x
+    invariant forall k in 0..i: min_y <= pts[k].y and pts[k].y <= max_y
+    decreases count - i
+  {
+    min_x = coord_min(min_x, pts[i].x);
+    max_x = coord_max(max_x, pts[i].x);
+    min_y = coord_min(min_y, pts[i].y);
+    max_y = coord_max(max_y, pts[i].y);
+    i = i + 1;
+  }
+  return BoardBox { min_x: min_x, min_y: min_y, max_x: max_x, max_y: max_y };
+}
+
+// Whether a point (x, y) is inside or on the boundary of a bounding box.
+fn point_in_bbox(x: i64, y: i64, box: BoardBox) -> (inside: bool)
+  ensures inside == (box.min_x <= x and x <= box.max_x and box.min_y <= y and y <= box.max_y)
+{
+  return box.min_x <= x and x <= box.max_x and box.min_y <= y and y <= box.max_y;
+}
+
+// Whether a pad fits inside a bounding box with at least `margin` clearance on all sides.
+fn point_on_bbox_pad(p: Pad, box: BoardBox, margin: i64) -> (inside: bool)
+  requires valid_pad(p) and 0 <= margin and margin <= 1000000000
+{
+  let hw = half_ceil(p.width);
+  let hh = half_ceil(p.height);
+  if p.x - hw < box.min_x + margin { return false; }
+  if p.x + hw > box.max_x - margin { return false; }
+  if p.y - hh < box.min_y + margin { return false; }
+  if p.y + hh > box.max_y - margin { return false; }
+  return true;
+}
+
+// Safe axis-aligned gap between two boxes centered at (x1, y1) and (x2, y2) with half-extents (hx1, hy1) and (hx2, hy2).
+// Returns the Chebyshev gap: <= 0 when the boxes overlap or touch.
+fn aabb_gap(x1: i64, y1: i64, hx1: i64, hy1: i64, x2: i64, y2: i64, hx2: i64, hy2: i64) -> (gap: i64)
+  requires -1000000000 <= x1 and x1 <= 1000000000 and -1000000000 <= y1 and y1 <= 1000000000
+  requires -1000000000 <= x2 and x2 <= 1000000000 and -1000000000 <= y2 and y2 <= 1000000000
+  requires 0 <= hx1 and hx1 <= 500000000 and 0 <= hy1 and hy1 <= 500000000
+  requires 0 <= hx2 and hx2 <= 500000000 and 0 <= hy2 and hy2 <= 500000000
+  ensures gap == coord_max(coord_diff(x1, x2) - (hx1 + hx2), coord_diff(y1, y2) - (hy1 + hy2))
+{
+  let gx = coord_diff(x1, x2) - (hx1 + hx2);
+  let gy = coord_diff(y1, y2) - (hy1 + hy2);
+  return coord_max(gx, gy);
+}
+
+// Add a trace into a caller-supplied array if room remains. Returns new count.
+fn board_add_trace(mut traces: [Trace], count: u64, t: Trace) -> (new_count: u64)
+  requires count <= traces.len
+  ensures count < traces.len implies new_count == count + 1 and traces[count].net == t.net and traces[count].layer == t.layer and traces[count].width == t.width
+  ensures count == traces.len implies new_count == count
+  ensures forall i in 0..count: traces[i].net == old(traces)[i].net and traces[i].layer == old(traces)[i].layer
+{
+  if count >= traces.len { return count; }
+  traces[count] = t;
+  return count + 1;
+}
+
+// Add a pad into a caller-supplied array if room remains. Returns new count.
+fn board_add_pad(mut pads: [Pad], count: u64, p: Pad) -> (new_count: u64)
+  requires count <= pads.len
+  ensures count < pads.len implies new_count == count + 1 and pads[count].net == p.net and pads[count].drill == p.drill
+  ensures count == pads.len implies new_count == count
+{
+  if count >= pads.len { return count; }
+  pads[count] = p;
+  return count + 1;
+}
+
+// Add a via into a caller-supplied array if room remains. Returns new count.
+fn board_add_via(mut vias: [Via], count: u64, v: Via) -> (new_count: u64)
+  requires count <= vias.len
+  ensures count < vias.len implies new_count == count + 1 and vias[count].net == v.net and vias[count].drill == v.drill
+  ensures count == vias.len implies new_count == count
+{
+  if count >= vias.len { return count; }
+  vias[count] = v;
+  return count + 1;
+}

@@ -1,0 +1,89 @@
+// expect: proven
+// Example: LED with a current-limiting resistor and a 5V power supply.
+// Parses the netlist, writes it back, re-parses it, and runs ERC (expects 0 findings).
+use "library/netlist.arcp";
+use "library/erc.arcp";
+
+const LED_NL = "# Simple LED with resistor\nblock supply -\nblock load -\ncomp J1 5V_SRC supply\npin J1 1 VCC pwr_out\npin J1 2 GND pwr_out\ncomp R1 330R load\npin R1 1 A passive\npin R1 2 B passive\ncomp D1 LED_RED load\npin D1 1 A passive\npin D1 2 K passive\nnet VCC pwr\nnet GND gnd\nnet LED_A none\nconn VCC J1 1\nconn VCC R1 1\nconn LED_A R1 2\nconn LED_A D1 1\nconn GND D1 2\nconn GND J1 2\n";
+
+fn main() {
+  let mut b_from = [0u64; 8];
+  let mut b_to = [0u64; 8];
+  let mut b_parent = [0u64; 8];
+  let mut c_ref_from = [0u64; 8];
+  let mut c_ref_to = [0u64; 8];
+  let mut c_val_from = [0u64; 8];
+  let mut c_val_to = [0u64; 8];
+  let mut c_block = [0u64; 8];
+  let mut p_comp = [0u64; 16];
+  let mut p_num = [0u64; 16];
+  let mut p_name_from = [0u64; 16];
+  let mut p_name_to = [0u64; 16];
+  let mut p_type = [0u8; 16];
+  let mut n_from = [0u64; 8];
+  let mut n_to = [0u64; 8];
+  let mut n_rail = [0u8; 8];
+  let mut k_net = [0u64; 16];
+  let mut k_pin = [0u64; 16];
+
+  let r = netlist_parse(
+    LED_NL, 0, LED_NL.len,
+    mut b_from, mut b_to, mut b_parent,
+    mut c_ref_from, mut c_ref_to, mut c_val_from, mut c_val_to, mut c_block,
+    mut p_comp, mut p_num, mut p_name_from, mut p_name_to, mut p_type,
+    mut n_from, mut n_to, mut n_rail,
+    mut k_net, mut k_pin,
+  );
+  print("parse err=", r.err, " b=", r.b_count, " c=", r.c_count, " p=", r.p_count, " n=", r.n_count, " k=", r.k_count);
+
+  let mut out = [0u8; 512];
+  let out_end = netlist_write(
+    mut out, 0, LED_NL,
+    r.b_count, b_from, b_to, b_parent,
+    r.c_count, c_ref_from, c_ref_to, c_val_from, c_val_to, c_block,
+    r.p_count, p_comp, p_num, p_name_from, p_name_to, p_type,
+    r.n_count, n_from, n_to, n_rail,
+    r.k_count, k_net, k_pin,
+  );
+
+  let mut b2_from = [0u64; 8];
+  let mut b2_to = [0u64; 8];
+  let mut b2_parent = [0u64; 8];
+  let mut c2_ref_from = [0u64; 8];
+  let mut c2_ref_to = [0u64; 8];
+  let mut c2_val_from = [0u64; 8];
+  let mut c2_val_to = [0u64; 8];
+  let mut c2_block = [0u64; 8];
+  let mut p2_comp = [0u64; 16];
+  let mut p2_num = [0u64; 16];
+  let mut p2_name_from = [0u64; 16];
+  let mut p2_name_to = [0u64; 16];
+  let mut p2_type = [0u8; 16];
+  let mut n2_from = [0u64; 8];
+  let mut n2_to = [0u64; 8];
+  let mut n2_rail = [0u8; 8];
+  let mut k2_net = [0u64; 16];
+  let mut k2_pin = [0u64; 16];
+
+  let r2 = netlist_parse(
+    out, 0, out_end,
+    mut b2_from, mut b2_to, mut b2_parent,
+    mut c2_ref_from, mut c2_ref_to, mut c2_val_from, mut c2_val_to, mut c2_block,
+    mut p2_comp, mut p2_num, mut p2_name_from, mut p2_name_to, mut p2_type,
+    mut n2_from, mut n2_to, mut n2_rail,
+    mut k2_net, mut k2_pin,
+  );
+  print("reparse err=", r2.err, " b=", r2.b_count, " c=", r2.c_count, " p=", r2.p_count, " n=", r2.n_count, " k=", r2.k_count);
+
+  let mut f_rule = [0u8; 16];
+  let mut f_sev = [0u8; 16];
+  let mut f_pin = [0u64; 16];
+  let mut f_net = [0u64; 16];
+  let er = erc_check(
+    r.p_count, p_type,
+    r.n_count, n_rail,
+    r.k_count, k_net, k_pin,
+    mut f_rule, mut f_sev, mut f_pin, mut f_net,
+  );
+  print("erc count=", er.count, " err=", er.errors, " warn=", er.warnings);
+}

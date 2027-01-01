@@ -1,0 +1,108 @@
+// expect: proven
+// Example: 2-layer LED + resistor PCB checked with DRC and exported to Gerber X2, Excellon, and KiCad.
+// Note: Gerber/Excellon output was NOT verified with an independent parser (none installed in this environment).
+use "library/board.arcp";
+use "library/drc.arcp";
+use "library/gerber.arcp";
+use "library/excellon.arcp";
+use "library/kicad.arcp";
+
+fn main() {
+  // 30 mm x 15 mm board outline (nm).
+  let outline = [
+    PointNm { x: 0, y: 0 },
+    PointNm { x: 30000000, y: 0 },
+    PointNm { x: 30000000, y: 15000000 },
+    PointNm { x: 0, y: 15000000 },
+  ];
+
+  // 6 through-hole pads: J1 (VCC, GND), R1 (VCC, LED_A), D1 (LED_A, GND).
+  let pads = [
+    Pad { footprint: 0, num_start: 0, num_end: 1, net: 1, shape: PAD_RECT,   x:  4000000, y:  7500000, width: 1600000, height: 1600000, drill: 800000, layer_mask: MASK_ALL_CU },
+    Pad { footprint: 0, num_start: 0, num_end: 1, net: 3, shape: PAD_CIRCLE, x:  4000000, y: 10040000, width: 1600000, height: 1600000, drill: 800000, layer_mask: MASK_ALL_CU },
+    Pad { footprint: 1, num_start: 0, num_end: 1, net: 1, shape: PAD_CIRCLE, x: 10000000, y:  7500000, width: 1600000, height: 1600000, drill: 800000, layer_mask: MASK_ALL_CU },
+    Pad { footprint: 1, num_start: 0, num_end: 1, net: 2, shape: PAD_CIRCLE, x: 17620000, y:  7500000, width: 1600000, height: 1600000, drill: 800000, layer_mask: MASK_ALL_CU },
+    Pad { footprint: 2, num_start: 0, num_end: 1, net: 2, shape: PAD_CIRCLE, x: 23000000, y:  7500000, width: 1600000, height: 1600000, drill: 800000, layer_mask: MASK_ALL_CU },
+    Pad { footprint: 2, num_start: 0, num_end: 1, net: 3, shape: PAD_CIRCLE, x: 25540000, y:  7500000, width: 1600000, height: 1600000, drill: 800000, layer_mask: MASK_ALL_CU },
+  ];
+
+  // Copper traces: VCC and LED_A on F.Cu, GND return on B.Cu.
+  let traces = [
+    Trace { net: 1, layer: LAYER_F_CU, x1:  4000000, y1:  7500000, x2: 10000000, y2:  7500000, width: 400000 },
+    Trace { net: 2, layer: LAYER_F_CU, x1: 17620000, y1:  7500000, x2: 23000000, y2:  7500000, width: 400000 },
+    Trace { net: 3, layer: LAYER_B_CU, x1: 25540000, y1:  7500000, x2: 25540000, y2: 10040000, width: 400000 },
+    Trace { net: 3, layer: LAYER_B_CU, x1: 25540000, y1: 10040000, x2:  4000000, y2: 10040000, width: 400000 },
+  ];
+
+  let vias = [
+    Via { net: 3, x: 25540000, y: 12000000, diameter: 800000, drill: 400000, layer_start: LAYER_F_CU, layer_end: LAYER_B_CU },
+  ];
+
+  let rules = DrcRules {
+    min_trace_width: 150000,
+    min_clearance: 150000,
+    min_drill: 300000,
+    max_drill: 6000000,
+    min_annular_ring: 150000,
+    min_edge_clearance: 500000,
+  };
+
+  let mut findings = [DrcFinding { rule: 1, item_a: 0, item_b: 0, x: 0, y: 0, actual: 0, limit: 0 }; 32];
+  let n_findings = drc_run_all(outline, 4, pads, 6, traces, 4, vias, 1, rules, mut findings);
+  print("drc_findings=");
+  print(n_findings);
+
+  // Export top copper Gerber X2.
+  let mut gbuf = [0u8; 2048];
+  let mut gk = put_gerber_header(mut gbuf, 0, "Copper,L1,Top");
+  gk = put_gerber_aperture_circle(mut gbuf, gk, 10, 400000);
+  gk = put_gerber_aperture_rect(mut gbuf, gk, 11, 1600000, 1600000);
+  gk = put_gerber_aperture_circle(mut gbuf, gk, 12, 1600000);
+  gk = put_gerber_select_aperture(mut gbuf, gk, 11);
+  gk = put_gerber_flash(mut gbuf, gk, pads[0].x, pads[0].y);
+  gk = put_gerber_select_aperture(mut gbuf, gk, 12);
+  gk = put_gerber_flash(mut gbuf, gk, pads[1].x, pads[1].y);
+  gk = put_gerber_select_aperture(mut gbuf, gk, 10);
+  gk = put_gerber_move(mut gbuf, gk, traces[0].x1, traces[0].y1);
+  gk = put_gerber_draw(mut gbuf, gk, traces[0].x2, traces[0].y2);
+  gk = put_gerber_move(mut gbuf, gk, traces[1].x1, traces[1].y1);
+  gk = put_gerber_draw(mut gbuf, gk, traces[1].x2, traces[1].y2);
+  gk = put_gerber_end(mut gbuf, gk);
+  print("gerber_bytes=");
+  print(gk);
+
+  // Export Excellon drill file.
+  let mut ebuf = [0u8; 1024];
+  let mut ek = put_excellon_header(mut ebuf, 0);
+  ek = put_excellon_tool_def(mut ebuf, ek, 1, 800000);
+  ek = put_excellon_tool_def(mut ebuf, ek, 2, 400000);
+  ek = put_excellon_body_start(mut ebuf, ek);
+  ek = put_excellon_tool_select(mut ebuf, ek, 1);
+  ek = put_excellon_hit(mut ebuf, ek, pads[0].x, pads[0].y);
+  ek = put_excellon_hit(mut ebuf, ek, pads[1].x, pads[1].y);
+  ek = put_excellon_hit(mut ebuf, ek, pads[2].x, pads[2].y);
+  ek = put_excellon_hit(mut ebuf, ek, pads[3].x, pads[3].y);
+  ek = put_excellon_hit(mut ebuf, ek, pads[4].x, pads[4].y);
+  ek = put_excellon_hit(mut ebuf, ek, pads[5].x, pads[5].y);
+  ek = put_excellon_tool_select(mut ebuf, ek, 2);
+  ek = put_excellon_hit(mut ebuf, ek, vias[0].x, vias[0].y);
+  ek = put_excellon_end(mut ebuf, ek);
+  print("excellon_bytes=");
+  print(ek);
+
+  // Export KiCad .kicad_pcb outline + traces + via.
+  let mut kbuf = [0u8; 2048];
+  let mut kk = put_kicad_header(mut kbuf, 0);
+  kk = put_kicad_net(mut kbuf, kk, 1, "VCC");
+  kk = put_kicad_net(mut kbuf, kk, 2, "LED_A");
+  kk = put_kicad_net(mut kbuf, kk, 3, "GND");
+  kk = put_kicad_outline(mut kbuf, kk, outline, 4);
+  kk = put_kicad_trace(mut kbuf, kk, traces[0]);
+  kk = put_kicad_trace(mut kbuf, kk, traces[1]);
+  kk = put_kicad_trace(mut kbuf, kk, traces[2]);
+  kk = put_kicad_trace(mut kbuf, kk, traces[3]);
+  kk = put_kicad_via(mut kbuf, kk, vias[0]);
+  kk = put_kicad_end(mut kbuf, kk);
+  print("kicad_bytes=");
+  print(kk);
+}

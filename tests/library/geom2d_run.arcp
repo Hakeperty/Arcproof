@@ -1,0 +1,46 @@
+// expect: proven
+use "library/geom2d.arcp";
+
+fn main() {
+  // isqrt
+  print("isqrt ", geom_isqrt_u64(0), " ", geom_isqrt_u64(1), " ", geom_isqrt_u64(15), " ", geom_isqrt_u64(16), " ", geom_isqrt_u64(1000000000000));
+
+  // dist_sq and orient
+  print("d2 ", geom_dist_sq_pp(0, 0, 3000, 4000));
+  print("orient ", geom_orient(0, 0, 10, 0, 10, 10), " ", geom_orient(0, 0, 10, 0, 10, -10), " ", geom_orient(0, 0, 10, 10, 20, 20));
+
+  // bbox
+  let s1 = Seg2 { ax: 0, ay: 0, bx: 1000, by: 0 };
+  let b1 = geom_bbox_seg(s1);
+  print("bbox ", b1.min_x, " ", b1.min_y, " ", b1.max_x, " ", b1.max_y, " ", geom_bbox_contains(b1, 500, 0), " ", geom_bbox_contains(b1, 500, 1));
+
+  // segment intersection
+  let s2 = Seg2 { ax: 500, ay: -500, bx: 500, by: 500 };
+  let s3 = Seg2 { ax: 0, ay: 300, bx: 1000, by: 300 };
+  print("isect ", geom_segments_intersect(s1, s2), " ", geom_segments_intersect(s1, s3));
+
+  // exact clearance checks (including 3-4-5 triangle and 1m scale)
+  print("clr_pp ", geom_clear_point_point(0, 0, 300, 400, 500), " ", geom_clear_point_point(0, 0, 300, 400, 501));
+  print("clr_ps ", geom_clear_point_seg(500, 300, s1, 300), " ", geom_clear_point_seg(500, 300, s1, 301), " ", geom_clear_point_seg(1300, 400, s1, 500), " ", geom_clear_point_seg(1300, 400, s1, 501));
+  print("clr_ss ", geom_clear_seg_seg(s1, s3, 300), " ", geom_clear_seg_seg(s1, s3, 301), " ", geom_clear_seg_seg(s1, s2, 1), " ", geom_clear_seg_seg(s1, s2, 0));
+
+  // wide U128 multiply & large 1m clearance (no overflow)
+  let big_seg = Seg2 { ax: -1000000000, ay: 0, bx: 1000000000, by: 0 };
+  print("clr_big ", geom_clear_point_seg(0, 500000000, big_seg, 500000000), " ", geom_clear_point_seg(0, 500000000, big_seg, 500000001));
+
+  // point in polygon (1000 x 1000 square)
+  let px = [0i64, 1000, 1000, 0];
+  let py = [0i64, 0, 1000, 1000];
+  print("pip ", geom_point_in_polygon(500, 500, px, py, 4), " ", geom_point_in_polygon(0, 500, px, py, 4), " ", geom_point_in_polygon(1500, 500, px, py, 4));
+
+  // polygon area (shoelace, exact: 2 * 1000 * 1000 = 2000000)
+  print("area2 ", geom_polygon_area2(px, py, 4), " ", geom_polygon_area_abs2(px, py, 4));
+
+  // clockwise triangle (0,0) -> (0,10) -> (10,0): area = -50, area2 = -100
+  let tx = [0i64, 0, 10];
+  let ty = [0i64, 10, 0];
+  print("tri2 ", geom_polygon_area2(tx, ty, 3), " ", geom_polygon_area_abs2(tx, ty, 3));
+
+  // arc sagitta error bound: r = 1000, chord = 1200 -> h = 600 -> apothem = 800 -> err = 200
+  print("sag ", geom_arc_sagitta_upper(1000, 1200), " ", geom_arc_chord_ok(1000, 1200, 200), " ", geom_arc_chord_ok(1000, 1200, 199));
+}
