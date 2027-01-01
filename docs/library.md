@@ -1482,35 +1482,6 @@ fn main() {
   print("right ", s.way, ", wall ", s.wall);
   let d = box_slide_y(player, 9, walls, 2);
   print("down ", d.way, ", wall ", d.wall);
-
-## random: pseudo-random numbers (PCG32), ranges and shuffle
-
-Implemented with arithmetic modulo 2^32 and 2^64 using `u64` pieces (no bit operations required). State is a value struct `Rng { state: u64, inc: u64 }` with invariant `inc % 2 == 1`; callers pass the returned `rng` to the next call.
-
-| Function | What it does |
-|---|---|
-| `rng_seed(init_state, init_seq)` | initializes a PCG32 generator matching `pcg32_srandom_r`; ensures `rng.inc == (init_seq % 2^63) * 2 + 1` |
-| `rng_next_u32(rng)` | returns `NextU32 { value, rng }` matching `pcg32_random_r`; preserves `rng.inc` |
-| `rng_next_u64(rng)` | returns `NextU64 { value, rng }` from two 32-bit outputs (high then low); preserves `rng.inc` |
-| `rng_threshold(bound)` | returns `(2^32 - bound) % bound` for `bound > 0`; proven `t < bound` |
-| `rng_below(rng, bound)` | unbiased rejection-sampled `u32` in `0..bound` (capped at 64 tries for proven termination; probability of hitting cap < 2^-64) |
-| `rng_range_u32(rng, low, high)` | unbiased `u32` in `low..=high` (requires `low <= high`); proven in range |
-| `shuffle_u64(mut a, n, mut t, rng)` | Fisher-Yates shuffle of `a[0..n]` using `places.arcp`; proven permutation bijection in `t` and tail untouched |
-| `shuffle_u32(mut a, n, mut t, rng)` | Fisher-Yates shuffle of `a[0..n]` for `u32` arrays; proven permutation bijection in `t` and tail untouched |
-| `add64_wrap(a, b)` | wrapping `u64` addition modulo 2^64 |
-| `mul64_wrap(a, b)` | wrapping `u64` multiplication modulo 2^64 via 32-bit `u64` halves |
-| `xor_u32(a, b)` | 32-bit bitwise XOR via arithmetic modulo 2; proven `a == b implies r == 0` |
-| `rotr_u32(x, rot)` | 32-bit rotate right for `rot < 32`; proven `rot == 0 implies r == x` |
-| `pow2_u64(k)` | `2^k` for `0 <= k <= 63` |
-
-```arcp file=random.arcp
-use "library/random.arcp";
-
-fn main() {
-  let rng0 = rng_seed(42, 54);
-  let r1 = rng_next_u32(rng0);
-  let d6 = rng_range_u32(r1.rng, 1, 6);
-  print(r1.value, " ", d6.value);
 }
 ```
 
@@ -1518,26 +1489,6 @@ fn main() {
 right 74, wall 0
 down 9, wall 2
 ```
-
-## dotenv: `.env` (`KEY=value`) files
-
-`library/dotenv.arcp` parses, searches, unescapes, and writes `.env` (`KEY=value`) files. Supports blank lines, `#` comments, optional `export ` prefix, unquoted values (stripping inline `# comment` after whitespace), single-quoted literal values, and double-quoted values with `\n`, `\r`, `\t`, `\"`, and `\\` escapes.
-
-| Constant | Meaning |
-|---|---|
-| `DOTENV_OK`, `DOTENV_BAD`, `DOTENV_TOO_MANY`, `DOTENV_UNCLOSED` | parse result codes (`u8`: 0 to 3) |
-| `DOTENV_RAW`, `DOTENV_SINGLE`, `DOTENV_DOUBLE` | value quoting styles (`u8`: 0 to 2) |
-
-| Function | What it does |
-|---|---|
-| `dotenv_parse(t, from, to, mut k_start, mut k_end, mut v_start, mut v_end, mut v_quoted)` | parses `t[from..to]` into parallel key/value span arrays; returns `DotenvResult { count, err, pos }` |
-| `dotenv_find(t, k_start, k_end, count, key)` | finds the last entry matching `key` (override order); returns `count` when missing |
-| `dotenv_unescape_double(t, from, to, mut out)` | decodes `\n`, `\r`, `\t`, `\"`, `\\` in a double-quoted value; requires `to - from <= out.len` |
-| `dotenv_put_entry(mut out, at, key, val)` | writes `KEY="escaped_val"\n`; requires `key.len + 4 + 2 * val.len <= out.len - at` |
-
-**Proven:** all key and value spans lie inside `from..to`; `count` never exceeds the caller's arrays; `dotenv_find` returns a matching key length or `count`; unescaper and writer never write past `out.len`.
-
-**Tested, not proven:** full `.env` grammar acceptance and write/parse/unescape round trip (covered by `tests/library/dotenv_cases.arcp`).
 
 ## vector: growable list of numbers
 
@@ -1717,67 +1668,6 @@ fn main() {
   {
     print(xs[k], " ", ys[k]);
     k += 1;
-
-## wav: PCM WAV headers and samples
-
-`library/wav.arcp` reads and writes canonical 44-byte RIFF/WAVE PCM headers and samples (8-bit unsigned, 16-bit signed LE, 24-bit signed LE, and 32-bit signed LE metadata).
-
-| Constant | Meaning |
-|---|---|
-| `WAV_HEADER_SIZE` | canonical header length (`44`) |
-| `WAV_MAX_CHANNELS`, `WAV_MAX_SAMPLE_RATE`, `WAV_MAX_DATA_SIZE` | bounds for `wav_put_header` (`64`, `384000`, `4294967259`) |
-| `WAV_OK`, `WAV_TOO_SHORT`, `WAV_BAD_RIFF`, `WAV_BAD_FMT`, `WAV_NOT_PCM`, `WAV_BAD_DATA`, `WAV_BAD_ALIGN` | header parse result codes (`u8`: 0 to 6) |
-
-| Function | What it does |
-|---|---|
-| `wav_get_u16_le(b, at)`, `wav_put_u16_le(mut out, at, v)` | read/write little-endian 16-bit unsigned integer (proven round trip) |
-| `wav_get_u32_le(b, at)`, `wav_put_u32_le(mut out, at, v)` | read/write little-endian 32-bit unsigned integer (proven round trip) |
-| `wav_valid_bits(bits)`, `wav_bytes_per_sample(bits)` | checks 8/16/24/32-bit PCM width and returns byte count |
-| `wav_put_header(mut out, at, channels, sample_rate, bits_per_sample, data_size)` | writes a canonical 44-byte PCM WAV header with exact bytes and decoded-field promises |
-| `wav_read_header(data, from, to)` | validates and parses a canonical 44-byte PCM WAV header into `WavHeader` |
-| `wav_frame_count(h)`, `wav_frame_offset(h, frame)` | frame count and byte offset of a multi-channel sample frame |
-| `wav_get_sample_u8(data, at)`, `wav_put_sample_u8(mut out, at, sample)` | read/write unsigned 8-bit PCM sample |
-| `wav_get_sample_i16(data, at)`, `wav_put_sample_i16(mut out, at, sample)` | read/write signed 16-bit LE PCM sample (proven round trip) |
-| `wav_get_sample_i24(data, at)`, `wav_put_sample_i24(mut out, at, sample)` | read/write signed 24-bit LE PCM sample (proven round trip) |
-| `wav_put_samples_i16(mut out, at, samples, count)` | batch-writes signed 16-bit LE PCM samples with exact per-sample byte postcondition |
-| `wav_get_samples_i16(data, at, mut samples, count)` | batch-reads signed 16-bit LE PCM samples with exact per-sample value postcondition |
-
-```arcp file=wav.arcp
-use "library/wav.arcp";
-
-fn main() {
-  let mut buf = [0u8; 64];
-  let end = wav_put_header(mut buf, 0, 2, 44100, 16, 4);
-  let _ = wav_put_sample_i16(mut buf, end, -12345);
-  let _ = wav_put_sample_i16(mut buf, end + 2, 12345);
-  let h = wav_read_header(buf, 0, 48);
-  if h.err == WAV_OK {
-    print(h.channels, "ch ", h.sample_rate, "Hz ", wav_get_sample_i16(buf, h.data_offset));
-
-## cookie: Cookie and Set-Cookie headers
-
-`library/cookie.arcp` parses HTTP `Cookie` and `Set-Cookie` header values (RFC 6265) as byte ranges inside the input buffer and formats `Set-Cookie` header values into a byte array.
-
-| Constant | Meaning |
-|---|---|
-| `COOKIE_OK`, `COOKIE_BAD`, `COOKIE_TOO_MANY` | parse result codes (`u8`: 0 to 2) |
-| `SAMESITE_UNSPECIFIED`, `SAMESITE_LAX`, `SAMESITE_STRICT`, `SAMESITE_NONE` | `SameSite` attribute values (`u8`: 0 to 3) |
-
-| Function | What it does |
-|---|---|
-| `cookie_parse_header(t, from, to, mut name_from, mut name_to, mut val_from, mut val_to)` | parses `;`-separated `name=value` pairs from a `Cookie` header value |
-| `cookie_find(t, name_from, name_to, count, name)` | finds the first cookie with exact (case-sensitive) `name`, or returns `count` |
-| `cookie_parse_set_cookie(t, from, to)` | parses a `Set-Cookie` header value (`Domain`, `Path`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`, `SameSite`) |
-| `cookie_put_set_cookie(mut out, at, name, val, path, domain, has_max_age, max_age, secure, http_only, same_site)` | formats a `Set-Cookie` header value into `out[at..]` without writing past `out.len` |
-
-```arcp file=cookie.arcp
-use "library/cookie.arcp";
-
-fn main() {
-  let sc = "sid=42; Path=/; HttpOnly; SameSite=Lax";
-  let r = cookie_parse_set_cookie(sc, 0, sc.len);
-  if r.err == COOKIE_OK {
-    print(sc[r.name_from..r.name_to], "=", sc[r.val_from..r.val_to], " path=", sc[r.path_from..r.path_to]);
   }
 }
 ```
@@ -2430,40 +2320,6 @@ fn main() {
   if f.err == WS_OK {
     ws_mask_bytes(mut buf, f.payload_from, f.payload_to, f.mask_key0, f.mask_key1, f.mask_key2, f.mask_key3);
     print(buf[f.payload_from..f.payload_to]);
-
-## inflate: DEFLATE decompression (RFC 1951)
-
-`library/inflate.arcp` decodes raw RFC 1951 DEFLATE streams supporting stored (uncompressed), fixed Huffman, and dynamic Huffman blocks. Bits are read LSB-first using constant-divisor arithmetic so no bit operators are needed.
-
-| Constant | Meaning |
-|---|---|
-| `INF_OK` (`0`) | stream decoded without error |
-| `INF_EOF` (`1`) | unexpected end of input |
-| `INF_OUT_FULL` (`2`) | output buffer too small |
-| `INF_BAD_BTYPE` (`3`) | reserved block type 3 |
-| `INF_BAD_STORED` (`4`) | stored block `LEN`/`NLEN` mismatch |
-| `INF_BAD_TREE` (`5`) | invalid or oversubscribed Huffman tree or header counts |
-| `INF_BAD_CODE` (`6`) | invalid Huffman code or symbol |
-| `INF_BAD_DIST` (`7`) | back-reference distance before the start of output |
-
-| Function | What it does |
-|---|---|
-| `inflate(src, from, to, mut out)` | decodes `src[from..to]` into `out[0..out.len]`; returns `InflateResult { out_len, in_end, err, err_pos }` |
-| `inf_bit_of(c, b)` | extracts bit `b` (`0..7`) of byte `c` as `0` or `1` |
-| `inf_read_bits(src, pos0, bit0, to, n)` | reads `n` (`1..16`) bits LSB-first from `src` |
-| `inf_cl_order(i)` | RFC 1951 code-length alphabet order (`i < 19`) |
-| `inf_len_base(i)`, `inf_len_extra(i)` | length base (`3..258`) and extra bits (`0..5`) for codes `257..285` |
-| `inf_dist_base(i)`, `inf_dist_extra(i)` | distance base (`1..24577`) and extra bits (`0..13`) for codes `0..29` |
-
-```arcp file=inflate.arcp
-use "library/inflate.arcp";
-
-fn main() {
-  let hello = [243u8, 72, 205, 201, 201, 7, 0];
-  let mut out = [0u8; 32];
-  let r = inflate(hello, 0, hello.len, mut out);
-  if r.err == INF_OK {
-    print(out[0..r.out_len]);
   }
 }
 ```
@@ -2548,10 +2404,91 @@ user=alice smith
 
 **Tested, not proven:** the full-slice round trip `html_unescape(html_escape(s)) == s` across arbitrary byte sequences is tested in `tests/library/html_cases.arcp` rather than proven in a single contract.
 
+## inflate: DEFLATE decompression (RFC 1951)
+
+`library/inflate.arcp` decodes raw RFC 1951 DEFLATE streams supporting stored (uncompressed), fixed Huffman, and dynamic Huffman blocks. Bits are read LSB-first using constant-divisor arithmetic so no bit operators are needed.
+
+| Constant | Meaning |
+|---|---|
+| `INF_OK` (`0`) | stream decoded without error |
+| `INF_EOF` (`1`) | unexpected end of input |
+| `INF_OUT_FULL` (`2`) | output buffer too small |
+| `INF_BAD_BTYPE` (`3`) | reserved block type 3 |
+| `INF_BAD_STORED` (`4`) | stored block `LEN`/`NLEN` mismatch |
+| `INF_BAD_TREE` (`5`) | invalid or oversubscribed Huffman tree or header counts |
+| `INF_BAD_CODE` (`6`) | invalid Huffman code or symbol |
+| `INF_BAD_DIST` (`7`) | back-reference distance before the start of output |
+
+| Function | What it does |
+|---|---|
+| `inflate(src, from, to, mut out)` | decodes `src[from..to]` into `out[0..out.len]`; returns `InflateResult { out_len, in_end, err, err_pos }` |
+| `inf_bit_of(c, b)` | extracts bit `b` (`0..7`) of byte `c` as `0` or `1` |
+| `inf_read_bits(src, pos0, bit0, to, n)` | reads `n` (`1..16`) bits LSB-first from `src` |
+| `inf_cl_order(i)` | RFC 1951 code-length alphabet order (`i < 19`) |
+| `inf_len_base(i)`, `inf_len_extra(i)` | length base (`3..258`) and extra bits (`0..5`) for codes `257..285` |
+| `inf_dist_base(i)`, `inf_dist_extra(i)` | distance base (`1..24577`) and extra bits (`0..13`) for codes `0..29` |
+
+```arcp file=inflate.arcp
+use "library/inflate.arcp";
+
+fn main() {
+  let hello = [243u8, 72, 205, 201, 201, 7, 0];
+  let mut out = [0u8; 32];
+  let r = inflate(hello, 0, hello.len, mut out);
+  if r.err == INF_OK {
+    print(out[0..r.out_len]);
+  }
+}
+```
+
+```text
+Hello
+```
+
 **Proven:** never reads outside `src[from..to]`, never writes outside `out[0..out.len]`, always terminates, `from <= r.in_end <= to`, `r.out_len <= out.len`, `r.err_pos <= to`.
 
 **Tested, not proven:** full RFC 1951 bit-for-bit acceptance equivalence and `inflate(deflate(x)) == x` round-trip (covered by `tests/library/inflate_cases.arcp`).
 
+## wav: PCM WAV headers and samples
+
+`library/wav.arcp` reads and writes canonical 44-byte RIFF/WAVE PCM headers and samples (8-bit unsigned, 16-bit signed LE, 24-bit signed LE, and 32-bit signed LE metadata).
+
+| Constant | Meaning |
+|---|---|
+| `WAV_HEADER_SIZE` | canonical header length (`44`) |
+| `WAV_MAX_CHANNELS`, `WAV_MAX_SAMPLE_RATE`, `WAV_MAX_DATA_SIZE` | bounds for `wav_put_header` (`64`, `384000`, `4294967259`) |
+| `WAV_OK`, `WAV_TOO_SHORT`, `WAV_BAD_RIFF`, `WAV_BAD_FMT`, `WAV_NOT_PCM`, `WAV_BAD_DATA`, `WAV_BAD_ALIGN` | header parse result codes (`u8`: 0 to 6) |
+
+| Function | What it does |
+|---|---|
+| `wav_get_u16_le(b, at)`, `wav_put_u16_le(mut out, at, v)` | read/write little-endian 16-bit unsigned integer (proven round trip) |
+| `wav_get_u32_le(b, at)`, `wav_put_u32_le(mut out, at, v)` | read/write little-endian 32-bit unsigned integer (proven round trip) |
+| `wav_valid_bits(bits)`, `wav_bytes_per_sample(bits)` | checks 8/16/24/32-bit PCM width and returns byte count |
+| `wav_put_header(mut out, at, channels, sample_rate, bits_per_sample, data_size)` | writes a canonical 44-byte PCM WAV header with exact bytes and decoded-field promises |
+| `wav_read_header(data, from, to)` | validates and parses a canonical 44-byte PCM WAV header into `WavHeader` |
+| `wav_frame_count(h)`, `wav_frame_offset(h, frame)` | frame count and byte offset of a multi-channel sample frame |
+| `wav_get_sample_u8(data, at)`, `wav_put_sample_u8(mut out, at, sample)` | read/write unsigned 8-bit PCM sample |
+| `wav_get_sample_i16(data, at)`, `wav_put_sample_i16(mut out, at, sample)` | read/write signed 16-bit LE PCM sample (proven round trip) |
+| `wav_get_sample_i24(data, at)`, `wav_put_sample_i24(mut out, at, sample)` | read/write signed 24-bit LE PCM sample (proven round trip) |
+| `wav_put_samples_i16(mut out, at, samples, count)` | batch-writes signed 16-bit LE PCM samples with exact per-sample byte postcondition |
+| `wav_get_samples_i16(data, at, mut samples, count)` | batch-reads signed 16-bit LE PCM samples with exact per-sample value postcondition |
+
+```arcp file=wav.arcp
+use "library/wav.arcp";
+
+fn main() {
+  let mut buf = [0u8; 64];
+  let end = wav_put_header(mut buf, 0, 2, 44100, 16, 4);
+  let _ = wav_put_sample_i16(mut buf, end, -12345);
+  let _ = wav_put_sample_i16(mut buf, end + 2, 12345);
+  let h = wav_read_header(buf, 0, 48);
+  if h.err == WAV_OK {
+    print(h.channels, "ch ", h.sample_rate, "Hz ", wav_get_sample_i16(buf, h.data_offset));
+  }
+}
+```
+
+```text
 2ch 44100Hz -12345
 ```
 
@@ -2559,6 +2496,38 @@ user=alice smith
 
 **Tested, not proven:** that `data_size % block_align == 0` implies `WAV_OK` (rather than `WAV_OK or WAV_BAD_ALIGN`) in `wav_read_header`, because contracts cannot divide or take `%` by a non-constant divisor (covered by `tests/library/wav_run_header.arcp`).
 
+## random: pseudo-random numbers (PCG32), ranges and shuffle
+
+Implemented with arithmetic modulo 2^32 and 2^64 using `u64` pieces (no bit operations required). State is a value struct `Rng { state: u64, inc: u64 }` with invariant `inc % 2 == 1`; callers pass the returned `rng` to the next call.
+
+| Function | What it does |
+|---|---|
+| `rng_seed(init_state, init_seq)` | initializes a PCG32 generator matching `pcg32_srandom_r`; ensures `rng.inc == (init_seq % 2^63) * 2 + 1` |
+| `rng_next_u32(rng)` | returns `NextU32 { value, rng }` matching `pcg32_random_r`; preserves `rng.inc` |
+| `rng_next_u64(rng)` | returns `NextU64 { value, rng }` from two 32-bit outputs (high then low); preserves `rng.inc` |
+| `rng_threshold(bound)` | returns `(2^32 - bound) % bound` for `bound > 0`; proven `t < bound` |
+| `rng_below(rng, bound)` | unbiased rejection-sampled `u32` in `0..bound` (capped at 64 tries for proven termination; probability of hitting cap < 2^-64) |
+| `rng_range_u32(rng, low, high)` | unbiased `u32` in `low..=high` (requires `low <= high`); proven in range |
+| `shuffle_u64(mut a, n, mut t, rng)` | Fisher-Yates shuffle of `a[0..n]` using `places.arcp`; proven permutation bijection in `t` and tail untouched |
+| `shuffle_u32(mut a, n, mut t, rng)` | Fisher-Yates shuffle of `a[0..n]` for `u32` arrays; proven permutation bijection in `t` and tail untouched |
+| `add64_wrap(a, b)` | wrapping `u64` addition modulo 2^64 |
+| `mul64_wrap(a, b)` | wrapping `u64` multiplication modulo 2^64 via 32-bit `u64` halves |
+| `xor_u32(a, b)` | 32-bit bitwise XOR via arithmetic modulo 2; proven `a == b implies r == 0` |
+| `rotr_u32(x, rot)` | 32-bit rotate right for `rot < 32`; proven `rot == 0 implies r == x` |
+| `pow2_u64(k)` | `2^k` for `0 <= k <= 63` |
+
+```arcp file=random.arcp
+use "library/random.arcp";
+
+fn main() {
+  let rng0 = rng_seed(42, 54);
+  let r1 = rng_next_u32(rng0);
+  let d6 = rng_range_u32(r1.rng, 1, 6);
+  print(r1.value, " ", d6.value);
+}
+```
+
+```text
 2707161783 4
 ```
 
@@ -2566,9 +2535,58 @@ user=alice smith
 
 **Tested, not proven:** that `mul64_wrap`, `xor_u32`, `rotr_u32`, `rng_seed`, and `rng_next_u32` match the exact bit-level PCG32 specification (verified against the published `pcg32_srandom_r(42, 54)` test vectors in `tests/library/random_vectors.arcp`); that `(2^32 - rng_threshold(bound)) % bound == 0` (`AP0202` forbids `%` by a variable in a contract; tested in `tests/library/random_range_run.arcp`); statistical uniformity of `rng_below`.
 
+## cookie: Cookie and Set-Cookie headers
+
+`library/cookie.arcp` parses HTTP `Cookie` and `Set-Cookie` header values (RFC 6265) as byte ranges inside the input buffer and formats `Set-Cookie` header values into a byte array.
+
+| Constant | Meaning |
+|---|---|
+| `COOKIE_OK`, `COOKIE_BAD`, `COOKIE_TOO_MANY` | parse result codes (`u8`: 0 to 2) |
+| `SAMESITE_UNSPECIFIED`, `SAMESITE_LAX`, `SAMESITE_STRICT`, `SAMESITE_NONE` | `SameSite` attribute values (`u8`: 0 to 3) |
+
+| Function | What it does |
+|---|---|
+| `cookie_parse_header(t, from, to, mut name_from, mut name_to, mut val_from, mut val_to)` | parses `;`-separated `name=value` pairs from a `Cookie` header value |
+| `cookie_find(t, name_from, name_to, count, name)` | finds the first cookie with exact (case-sensitive) `name`, or returns `count` |
+| `cookie_parse_set_cookie(t, from, to)` | parses a `Set-Cookie` header value (`Domain`, `Path`, `Expires`, `Max-Age`, `Secure`, `HttpOnly`, `SameSite`) |
+| `cookie_put_set_cookie(mut out, at, name, val, path, domain, has_max_age, max_age, secure, http_only, same_site)` | formats a `Set-Cookie` header value into `out[at..]` without writing past `out.len` |
+
+```arcp file=cookie.arcp
+use "library/cookie.arcp";
+
+fn main() {
+  let sc = "sid=42; Path=/; HttpOnly; SameSite=Lax";
+  let r = cookie_parse_set_cookie(sc, 0, sc.len);
+  if r.err == COOKIE_OK {
+    print(sc[r.name_from..r.name_to], "=", sc[r.val_from..r.val_to], " path=", sc[r.path_from..r.path_to]);
+  }
+}
+```
+
+```text
 sid=42 path=/
 ```
 
 **Proven:** all returned byte ranges lie inside `from..to`; counts never exceed caller array lengths; `name_from <= name_to <= val_from <= val_to <= to`; writer never writes past `out.len`.
 
 **Tested, not proven:** full RFC 6265 acceptance/rejection and `Set-Cookie` round trips (covered by `tests/library/cookie_cases.arcp`).
+
+## dotenv: `.env` (`KEY=value`) files
+
+`library/dotenv.arcp` parses, searches, unescapes, and writes `.env` (`KEY=value`) files. Supports blank lines, `#` comments, optional `export ` prefix, unquoted values (stripping inline `# comment` after whitespace), single-quoted literal values, and double-quoted values with `\n`, `\r`, `\t`, `\"`, and `\\` escapes.
+
+| Constant | Meaning |
+|---|---|
+| `DOTENV_OK`, `DOTENV_BAD`, `DOTENV_TOO_MANY`, `DOTENV_UNCLOSED` | parse result codes (`u8`: 0 to 3) |
+| `DOTENV_RAW`, `DOTENV_SINGLE`, `DOTENV_DOUBLE` | value quoting styles (`u8`: 0 to 2) |
+
+| Function | What it does |
+|---|---|
+| `dotenv_parse(t, from, to, mut k_start, mut k_end, mut v_start, mut v_end, mut v_quoted)` | parses `t[from..to]` into parallel key/value span arrays; returns `DotenvResult { count, err, pos }` |
+| `dotenv_find(t, k_start, k_end, count, key)` | finds the last entry matching `key` (override order); returns `count` when missing |
+| `dotenv_unescape_double(t, from, to, mut out)` | decodes `\n`, `\r`, `\t`, `\"`, `\\` in a double-quoted value; requires `to - from <= out.len` |
+| `dotenv_put_entry(mut out, at, key, val)` | writes `KEY="escaped_val"\n`; requires `key.len + 4 + 2 * val.len <= out.len - at` |
+
+**Proven:** all key and value spans lie inside `from..to`; `count` never exceeds the caller's arrays; `dotenv_find` returns a matching key length or `count`; unescaper and writer never write past `out.len`.
+
+**Tested, not proven:** full `.env` grammar acceptance and write/parse/unescape round trip (covered by `tests/library/dotenv_cases.arcp`).
