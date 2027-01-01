@@ -1,0 +1,329 @@
+// The machine code for Linux on ARM64 (AArch64), and the program file around it. Every instruction has four bytes, the lowest first.
+// The numbers are the instructions as an assembler writes them; the comment says which one it is. Where an instruction has a register
+// or a number that changes, it is added at its place: 32 times rn, 65536 times rm, 1024 times a number of 12 bits.
+//
+// Registers, as the writer in arm64_walk.arcp uses them:
+//   x0        the value of an expression, the result of a function, the first input of a system call
+//   x1 to x12 the other side of a calculation, and work in the parts that every program has
+//   x16, x17  work inside a single step: an address, a large number, a check
+//   x18       never used (other systems keep it for themselves)
+//   x19       how many bytes wait to be printed; x20 where they wait: the print buffer on the stack
+//   x21       0, or W_NOT_WRITTEN when something that was printed could not be written
+//   x22       where the inputs of the program are, as the system gave them
+//   x29       the frame of the function that runs; x30 where it goes back to; sp is always a multiple of 16
+//
+// A jump to a label is written in the table of jumps of code.arcp, with its kind in front of the label: 65536 * kind + label.
+// `a64_finish` fills them in. Only three kinds are made: a jump or a call to a label anywhere in the program (128 MB each way), and the
+// address of a label, which is an `adrp` and an `add` behind it (4 GB each way). A jump that depends on a condition jumps over the next
+// instruction, which is the far jump, so no distance is ever too large for it.
+//
+// The file is the one of elf.arcp for x86-64, with two differences: it says AArch64 (183), and its parts start at a multiple of 64 KB,
+// so that it runs on systems with pages of 4, 16 or 64 KB.
+
+use "code.arcp";
+use "elf.arcp";
+
+const A64_B = 0;      // b label
+const A64_BL = 1;     // bl label
+const A64_ADDR = 2;   // adrp xd, label; add xd, xd, label
+
+// Conditions, as the instructions have them.
+const A64_EQ = 0;
+const A64_NE = 1;
+const A64_CS = 2;   // without a sign: >= ; after an addition: it went round
+const A64_CC = 3;   // without a sign: < ; after a subtraction: it went round
+const A64_VS = 6;   // with a sign: the result does not fit
+const A64_HI = 8;   // without a sign: >
+const A64_LS = 9;   // without a sign: <=
+const A64_GE = 10;
+const A64_LT = 11;
+const A64_GT = 12;
+const A64_LE = 13;
+
+// Instructions with a number of 12 bits: + 1024 * number + 32 * rn + rd (register 31 is sp).
+const A64_ADDI = 2432696320;  // 0x91000000 add xd, xn, #v
+const A64_SUBI = 3506438144;  // 0xD1000000 sub xd, xn, #v
+const A64_LDR = 4181721088;   // 0xF9400000 ldr xt, [xn, #8 * v]
+const A64_STR = 4177526784;   // 0xF9000000 str xt, [xn, #8 * v]
+
+// Instructions without anything that changes.
+const A64_RET = 3596551104;      // 0xD65F03C0 ret
+const A64_SVC = 3556769793;      // 0xD4000001 svc #0: the system call in x8
+const A64_STOP = 0;              // 0x00000000 udf #0: the program stops (the system sends SIGILL, as for `ud2` on x86-64)
+const A64_PUSH = 4162785248;     // 0xF81F0FE0 str x0, [sp, #-16]!
+const A64_POP = 4165011424;      // 0xF84107E0 ldr x0, [sp], #16
+const A64_TO_X1 = 2852127713;    // 0xAA0003E1 mov x1, x0
+const A64_SP_DOWN = 3408946175;  // 0xCB3063FF sub sp, sp, x16
+const A64_SP_UP = 2335204351;    // 0x8B3063FF add sp, sp, x16
+
+// One instruction.
+fn a64_emit(c: [u64], insn: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  requires insn < 4294967296
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let b1 = insn / 256;
+  let b2 = b1 / 256;
+  r = w_put4(r, (insn % 256) as u8, (b1 % 256) as u8, (b2 % 256) as u8, (b2 / 256) as u8);
+  return r;
+}
+
+// An instruction with a number of 12 bits, such as A64_ADDI.
+fn a64_imm(c: [u64], base: u64, rd: u64, rn: u64, v: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and base < 4294967296 - 4194304 and rd <= 31 and rn <= 31 and v < 4096
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_emit(r, base + 1024 * v + 32 * rn + rd);
+  return r;
+}
+
+// A part of code that is always the same, and at word marks[2 * j] of it the label marks[2 * j + 1].
+fn a64_words(c: [u64], w: [u32], marks: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let mut i: u64 = 0;
+  while i < w.len
+    invariant i <= w.len
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases w.len - i
+  {
+    let mut m: u64 = 0;
+    while m + 1 < marks.len
+      invariant m <= marks.len
+      invariant c[3] != 0 implies r[3] == c[3]
+      decreases marks.len - m
+    {
+      if marks[m] == i { r = w_here(r, marks[m + 1]); }
+      m = m + 2;
+    }
+    r = a64_emit(r, w[i] as u64);
+    i = i + 1;
+  }
+  return r;
+}
+
+// Write an instruction over the four bytes at `at`, when they are code.
+fn a64_write32(c: [u64], at: u64, insn: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[0] == c[0] and r[1] == c[1] and r[2] == c[2]
+{
+  let mut r = c;
+  if r.len < W_CODE + 4 or at > r.len - W_CODE - 4 or at + 4 > r[0] or insn >= 4294967296 {
+    r = w_wrong(r, 12);
+    return r;
+  }
+  let b1 = insn / 256;
+  let b2 = b1 / 256;
+  r[W_CODE + at] = insn % 256;
+  r[W_CODE + at + 1] = b1 % 256;
+  r[W_CODE + at + 2] = b2 % 256;
+  r[W_CODE + at + 3] = b2 / 256;
+  return r;
+}
+
+// An instruction that `a64_finish` completes with the place of label l.
+fn a64_patch(c: [u64], insn: u64, kind: u64, l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  requires insn < 4294967296 and kind <= 2
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let j = r[2];
+  let at = r[0];
+  if r[3] != 0 { return r; }
+  if l >= W_LABELS or j >= W_JUMPS {
+    r = w_wrong(r, 3);
+    return r;
+  }
+  r = a64_emit(r, insn);
+  if r[3] != 0 { return r; }
+  r[W_JMP + 2 * j] = at;
+  r[W_JMP + 2 * j + 1] = kind * W_LABELS + l;
+  r[2] = j + 1;
+  return r;
+}
+
+// Put v, as 64 bits hold it, into xd: movz for its lowest 16 bits, and movk for each other part of 16 bits that is not 0.
+fn a64_number(c: [u64], rd: u64, v: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and rd <= 30
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_emit(r, 3531603968 + 32 * (v % 65536) + rd);  // 0xD2800000 movz xd, #v
+  let mut rest = v / 65536;
+  let mut part: u64 = 1;
+  while part < 4
+    invariant part <= 4
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases 4 - part
+  {
+    if rest % 65536 != 0 { r = a64_emit(r, 4068474880 + 2097152 * part + 32 * (rest % 65536) + rd); }  // 0xF2800000 movk
+    rest = rest / 65536;
+    part = part + 1;
+  }
+  return r;
+}
+
+// b label
+fn a64_jump(c: [u64], l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_patch(r, 335544320, A64_B, l);  // 0x14000000
+  return r;
+}
+
+// bl label
+fn a64_call(c: [u64], l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_patch(r, 2483027968, A64_BL, l);  // 0x94000000
+  return r;
+}
+
+// Jump to label l when the condition holds: b.(the other condition) over the jump.
+fn a64_jump_if(c: [u64], cond: u64, l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and cond <= 13
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_emit(r, 1409286208 + (if cond % 2 == 0 { cond + 1 } else { cond - 1 }));  // 0x54000040 b.cond #8
+  r = a64_jump(r, l);
+  return r;
+}
+
+// Jump to label l when x0 is 0 (`zero`), or when it is not: cbnz x0, #8 or cbz x0, #8 over the jump.
+fn a64_jump_zero(c: [u64], zero: bool, l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_emit(r, if zero { 3036676160 } else { 3019898944 });  // 0xB5000040, 0xB4000040
+  r = a64_jump(r, l);
+  return r;
+}
+
+// Stop the program when the condition holds.
+fn a64_stop_if(c: [u64], cond: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and cond <= 13
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_emit(r, 1409286208 + (if cond % 2 == 0 { cond + 1 } else { cond - 1 }));
+  r = a64_emit(r, A64_STOP);
+  return r;
+}
+
+// The address of label l in xd: adrp xd, label; add xd, xd, label
+fn a64_address(c: [u64], rd: u64, l: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE and rd <= 30
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_patch(r, 2415919104 + rd, A64_ADDR, l);  // 0x90000000
+  r = a64_imm(r, A64_ADDI, rd, rd, 0);
+  return r;
+}
+
+// Fill in every jump, call and address. `front` is how many bytes of the file stand in front of the code. The file is loaded at the start
+// of a page, so an address is the page of the label, counted from the page of the `adrp`, and its place in that page.
+fn a64_finish(c: [u64], front: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let n = r[0];
+  let jumps = r[2];
+  if r[3] != 0 { return r; }
+  if n > r.len - W_CODE or n > 1073741824 or front > 65536 or jumps > W_JUMPS or r[1] > W_LABELS {
+    r = w_wrong(r, 1);
+    return r;
+  }
+  let mut j: u64 = 0;
+  while j < jumps
+    invariant j <= jumps
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases jumps - j
+  {
+    let at = r[W_JMP + 2 * j];
+    let kind = r[W_JMP + 2 * j + 1] / W_LABELS;
+    let l = r[W_JMP + 2 * j + 1] % W_LABELS;
+    let place = if l < r[1] { r[W_LAB + l] } else { 0 };
+    // The label has a place, and the instruction is inside the code.
+    if place == 0 or at > n or n - at < 8 or place - 1 > n or at % 4 != 0 {
+      r = w_wrong(r, 5);
+      return r;
+    }
+    let target = place - 1;
+    if kind == A64_ADDR {
+      let here = (front + at) / 4096;
+      let there = (front + target) / 4096;
+      // At most 2^30 bytes: the pages are less than 2^20 apart, which 21 bits with a sign hold.
+      let pages: u64 = if there >= here { there - here } else { 2097152 - (here - there) };
+      let rd = r[W_CODE + at] % 32;
+      r = a64_write32(r, at, 2415919104 + 536870912 * (pages % 4) + 32 * ((pages / 4) % 524288) + rd);  // adrp
+      r = a64_write32(r, at + 4, A64_ADDI + 1024 * ((front + target) % 4096) + 33 * rd);  // add
+    } else {
+      // 26 bits with a sign: at most 128 MB each way.
+      if kind > A64_BL or target % 4 != 0 or target >= at and target - at > 134217724 or target < at and at - target > 134217728 {
+        r = w_wrong(r, 7);
+        return r;
+      }
+      let words: u64 = if target >= at { (target - at) / 4 } else { 67108864 - (at - target) / 4 };
+      r = a64_write32(r, at, (if kind == A64_B { 335544320 } else { 2483027968 }) + words % 67108864);
+    }
+    j = j + 1;
+  }
+  return r;
+}
+
+// The end of the code: the texts, the tables and the mark, and then every jump, call and address is filled in. After this the code is
+// ready, or c[3] says why not.
+fn a64_close(c: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+  ensures r[3] == 0 implies (r[0] <= 2147483647 and r[7] <= W_MOST)
+{
+  let mut r = c;
+  r = w_write_notes(r, 0);
+  r = w_write_notes(r, 1);
+  let mut k: u64 = 0;
+  while k < 29
+    invariant k <= 29
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases 29 - k
+  {
+    r = w_put1(r, W_MARK[k]);
+    k = k + 1;
+  }
+  let front = w_head(r);
+  r = a64_finish(r, front);
+  // Arrays need memory of their own and the far places of writer/arrays.arcp, which this writer does not make yet.
+  if r[0] > 2147483647 or r[7] != 0 or r[4] != 0 {
+    r = w_wrong(r, 13);
+    return r;
+  }
+  return r;
+}
+
+// What stands in front of the code, in the first 176 bytes of h: the same as `w_elf_head` without memory for arrays, for AArch64.
+fn a64_elf_head(c: [u64], h: [u8]) -> (r: [u8; h.len])
+  requires c.len >= W_CODE and h.len >= 232
+  requires c[0] <= 2147483647
+  ensures r[0] == 127 and r[1] == 69 and r[2] == 76 and r[3] == 70
+{
+  let mut r = w_elf_head(c, h);
+  r[18] = 183;
+  r[19] = 0;
+  // The parts start at a multiple of 64 KB.
+  r = w_write_number(r, 112, 65536, 8);
+  return r;
+}

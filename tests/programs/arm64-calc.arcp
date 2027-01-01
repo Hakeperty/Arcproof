@@ -1,0 +1,16 @@
+// Calculations in 64 bits at the edges of their types. The values come from the inputs, so that nothing is worked out before the
+// program runs. The writers for x86-64 and for ARM64 have to give the same.
+fn quotient(a: i64, b: i64) -> (r: i64) requires b != 0 and (b != -1 or a != -9223372036854775807 - 1) = a / b;
+fn rest(a: i64, b: i64) -> (r: i64) requires b != 0 and (b != -1 or a != -9223372036854775807 - 1) = a % b;
+
+fn main(low: i64, high: i64, big: u64, d: u64, e: i64)
+  requires low < -9000000000000000000 and high > 9000000000000000000 and big > 18000000000000000000
+  requires 1 <= d and d <= 1000 and -1000 <= e and e <= -2
+{
+  print(low, " ", high, " ", big, " ", d, " ", e);
+  print(low + high, " ", high - 1, " ", low + 1, " ", big - 1, " ", big - d);
+  print(quotient(low, e), " ", rest(low, e), " ", quotient(high, e), " ", rest(high, e));
+  print(big / d, " ", big % d, " ", high / d as i64, " ", high % d as i64, " ", low / d as i64, " ", low % d as i64);
+  print(low / 2, " ", low % 2, " ", -high, " ", -(low + 1), " ", high / -1, " ", -e);
+  print(e * e, " ", e * 3, " ", d * d, " ", d as i64 * e, " ", big / 2 * 2 / d);
+}

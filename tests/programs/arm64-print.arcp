@@ -1,0 +1,11 @@
+// Texts with escapes, yes and no, numbers at their edges, and both outputs one after the other. The writers for x86-64 and for ARM64
+// have to give the same.
+fn main() -> (code: u8) {
+  print("tab\there, a quote \" and a backslash \\ and a new line:\nthe second line");
+  print_error("to the error output: ", 42, " ", -7, " ", true, " ", false);
+  print(0, " ", 18446744073709551615, " ", -9223372036854775807 - 1, " ", 9223372036854775807, " ", -1);
+  print_error("and back");
+  print("");
+  print("the end");
+  return 7;
+}

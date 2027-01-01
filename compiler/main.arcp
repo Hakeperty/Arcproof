@@ -39,6 +39,8 @@ use "writer/facts.arcp";
 use "writer/given.arcp";
 use "writer/usage.arcp";
 use "writer/inline.arcp";
+use "writer/arm64.arcp";
+use "writer/arm64_walk.arcp";
 use "command/order.arcp";
 use "command/progress.arcp";
 use "format/layout.arcp";
@@ -128,25 +130,54 @@ fn e_fast_at(a: [u8; 4096], b: [u8; 4096], c: [u8; 4096], d: [u8; 4096], e: [u8;
   return 0;
 }
 
+// The machines that `build` can write a program for.
+const E_X64 = 0;    // Linux on x86-64, also without `--target`
+const E_ARM64 = 1;  // Linux on ARM64 (AArch64)
+
+// Which of the first inputs is `--target`, counted from 1, or 0. The name of the machine stands behind it. Only `build` takes it, in any place.
+fn e_target_at(a: [u8; 4096], b: [u8; 4096], c: [u8; 4096], d: [u8; 4096], e: [u8; 4096], f: [u8; 4096]) -> (r: u64) ensures r <= 6 {
+  if e_is(a, "run") { return 0; }
+  return if e_is(a, "--target") { 1 } else if e_is(b, "--target") { 2 } else if e_is(c, "--target") { 3 } else if e_is(d, "--target") { 4 }
+    else if e_is(e, "--target") { 5 } else if e_is(f, "--target") { 6 } else { 0 };
+}
+
+// The machine that a name stands for, or 2 when there is none of that name.
+fn e_target_of(v: [u8; 4096]) -> (r: u64) ensures r <= 2 {
+  if e_is(v, "linux-x64") { return E_X64; }
+  if e_is(v, "linux-arm64") { return E_ARM64; }
+  return 2;
+}
+
 fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", text4: [u8; 4096] = "",
   more1: [u8; 4096] = "", more2: [u8; 4096] = "", more3: [u8; 4096] = "", more4: [u8; 4096] = "",
   more5: [u8; 4096] = "", more6: [u8; 4096] = "", more7: [u8; 4096] = "", more8: [u8; 4096] = "",
   more9: [u8; 4096] = "", more10: [u8; 4096] = "", more11: [u8; 4096] = "", more12: [u8; 4096] = "") -> (code: u8) {
-  let mut a = text1;
-  let mut b = text2;
-  let mut c = text3;
-  let mut d = text4;
+  // `--target` and the name behind it are taken out first. The others move up into their place.
+  let tat = e_target_at(text1, text2, text3, text4, more1, more2);
+  let w1 = if tat == 1 { text3 } else { text1 };
+  let w2 = if tat >= 1 and tat <= 2 { text4 } else { text2 };
+  let w3 = if tat >= 1 and tat <= 3 { more1 } else { text3 };
+  let w4 = if tat >= 1 and tat <= 4 { more2 } else { text4 };
+  let w5 = if tat >= 1 and tat <= 5 { more3 } else { more1 };
+  let w6 = if tat >= 1 { more4 } else { more2 };
+  let target = if tat == 0 { E_X64 } else { e_target_of(if tat == 1 { text2 } else if tat == 2 { text3 } else if tat == 3 { text4 } else if tat == 4 { more1 } else if tat == 5 { more2 } else { more3 }) };
+  let mut a = w1;
+  let mut b = w2;
+  let mut c = w3;
+  let mut d = w4;
   // With `--fast` a program does not check again what is proven. The others move up into its place.
-  let faster = e_fast_at(text1, text2, text3, text4, more1);
+  let faster = e_fast_at(w1, w2, w3, w4, w5);
   let fast = faster > 0;
   if fast {
-    if faster == 1 { a = text2; }
-    if faster <= 2 { b = text3; }
-    if faster <= 3 { c = text4; }
-    if faster <= 4 { d = more1; }
+    if faster == 1 { a = w2; }
+    if faster <= 2 { b = w3; }
+    if faster <= 3 { c = w4; }
+    if faster <= 4 { d = w5; }
   }
   let mut what = e_command(a, b, c, d);
-  if (if fast { more2[0] } else { more1[0] }) != 0 and what != E_C_RUN { what = E_C_USAGE; }
+  if (if fast { w6[0] } else { w5[0] }) != 0 and what != E_C_RUN { what = E_C_USAGE; }
+  if tat != 0 and what != E_C_BUILD { what = E_C_USAGE; }
+  if what == E_C_BUILD and target > E_ARM64 { print_error("there is no such target: there are linux-x64 and linux-arm64"); return 2; }
   let mut o = [0u8; 1000000];
   if what == E_C_USAGE { print_error(E_USAGE[0..E_USAGE.len - 1]); return 2; }
   if what == E_C_EXPLAIN {
@@ -1006,10 +1037,23 @@ fn main(text1: [u8; 4096] = "", text2: [u8; 4096] = "", text3: [u8; 4096] = "", 
   // The machine code is made in the same array: it has more room than the largest program needs.
   z = i_cleared(z);
   if says[W_USAGE_WRONG] != 0 { print_error("cannot write what `main` requires yet"); return 3; }
-  z = w_program(z, n, v, toks, text, start, n, says, w_usage_long(says), not fast);
-  z = w_close(z);
+  if target == E_ARM64 {
+    // The tree for messages is not needed any more: the writer works in its place.
+    z = a64_program(z, n, v, toks, text, start, mut old_n, says, w_usage_long(says), not fast);
+    z = a64_close(z);
+  } else {
+    z = w_program(z, n, v, toks, text, start, n, says, w_usage_long(says), not fast);
+    z = w_close(z);
+  }
+  if z[3] == A64_NOT_YET {
+    if z[13] == A64_WHY_ARRAY { print_error("the program cannot be written for linux-arm64 yet: it has arrays or texts"); }
+    else if z[13] == A64_WHY_OUTSIDE { print_error("the program cannot be written for linux-arm64 yet: it uses files, connections, the clock or other programs"); }
+    else if z[13] == A64_WHY_INPUT { print_error("the program cannot be written for linux-arm64 yet: `main` takes a text, or an input that may be missing"); }
+    else { print_error("the program cannot be written for linux-arm64 yet"); }
+    return 3;
+  }
   if z[3] != 0 { print_error("the program cannot be written: ", z[3]); return 3; }
-  let head = w_elf_head(z, [0; 232]);
+  let head = if target == E_ARM64 { a64_elf_head(z, [0; 232]) } else { w_elf_head(z, [0; 232]) };
   let long = w_file_size(z);
   if long > OUT { print_error("the program is too large"); return 3; }
   let mut bin = [0u8; OUT];

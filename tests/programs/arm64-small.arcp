@@ -1,0 +1,12 @@
+// Numbers of 8, 16 and 32 bits, with a sign and without, at the edges of their types, from the inputs: division, rest, `as` and
+// comparisons. The writers for x86-64 and for ARM64 have to give the same.
+fn main(a: u8, b: i8, c: u16, d: i16, e: u32, f: i32)
+  requires b < 0 and c > 0 and d < 0 and f < 0
+{
+  print(a, " ", b, " ", c, " ", d, " ", e, " ", f);
+  print(a / 16, " ", a % 16, " ", b / 3, " ", b % 3, " ", c / 7, " ", c % 7);
+  print(d / 7, " ", d % 7, " ", e / 10, " ", e % 10, " ", f / 10, " ", f % 10);
+  print(a as u16 + 1, " ", b as i16 - 1, " ", c as u32 * 2, " ", d as i32 * 2, " ", e as u64 + 1, " ", f as i64 - 1);
+  print(a as i32 - 300, " ", -(b as i16), " ", b as i64 * b as i64, " ", -(f + 1), " ", (c - 1) as i32 + f);
+  print(a > 200, " ", b < -100, " ", c >= 65535, " ", d <= -32768, " ", e == 4294967295, " ", f != 0, " ", b as i32 == f);
+}

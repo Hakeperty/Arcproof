@@ -1,0 +1,15 @@
+tests/programs/1-print.arcp
+tests/programs/2-one.arcp
+tests/programs/3-lets.arcp
+tests/programs/4-one.arcp
+tests/programs/two.arcp
+tests/programs/usage-as.arcp
+tests/programs/bits-contracts.arcp
+tests/programs/bits-forms.arcp
+tests/programs/bits-mask.arcp
+tests/programs/bits-pack.arcp
+tests/programs/bits-shift.arcp
+tests/programs/arm64-calc.arcp
+tests/programs/arm64-small.arcp
+tests/programs/arm64-flow.arcp
+tests/programs/arm64-print.arcp

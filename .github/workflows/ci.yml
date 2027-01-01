@@ -153,6 +153,87 @@ jobs:
             dist/SHA256SUMS.txt
             compiler-sha256.txt
 
+  # Linux on ARM64. The compiler of this commit builds the programs of the output tests twice, for x86-64 and for ARM64, each also with
+  # `--fast`. The x86-64 ones run here, the ARM64 ones on a real ARM64 machine of GitHub, and both have to print the same, on the output
+  # and on the error output, and end with the same number. A program that the ARM64 writer cannot write yet has to say so; those in
+  # tests/arm64.txt have to be written.
+  arm64-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The compiler of this commit
+        run: |
+          bootstrap/arcproof build compiler/main.arcp -o new1
+          ./new1 build compiler/main.arcp -o new2
+
+      - name: The output tests, built for x86-64 and for ARM64, and what the x86-64 ones print
+        run: |
+          mkdir -p arm64/bin arm64/want arm64/x64
+          cat > arm64one.sh <<'EOF'
+          t="$1"; f="${t%.txt}.arcp"; [ -f "$f" ] || exit 0
+          args=$(sed -n '1s/^inputs: //p' "$t")
+          id=$(printf '%s' "${f%.arcp}" | tr '/' '_')
+          # Programs that are refused, such as tests/programs/bad-*.arcp, are built for neither.
+          timeout 900 ./new2 build "$f" -o "arm64/x64/$id" > /dev/null 2>&1 || exit 0
+          timeout 60 "arm64/x64/$id" $args > "arm64/want/$id.out" 2>&1; echo $? > "arm64/want/$id.rc"
+          for mode in plain fast; do
+            opt=""; [ $mode = fast ] && opt="--fast"
+            out=$(timeout 900 ./new2 build "$f" -o "arm64/bin/$id-$mode" --target linux-arm64 $opt 2>&1); rc=$?
+            if [ $rc -eq 0 ]; then printf 'BUILT\t%s\t%s\t%s\t%s\n' "$id-$mode" "$id" "$f" "$args"
+            elif printf '%s' "$out" | grep -q "cannot be written for linux-arm64 yet"; then
+              if grep -qx "$f" tests/arm64.txt; then echo "FAIL $f $mode must be written for ARM64: $out"; else echo "LATER $f $mode"; fi
+            else echo "FAIL $f $mode: x86-64 builds it, but for ARM64: $out"; fi
+          done
+          EOF
+          chmod +x arm64one.sh
+          { ls tests/programs/*.txt; find tests/hard tests/library -name '*.txt' ! -name cases.txt ! -name later.txt; } | sort \
+            | xargs -P "$(nproc)" -n 1 ./arm64one.sh > arm64.txt
+          grep '^BUILT' arm64.txt | cut -f 2- > arm64/list.tsv || true
+          built=$(grep -c '^BUILT' arm64.txt || true); later=$(grep -c '^LATER' arm64.txt || true); bad=$(grep -c '^FAIL' arm64.txt || true)
+          grep '^FAIL' arm64.txt || true
+          for f in $(cat tests/arm64.txt); do cut -f 3 arm64/list.tsv | grep -qx "$f" || { echo "FAIL $f is in tests/arm64.txt, but was not built"; bad=$((bad+1)); }; done
+          echo "ARM64: $built programs built (with and without --fast), $later not yet, $bad wrong"
+          echo "### ARM64: $built programs built (with and without --fast), $later not yet, $bad wrong" >> "$GITHUB_STEP_SUMMARY"
+          test "$bad" -eq 0
+          test "$built" -gt 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-programs
+          path: arm64/
+
+  arm64-run:
+    needs: arm64-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-programs
+          path: arm64
+
+      - name: The ARM64 programs print the same as the x86-64 ones, and end with the same number
+        run: |
+          uname -m
+          test "$(uname -m)" = aarch64
+          chmod +x arm64/bin/*
+          ok=0; bad=0
+          while IFS="$(printf '\t')" read -r bin id f args; do
+            set +e
+            got=$(timeout 60 "arm64/bin/$bin" $args 2>&1; echo "rc=$?")
+            set -e
+            want=$(cat "arm64/want/$id.out"; echo "rc=$(cat "arm64/want/$id.rc")")
+            if [ "$got" = "$want" ]; then ok=$((ok+1)); else echo "DIFF $bin ($f)"; diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") | head -20 || true; bad=$((bad+1)); fi
+          done < arm64/list.tsv
+          echo "ARM64 (ubuntu-24.04-arm): $ok the same, $bad different"
+          echo "### ARM64 (ubuntu-24.04-arm): $ok programs print the same as on x86-64, $bad differ" >> "$GITHUB_STEP_SUMMARY"
+          test "$bad" -eq 0
+          test "$ok" -gt 0
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: check

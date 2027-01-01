@@ -1,0 +1,7 @@
+tab	here, a quote " and a backslash \ and a new line:
+the second line
+to the error output: 42 -7 true false
+0 18446744073709551615 -9223372036854775808 9223372036854775807 -1
+and back
+
+the end

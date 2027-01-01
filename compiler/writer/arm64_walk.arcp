@@ -1,0 +1,740 @@
+// Writes the machine code of a whole program for Linux on ARM64 (AArch64), from the same tree as writer/walk.arcp does for x86-64.
+//
+// This first version writes programs of whole numbers and `bool`: names, calculations, comparisons, `as`, `if`, `while`, calls (also with
+// several results), `return`, `print` and `print_error` of texts, numbers and yes/no, numbers and `bool` as inputs of `main`, and the number
+// that `main` returns. For anything else c[3] becomes A64_NOT_YET and c[13] says what it is, and no program is written: arrays, texts as
+// inputs, files, connections, the clock and other programs.
+//
+// It does what writer/walk.arcp does without `--fast`, in the simplest way: every value goes through x0, the other side of a calculation
+// waits on the stack, every name has its place in the frame. It checks again every calculation and every `as`, as the x86-64 writer does,
+// and only those (c[12]); with `--fast` these checks are left out in the same places. A division by 0, and the lowest number divided by -1
+// in 64 bits, stop the program in both ways, as the processor does on x86-64.
+//
+// A function is called with its inputs on the stack, 16 bytes for each, the first one lowest: it finds input i at x29 + 16 + 16 * i. Its
+// names are below x29, 8 bytes for each. When it gives several results, the caller has made room for them above the inputs, the first one
+// lowest. The result of a function is in x0. A function keeps only x19 to x22, x29 and sp; everything else can be different after a call.
+//
+// As in writer/walk.arcp, the tree is walked with a stack of things to do, in one loop: each thing is three numbers, what and two values.
+// The parts that every program has are fixed: they were made from an assembler text, and all distances inside each of them are in it.
+
+use "code.arcp";
+use "tree.arcp";
+use "runtime.arcp";
+use "arrays.arcp";
+use "arm64.arcp";
+
+// c[3] when the program has something that this writer cannot write yet. Then c[13] says what:
+const A64_NOT_YET = 20;
+const A64_WHY_ARRAY = 1;    // arrays and texts
+const A64_WHY_OUTSIDE = 2;  // files, connections, the clock, other programs
+const A64_WHY_INPUT = 3;    // an input of `main` that is a text, or that may be missing
+const A64_WHY_OTHER = 4;    // something else
+
+// A place in the frame is kept as this much more than its distance from x29, so that 0 means "none".
+const A64_PLACE = 2147483648;
+
+const A64_DO_FILE = 1;        // x: what is left of the list of functions
+const A64_DO_FUNCTION = 2;    // x: a function
+const A64_DO_PARTS = 3;       // x: what is left of the list of its parts
+const A64_END_FUNCTION = 4;
+const A64_DO_BLOCK = 5;       // x: a block, or an `if` that stands behind `else`
+const A64_DO_STATEMENTS = 6;  // x: what is left of the list
+const A64_DO_STATEMENT = 7;
+const A64_DO_VALUE = 8;       // x: an expression. Its value comes into x0
+const A64_DO_HERE = 9;        // x: a label
+const A64_DO_JUMP = 10;       // x: a label
+const A64_DO_IF_NO = 11;      // x: a label to go to when x0 is 0
+const A64_DO_IF_YES = 12;
+const A64_END_LET = 13;       // x: the `let`, or a name that gets one of the results of a call
+const A64_END_STORE = 14;     // x: the name that gets the value
+const A64_DO_LEAVE = 15;
+const A64_DO_PIECES = 16;     // x: what is left of what a `print` prints
+const A64_END_PRINT = 17;
+const A64_PRINT_VALUE = 18;   // x: its type
+const A64_END_ONE = 19;       // x: a minus, `not` or `as`, whose value is in x0
+const A64_END_TWO = 20;       // x: a calculation or comparison. x0 has the right side, the left side waits on the stack
+const A64_DO_PUSH = 21;
+const A64_END_CALL = 22;      // x: the call
+const A64_PRINT_TO = 23;      // x: 1 the output, 2 the error output
+const A64_DO_TAKE = 24;       // x: what is left of the names that get the results of a call
+const A64_DO_RESULTS = 25;    // x: what is left of the results, y: how many are done
+const A64_END_RESULT = 26;    // x: which result it is
+
+// For `a64_words`: no labels.
+const A64_NO_MARKS: [u64; 2] = [4294967296, 0];
+
+// The parts that print, one behind the other:
+//   0 print x0 with a sign, 11 without, 29 "true" or "false" for x0, 35 the end of the line and then all that waits, 43 add x2 bytes from x1
+//   to the print buffer, 61 write the print buffer (write 64, and ppoll 73 while the output is full), as the parts of writer/runtime.arcp.
+const A64_PRINTING: [u32; 98] = [3069706592, 3506455551, 4177527806, 3405775840, 4177528800, 268438337, 3531604002, 2483028004, 4181723104,
+  4181722110, 2432713727, 3506488319, 4177531902, 2432730089, 3531604298, 2596931595, 2601156972, 2432745868, 3506439465, 956301612,
+  2852848608, 3053453120, 2852717537, 2432730082, 3406364738, 2483027986, 4181726206, 2432746495, 3596551104, 805308481, 3531604098,
+  3036676480, 805308417, 3531604130, 335544329, 1342179265, 3531604002, 3506455551, 4177527806, 2483027972, 4181722110, 2432713727, 335544339,
+  2332164713, 4047505727, 1409286409, 3506471935, 2835352545, 4177529854, 2483027980, 2839546849, 4181724158, 2432730111, 2333278857,
+  2332164723, 3019899042, 943723562, 939529514, 3506439234, 402653180, 3596551104, 2853438442, 2853372907, 3019899851, 4182770304, 2852783073,
+  2852848610, 3531606024, 3556769793, 2969571359, 1426063136, 4043309087, 1409286285, 2332033354, 3405775211, 402653172, 2969578527,
+  1409286625, 3506455551, 4182770304, 3535798409, 2852716544, 4177527776, 2432697312, 3531604001, 3531603970, 3531603971, 3531603972,
+  3531606312, 3556769793, 2432713727, 402653156, 3531606357, 3531603987, 3596551104, 1970435117, 1818322533, 681331];
+
+// The parts that read the inputs of `main`: 0 digits at x1 into x0, 17 the same with a `-` in front where there is one, 32 "true" or
+// "false". Each goes on behind its end when the input is wrong, where the program says what it needs (A64_REFUSED) and ends with 64.
+const A64_READING: [u32; 66] = [3531603968, 3531604298, 960495657, 872417257, 960495657, 872415593, 1359003945, 1895834943, 1409288008,
+  2613738507, 3036677899, 2601155584, 2869493760, 1409287842, 2432697377, 402653173, 3596551104, 960495657, 4162785278, 1895871807,
+  1409286401, 2432697377, 2550136810, 4165011454, 3405775840, 4043309087, 1409287436, 3596551104, 2550136804, 4165011454, 3086484608,
+  3596551104, 960495657, 1895944511, 1409286593, 960496681, 1895942463, 1409287073, 960497705, 1895945535, 1409286977, 960498729, 1895929151,
+  1409286881, 960499753, 889193129, 3531604000, 3596551104, 1895930175, 1409286689, 960496681, 1895925055, 1409286593, 960497705, 1895936319,
+  1409286497, 960498729, 1895943487, 1409286401, 960499753, 1895929151, 1409286305, 960500777, 889192553, 3531603968, 3596551104];
+
+// Behind the text of what the program needs (in x1, its length in x2): write it to the error output, and end with 64.
+const A64_REFUSED: [u32; 6] = [3531604032, 3531606024, 3556769793, 3531606016, 3531606984, 3556769793];
+
+// The start: x22 is where the inputs are, the print buffer is on the stack at x20, nothing waits in it, and it goes to the output.
+const A64_START: [u32; 9] = [2432697334, 3531603997, 3510635519, 3506455551, 2432697332, 3531603987, 3531603989, 3531604016, 4178576016];
+
+// Behind the call of `main`: end with x21 when something could not be written, or else with x0, and the place where the program stops.
+const A64_END: [u32; 6] = [4043309759, 2593456149, 2853503968, 3531606984, 3556769793, 0];
+
+// The start of a function: stp x29, x30, [sp, #-16]!; mov x29, sp; and movz x16; movk x16; sub sp, sp, x16 for the size of its frame,
+// which is written in at its end. Its end: mov sp, x29; ldp x29, x30, [sp], #16; ret.
+const A64_ENTER: [u32; 5] = [2847898621, 2432697341, 3531603984, 4070572048, 3408946175];
+const A64_LEAVE: [u32; 3] = [2432697279, 2831252477, 3596551104];
+
+// This writer cannot write the program yet. What c[13] says stays with the first reason.
+fn a64_not_yet(c: [u64], why: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if r[3] == 0 { r[13] = why; }
+  r = w_wrong(r, A64_NOT_YET);
+  return r;
+}
+
+// The stack of things to do: st[0] is how many, st[1] is 1 when one did not fit, and thing j is at 2 + 3 * j.
+fn a64_todo(st: [u64], what: u64, x: u64, y: u64) -> (r: [u64; st.len])
+  requires st.len >= 2
+{
+  let mut r = st;
+  let many = r[0];
+  if many >= (r.len - 2) / 3 {
+    r[1] = 1;
+    return r;
+  }
+  r[2 + 3 * many] = what;
+  r[3 + 3 * many] = x;
+  r[4 + 3 * many] = y;
+  r[0] = many + 1;
+  return r;
+}
+
+// Load (or store) x0 at a place of the frame, kept as A64_PLACE + its distance from x29.
+fn a64_place(c: [u64], kept: u64, store: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if kept == 0 or kept >= 2 * A64_PLACE {
+    // A name without a place: the tree has something that this writer does not know.
+    r = w_wrong(r, 15);
+    return r;
+  }
+  if kept >= A64_PLACE and (kept - A64_PLACE) % 8 == 0 and kept - A64_PLACE < 32768 {
+    r = a64_imm(r, if store { A64_STR } else { A64_LDR }, 0, 29, (kept - A64_PLACE) / 8);
+  } else if kept < A64_PLACE and A64_PLACE - kept <= 256 {
+    // ldur x0, [x29, #-v] (0xF84003A0) or stur (0xF80003A0)
+    r = a64_emit(r, (if store { 4160750496 } else { 4164944800 }) + 4096 * (512 - (A64_PLACE - kept)));
+  } else {
+    // add x16, x29, x16 (0x8B1003B0) or sub x16, x29, x16 (0xCB1003B0); then ldr x0, [x16] (0xF9400200) or str x0, [x16] (0xF9000200)
+    r = a64_number(r, 16, if kept >= A64_PLACE { kept - A64_PLACE } else { A64_PLACE - kept });
+    r = a64_emit(r, if kept >= A64_PLACE { 2333082544 } else { 3406824368 });
+    r = a64_emit(r, if store { 4177527296 } else { 4181721600 });
+  }
+  return r;
+}
+
+// Where the printing goes: 1 the output, 2 the error output. It stands behind the print buffer.
+fn a64_print_to(c: [u64], output: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  r = a64_emit(r, if output == 2 { 3531604048 } else { 3531604016 });  // movz x16, #2 or #1
+  r = a64_emit(r, 4178576016);  // str x16, [x20, #8192]
+  return r;
+}
+
+// x17 gets x0 as a number of the smaller type `ty`, and the two are compared: they differ when x0 does not fit that type.
+fn a64_extend(c: [u64], ty: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let bits = w_bits_of(ty);
+  if bits != 8 and bits != 16 and bits != 32 {
+    r = w_wrong(r, 11);
+    return r;
+  }
+  // sxtb x17, w0; sxth; sxtw; uxtb w17, w0; uxth; mov w17, w0
+  r = a64_emit(r, if w_is_signed(ty) { if bits == 8 { 2470452241 } else if bits == 16 { 2470460433 } else { 2470476817 } }
+    else { if bits == 8 { 1392516113 } else if bits == 16 { 1392524305 } else { 704644081 } });
+  r = a64_emit(r, 3942646335);  // cmp x17, x0
+  return r;
+}
+
+// Stop unless x0 holds a value of this type, as `w_in_type` of writer/runtime.arcp. `flags`: the last instruction was the calculation in
+// 64 bits, a subtraction when `sub`.
+fn a64_in_type(c: [u64], ty: u64, flags: bool, sub: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if w_bits_of(ty) == 64 {
+    // With a sign: V says that it does not fit. Without: C, which a subtraction clears when it has to borrow.
+    if flags { r = a64_stop_if(r, if w_is_signed(ty) { A64_VS } else if sub { A64_CC } else { A64_CS }); }
+    return r;
+  }
+  r = a64_extend(r, ty);
+  r = a64_stop_if(r, A64_NE);
+  return r;
+}
+
+// Print the text that token `token` is: what stands between its quotes in the source t, in parts of at most half the buffer. As `w_text`.
+fn a64_text(c: [u64], k: [u64], t: [u8], token: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let from = w_get(k, 3 * (token % 1000000000) + 1);
+  let till = w_get(k, 3 * (token % 1000000000) + 2);
+  if till > t.len or from > 1000000000 or from + 2 > till {
+    r = w_wrong(r, 16);
+    return r;
+  }
+  let mut i = from + 1;
+  let mut many: u64 = 0;
+  let mut l: u64 = 0;
+  while i < till - 1
+    invariant i <= till - 1 and many < 4096
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases till - i
+  {
+    let mut b = t[i];
+    i = i + 1;
+    if b == 92 and i < till - 1 {
+      let e = t[i];
+      i = i + 1;
+      b = if e == 110 { 10 } else if e == 116 { 9 } else { e };
+    }
+    if many == 0 {
+      l = r[1];
+      r = w_note(r, 0);
+    }
+    r = w_keep(r, b);
+    many = many + 1;
+    if many == 4096 or i >= till - 1 {
+      // adrp x1, text; add x1, x1, text; mov x2, many; bl append
+      r = a64_address(r, 1, l);
+      r = a64_number(r, 2, many);
+      r = a64_call(r, W_APPEND);
+      many = 0;
+    }
+  }
+  return r;
+}
+
+// After both sides of a calculation: x0 has the left side and x1 the right one. `left` is the type of the left side and `ty` the type of
+// the result. As `w_two` and `w_end_two` of writer/walk.arcp.
+fn a64_two_sides(c: [u64], op: u64, left: u64, ty: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  // Called once: with a second `return` it is not written in the place of its call.
+  if r[3] != 0 { return r; }
+  let checks = r[12] != 0;
+  let signed = w_is_signed(left);
+  let wide = w_bits_of(ty) == 64;
+  if op >= 17 and op <= 22 {
+    // cmp x0, x1; cset x0, cond (csinc x0, xzr, xzr with the other condition): 17 ==, 18 !=, 19 <, 20 <=, 21 >, 22 >=
+    let cond = if op == 17 { A64_EQ } else if op == 18 { A64_NE } else if op == 19 { if signed { A64_LT } else { A64_CC } }
+      else if op == 20 { if signed { A64_LE } else { A64_LS } } else if op == 21 { if signed { A64_GT } else { A64_HI } }
+      else { if signed { A64_GE } else { A64_CS } };
+    r = a64_emit(r, 3942711327);
+    r = a64_emit(r, 2594113504 + 4096 * (if cond % 2 == 0 { cond + 1 } else { cond - 1 }));
+  } else if op == 12 or op == 13 {
+    r = a64_emit(r, if op == 12 { 2868969472 } else { 3942711296 });  // adds x0, x0, x1 or subs x0, x0, x1
+    if checks { r = a64_in_type(r, ty, true, op == 13); }
+  } else if op == 14 and checks and wide {
+    // The upper 64 bits of the whole product: all 0 without a sign, or all the same as the highest bit of the lower ones with a sign.
+    if w_is_signed(ty) {
+      r = a64_emit(r, 2604760066);  // smulh x2, x0, x1
+      r = a64_emit(r, 2600565760);  // mul x0, x0, x1
+      r = a64_emit(r, 2474638339);  // asr x3, x0, #63
+      r = a64_emit(r, 3942842463);  // cmp x2, x3
+    } else {
+      r = a64_emit(r, 2613148674);  // umulh x2, x0, x1
+      r = a64_emit(r, 2600565760);  // mul x0, x0, x1
+      r = a64_emit(r, 4043309151);  // cmp x2, #0
+    }
+    r = a64_stop_if(r, A64_NE);
+  } else if op == 14 {
+    r = a64_emit(r, 2600565760);  // mul x0, x0, x1: the lower 64 bits, the same with a sign and without
+    if checks { r = a64_in_type(r, ty, false, false); }
+  } else if op == 15 or op == 16 {
+    // The processor gives a number for these, where x86-64 stops: so the program stops here, in both ways.
+    r = a64_emit(r, 4043309119);  // cmp x1, #0
+    r = a64_stop_if(r, A64_EQ);
+    if signed and wide {
+      let fine = r[1];
+      r = w_label(r);
+      r = a64_emit(r, 2969568319);  // cmn x1, #1
+      r = a64_jump_if(r, A64_NE, fine);
+      r = a64_emit(r, 3538944016);  // movz x16, #0x8000, lsl #48: the lowest number
+      r = a64_emit(r, 3943694367);  // cmp x0, x16
+      r = a64_stop_if(r, A64_EQ);
+      r = w_here(r, fine);
+    }
+    r = a64_emit(r, if signed { 2596342786 } else { 2596341762 });  // sdiv x2, x0, x1 or udiv
+    r = a64_emit(r, 2600566851);  // msub x3, x2, x1, x0: what is left
+    r = a64_emit(r, 2852258784);  // mov x0, x2
+    // Also for the rest: at the lowest number divided by -1 it is 0, but the division does not fit.
+    if checks and not wide { r = a64_in_type(r, ty, false, false); }
+    if op == 16 { r = a64_emit(r, 2852324320); }  // mov x0, x3
+  } else {
+    r = w_wrong(r, 15);
+  }
+  return r;
+}
+
+// After the value of a minus (10), `not` (11) or `as` (26): `from` is the type of what it is done to, `ty` the type of the result. As the
+// end of these in writer/walk.arcp, and `w_as_type`.
+fn a64_one_side(c: [u64], kind: u64, from: u64, ty: u64) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let checks = r[12] != 0;
+  if kind == 11 {
+    r = a64_emit(r, 3527409664);  // eor x0, x0, #1
+  } else if kind == 10 {
+    // negs x0, x0 sets the flags; neg x0, x0 does not
+    r = a64_emit(r, if checks and w_bits_of(ty) == 64 { 3942646752 } else { 3405775840 });
+    if checks { r = a64_in_type(r, ty, true, true); }
+  } else if checks {
+    // The upper bit means something else on the two sides when only one of them has a sign.
+    if (w_is_signed(from) and ty == 64) or (from == 64 and w_is_signed(ty)) {
+      r = a64_emit(r, 4043309087);  // cmp x0, #0
+      r = a64_stop_if(r, A64_LT);
+    }
+    r = a64_in_type(r, ty, false, false);
+  }
+  return r;
+}
+
+// The code of all functions of the program. `n` is the tree, `s` what is known of each node, `k` the tokens and `t` the source.
+// `main` is the number of the function `main`, and there are `all` functions. `p` is room to work in, as long as n; what is in it is lost.
+fn a64_functions(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, all: u64, mut p: [u64]) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  if r[3] != 0 or all > 1000000 { return r; }
+  let mut st = [0u64; 60002];
+  // The place of each name, as A64_PLACE + its distance from x29: in the array that the caller does not need any more, at 4 times the node
+  // where the name is made. It is all 0 first, so that a name without a place is noticed.
+  let mut z: u64 = 0;
+  while z < p.len
+    decreases p.len - z
+  {
+    p[z] = 0;
+    z = z + 1;
+  }
+  st = a64_todo(st, A64_DO_FILE, w_of(n, w_of(n, 0, 2), 3), 0);
+  let mut f: u64 = 0;
+  let mut is_main = false;
+  let mut params: u64 = 0;
+  let mut taken: u64 = 0;
+  let mut gives = false;
+  // Where the size of the frame of the function is written, which is known at its end.
+  let mut frame_at: u64 = 0;
+  // How many values wait on the stack.
+  let mut waiting: u64 = 0;
+  // Every node is the reason for a few things to do, so this is never reached by a tree that the parser made.
+  let mut left: u64 = if n.len > 1000000000 { 0 } else { 4096 * n.len + 1000 };
+  while st[0] > 0 and st[0] <= 20000 and left > 0 and r[3] == 0
+    invariant c[3] != 0 implies r[3] == c[3]
+    invariant f <= 1000000 and params <= 1000000 and taken <= 1000000 and waiting <= 1000000
+    decreases left
+  {
+    left = left - 1;
+    let top = 3 * st[0] - 1;
+    let what = st[top];
+    let x = st[top + 1];
+    let y = st[top + 2];
+    st[0] = st[0] - 1;
+    let a = w_of(n, x, 2);
+    let b = w_of(n, x, 3);
+    let kind = w_kind(n, x);
+    let ty = w_of(s, x, 0);
+    let array = w_is_array(ty) or w_is_array(w_of(s, b, 0));
+    if what == A64_DO_FILE {
+      if x != 0 {
+        st = a64_todo(st, A64_DO_FILE, b, 0);
+        st = a64_todo(st, A64_DO_FUNCTION, a, 0);
+      }
+    } else if what == A64_DO_FUNCTION {
+      is_main = f == main;
+      params = 0;
+      taken = 0;
+      gives = false;
+      waiting = 0;
+      r = w_here(r, W_FIRST + f);
+      r = a64_words(r, A64_ENTER, A64_NO_MARKS);
+      frame_at = if r[0] >= 12 { r[0] - 12 } else { 0 };
+      if f < 1000000 { f = f + 1; } else { r = w_wrong(r, 2); }
+      st = a64_todo(st, A64_END_FUNCTION, 0, 0);
+      st = a64_todo(st, A64_DO_PARTS, b, 0);
+    } else if what == A64_DO_PARTS {
+      let part = w_kind(n, a);
+      if x == 0 {
+      } else if (part == 50 or part == 69 or part == 51 or part == 54) and (w_is_array(w_of(s, a, 0)) or w_is_array(w_of(s, w_of(n, a, 3), 0))) {
+        r = a64_not_yet(r, A64_WHY_ARRAY);
+      } else if part == 70 or part == 105 {
+        r = a64_not_yet(r, if part == 70 { A64_WHY_INPUT } else { A64_WHY_OUTSIDE });
+      } else {
+        st = a64_todo(st, A64_DO_PARTS, b, 0);
+        if part == 50 or part == 69 {
+          p = w_set_of(p, a, A64_PLACE + 16 + 16 * params);
+          if params < 1000000 { params = params + 1; } else { r = w_wrong(r, 6); }
+        } else if part == 51 {
+          gives = true;
+        } else if part == 52 and is_main {
+          st = a64_todo(st, A64_DO_IF_NO, W_REFUSE, 0);
+          st = a64_todo(st, A64_DO_VALUE, w_of(n, a, 3), 0);
+        } else if part == 49 {
+          st = a64_todo(st, A64_DO_BLOCK, a, 0);
+        } else if part == 54 {
+          st = a64_todo(st, A64_DO_LEAVE, 0, 0);
+          st = a64_todo(st, A64_DO_VALUE, w_of(n, a, 3), 0);
+        }
+      }
+    } else if what == A64_END_FUNCTION {
+      // A function that gives something has a `return` on every way, so nothing comes here; it would stop.
+      if gives { r = a64_emit(r, A64_STOP); } else { r = a64_words(r, A64_LEAVE, A64_NO_MARKS); }
+      let bytes = (8 * taken + 15) / 16 * 16;
+      if waiting != 0 or frame_at > 1073741824 {
+        r = w_wrong(r, 14);
+      } else {
+        r = a64_write32(r, frame_at, 3531603984 + 32 * (bytes % 65536));  // movz x16, #low
+        r = a64_write32(r, frame_at + 4, 4070572048 + 32 * (bytes / 65536));  // movk x16, #high, lsl #16
+      }
+    } else if what == A64_DO_BLOCK {
+      // 0 is an `else` that is not there. Node 0 holds counts, so its kind says nothing.
+      if x != 0 and kind == 49 {
+        st = a64_todo(st, A64_DO_STATEMENTS, b, 0);
+      } else if x != 0 and kind == 45 {
+        st = a64_todo(st, A64_DO_STATEMENT, x, 0);
+      }
+    } else if what == A64_DO_STATEMENTS {
+      if x != 0 {
+        st = a64_todo(st, A64_DO_STATEMENTS, b, 0);
+        st = a64_todo(st, A64_DO_STATEMENT, a, 0);
+      }
+    } else if what == A64_DO_STATEMENT {
+      if array or kind == 42 and (w_kind(n, a) != 4 or w_is_array(w_of(s, a, 0))) {
+        r = a64_not_yet(r, A64_WHY_ARRAY);
+      } else if kind == 40 or kind == 41 or kind == 42 {
+        st = a64_todo(st, if kind == 42 { A64_END_STORE } else { A64_END_LET }, if kind == 42 { a } else { x }, 0);
+        st = a64_todo(st, A64_DO_VALUE, b, 0);
+      } else if kind == 113 {
+        // The results lie above the inputs, the first one lowest: room for them, and then the call.
+        let results = w_list_length(n, a);
+        if results > 1000000 - waiting { r = w_wrong(r, 6); } else { waiting = waiting + results; }
+        r = a64_number(r, 16, 16 * results);
+        r = a64_emit(r, A64_SP_DOWN);
+        st = a64_todo(st, A64_DO_TAKE, a, 0);
+        st = a64_todo(st, A64_DO_VALUE, b, 0);
+      } else if kind == 114 {
+        st = a64_todo(st, A64_DO_LEAVE, 0, 0);
+        st = a64_todo(st, A64_DO_RESULTS, b, 0);
+      } else if kind == 115 {
+        // This was proven. The program does nothing for it.
+      } else if kind == 68 {
+        st = a64_todo(st, A64_DO_VALUE, b, 0);
+      } else if kind == 45 or kind == 46 {
+        let no = r[1];
+        r = w_label(r);
+        let end = r[1];
+        r = w_label(r);
+        if kind == 45 {
+          // if a { then } else { other }: the test, then, a jump over the other side, the other side
+          st = a64_todo(st, A64_DO_HERE, end, 0);
+          st = a64_todo(st, A64_DO_BLOCK, w_of(n, b, 3), 0);
+          st = a64_todo(st, A64_DO_HERE, no, 0);
+          st = a64_todo(st, A64_DO_JUMP, end, 0);
+          st = a64_todo(st, A64_DO_BLOCK, w_of(n, b, 2), 0);
+        } else {
+          // while a { body }: at `no` the test, then the body and back to the test; `end` is behind the loop
+          st = a64_todo(st, A64_DO_HERE, end, 0);
+          st = a64_todo(st, A64_DO_JUMP, no, 0);
+          st = a64_todo(st, A64_DO_BLOCK, w_of(n, w_of(n, b, 3), 3), 0);
+        }
+        st = a64_todo(st, A64_DO_IF_NO, if kind == 45 { no } else { end }, 0);
+        st = a64_todo(st, A64_DO_VALUE, a, 0);
+        if kind == 46 { st = a64_todo(st, A64_DO_HERE, no, 0); }
+      } else if kind == 44 {
+        st = a64_todo(st, A64_DO_LEAVE, 0, 0);
+        if b != 0 { st = a64_todo(st, A64_DO_VALUE, b, 0); }
+      } else if kind == 43 or kind == 63 {
+        if kind == 63 {
+          r = a64_print_to(r, 2);
+          st = a64_todo(st, A64_PRINT_TO, 1, 0);
+        }
+        st = a64_todo(st, A64_END_PRINT, 0, 0);
+        st = a64_todo(st, A64_DO_PIECES, b, 0);
+      } else {
+        r = a64_not_yet(r, if kind == 64 { A64_WHY_OUTSIDE } else { A64_WHY_OTHER });
+      }
+    } else if what == A64_DO_PIECES {
+      if x != 0 {
+        st = a64_todo(st, A64_DO_PIECES, b, 0);
+        if w_kind(n, a) == 6 {
+          r = a64_text(r, k, t, w_of(n, a, 1));
+        } else if w_kind(n, a) == 61 or w_is_array(w_of(s, a, 0)) {
+          r = a64_not_yet(r, A64_WHY_ARRAY);
+        } else {
+          st = a64_todo(st, A64_PRINT_VALUE, w_of(s, a, 0), 0);
+          st = a64_todo(st, A64_DO_VALUE, a, 0);
+        }
+      }
+    } else if what == A64_PRINT_VALUE {
+      // The parts that print: A64_PRINTING, and the labels that `a64_program` made behind those of the functions.
+      r = a64_call(r, if x == 1 { W_FIRST + all } else if w_is_signed(x) { W_PRINT_NEGATIVE } else { W_PRINT_NUMBER });
+    } else if what == A64_END_PRINT {
+      r = a64_call(r, W_FIRST + all + 1);
+    } else if what == A64_PRINT_TO {
+      r = a64_print_to(r, x);
+    } else if what == A64_DO_VALUE {
+      if ty < 1000 and w_of(s, x, 1) == 1 {
+        // Its value is known.
+        r = a64_number(r, 0, w_of(s, x, 2));
+      } else if w_is_array(ty) or kind == 27 or kind == 28 {
+        r = a64_not_yet(r, A64_WHY_ARRAY);
+      } else if kind == 4 {
+        r = a64_place(r, w_of(p, w_of(s, x, 3), 0), false);
+      } else if kind == 10 or kind == 11 or kind == 26 {
+        st = a64_todo(st, A64_END_ONE, x, 0);
+        st = a64_todo(st, A64_DO_VALUE, if kind == 26 { a } else { b }, 0);
+      } else if kind == 23 or kind == 24 {
+        // `and` is 0 when its left side is, and `or` is 1 when its left side is; only otherwise the right side counts.
+        let end = r[1];
+        r = w_label(r);
+        st = a64_todo(st, A64_DO_HERE, end, 0);
+        st = a64_todo(st, A64_DO_VALUE, b, 0);
+        st = a64_todo(st, if kind == 23 { A64_DO_IF_NO } else { A64_DO_IF_YES }, end, 0);
+        st = a64_todo(st, A64_DO_VALUE, a, 0);
+      } else if kind == 112 {
+        st = a64_todo(st, A64_DO_VALUE, b, 0);
+        st = a64_todo(st, A64_DO_BLOCK, a, 0);
+      } else if kind >= 12 and kind <= 22 {
+        // The left side first. It waits on the stack while the right one is worked out.
+        st = a64_todo(st, A64_END_TWO, x, 0);
+        st = a64_todo(st, A64_DO_VALUE, b, 0);
+        st = a64_todo(st, A64_DO_PUSH, 0, 0);
+        st = a64_todo(st, A64_DO_VALUE, a, 0);
+      } else if kind == 32 {
+        let no = r[1];
+        r = w_label(r);
+        let end = r[1];
+        r = w_label(r);
+        st = a64_todo(st, A64_DO_HERE, end, 0);
+        st = a64_todo(st, A64_DO_VALUE, w_of(n, b, 3), 0);
+        st = a64_todo(st, A64_DO_HERE, no, 0);
+        st = a64_todo(st, A64_DO_JUMP, end, 0);
+        st = a64_todo(st, A64_DO_VALUE, w_of(n, b, 2), 0);
+        st = a64_todo(st, A64_DO_IF_NO, no, 0);
+        st = a64_todo(st, A64_DO_VALUE, a, 0);
+      } else if kind == 29 and w_of(s, x, 3) < all {
+        // The last input first, as writer/walk.arcp does, so that the first one is nearest to the called function.
+        st = a64_todo(st, A64_END_CALL, x, 0);
+        let mut cell = b;
+        let mut inputs: u64 = 0;
+        while cell != 0 and inputs < 1000000
+          invariant c[3] != 0 implies r[3] == c[3]
+          decreases 1000000 - inputs
+        {
+          let input = w_of(n, cell, 2);
+          if w_kind(n, input) == 66 or w_is_array(w_of(s, input, 0)) { r = a64_not_yet(r, A64_WHY_ARRAY); }
+          st = a64_todo(st, A64_DO_PUSH, 0, 0);
+          st = a64_todo(st, A64_DO_VALUE, input, 0);
+          cell = w_of(n, cell, 3);
+          inputs = inputs + 1;
+        }
+      } else {
+        r = a64_not_yet(r, A64_WHY_OTHER);
+      }
+    } else if what == A64_DO_PUSH {
+      if waiting >= 1000000 { r = w_wrong(r, 6); } else { waiting = waiting + 1; }
+      r = a64_emit(r, A64_PUSH);
+    } else if what == A64_END_TWO {
+      if waiting == 0 { r = w_wrong(r, 14); } else { waiting = waiting - 1; }
+      r = a64_emit(r, A64_TO_X1);
+      r = a64_emit(r, A64_POP);
+      r = a64_two_sides(r, kind, w_of(s, a, 0), ty);
+    } else if what == A64_END_ONE {
+      r = a64_one_side(r, kind, w_of(s, a, 0), ty);
+    } else if what == A64_END_CALL {
+      // The inputs are taken away behind the call.
+      let inputs = w_list_length(n, b);
+      if waiting < inputs { r = w_wrong(r, 14); } else { waiting = waiting - inputs; }
+      r = a64_call(r, W_FIRST + w_of(s, x, 3) % 1000000);
+      r = a64_number(r, 16, 16 * inputs);
+      r = a64_emit(r, A64_SP_UP);
+    } else if what == A64_DO_HERE {
+      r = w_here(r, x);
+    } else if what == A64_DO_JUMP {
+      r = a64_jump(r, x);
+    } else if what == A64_DO_IF_NO or what == A64_DO_IF_YES {
+      r = a64_jump_zero(r, what == A64_DO_IF_NO, x);
+    } else if what == A64_DO_TAKE {
+      if x != 0 {
+        st = a64_todo(st, A64_DO_TAKE, b, 0);
+        st = a64_todo(st, A64_END_LET, a, 0);
+        r = a64_emit(r, A64_POP);
+        if waiting == 0 { r = w_wrong(r, 14); } else { waiting = waiting - 1; }
+      }
+    } else if what == A64_DO_RESULTS {
+      if x != 0 {
+        st = a64_todo(st, A64_DO_RESULTS, b, if y < 1000000 { y + 1 } else { y });
+        st = a64_todo(st, A64_END_RESULT, y, 0);
+        st = a64_todo(st, A64_DO_VALUE, a, 0);
+      }
+    } else if what == A64_END_RESULT {
+      if x > 1000000 - params { r = w_wrong(r, 6); } else { r = a64_place(r, A64_PLACE + 16 + 16 * (params + x), true); }
+    } else if what == A64_END_LET {
+      // Each `let` has a place of its own, also when a block that has ended had the same name.
+      if taken >= 1000000 { r = w_wrong(r, 6); } else { taken = taken + 1; }
+      p = w_set_of(p, x, A64_PLACE - 8 * taken);
+      r = a64_place(r, A64_PLACE - 8 * taken, true);
+    } else if what == A64_END_STORE {
+      r = a64_place(r, w_of(p, w_of(s, x, 3), 0), true);
+    } else if what == A64_DO_LEAVE {
+      r = a64_words(r, A64_LEAVE, A64_NO_MARKS);
+    } else {
+      r = w_wrong(r, 15);
+    }
+  }
+  if st[1] != 0 or st[0] != 0 {
+    // 17: the stack was too small, or there was more to do than a tree can ask for.
+    r = w_wrong(r, 17);
+  }
+  r = a64_words(r, A64_PRINTING, [0u64, W_PRINT_NEGATIVE, 11, W_PRINT_NUMBER, 29, W_FIRST + all, 35, W_FIRST + all + 1, 43, W_APPEND, 61, W_FLUSH]);
+  return r;
+}
+
+// The whole code of a program: the start, its inputs, what every program has, and its functions. `u`: the text that says what `main`
+// needs, in its first `long` bytes. `checks`: the program checks again what is proven, and stops when it is wrong. `p` is room to work in,
+// as long as n, whose content is lost. As `w_program`.
+fn a64_program(c: [u64], n: [u64], s: [u64], k: [u64], t: [u8], main: u64, mut p: [u64], u: [u8], long: u64, checks: bool) -> (r: [u64; c.len])
+  requires c.len >= W_CODE
+  ensures c[3] != 0 implies r[3] == c[3]
+{
+  let mut r = c;
+  let all = w_list_length(n, w_of(n, w_of(n, 0, 2), 3));
+  if main >= all or long > u.len {
+    r = w_wrong(r, 4);
+    return r;
+  }
+  r[12] = if checks { 1 } else { 0 };
+  // The labels of the functions, and five more: "true" or "false", the end of a line, and the parts that read digits, a sign, `bool`.
+  r = w_labels(r, all + 5);
+  // Find `main` and its inputs.
+  let mut cell = w_of(n, w_of(n, 0, 2), 3);
+  let mut i: u64 = 0;
+  while i < main
+    invariant i <= main
+    decreases main - i
+  {
+    cell = w_of(n, cell, 3);
+    i = i + 1;
+  }
+  let parts = w_of(n, w_of(n, cell, 2), 3);
+  r = a64_words(r, A64_START, A64_NO_MARKS);
+  let mut many: u64 = 0;
+  let mut part = parts;
+  while (w_kind(n, w_of(n, part, 2)) == 50 or w_kind(n, w_of(n, part, 2)) == 70) and many < 1000000
+    invariant many <= 1000000
+    decreases 1000000 - many
+  {
+    part = w_of(n, part, 3);
+    many = many + 1;
+  }
+  if many > 0 {
+    // ldr x9, [x22]; the number in x10; cmp x9, x10: as many as `main` takes, and the name of the program
+    r = a64_emit(r, 4181721801);
+    r = a64_number(r, 10, many + 1);
+    r = a64_emit(r, 3943301439);
+    r = a64_jump_if(r, A64_NE, W_REFUSE);
+  }
+  // Each input is read from its text and pushed, the last one first, as for every call.
+  let mut todo = many;
+  while todo > 0
+    invariant todo <= many
+    invariant c[3] != 0 implies r[3] == c[3]
+    decreases todo
+  {
+    todo = todo - 1;
+    let mut at = parts;
+    let mut j: u64 = 0;
+    while j < todo
+      invariant j <= todo
+      decreases todo - j
+    {
+      at = w_of(n, at, 3);
+      j = j + 1;
+    }
+    let x = w_of(n, at, 2);
+    let ty = w_of(s, x, 0);
+    if w_kind(n, x) == 70 or ty >= 1000 or todo > 4000 {
+      r = a64_not_yet(r, A64_WHY_INPUT);
+    } else {
+      // ldr x1, [x22, #(16 + 8 * todo)], the part that reads this type, and whether it fits a smaller type
+      r = a64_imm(r, A64_LDR, 1, 22, todo + 2);
+      r = a64_call(r, W_FIRST + all + (if ty == 1 { 4 } else if w_is_signed(ty) { 3 } else { 2 }));
+      if ty != 1 and w_bits_of(ty) != 64 {
+        r = a64_extend(r, ty);
+        r = a64_jump_if(r, A64_NE, W_REFUSE);
+      }
+      r = a64_emit(r, A64_PUSH);
+    }
+  }
+  if many > 0 {
+    let started = r[1];
+    r = w_label(r);
+    r = a64_jump(r, started);
+    r = a64_words(r, A64_READING, [0u64, W_FIRST + all + 2, 17, W_FIRST + all + 3, 32, W_FIRST + all + 4]);
+    // Here it says on the error output what is needed, and ends.
+    r = w_here(r, W_REFUSE);
+    let text = r[1];
+    r = w_note(r, 0);
+    let mut q: u64 = 0;
+    while q < long
+      invariant q <= long
+      invariant c[3] != 0 implies r[3] == c[3]
+      decreases long - q
+    {
+      r = w_keep(r, u[q]);
+      q = q + 1;
+    }
+    r = a64_address(r, 1, text);
+    r = a64_number(r, 2, long);
+    r = a64_words(r, A64_REFUSED, A64_NO_MARKS);
+    r = w_here(r, started);
+  }
+  r = a64_call(r, W_FIRST + main);
+  // Behind the inputs stands the result, when there is one. Without one x0 is 0.
+  if w_kind(n, w_of(n, part, 2)) != 51 { r = a64_emit(r, 3531603968); }  // movz x0, #0
+  r = a64_words(r, A64_END, [5u64, W_STOP]);
+  r = a64_functions(r, n, s, k, t, main, all, mut p);
+  return r;
+}
