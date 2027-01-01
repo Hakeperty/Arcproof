@@ -1,6 +1,7 @@
 # The machine code writer
 
-Takes the tree of a proven program and makes the bytes of the program file, for Linux on x86-64. `w_program` in walk.arcp makes the code;
+Takes the tree of a proven program and makes the bytes of the program file, for Linux on x86-64, or with `--target linux-arm64` (arm64.arcp,
+arm64_walk.arcp: `a64_program`, `a64_close`, `a64_elf_head`) for Linux on ARM64. `w_program` in walk.arcp makes the code;
 `w_close`, `w_file_size`, `w_file_byte` and `w_elf_head` in elf.arcp make the file.
 
 | File | What |
@@ -20,6 +21,8 @@ Takes the tree of a proven program and makes the bytes of the program file, for 
 | facts.arcp | what numbers can be, and how to divide by a known number without a division |
 | fast.arcp | keeps the names of a loop in registers |
 | turns.arcp | does several passes of a loop with one question whether it goes on |
+| arm64.arcp | for Linux on ARM64: the instructions, filling in jumps and addresses, the end of the code and the head of the file |
+| arm64_walk.arcp | for Linux on ARM64: the walk over the tree, and the parts that every program has (made from an assembler text) |
 
 ## The tree
 `n` has 4 numbers for each node: kind (+ 128 times anything), token, a, b, as in [the page of the parser](../parser/README.md), after every length is

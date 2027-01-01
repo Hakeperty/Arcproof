@@ -51,6 +51,7 @@ open.
 | `arcproof check file.arcp --json` | The same, for tools: see "Errors" |
 | `arcproof build file.arcp -o program` | Proves it, and then makes an executable. `-o` has to be there |
 | `arcproof build file.arcp -o program --fast` | The same, but the program does not check again what is proven: see "What `build` makes" |
+| `arcproof build file.arcp -o program --target linux-arm64` | The program is for Linux on ARM64 (AArch64) instead of Linux on x86-64 (`linux-x64`). Only for programs of numbers and `bool` yet: see "What `build` makes" |
 | `arcproof run file.arcp 250 true` | Proves it, and then starts it with the inputs behind the file, at most 14. Leaves no file behind. Ends with the number that the program ends with. `arcproof run --fast file.arcp` is as `build --fast`, with at most 13 inputs |
 | `arcproof contract file.arcp` | Shows for each function whether its contract allows more than one answer |
 | `arcproof fmt file.arcp` | Writes the file in the one layout there is: spaces, line breaks and indentation |
@@ -70,6 +71,13 @@ and comments as the old one. It needs a text without errors of the kind AP0001, 
 One executable for Linux on x86-64, written directly by ArcProof. No other compiler, assembler or linker is used, and the
 program needs no libraries. The compiler itself is such a program, so it runs on Linux on x86-64 only. Nothing is written until everything is
 proven.
+
+With `--target linux-arm64` the executable is for Linux on ARM64 (AArch64) instead; `--target linux-x64` is the same as no `--target`. The proof
+is the same for both: only the machine code is different. The ARM64 writer is new, and it writes programs of whole numbers and `bool` only:
+names, calculations, `as`, `if`, `while`, functions (also with structs as results), `print` and `print_error`, and numbers and `bool`s as
+inputs of `main`. For a program with arrays, texts as values or inputs, files, connections, the clock or other programs, `build` says that
+it cannot write it for linux-arm64 yet, and ends with 3. Its programs check again what is proven in the same places as those for x86-64, and
+print the same; a division by 0 stops them too. Each one runs on systems with pages of 4, 16 or 64 KB.
 
 The calculations are proven to fit, and the program checks them again while it runs. If one ever fails, which would be a mistake
 in ArcProof, the program stops instead of going on with a wrong number. Every index is checked again in the same way. Where such a check is

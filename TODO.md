@@ -86,7 +86,11 @@ ordinary one, and the compiler still has to build itself byte for byte.
 - [ ] 128-bit numbers
 - [ ] Recursion with `decreases`
 - [ ] Private functions, so that files do not get in each other's way
-- [ ] macOS, Windows and ARM
+- [~] Other machines. Linux on ARM64 (`build --target linux-arm64`): programs of whole numbers and `bool` are written, and CI runs them on a
+      real ARM64 machine of GitHub and compares what they print with x86-64. Next: arrays and texts (memory for arrays, elements, tables,
+      `text[a..b]` in `print`, texts as inputs of `main`), then files, connections, the clock and other programs, then the compiler itself
+      built for ARM64 with its fixpoint there, and a default target from the machine the compiler runs on. Each machine that is supported is a
+      minor version of its own. macOS and Windows: not started (drafts in the Helium branches)
 
 ## 6. The library
 

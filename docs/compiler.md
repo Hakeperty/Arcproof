@@ -45,6 +45,7 @@ mistake in a part that is not trusted can only make the compiler refuse a right 
 | Checker | Goes through a proof and accepts or refuses it. Less than 1,000 lines | yes |
 | Comparison of questions | Makes sure that the question that was proven is the one that was asked | yes |
 | Writer | The machine code and the file around it | yes |
+| Writer for ARM64 | With `--target linux-arm64`: the machine code for ARM64 and the file around it, from the same tree | yes, for the programs it writes |
 
 The operating system and the processor are trusted too, and so is the compiler that builds the compiler, which is an older copy of itself.
 
@@ -55,6 +56,34 @@ out such a check, only what the program itself has asked.
 **With `build --fast` this second guard is gone.** Then the writer believes everything that is proven, contracts too, and a mistake in any part that is
 called trusted above is no longer noticed by the running program: it can go on with a wrong number, or read and change memory outside an
 array. The compiler in `bootstrap/` is built without `--fast`.
+
+## The writer for ARM64
+
+`build --target linux-arm64` uses everything up to the machine code unchanged, the short functions written in place too, and then
+`compiler/writer/arm64_walk.arcp` and `compiler/writer/arm64.arcp` instead of the writer for x86-64. They are trusted in the same way: a
+mistake there makes a program that does something else than its source says, but it cannot make a false program count as proven,
+because they run only after everything is proven. What they are trusted for:
+
+- **What they write.** Only programs of whole numbers and `bool`: names, calculations, comparisons, `as`, `and`, `or`, `not`, `if`, `while`,
+  calls (also with several results, as structs have them), `return`, `print` and `print_error` of texts, numbers and yes/no, numbers and
+  `bool`s as inputs of `main`, and the number that `main` returns. For every other node of the tree they say "not yet" and write nothing.
+- **The same meaning as on x86-64.** Every value is in x0, the other side of a calculation waits on the stack, and every name has a place of
+  its own in the frame; none of the faster ways of the x86-64 writer is used, so no fact about numbers is believed, not even with `--fast`.
+  Inputs are worked out in the same order as on x86-64 (the last input of a call first, the left side of a calculation first).
+- **The second guard.** Without `--fast` each calculation, minus and `as` is checked again where `w_again` and `w_as_type` check it on
+  x86-64: in 64 bits with the flags (V with a sign, C without; a subtraction clears C when it borrows) and the product with its upper half
+  (`smulh`/`umulh`); in 8, 16 and 32 bits by comparing the result with itself made smaller and larger again. With `--fast` the same checks are
+  left out, and no other. ARM64 gives a number for a division by 0 and for the lowest number divided by -1, where x86-64 stops in the
+  instruction; so both are checked before every division, in both ways. A failed check runs `udf` (SIGILL, as `ud2` on x86-64).
+- **The instructions.** The parts that every program has (printing, reading the inputs of `main`, the start and the end) are fixed numbers
+  that an assembler (LLVM) made from a text, with every distance inside them; the others are such numbers with registers and values added.
+  Jumps, calls and addresses of texts are filled in at the end, with a check that each distance fits; a jump that depends on a condition jumps
+  over a far jump. System calls: write 64, ppoll 73, exit_group 94.
+- **The file.** The ELF head of x86-64 with machine 183 (AArch64), and parts that start at a multiple of 64 KB.
+
+Tested: the programs in `tests/arm64.txt` and every output test that it can write are built for both machines, with and without `--fast`,
+and CI runs the ARM64 ones on a real ARM64 machine of GitHub; both outputs and the exit number have to be the same as on x86-64. Not tested
+yet with programs whose proof is wrong, as the x86-64 writer was: its second guard is checked only by reading the code it makes.
 
 ## What the writer believes about a loop, and where
 
