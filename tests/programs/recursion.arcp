@@ -1,0 +1,59 @@
+// Functions that call themselves, built and run: factorial, Euclid, a binary search, a range split like a tree, and a chain of
+// 100,000 calls inside each other, which fits on the stack.
+fn fact(n: u64) -> (r: u64)
+  requires n <= 20
+  decreases n
+  ensures r < 1_000_000_007
+  ensures n <= 1 implies r == 1
+{
+  if n <= 1 { return 1; }
+  return n * fact(n - 1) % 1_000_000_007;
+}
+
+fn gcd(a: u64, b: u64) -> (r: u64)
+  decreases b
+  ensures b == 0 implies r == a
+{
+  if b == 0 { return a; }
+  return gcd(b, a % b);
+}
+
+fn lower(a: [u64], x: u64, lo: u64, hi: u64) -> (r: u64)
+  requires lo <= hi and hi <= a.len
+  decreases hi - lo
+  ensures lo <= r and r <= hi
+{
+  if lo == hi { return lo; }
+  let mid = lo + (hi - lo) / 2;
+  if a[mid] < x { return lower(a, x, mid + 1, hi); }
+  return lower(a, x, lo, mid);
+}
+
+fn total(a: [u32], lo: u64, hi: u64) -> (r: u64)
+  requires lo <= hi and hi <= a.len
+  decreases hi - lo
+  ensures r <= 4294967295 * (hi - lo)
+{
+  if hi - lo == 0 { return 0; }
+  if hi - lo == 1 { return a[lo] as u64; }
+  let mid = lo + (hi - lo) / 2;
+  return total(a, lo, mid) + total(a, mid, hi);
+}
+
+fn chain(n: u64) -> (r: u64)
+  decreases n
+  ensures r == n
+{
+  if n == 0 { return 0; }
+  return chain(n - 1) + 1;
+}
+
+fn main() {
+  print("fact ", fact(0), " ", fact(1), " ", fact(5), " ", fact(20));
+  print("gcd ", gcd(1071, 462), " ", gcd(17, 5), " ", gcd(0, 9), " ", gcd(12, 0));
+  let a = [1u64, 3, 3, 7, 9, 12];
+  print("lower ", lower(a, 0, 0, a.len), " ", lower(a, 3, 0, a.len), " ", lower(a, 8, 0, a.len), " ", lower(a, 13, 0, a.len));
+  let b = [4000000000u32, 4000000000, 7, 1, 2];
+  print("total ", total(b, 0, b.len), " ", total(b, 2, 4));
+  print("chain ", chain(100000));
+}

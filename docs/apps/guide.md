@@ -43,7 +43,7 @@ fn main() {
 Form
 - Types: bool, i8 i16 i32 i64, u8 u16 u32 u64, arrays `[u8; 200]`. `[u8]`, of any length, only for inputs. A result says `[u8; a.len]`.
 - Statements: `let x = e;` `let mut x: u8 = e;` `x = e;` `a[k] = e;` `+= -= *=`, `if c { } else if d { } else { }`, `return e;`,
-  `while`. No `for`, `break` or `++`, no recursion or decimal numbers. `print("text", e);` only in `main`.
+  `while`. No `for`, `break` or `++`, no decimal numbers. A function can call itself when it has `decreases` (a number that gets smaller at each such call), but functions cannot call each other in a circle. `print("text", e);` only in `main`.
   Each `print` is one whole line: give it all the pieces of the line, `print(a[0], " ", a[1]);`, and never write "\n".
 - Operators: `or and not`, `== != < <= > >=`, `+ - * / %`, `as`. No `&& || !`. `0 <= x < 9` is allowed.
   `if test { a } else { b }` is also a value.
@@ -147,4 +147,4 @@ fn main(path: [u8; 4096]) -> (code: u8) {
 }
 ```
 
-What it cannot do yet: decimal numbers, recursion, memory that grows, web pages, windows. Write that part in another language and say why.
+What it cannot do yet: decimal numbers, functions that call each other in a circle, memory that grows, web pages, windows. Write that part in another language and say why.

@@ -1,0 +1,10 @@
+// expect: refused AP0313
+// The input gets larger at the call, and so does the measure.
+fn up(n: u64) -> (r: u64)
+  requires n <= 100
+  decreases n
+  ensures r == 100
+{
+  if n >= 99 { return 100; }
+  return up(n + 2);
+}

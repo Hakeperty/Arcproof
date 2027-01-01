@@ -3,7 +3,7 @@
 A small language whose compiler refuses a program until it has proven it. Files end in `.arcp`. This page defines the language and what
 the compiler does today. To learn it step by step, start with [docs/learn.md](docs/learn.md).
 
-Not in the language yet: structs with arrays in them, functions that give back an array of structs or enums, recursion, `shift_left` by a name, 128-bit numbers, numbers with a fraction.
+Not in the language yet: structs with arrays in them, functions that give back an array of structs or enums, functions that call each other in a circle (a function can call itself), `shift_left` by a name, 128-bit numbers, numbers with a fraction.
 Not in this compiler yet: the remarks AP0401 and AP0402.
 
 ```arcp
@@ -30,8 +30,9 @@ A program can have more files, and a small library comes with the compiler: see 
 
 When `check` says a file is proven, then for every function and every input that meets its `requires`:
 
-- it returns, and each `ensures` is true of what it returns, as long as the computer has the memory to run it. Every loop
-  ends, but that is not a promise that it ends soon;
+- it returns, and each `ensures` is true of what it returns, as long as the computer has the memory to run it, also on the stack
+  for calls inside each other (see "Functions that call themselves"). Every loop and every chain of calls ends, but that is not a
+  promise that it ends soon;
 - each `invariant` is true whenever its loop comes to its condition;
 - no calculation leaves the range of its type, and nothing is divided by zero;
 - each function it calls gets inputs that meet that function's `requires`;
@@ -87,7 +88,8 @@ Arrays are not on the stack. Each `let` with an array has its own place, which i
 file. All of them together can take 1 GB; for more, `build` says that the program cannot be written, and ends with 3. A function that takes an array of any length
 is made once for each length that the program calls it with.
 
-A program ends with 0 or with the number that its `main` returns, with 64 when it did not get the inputs that `main` asks for, or with 74 when something it printed could not be
+A program ends with 0 or with the number that its `main` returns, with 64 when it did not get the inputs that `main` asks for, with 71 when its
+functions that call themselves need more stack than it may take (see "Functions that call themselves"), or with 74 when something it printed could not be
 written, whatever `main` returned.
 
 `-o` replaces a file only when that file is a program that ArcProof made. Otherwise `build` ends with 4 and changes nothing.
@@ -101,7 +103,7 @@ struct    = "struct" name "{" name ":" type { "," name ":" type } [ "," ] "}" { 
 enum      = "enum" name "{" case { "," case } [ "," ] "}"
 case      = name [ "(" type { "," type } ")" ]
 function  = [ "private" ] "fn" name "(" [ params ] ")" [ "->" "(" name ":" type ")" ]
-            { "requires" expr | "ensures" expr } ( block | "=" expr ";" )
+            { "requires" expr | "ensures" expr | "decreases" expr } ( block | "=" expr ";" )
           | "fn" "main" "(" [ params ] ")" [ "->" "(" name ":" "u8" ")" ] { "requires" expr } block
 params    = param { "," param } [ "," ]
 param     = [ "mut" ] name ":" type [ "=" text ]
@@ -226,7 +228,8 @@ value, with the inputs filled in, and for nothing else:
   runs here.
 - Nothing is learned from it either: a call in a contract cannot make something else provable. Where the same call stands in a body
   its `requires` is proven, and then the body gives exactly that value, because its first `ensures` says so.
-- A one-line function can call other one-line functions. There is no recursion, so filling in ends. More than 1000 calls
+- A one-line function can call other one-line functions. It cannot call itself, and functions cannot call each other in a circle
+  (AP0204), so filling in ends. More than 1000 calls
   inside each other for one contract are refused (AP0002).
 - An array can be an input, and then every place that is read has to be inside it for the inputs that the contract gives (AP0311).
   The result is always one number or `bool`, and the value has no `forall` in it.
@@ -595,7 +598,7 @@ in front of it: `area(3, 4)`, not `shapes.area(3, 4)`.
 - The path starts at the folder of the file that says it, has `/` between folders and ends in `.arcp`. It has only letters, digits,
   spaces, `.`, `_` and `-`. `..` goes one folder up, but never out of the folder of the main file, which is the one that the command names.
   This version follows links in the file system without looking where they lead, and takes a file that is reached in two ways for two files.
-- Every file is read once, whoever uses it and how often. Two files can use each other; constants cannot be made of each other in a circle (AP0101), and functions cannot call each other in a circle (AP0204).
+- Every file is read once, whoever uses it and how often. Two files can use each other; constants cannot be made of each other in a circle (AP0101), and functions cannot call each other in a circle (AP0204). A function can call itself: see "Functions that call themselves".
 - The `main` of a used file does not belong to the program and is not looked at. So a file can also be started by itself.
 - Everything in all files is proven, each function by itself. A caller knows only the `ensures`, whatever file the function is in.
 
@@ -758,6 +761,55 @@ And so:
 - `decreases` cannot overflow: `n - k` is a true difference, also when n and k are `u8` and k is larger.
 - In `main` a loop can print. Printing changes nothing that a proof is about.
 
+## Functions that call themselves
+
+```arcp
+fn gcd(a: u64, b: u64) -> (r: u64)
+  decreases b
+  ensures b == 0 implies r == a
+  ensures (a > 0 or b > 0) implies r > 0
+{
+  if b == 0 { return a; }
+  return gcd(b, a % b);
+}
+```
+
+A function that calls itself says with `decreases` in its head why that ends: one number, made of its inputs, the lengths of its
+arrays, fixed numbers and constants, with `+`, `-`, `*`, `/` and `%`. As in every contract, numbers have no size there. At each call
+of itself these are proven, with the inputs of that call put in:
+
+1. The number is 0 or more (AP0312).
+2. It is smaller than the number for the inputs of the function that calls (AP0313). The inputs cannot change, so that is the number
+   it had when it started.
+
+Then each call gives a number that is smaller than the one before, and all of them but the first are 0 or more: there can only be
+finitely many calls inside each other. As at every call, the `requires` of the function is proven there (AP0302), and then its `ensures`
+is believed. That is sound because of the number: the `ensures` holds for the calls whose number is 0 or below, which cannot call
+the function again, then for those with 1, and so on upwards. The two questions are asked after the `requires`, so they can use them.
+
+In this version:
+
+- Only calls of the function itself. Functions that call each other in a circle are refused (AP0204), also with `decreases`.
+- It has a body: a one-line function cannot call itself, and has no `decreases` (AP0204). `main` has no `decreases` (AP0109).
+- It makes no array of its own: no array in a `let`, no `[0; n]`, no text, no call that gives back an array, and no `mut` input or
+  array as its result (AP0204). Arrays have one place for all calls (see "What `build` makes"), and calls of the same function that
+  run at the same time would overwrite each other's. Its inputs can be arrays, and it can give them to the calls of itself.
+- A function with `decreases` that does not call itself is proven as if it had none.
+- A function with `decreases` is always proven again, never taken from what is remembered in `.arcproof/store/`.
+
+The proof says that the calls end, not that the stack holds them all: each call that runs needs a few words of it, and 10,000,000
+calls inside each other need more than a program has. So a program with such functions keeps, when it starts, the lowest place that
+the stack may reach, 7 MiB below where it starts. Each such function looks at it first, also with `--fast`, because it is about the
+computer and not about something proven. When there is not enough room, the program writes
+
+```text
+this program stops: its calls inside each other need more than the 7 MiB of the stack that it may take
+```
+
+on the error output and ends with 71, before anything is written in a wrong place. Linux gives a program 8 MiB of stack unless it is
+told otherwise; with less, or with very large inputs and environment, the system can stop it by a signal before that, which is also a
+stop and never a wrong value. Such a function is never written in the place of its calls.
+
 ## Why every question can be settled
 
 Each proof condition is made of yes/no values and linear comparisons (sums of variables times fixed numbers) between
@@ -822,7 +874,7 @@ many rounds can take minutes, and there is no limit yet for a whole program. Wha
 | AP0123 | A field of a case is read outside a `match` |
 | AP0202 | Dividing by a variable in a contract |
 | AP0203 | Dividing by zero |
-| AP0204 | Recursion (not there yet) |
+| AP0204 | Functions that call each other in a circle, or a function that calls itself in a way that this version cannot prove |
 | AP0205 | A call in a contract of a function that is not one line, `as` in a contract, or `implies` or `forall` outside one |
 | AP0206 | This cannot stand in a `forall` |
 | AP0207 | A call that reaches outside stands inside something else |
@@ -837,6 +889,8 @@ many rounds can take minutes, and there is no limit yet for a whole program. Wha
 | AP0309 | A pass of the loop may not make `decreases` smaller |
 | AP0310 | An `invariant` may be false when the loop starts |
 | AP0311 | An index may be outside its array |
+| AP0312 | At a call of itself, `decreases` may be below 0 |
+| AP0313 | A call of itself may not make `decreases` smaller |
 | AP0320 | A value may break the `invariant` of its struct |
 | AP0321 | No value can meet the `invariant` of a struct |
 | AP0390 | Gave up at the limit |

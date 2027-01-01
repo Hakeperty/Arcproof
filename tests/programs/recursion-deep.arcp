@@ -1,0 +1,15 @@
+// The calls end, as `decreases` proves, but 10,000,000 of them inside each other need more stack than a program may take: it stops
+// with a line on the error output and ends with 71, before anything is overwritten.
+fn chain(n: u64) -> (r: u64)
+  decreases n
+  ensures r == n
+{
+  if n == 0 { return 0; }
+  return chain(n - 1) + 1;
+}
+
+fn main() {
+  print("start");
+  print(chain(10000000));
+  print("not reached");
+}

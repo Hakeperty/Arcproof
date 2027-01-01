@@ -1,0 +1,9 @@
+// expect: refused AP0313
+// A fixed measure never gets smaller.
+fn f(n: u64) -> (r: u64)
+  decreases 5
+  ensures r > n
+{
+  if n == 0 { return 1; }
+  return f(n - 1) + 1;
+}

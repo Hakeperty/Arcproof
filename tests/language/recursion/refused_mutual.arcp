@@ -1,0 +1,15 @@
+// expect: refused AP0204
+// Functions that call each other in a circle are not there yet, also with `decreases`.
+fn even(n: u64) -> (r: bool)
+  decreases n
+{
+  if n == 0 { return true; }
+  return odd(n - 1);
+}
+
+fn odd(n: u64) -> (r: bool)
+  decreases n
+{
+  if n == 0 { return false; }
+  return even(n - 1);
+}

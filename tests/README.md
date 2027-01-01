@@ -15,10 +15,10 @@ says that it gives none.
 
 | Folder | What | Programs |
 |---|---|---|
-| `language/` | small programs for each rule of the language, right and wrong ones | 1,628 |
+| `language/` | small programs for each rule of the language, right and wrong ones | 1,669 |
 | `hard/` | mistakes that people really made in other languages, and work that is hard for provers. A program with a mistake has `_bug` in its name; `cases.txt` says where each comes from | 275 |
 | `loops/` | ordinary loops. Those in `first/` and `second/` have no invariants, so most of them are refused; those in `by_hand/` have them | 43 |
-| `programs/` | whole programs. The `.txt` beside each has what it prints, or the messages when it is refused | 26 |
+| `programs/` | whole programs. The `.txt` beside each has what it prints, or the messages when it is refused | 28 |
 | `library/` | tests for `library/*.arcp` (uses a `library -> ../../library` symlink) | 490 |
 | `trust/` | one mistake for each check of the trusted parts about arrays, `forall`, calls, loops and products, next to a right program | 21 |
 

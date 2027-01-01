@@ -1,0 +1,9 @@
+// expect: refused AP0302
+// The `requires` is asked at the call of itself too: n - 1 can be 4, which it does not allow.
+fn f(n: u32) -> (r: u32)
+  requires n >= 5
+  decreases n
+{
+  if n == 5 { return 0; }
+  return f(n - 1) + f(n - 2);
+}

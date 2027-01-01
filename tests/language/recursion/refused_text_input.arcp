@@ -1,0 +1,8 @@
+// expect: refused AP0204
+// A text is an array that is made where it stands.
+fn f(n: u64, t: [u8]) -> (r: u64)
+  decreases n
+{
+  if n == 0 { return t.len; }
+  return f(n - 1, "abc");
+}

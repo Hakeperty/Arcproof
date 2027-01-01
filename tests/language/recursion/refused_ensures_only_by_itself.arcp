@@ -1,0 +1,10 @@
+// expect: refused AP0313
+// The `ensures` is true only when the call of itself is believed, and that call does not make the measure smaller.
+fn f(n: u64) -> (r: u64)
+  requires n <= 10
+  decreases 10 - n
+  ensures r == n + 1
+{
+  if n == 0 { return f(n) ; }
+  return n + 1;
+}

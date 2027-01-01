@@ -959,6 +959,8 @@ fn c_t_call(m: [i64; C_SIZE], o: [u64], y: [u64], node: i64, flags: i64) -> (r: 
   if flags % 2 == 0 {
     r = c_scope(r, o, y, g, n);
     r = c_task(r, C_T_CRES, node, n, 0);
+    // After all its `requires`: when it can come back, its `decreases` (walk.arcp, `c_t_cdec`).
+    r = c_task(r, C_T_CDEC, node, 0, 0);
     r = c_task(r, C_T_CREQ, node, c_kb(o, g), 0);
     return r;
   }

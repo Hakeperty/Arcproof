@@ -1,0 +1,9 @@
+// expect: refused AP0204
+// An array of its own has one place for every call that runs, so a function that calls itself cannot have one.
+fn f(n: u64) -> (r: u64)
+  decreases n
+{
+  let a = [0u64; 4];
+  if n == 0 { return a[0]; }
+  return f(n - 1);
+}

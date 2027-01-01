@@ -1,0 +1,9 @@
+// expect: refused AP0313
+// The measure is the same at the call, so the calls may never end. Then the `ensures` of the call would prove anything.
+fn forever(n: u64) -> (r: u64)
+  decreases n
+  ensures r == 7
+  ensures r == 8
+{
+  return forever(n);
+}

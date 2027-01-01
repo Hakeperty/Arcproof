@@ -1,0 +1,12 @@
+// expect: proven
+// The measure uses the length of an input: the part that is left gets shorter at each call.
+fn total(a: [u8], i: u64) -> (r: u64)
+  requires i <= a.len
+  decreases a.len - i
+  ensures r <= 255 * (a.len - i)
+{
+  if i == a.len { return 0; }
+  return a[i] as u64 + total(a, i + 1);
+}
+
+fn main() { print(total([200u8, 100, 50], 0)); }

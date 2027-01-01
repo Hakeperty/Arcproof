@@ -1,0 +1,8 @@
+// expect: refused AP0103
+// The measure is a number.
+fn f(n: u64, go: bool) -> (r: u64)
+  decreases go
+{
+  if n == 0 { return 0; }
+  return f(n - 1, go);
+}

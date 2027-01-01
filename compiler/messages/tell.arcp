@@ -1037,6 +1037,10 @@ fn x_say(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], co
   } else if code == 307 or code == 310 {
     if code == 307 { r = e_add_text(r, "a pass of the loop may break this invariant: "); } else { r = e_add_text(r, "this invariant may be false when the loop starts: "); }
     r = x_expression(r, n, y, toks, t, node, 0, 0);
+  } else if code == 312 or code == 313 {
+    if code == 312 { r = e_add_text(r, "`decreases` may be below 0 at `"); } else { r = e_add_text(r, "`decreases` may not be smaller at `"); }
+    r = x_expression(r, n, y, toks, t, node, 0, 0);
+    r = e_add_text(r, "`");
   } else if code == 308 or code == 309 {
     if code == 308 { r = e_add_text(r, "`"); } else { r = e_add_text(r, "a pass of the loop may not make `"); }
     r = x_expression(r, n, y, toks, t, node, 0, 0);
@@ -1103,6 +1107,7 @@ fn x_help(o: [u8], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u64], t: [u8], c
   else if code == 308 { r = e_add_text(r, "`decreases` has to be 0 or more whenever the condition is true"); }
   else if code == 309 { r = e_add_text(r, "it has to get smaller on every path through the loop, or the loop may never end"); }
   else if code == 310 { r = e_add_text(r, "it has to be true before the first pass, and also when there is none"); }
+  else if code == 312 or code == 313 { r = e_add_text(r, "at each call of itself `decreases` has to be 0 or more, and smaller than where the function started, or the calls may never end"); }
   else if code == 311 and through {
     let place = x_only_place(n, y, node);
     if place != 0 { r = x_places(r, n, y, toks, t, w_usage_of(n, place, 2)); r = e_add_text(r, ". "); }
@@ -1744,7 +1749,7 @@ fn x_example(old: [i64; C_SIZE], g: [i64; C_SIZE], n: [u64], y: [u64], toks: [u6
       d += 1;
     }
   }
-  else if code == 302 { from = c_top(g, 2); to = c_top(g, 1); }
+  else if code == 302 or code == 312 or code == 313 { from = c_top(g, 2); to = c_top(g, 1); }
   else if code == 303 { if x_part_of(n, x_index(c_rd(g, C_FN)), 51) != 0 {
       results = x_count_of(n, x_index(c_rd(g, C_FN)), 51);
       last = to - 4 * results;
